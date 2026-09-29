@@ -1,0 +1,9 @@
+packages:
+  - apps/*
+allowBuilds:
+  esbuild: true
+peerDependencyRules:
+  allowedVersions:
+    # The generator uses TypeScript's compiler API, which TypeScript 7 does not expose.
+    # Its current release runs with the official TypeScript 6 compatibility package.
+    "openapi-typescript>typescript": "6"
