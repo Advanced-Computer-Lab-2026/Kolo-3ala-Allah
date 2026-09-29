@@ -6,9 +6,12 @@ from the course workbook have not been implemented.
 
 ## Workspace
 
-- `apps/web`: Vite, React, React Router, Tailwind CSS, Zustand, and TanStack Query.
-- `apps/api`: Express API, OpenAPI source, and the future MongoDB domain modules.
-- `.codex/skills`: repeatable project workflows for Codex.
+- `apps/web`: Vite and React, organized by page area under `src/pages/`.
+- `apps/api`: Express API, organized by domain under `src/domains/`.
+- `.agent/skills`: repeatable project workflows.
+
+See [architecture](docs/architecture.md) for module boundaries and the matching
+API domain/client page structure.
 
 ## Requirements
 

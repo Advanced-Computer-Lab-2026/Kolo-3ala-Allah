@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "pnpm api:generate && pnpm --parallel --filter @chronos/api --filter @chronos/web dev",
-    "api:generate": "pnpm --filter @chronos/api generate:openapi && openapi-typescript apps/api/openapi.json -o apps/web/src/api/schema.d.ts",
+    "api:generate": "pnpm --filter @chronos/api generate:openapi && openapi-typescript apps/api/openapi.json -o apps/web/src/shared/api/schema.d.ts",
     "lint": "oxlint apps",
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",

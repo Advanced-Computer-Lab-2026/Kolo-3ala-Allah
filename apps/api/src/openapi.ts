@@ -1,23 +1,8 @@
 import { OpenAPIRegistry, OpenApiGeneratorV31 } from "@asteasolutions/zod-to-openapi";
-import { z } from "zod";
+import { registerSystemOpenApi } from "./domains/system/contract.js";
 
 const registry = new OpenAPIRegistry();
-
-registry.registerPath({
-  method: "get",
-  path: "/api/health",
-  summary: "Technical health check",
-  responses: {
-    200: {
-      description: "API process is running",
-      content: {
-        "application/json": {
-          schema: z.object({ status: z.literal("ok") }),
-        },
-      },
-    },
-  },
-});
+registerSystemOpenApi(registry);
 
 export function generateOpenApiDocument() {
   return new OpenApiGeneratorV31(registry.definitions).generateDocument({
