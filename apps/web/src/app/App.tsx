@@ -2,7 +2,8 @@ import { Navigate, Outlet, Route, Routes, useLocation } from "react-router";
 import { HomePage } from "../pages/home/HomePage";
 import { AuthPage } from "../pages/accounts/AuthPage";
 import { useAccount } from "../pages/accounts/session";
-import { LogoutButton } from "../pages/accounts/LogoutButton";
+import { WorkspaceLayout } from "./WorkspaceLayout";
+import { ProfilePage } from "../pages/accounts/ProfilePage";
 
 function RequireAccount() {
   const account = useAccount();
@@ -23,14 +24,7 @@ function RequireAccount() {
         replace
       />
     );
-  return (
-    <>
-      <div className="account-actions">
-        <LogoutButton />
-      </div>
-      <Outlet />
-    </>
-  );
+  return <Outlet />;
 }
 
 export function App() {
@@ -39,8 +33,11 @@ export function App() {
       <Route path="/login" element={<AuthPage key="login" />} />
       <Route path="/reset-password" element={<AuthPage key="reset" reset />} />
       <Route element={<RequireAccount />}>
-        <Route path="/" element={<HomePage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route element={<WorkspaceLayout />}>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/profile" element={<ProfilePage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
       </Route>
     </Routes>
   );

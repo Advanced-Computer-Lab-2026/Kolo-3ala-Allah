@@ -71,8 +71,8 @@ the workbook's complete evaluation database or student academic profiles.
 The client exposes `/login` and `/reset-password`. Other paths require a session
 and redirect to login with a local return destination. An API 401 redirects
 protected pages to login; an unavailable backend offers a retry instead.
-The existing home scaffold remains the authenticated landing page until its
-schedule workflows are implemented.
+The authenticated landing page displays the account's own profile. See
+`docs/profiles.md` for the profile model and workflow-status foundation.
 
 `pnpm check` covers formatting, lint, generated contract types, API and client
 tests, root script types, and builds. Auth HTTP tests use Better Auth's memory

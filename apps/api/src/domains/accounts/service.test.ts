@@ -1,0 +1,107 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AccountIdentity, StudentProfile } from "./model.js";
+import { getOwnProfile } from "./service.js";
+import { roles } from "./policy.js";
+import { ScheduleWorkflow } from "../schedules/model.js";
+
+afterEach(() => vi.restoreAllMocks());
+const account = {
+  id: "student-1",
+  name: "Student Name",
+  email: "student@student.guc.edu.eg",
+  role: "advising-student" as const,
+};
+
+describe("own role-specific profiles", () => {
+  it.each(roles.filter((role) => !role.endsWith("student")))(
+    "returns only identity fields for %s",
+    async (role) => {
+      const find = vi.spyOn(StudentProfile, "findOne");
+      const result = await getOwnProfile({ ...account, email: "staff@guc.edu.eg", role });
+      expect(result).toEqual({
+        id: account.id,
+        fullName: account.name,
+        email: "staff@guc.edu.eg",
+        role,
+        student: null,
+      });
+      expect(find).not.toHaveBeenCalled();
+    },
+  );
+  it("queries only the session's student and current term, includes the assigned advisor", async () => {
+    const find = vi.spyOn(StudentProfile, "findOne").mockReturnValue({
+      lean: async () => ({
+        studentId: "64-12345",
+        faculty: "MET",
+        major: "CS",
+        currentSemester: 5,
+        academicStanding: "probation",
+        assignedAdvisorId: "507f1f77bcf86cd799439011",
+        currentAcademicTermId: "term-1",
+      }),
+    } as unknown as ReturnType<typeof StudentProfile.findOne>);
+    vi.spyOn(AccountIdentity, "findById").mockReturnValue({
+      select: () => ({
+        lean: async () => ({
+          name: "Assigned Advisor",
+          email: "advisor@guc.edu.eg",
+          role: "advisor",
+          active: true,
+        }),
+      }),
+    } as unknown as ReturnType<typeof AccountIdentity.findById>);
+    const history = vi.spyOn(ScheduleWorkflow, "findOne").mockReturnValue({
+      lean: async () => ({
+        actions: [
+          { action: "draft", occurredAt: new Date("2026-09-29T12:00:00Z") },
+          { action: "ready-for-student-review", occurredAt: new Date("2026-09-30T09:00:00Z") },
+        ],
+      }),
+    } as unknown as ReturnType<typeof ScheduleWorkflow.findOne>);
+    const result = await getOwnProfile(account);
+    expect(find).toHaveBeenCalledWith({ userId: account.id });
+    expect(history).toHaveBeenCalledWith({ studentUserId: account.id, academicTermId: "term-1" });
+    expect(result.student).toMatchObject({
+      studentId: "64-12345",
+      studentType: "advising-student",
+      major: "CS",
+      currentSemester: 5,
+      academicStanding: "probation",
+      assignedAdvisor: { fullName: "Assigned Advisor", email: "advisor@guc.edu.eg" },
+      schedule: { status: "ready-for-student-review", updatedAt: "2026-09-30T09:00:00.000Z" },
+    });
+  });
+  it.each(["normal-student", "advising-student"] as const)(
+    "handles legacy %s accounts without inventing academic data",
+    async (role) => {
+      vi.spyOn(StudentProfile, "findOne").mockReturnValue({
+        lean: async () => null,
+      } as unknown as ReturnType<typeof StudentProfile.findOne>);
+      const history = vi.spyOn(ScheduleWorkflow, "findOne");
+      const result = await getOwnProfile({ ...account, role });
+      expect(result.student).toMatchObject({
+        studentType: role,
+        studentId: null,
+        assignedAdvisor: null,
+        schedule: {
+          status: role === "normal-student" ? "not-assigned" : "not-started",
+          updatedAt: null,
+        },
+      });
+      expect(history).not.toHaveBeenCalled();
+    },
+  );
+  it("validates provisioned academic fields", async () => {
+    const profile = new StudentProfile({
+      userId: "a",
+      studentId: "invalid",
+      faculty: "MET",
+      currentSemester: 2.5,
+      academicStanding: "made-up",
+    });
+    const errors = profile.validateSync()?.errors;
+    expect(errors).toHaveProperty("studentId");
+    expect(errors).toHaveProperty("currentSemester");
+    expect(errors).toHaveProperty("academicStanding");
+  });
+});
