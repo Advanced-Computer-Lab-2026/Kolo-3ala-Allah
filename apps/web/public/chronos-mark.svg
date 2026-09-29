@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <title>Chronos</title>
+  <defs><linearGradient id="surface" x1="8" y1="4" x2="58" y2="62" gradientUnits="userSpaceOnUse"><stop stop-color="#273344"/><stop offset="1" stop-color="#0c121d"/></linearGradient></defs>
+  <rect x="1" y="1" width="62" height="62" rx="18" fill="url(#surface)"/>
+  <rect x="1.5" y="1.5" width="61" height="61" rx="17.5" stroke="#fff" stroke-opacity=".16"/>
+  <path d="M46.5 18.8A19.5 19.5 0 1 0 46.5 45.2" stroke="#f7f9fd" stroke-width="4" stroke-linecap="round"/>
+  <path d="M32 19.5V32L42.5 38" stroke="#7cbbff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="32" cy="32" r="3" fill="#f7f9fd"/>
+  <circle cx="51" cy="32" r="2.5" fill="#7cbbff"/>
+</svg>

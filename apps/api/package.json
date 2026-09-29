@@ -16,9 +16,11 @@
     "better-auth": "^1.7.6",
     "express": "^5.2.1",
     "mongoose": "^9.10.2",
+    "nodemailer": "^10.0.12",
     "zod": "^4.6.5"
   },
   "devDependencies": {
-    "@types/express": "^5.0.6"
+    "@types/express": "^5.0.6",
+    "@types/nodemailer": "^8.0.2"
   }
 }

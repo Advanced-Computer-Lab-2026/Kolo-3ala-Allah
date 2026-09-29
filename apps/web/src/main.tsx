@@ -1,17 +1,22 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router";
 import { App } from "./app/App";
+import { MessageCenter } from "./shared/ui/MessageCenter";
+import { notify } from "./shared/ui/messages";
 import "./style.css";
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  queryCache: new QueryCache({ onError: (error) => notify.error(error.message) }),
+});
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <App />
+        <MessageCenter />
       </BrowserRouter>
     </QueryClientProvider>
   </React.StrictMode>,
