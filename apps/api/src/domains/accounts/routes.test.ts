@@ -60,4 +60,69 @@ describe("profile authorization boundary", () => {
       expect(getOwnProfile).not.toHaveBeenCalled();
     },
   );
+
+  describe("student roster authorization", () => {
+    it.each(["administrator", "coordinator"] as const)(
+      "allows %s to access the student roster",
+      async (role) => {
+        const user = {
+          id: "staff-1",
+          name: "Staff Member",
+          email: `${role}@guc.edu.eg`,
+          role,
+          active: true,
+        };
+        const auth = { api: { getSession: async () => ({ user }) } } as unknown as Auth;
+        const getAllStudents = vi.fn(async () => []);
+        server = createApp(auth, { profiles: { getOwnProfile: vi.fn(), getAllStudents } }).listen(
+          0,
+          "127.0.0.1",
+        );
+        await new Promise<void>((resolve) => server!.once("listening", resolve));
+        const address = server.address() as { port: number };
+        const response = await fetch(`http://127.0.0.1:${address.port}/api/accounts/students`);
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual([]);
+        expect(getAllStudents).toHaveBeenCalled();
+      },
+    );
+
+    it.each(["normal-student", "advising-student", "advisor"] as const)(
+      "forbids %s from accessing the student roster",
+      async (role) => {
+        const user = {
+          id: "user-1",
+          name: "Non Admin User",
+          email: `user@${role.endsWith("student") ? "student.guc.edu.eg" : "guc.edu.eg"}`,
+          role,
+          active: true,
+        };
+        const auth = { api: { getSession: async () => ({ user }) } } as unknown as Auth;
+        const getAllStudents = vi.fn();
+        server = createApp(auth, { profiles: { getOwnProfile: vi.fn(), getAllStudents } }).listen(
+          0,
+          "127.0.0.1",
+        );
+        await new Promise<void>((resolve) => server!.once("listening", resolve));
+        const address = server.address() as { port: number };
+        const response = await fetch(`http://127.0.0.1:${address.port}/api/accounts/students`);
+        expect(response.status).toBe(403);
+        expect(getAllStudents).not.toHaveBeenCalled();
+      },
+    );
+
+    it("rejects unauthenticated requests to the student roster", async () => {
+      const auth = { api: { getSession: async () => null } } as unknown as Auth;
+      const getAllStudents = vi.fn();
+      server = createApp(auth, { profiles: { getOwnProfile: vi.fn(), getAllStudents } }).listen(
+        0,
+        "127.0.0.1",
+      );
+      await new Promise<void>((resolve) => server!.once("listening", resolve));
+      const address = server.address() as { port: number };
+      const response = await fetch(`http://127.0.0.1:${address.port}/api/accounts/students`);
+      expect(response.status).toBe(401);
+      expect(getAllStudents).not.toHaveBeenCalled();
+    });
+  });
 });
