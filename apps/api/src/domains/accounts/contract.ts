@@ -49,6 +49,7 @@ export const rosterStudentSchema = z.object({
   studentId: z.string().nullable(),
   major: z.string().nullable(),
   currentSemester: z.number().int().positive().nullable(),
+  academicStanding: z.enum(["good-academic-standing", "probation"]).nullable().optional(),
   assignedAdvisor: z.object({ id: z.string(), fullName: z.string(), email: z.email() }).nullable(),
   schedule: scheduleSummarySchema,
 });
@@ -56,6 +57,23 @@ export const rosterSchema = z.array(rosterStudentSchema);
 export const rosterQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
   q: z.string().trim().max(100).optional(),
+});
+export const studentDetailsSchema = z.object({
+  id: z.string(),
+  fullName: z.string(),
+  email: z.email(),
+  studentType: z.enum(["normal-student", "advising-student"]),
+  studentId: z.string().nullable(),
+  faculty: z.string().nullable(),
+  major: z.string().nullable(),
+  currentSemester: z.number().int().positive().nullable(),
+  academicStanding: z.enum(["good-academic-standing", "probation"]).nullable(),
+  gpa: z.number().nullable(),
+  studyGroup: z.string().nullable(),
+  enrollmentStatus: z.enum(["active", "inactive"]).nullable(),
+  assignedAdvisor: z.object({ id: z.string(), fullName: z.string(), email: z.email() }).nullable(),
+  advisingReasons: z.array(z.string()),
+  schedule: scheduleSummarySchema,
 });
 
 export function registerAccountsOpenApi(registry: OpenAPIRegistry) {
@@ -92,6 +110,17 @@ export function registerAccountsOpenApi(registry: OpenAPIRegistry) {
     request: { query: rosterQuerySchema },
     responses: {
       200: { description: "List of students", content: json(rosterSchema) },
+      ...errors,
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/accounts/students/{id}",
+    summary: "Detailed student record for Coordinator and Administrator",
+    request: { params: z.object({ id: z.string() }) },
+    responses: {
+      200: { description: "Student details", content: json(studentDetailsSchema) },
+      404: { description: "Student not found" },
       ...errors,
     },
   });
