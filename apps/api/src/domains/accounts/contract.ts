@@ -1,6 +1,7 @@
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
 import { roles } from "./policy.js";
+import { scheduleStatuses } from "../schedules/workflow.js";
 
 export const emailSchema = z
   .string()
@@ -17,6 +18,29 @@ export const resetSchema = z.object({
 export const sessionSchema = z.object({
   user: z.object({ id: z.string(), name: z.string(), email: z.email(), role: z.enum(roles) }),
 });
+export const profileSchema = z.object({
+  id: z.string(),
+  fullName: z.string(),
+  email: z.email(),
+  role: z.enum(roles),
+  student: z
+    .object({
+      studentType: z.enum(["normal-student", "advising-student"]),
+      studentId: z.string().nullable(),
+      faculty: z.string().nullable(),
+      major: z.string().nullable(),
+      currentSemester: z.number().int().positive().nullable(),
+      academicStanding: z.enum(["good-academic-standing", "probation"]).nullable(),
+      assignedAdvisor: z
+        .object({ id: z.string(), fullName: z.string(), email: z.email() })
+        .nullable(),
+      schedule: z.object({
+        status: z.enum(scheduleStatuses),
+        updatedAt: z.iso.datetime().nullable(),
+      }),
+    })
+    .nullable(),
+});
 
 export function registerAccountsOpenApi(registry: OpenAPIRegistry) {
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
@@ -30,6 +54,12 @@ export function registerAccountsOpenApi(registry: OpenAPIRegistry) {
     429: { description: "Too many attempts" },
     500: { description: "Service unavailable" },
   };
+  registry.registerPath({
+    method: "get",
+    path: "/api/accounts/profile",
+    summary: "Role-specific profile of the current account only",
+    responses: { 200: { description: "Own profile", content: json(profileSchema) }, ...errors },
+  });
   registry.registerPath({
     method: "get",
     path: "/api/accounts/session",

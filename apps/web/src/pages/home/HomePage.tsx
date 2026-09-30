@@ -1,60 +1,46 @@
-import { useState } from "react";
-import { apiClient } from "../../shared/api/client";
-import { notify } from "../../shared/ui/messages";
+import { useOwnProfile } from "../../shared/api/queries";
+import { ProfileCard } from "../../shared/ui/ProfileCard";
+import { QueryState } from "../../shared/ui/QueryState";
+import { Icon } from "../../shared/ui/Icon";
+import { NotificationInbox } from "../../shared/ui/NotificationInbox";
 
 export function HomePage() {
-  const [count, setCount] = useState(0);
-  const [isSending, setIsSending] = useState(false);
-
-  async function pingApi() {
-    if (isSending) return;
-
-    setIsSending(true);
-
-    try {
-      const { data, error: apiError } = await apiClient.GET("/api/health");
-
-      if (apiError || data?.status !== "ok") {
-        throw new Error("The API did not respond successfully.");
-      }
-
-      setCount((current) => current + 1);
-    } catch {
-      notify.error("Could not reach the API. Make sure the backend is running.");
-    } finally {
-      setIsSending(false);
-    }
-  }
-
+  const profile = useOwnProfile();
+  const today = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Cairo",
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(new Date());
   return (
-    <main className="dreamscape">
-      <div className="dreamscape__glow dreamscape__glow--left" aria-hidden="true" />
-      <div className="dreamscape__glow dreamscape__glow--right" aria-hidden="true" />
-
-      <section className="welcome" aria-labelledby="project-name">
-        <div className="welcome__stars" aria-hidden="true">
-          <span>✦</span>
-          <span>✧</span>
-          <span>✦</span>
+    <>
+      <div className="page-intro">
+        <div>
+          <p className="eyebrow">Your university, connected</p>
+          <h1>Welcome{profile.data ? `, ${profile.data.fullName.split(" ")[0]}` : " back"}.</h1>
+          <p>A little clarity for the semester ahead.</p>
         </div>
-
-        <p className="welcome__eyebrow">A little space for every moment</p>
-        <h1 id="project-name">Chronos</h1>
-        <p className="welcome__subtitle">Your schedule, with room to breathe.</p>
-
-        <div className="welcome__action">
-          <button type="button" onClick={pingApi} disabled={isSending}>
-            <span aria-hidden="true">✧</span>
-            {isSending ? "Sending…" : "Ping the API"}
-            <span aria-hidden="true">↗</span>
-          </button>
-          <p className="welcome__count" aria-live="polite">
-            Successful pings <strong>{count}</strong>
-          </p>
+        <time className="page-date">{today}</time>
+      </div>
+      <div className="home-grid">
+        <div>
+          <QueryState
+            pending={profile.isPending}
+            error={profile.isError}
+            retry={() => profile.refetch()}
+          />
+          {profile.data && <ProfileCard profile={profile.data} summary />}
         </div>
-      </section>
-
-      <p className="dreamscape__footer">Made for the moments ahead</p>
-    </main>
+        <NotificationInbox compact />
+      </div>
+      <div className="glass home-note">
+        <Icon name="book" />
+        <p>
+          Your profile reflects university records. Contact the university if your details need a
+          correction.
+        </p>
+      </div>
+    </>
   );
 }
