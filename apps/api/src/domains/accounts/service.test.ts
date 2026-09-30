@@ -99,7 +99,8 @@ describe("own role-specific profiles", () => {
       currentSemester: 2.5,
       academicStanding: "made-up",
     });
-    const errors = profile.validateSync()?.errors;
+    const error = await profile.validate().catch((failure: unknown) => failure);
+    const errors = (error as { errors: Record<string, unknown> }).errors;
     expect(errors).toHaveProperty("studentId");
     expect(errors).toHaveProperty("currentSemester");
     expect(errors).toHaveProperty("academicStanding");

@@ -11,6 +11,7 @@ export const AccountIdentity = mongoose.model("AccountIdentity", identitySchema)
 const studentProfileSchema = new Schema(
   {
     userId: { type: String, required: true, unique: true, immutable: true },
+    seedTag: { type: String, default: null },
     studentId: { type: String, required: true, unique: true, match: /^\d{2}-\d{4,5}$/ },
     faculty: { type: String, required: true, trim: true },
     major: { type: String, default: null, trim: true },

@@ -4,8 +4,16 @@ import { toNodeHandler } from "better-auth/node";
 import type { Auth } from "./infrastructure/auth.js";
 import { accountsRouter } from "./domains/accounts/routes.js";
 import { getOwnProfile } from "./domains/accounts/service.js";
+import { notificationsRouter } from "./domains/notifications/routes.js";
+import { createNotificationService } from "./domains/notifications/service.js";
 
-export function createApp(auth: Auth, services = { profiles: { getOwnProfile } }) {
+export function createApp(
+  auth: Auth,
+  services: {
+    profiles?: { getOwnProfile: typeof getOwnProfile };
+    notifications?: ReturnType<typeof createNotificationService>;
+  } = {},
+) {
   const app = express();
   const allowed = new Set([
     "POST /sign-in/email",
@@ -23,6 +31,7 @@ export function createApp(auth: Auth, services = { profiles: { getOwnProfile } }
   app.all("/api/auth/*splat", toNodeHandler(auth));
   app.use(express.json());
   app.use("/api", accountsRouter(auth, services.profiles));
+  app.use("/api", notificationsRouter(auth, services.notifications));
 
   app.use("/api", systemRouter);
   app.use(

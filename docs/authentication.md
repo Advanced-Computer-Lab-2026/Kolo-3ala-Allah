@@ -48,8 +48,11 @@ The scripts are `scripts/create-users.ts` and `scripts/delete-users.ts`.
 Creation skips existing emails without changing their data or passwords.
 Deletion removes only these five exact emails bearing the script's seed tag,
 along with their credentials, sessions, and reset codes. It preserves unrelated
-accounts and refuses production execution. These are auth demo accounts, not
-the workbook's complete evaluation database or student academic profiles.
+accounts and refuses production execution. The scripts also provide sample
+academic profiles for the two tagged student accounts and a welcome notification
+for each demo account, preserving existing data on repeated creation. These
+remain demo records, not the workbook's complete evaluation database. See
+`docs/profiles.md` and `docs/notifications.md`.
 
 ## Routes and recovery
 
@@ -71,8 +74,9 @@ the workbook's complete evaluation database or student academic profiles.
 The client exposes `/login` and `/reset-password`. Other paths require a session
 and redirect to login with a local return destination. An API 401 redirects
 protected pages to login; an unavailable backend offers a retry instead.
-The authenticated landing page displays the account's own profile. See
-`docs/profiles.md` for the profile model and workflow-status foundation.
+The authenticated landing page displays the account's own profile and notification
+inbox. See `docs/profiles.md` for the profile model and workflow-status foundation
+and `docs/notifications.md` for the notification adapter.
 
 `pnpm check` covers formatting, lint, generated contract types, API and client
 tests, root script types, and builds. Auth HTTP tests use Better Auth's memory

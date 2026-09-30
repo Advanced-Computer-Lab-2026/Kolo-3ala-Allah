@@ -2,6 +2,7 @@ import { useOwnProfile } from "../../shared/api/queries";
 import { ProfileCard } from "../../shared/ui/ProfileCard";
 import { QueryState } from "../../shared/ui/QueryState";
 import { Icon } from "../../shared/ui/Icon";
+import { NotificationInbox } from "../../shared/ui/NotificationInbox";
 
 export function HomePage() {
   const profile = useOwnProfile();
@@ -22,12 +23,17 @@ export function HomePage() {
         </div>
         <time className="page-date">{today}</time>
       </div>
-      <QueryState
-        pending={profile.isPending}
-        error={profile.isError}
-        retry={() => profile.refetch()}
-      />
-      {profile.data && <ProfileCard profile={profile.data} />}
+      <div className="home-grid">
+        <div>
+          <QueryState
+            pending={profile.isPending}
+            error={profile.isError}
+            retry={() => profile.refetch()}
+          />
+          {profile.data && <ProfileCard profile={profile.data} />}
+        </div>
+        <NotificationInbox compact />
+      </div>
       <div className="glass home-note">
         <Icon name="book" />
         <p>

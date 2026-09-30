@@ -4,6 +4,7 @@ import { AuthPage } from "../pages/accounts/AuthPage";
 import { useAccount } from "../pages/accounts/session";
 import { WorkspaceLayout } from "./WorkspaceLayout";
 import { ProfilePage } from "../pages/accounts/ProfilePage";
+import { NotificationsPage } from "../pages/notifications/NotificationsPage";
 
 function RequireAccount() {
   const account = useAccount();
@@ -36,6 +37,7 @@ export function App() {
         <Route element={<WorkspaceLayout />}>
           <Route path="/" element={<HomePage />} />
           <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Route>

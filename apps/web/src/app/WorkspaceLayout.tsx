@@ -5,9 +5,11 @@ import logo from "../pages/accounts/assets/chronos-logo.png";
 import { humanize } from "../shared/ui/labels";
 import { Icon } from "../shared/ui/Icon";
 import "./workspace.css";
+import { useUnreadNotificationCount } from "../shared/api/queries";
 
 export function WorkspaceLayout() {
   const account = useAccount();
+  const unread = useUnreadNotificationCount();
   return (
     <div className="workspace">
       <a className="skip-link" href="#main-content">
@@ -22,6 +24,20 @@ export function WorkspaceLayout() {
           </span>
         </NavLink>
         <div className="header-account">
+          <NavLink
+            to="/notifications"
+            className="header-notifications"
+            aria-label={
+              unread.data === undefined ? "Notifications" : `Notifications, ${unread.data} unread`
+            }
+          >
+            <Icon name="bell" />
+            {unread.data !== undefined && unread.data > 0 && (
+              <span className="header-notification-count">
+                {unread.data > 99 ? "99+" : unread.data}
+              </span>
+            )}
+          </NavLink>
           <span className="header-role">{account.data && humanize(account.data.role)}</span>
           <LogoutButton />
         </div>
@@ -37,6 +53,10 @@ export function WorkspaceLayout() {
         <NavLink to="/profile">
           <Icon name="person" />
           <span>My profile</span>
+        </NavLink>
+        <NavLink to="/notifications">
+          <Icon name="bell" />
+          <span>Notifications</span>
         </NavLink>
       </nav>
     </div>

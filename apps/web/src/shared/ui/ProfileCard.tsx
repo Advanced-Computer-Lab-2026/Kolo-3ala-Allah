@@ -11,7 +11,8 @@ export function ProfileCard({ profile }: { profile: Profile }) {
     .filter(Boolean)
     .slice(0, 2)
     .map((part) => part[0])
-    .join("");
+    .join("")
+    .toUpperCase();
   return (
     <section className="glass profile-card" aria-labelledby="profile-name">
       <div className="profile-heading">
