@@ -1,0 +1,21 @@
+import { connectDatabase, loadApiEnvironment } from "../apps/api/src/infrastructure/database.js";
+import { createAuth } from "../apps/api/src/infrastructure/auth.js";
+import { provisionDemoSystem } from "../apps/api/src/infrastructure/demo-system.js";
+
+export async function manageUsers(mode: "create" | "delete") {
+  loadApiEnvironment();
+  if (process.env.NODE_ENV === "production")
+    throw new Error("Demo user scripts cannot run in production.");
+  const connection = await connectDatabase();
+  try {
+    const auth = createAuth(connection);
+    await provisionDemoSystem(auth, mode, process.env.SEED_USER_PASSWORD);
+    console.log(
+      mode === "create"
+        ? "Demo initialization complete: accounts, student profiles, and welcome notifications. Existing records were preserved."
+        : "Demo cleanup complete: tagged accounts, profiles, and welcome notifications removed.",
+    );
+  } finally {
+    await connection.close();
+  }
+}

@@ -1,0 +1,823 @@
+<!doctype html>
+
+<html class="light" lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+    <meta content="web_blank" name="shell-type" />
+    <title>Chronos GUC Academic Operations Engine</title>
+    <link href="https://fonts.googleapis.com" rel="preconnect" />
+    <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      @layer base {
+        html,
+        body {
+          margin: 0;
+          padding: 0;
+        }
+        body {
+          overscroll-behavior: none;
+        }
+        main > :first-child {
+          margin-top: 0 !important;
+        }
+        main > :last-child {
+          margin-bottom: 0 !important;
+        }
+      }
+      ::-webkit-scrollbar {
+        display: none;
+      }
+    </style>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script id="tailwind-config">
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            colors: {
+              "on-background": "#191c1f",
+              "on-error": "#ffffff",
+              "surface-container-low": "#f2f4f8",
+              "tertiary-fixed": "#dee2ef",
+              "surface-tint": "#5e5e64",
+              "on-tertiary-fixed-variant": "#424751",
+              "on-secondary-container": "#fefcff",
+              "primary-container": "#1a1b21",
+              "on-primary": "#ffffff",
+              "primary-fixed-dim": "#c7c6cd",
+              "on-primary-container": "#83838a",
+              background: "#f7f9fd",
+              "on-tertiary": "#ffffff",
+              "surface-bright": "#f7f9fd",
+              "tertiary-container": "#171c25",
+              primary: "#000000",
+              tertiary: "#000000",
+              "surface-container-lowest": "#ffffff",
+              secondary: "#005ab7",
+              "on-secondary": "#ffffff",
+              "tertiary-fixed-dim": "#c2c6d3",
+              "on-tertiary-container": "#7f848f",
+              "on-secondary-fixed-variant": "#00458f",
+              surface: "#f7f9fd",
+              "secondary-container": "#0372e4",
+              "primary-fixed": "#e3e1e9",
+              "surface-container-high": "#e6e8ec",
+              "secondary-fixed-dim": "#abc7ff",
+              "surface-dim": "#d8dade",
+              error: "#ba1a1a",
+              "inverse-primary": "#c7c6cd",
+              outline: "#77767b",
+              "on-primary-fixed": "#1a1b21",
+              "outline-variant": "#c7c6cb",
+              "on-error-container": "#93000a",
+              "on-tertiary-fixed": "#171c25",
+              "surface-container-highest": "#e0e2e6",
+              "on-primary-fixed-variant": "#46464c",
+              "inverse-on-surface": "#eff1f5",
+              "surface-container": "#eceef2",
+              "error-container": "#ffdad6",
+              "secondary-fixed": "#d7e2ff",
+              "on-secondary-fixed": "#001b3f",
+              "inverse-surface": "#2d3134",
+              "on-surface-variant": "#46464b",
+              "surface-variant": "#e0e2e6",
+              "on-surface": "#191c1f",
+            },
+            borderRadius: { DEFAULT: "0.25rem", lg: "0.5rem", xl: "0.75rem", full: "9999px" },
+            spacing: {
+              "space-sm": "0.5rem",
+              "gutter-lg": "2rem",
+              "space-lg": "1.5rem",
+              "space-xl": "2.5rem",
+              gutter: "1.5rem",
+              "margin-mobile": "1rem",
+              "margin-desktop": "3rem",
+              "gutter-sm": "1rem",
+              margin: "2rem",
+              "space-md": "1rem",
+              "space-xs": "0.25rem",
+            },
+            fontFamily: {
+              "body-lg": ["Plus Jakarta Sans"],
+              "body-md": ["Plus Jakarta Sans"],
+              "title-md": ["Plus Jakarta Sans"],
+              "headline-md": ["Plus Jakarta Sans"],
+              "label-sm": ["Plus Jakarta Sans"],
+              "label-md": ["Plus Jakarta Sans"],
+              "headline-lg-mobile": ["Plus Jakarta Sans"],
+              display: ["Plus Jakarta Sans"],
+              "headline-sm": ["Plus Jakarta Sans"],
+              "headline-lg": ["Plus Jakarta Sans"],
+              "body-sm": ["Plus Jakarta Sans"],
+            },
+            fontSize: {
+              "body-lg": [
+                "17px",
+                { lineHeight: "26px", letterSpacing: "-0.01em", fontWeight: "400" },
+              ],
+              "body-md": [
+                "15px",
+                { lineHeight: "22px", letterSpacing: "-0.005em", fontWeight: "400" },
+              ],
+              "title-md": [
+                "16px",
+                { lineHeight: "22px", letterSpacing: "-0.01em", fontWeight: "600" },
+              ],
+              "headline-md": [
+                "28px",
+                { lineHeight: "34px", letterSpacing: "-0.02em", fontWeight: "600" },
+              ],
+              "label-sm": [
+                "11px",
+                { lineHeight: "14px", letterSpacing: "0.02em", fontWeight: "600" },
+              ],
+              "label-md": [
+                "13px",
+                { lineHeight: "16px", letterSpacing: "0.01em", fontWeight: "600" },
+              ],
+              "headline-lg-mobile": [
+                "30px",
+                { lineHeight: "36px", letterSpacing: "-0.02em", fontWeight: "600" },
+              ],
+              display: [
+                "56px",
+                { lineHeight: "64px", letterSpacing: "-0.03em", fontWeight: "700" },
+              ],
+              "headline-sm": [
+                "20px",
+                { lineHeight: "26px", letterSpacing: "-0.015em", fontWeight: "600" },
+              ],
+              "headline-lg": [
+                "40px",
+                { lineHeight: "48px", letterSpacing: "-0.025em", fontWeight: "600" },
+              ],
+              "body-sm": ["13px", { lineHeight: "18px", letterSpacing: "0em", fontWeight: "400" }],
+            },
+          },
+        },
+      };
+    </script>
+  </head>
+  <body
+    class="bg-surface font-body-md text-on-surface antialiased selection:bg-primary-container selection:text-on-primary-container min-h-screen flex items-center justify-center p-space-md"
+  >
+    <main class="w-full flex items-center justify-center">
+      <div class="flex flex-col w-full items-center justify-center py-6 px-4">
+        <!-- Ambient Specular Refraction Glows -->
+        <div class="relative w-full max-w-xl">
+          <div
+            class="absolute -top-24 -left-20 w-80 h-80 rounded-full bg-secondary-fixed/50 blur-3xl pointer-events-none -z-10 mix-blend-multiply opacity-60"
+          ></div>
+          <div
+            class="absolute -bottom-24 -right-16 w-80 h-80 rounded-full bg-surface-container-high/80 blur-3xl pointer-events-none -z-10 opacity-70"
+          ></div>
+          <!-- Main Liquid Glass Sanctuary Panel -->
+          <div
+            class="relative w-full bg-surface-container-lowest/80 backdrop-blur-2xl rounded-3xl p-8 sm:p-10 shadow-2xl overflow-hidden"
+            style="
+              box-shadow:
+                0 24px 64px -8px rgba(9, 10, 15, 0.08),
+                0 8px 24px -4px rgba(9, 10, 15, 0.03);
+              border: 1px solid rgba(255, 255, 255, 0.85);
+              border-top: 1px solid rgba(255, 255, 255, 0.95);
+            "
+          >
+            <!-- Top Specular Gutter Highlight -->
+            <div
+              class="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white to-transparent opacity-90"
+            ></div>
+            <!-- Header Section: Brand Mark & Architectural Title -->
+            <div class="flex flex-col items-center text-center mb-6">
+              <div class="relative mb-4 group">
+                <div
+                  class="w-16 h-16 rounded-2xl bg-surface-container-lowest p-2 flex items-center justify-center shadow-md shadow-primary/5 transition-transform duration-300 hover:scale-105"
+                >
+                  <img
+                    alt="Chronos GUC Academic Operations Engine Logo"
+                    class="w-full h-full object-contain rounded-xl"
+                    src="https://lh3.googleusercontent.com/aida/AEtjO1WYY5MBuuYuPXxC_aCP27ZkWuKhJoFvzZMdRs0MygqYuQtCBx1Ax9IzgyDwG84gb1VajrlboYcGqkQ0rprRRCl-SfrFP_Eo18hXDldcISc9N3wFwv1eQ_0jZ6BzlT-yIUmZJOZ8Ck9AOwg-v7hVRaY4MyCJPpH7UxC_kKyqfYwA3I0UpvDuiNilxoQLeZL32Qa7PIZXKsy4clbwkUvM8VthvIjibs6JMpjiaGZHbZ-PEPZkt_5589Hm5xA"
+                  />
+                </div>
+                <div
+                  class="absolute -bottom-1 -right-1 w-4 h-4 bg-primary rounded-full flex items-center justify-center text-on-primary"
+                >
+                  <span class="material-symbols-outlined text-[10px]">lock</span>
+                </div>
+              </div>
+              <div
+                class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-low text-on-surface-variant font-label-sm text-label-sm mb-2 uppercase tracking-wider"
+              >
+                <span class="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse"></span>
+                GUC Academic Operations
+              </div>
+              <h1 class="font-headline-md text-headline-md text-on-background tracking-tight">
+                Chronos Engine
+              </h1>
+              <p class="font-body-sm text-body-sm text-on-surface-variant max-w-sm mt-1">
+                Centralized Academic Advising, Timetabling &amp; Course Management Platform
+              </p>
+            </div>
+            <!-- Notice Banner: Strict Pre-configured Credentials -->
+            <div class="mb-6 rounded-2xl bg-surface-container-low p-3.5 flex items-start gap-3">
+              <span class="material-symbols-outlined text-on-surface-variant mt-0.5 text-[18px]"
+                >verified_user</span
+              >
+              <div class="flex-1">
+                <p class="font-label-md text-label-md text-on-background font-semibold">
+                  Institutional Access Only
+                </p>
+                <p class="font-body-sm text-body-sm text-on-surface-variant leading-tight mt-0.5">
+                  Pre-configured credentials managed by German University in Cairo IT Operations. No
+                  public self-registration.
+                </p>
+              </div>
+            </div>
+            <!-- Tactile Mode Switcher -->
+            <div class="relative p-1 bg-surface-container rounded-2xl flex items-center mb-6">
+              <button
+                class="flex-1 py-2 px-3 rounded-xl font-label-md text-label-md transition-all duration-200 flex items-center justify-center gap-1.5 bg-surface-container-lowest text-on-surface shadow-sm"
+                id="tabSignIn"
+                onclick="switchAuthTab('signin')"
+              >
+                <span class="material-symbols-outlined text-[16px]">key</span>
+                Sign In
+              </button>
+              <button
+                class="flex-1 py-2 px-3 rounded-xl font-label-md text-label-md transition-all duration-200 flex items-center justify-center gap-1.5 text-on-surface-variant hover:text-on-surface"
+                id="tabReset"
+                onclick="switchAuthTab('reset')"
+              >
+                <span class="material-symbols-outlined text-[16px]">restart_alt</span>
+                Reset Password (OTP)
+              </button>
+            </div>
+            <!-- PANEL 1: Sign In Flow -->
+            <div class="space-y-5 block" id="panelSignIn">
+              <!-- Quick Fill Role Test Presets -->
+              <div class="space-y-2">
+                <div class="flex items-center justify-between">
+                  <span
+                    class="font-label-sm text-label-sm uppercase tracking-wide text-on-surface-variant"
+                    >Persona Selector</span
+                  >
+                  <span class="font-label-sm text-label-sm text-on-surface-variant/70"
+                    >Click to autofill</span
+                  >
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  <button
+                    class="px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container-high transition-colors font-label-sm text-label-sm text-on-surface flex items-center gap-1"
+                    onclick="applyPersona('student')"
+                    type="button"
+                  >
+                    <span>Student</span>
+                    <span class="text-on-surface-variant font-normal">#1</span>
+                  </button>
+                  <button
+                    class="px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container-high transition-colors font-label-sm text-label-sm text-on-surface flex items-center gap-1"
+                    onclick="applyPersona('probation')"
+                    type="button"
+                  >
+                    <span class="w-1.5 h-1.5 rounded-full bg-error"></span>
+                    <span>Probation</span>
+                    <span class="text-on-surface-variant font-normal">#2</span>
+                  </button>
+                  <button
+                    class="px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container-high transition-colors font-label-sm text-label-sm text-on-surface flex items-center gap-1"
+                    onclick="applyPersona('advisor')"
+                    type="button"
+                  >
+                    <span>Advisor</span>
+                    <span class="text-on-surface-variant font-normal">#3</span>
+                  </button>
+                  <button
+                    class="px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container-high transition-colors font-label-sm text-label-sm text-on-surface flex items-center gap-1"
+                    onclick="applyPersona('coordinator')"
+                    type="button"
+                  >
+                    <span>Coordinator</span>
+                    <span class="text-on-surface-variant font-normal">#4</span>
+                  </button>
+                  <button
+                    class="px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container-high transition-colors font-label-sm text-label-sm text-on-surface flex items-center gap-1"
+                    onclick="applyPersona('admin')"
+                    type="button"
+                  >
+                    <span>Admin</span>
+                    <span class="text-on-surface-variant font-normal">#10</span>
+                  </button>
+                </div>
+              </div>
+              <form class="space-y-4" onsubmit="handleSignIn(event)">
+                <!-- GUC Email Input -->
+                <div class="space-y-1.5">
+                  <label class="block font-label-md text-label-md text-on-surface" for="emailInput"
+                    >GUC Email Address</label
+                  >
+                  <div class="relative flex items-center">
+                    <span
+                      class="absolute left-3.5 text-on-surface-variant pointer-events-none material-symbols-outlined text-[20px]"
+                      >mail</span
+                    >
+                    <input
+                      class="w-full bg-surface-container-lowest/80 pl-11 pr-32 py-2.5 rounded-xl font-body-md text-body-md text-on-surface placeholder:text-on-surface-variant/50 focus:outline-none focus:bg-surface-container-lowest transition-all shadow-sm"
+                      id="emailInput"
+                      placeholder="identifier@student.guc.edu.eg"
+                      required=""
+                      type="email"
+                    />
+                    <!-- Suffix indicator / domain selector helper -->
+                    <span
+                      class="absolute right-2 px-2 py-1 rounded-lg bg-surface-container font-label-sm text-label-sm text-on-surface-variant pointer-events-none transition-all"
+                      id="domainBadge"
+                    >
+                      @student.guc.edu.eg
+                    </span>
+                  </div>
+                  <div class="flex items-center justify-between px-1">
+                    <span class="font-label-sm text-label-sm text-on-surface-variant"
+                      >Req #1 &amp; #2: Valid suffix validation active</span
+                    >
+                    <div class="flex gap-2">
+                      <button
+                        class="font-label-sm text-label-sm text-secondary hover:underline cursor-pointer"
+                        onclick="setDomainSuffix('@student.guc.edu.eg')"
+                        type="button"
+                      >
+                        Student
+                      </button>
+                      <span class="text-on-surface-variant">•</span>
+                      <button
+                        class="font-label-sm text-label-sm text-secondary hover:underline cursor-pointer"
+                        onclick="setDomainSuffix('@guc.edu.eg')"
+                        type="button"
+                      >
+                        Staff / Faculty
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <!-- Password Input -->
+                <div class="space-y-1.5">
+                  <div class="flex items-center justify-between">
+                    <label
+                      class="block font-label-md text-label-md text-on-surface"
+                      for="passwordInput"
+                      >Password</label
+                    >
+                    <button
+                      class="font-label-sm text-label-sm text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
+                      onclick="switchAuthTab('reset')"
+                      type="button"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+                  <div class="relative flex items-center">
+                    <span
+                      class="absolute left-3.5 text-on-surface-variant pointer-events-none material-symbols-outlined text-[20px]"
+                      >lock</span
+                    >
+                    <input
+                      class="w-full bg-surface-container-lowest/80 pl-11 pr-11 py-2.5 rounded-xl font-body-md text-body-md text-on-surface placeholder:text-on-surface-variant/50 focus:outline-none focus:bg-surface-container-lowest transition-all shadow-sm"
+                      id="passwordInput"
+                      placeholder="••••••••••••"
+                      required=""
+                      type="password"
+                      value="ChronosSecure2025!"
+                    />
+                    <button
+                      class="absolute right-3 text-on-surface-variant hover:text-on-surface transition-colors p-1 flex items-center justify-center"
+                      onclick="togglePasswordVisibility()"
+                      type="button"
+                    >
+                      <span class="material-symbols-outlined text-[20px]" id="pwdEyeIcon"
+                        >visibility</span
+                      >
+                    </button>
+                  </div>
+                </div>
+                <!-- Remember Session & Status Check -->
+                <div class="flex items-center justify-between pt-1">
+                  <label class="flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      checked=""
+                      class="w-4 h-4 rounded text-primary focus:ring-0 cursor-pointer accent-primary"
+                      type="checkbox"
+                    />
+                    <span class="font-body-sm text-body-sm text-on-surface-variant"
+                      >Keep hardware token alive</span
+                    >
+                  </label>
+                  <span
+                    class="inline-flex items-center gap-1 font-label-sm text-label-sm text-on-surface-variant"
+                  >
+                    <span class="w-2 h-2 rounded-full bg-secondary"></span>
+                    LDAP Sync
+                  </span>
+                </div>
+                <!-- Submit Button -->
+                <button
+                  class="group relative w-full py-3 px-5 rounded-2xl bg-primary text-on-primary font-title-md text-title-md font-semibold shadow-lg hover:bg-surface-container-highest hover:text-on-surface transition-all duration-200 flex items-center justify-center gap-2 overflow-hidden"
+                  id="submitBtn"
+                  type="submit"
+                >
+                  <span>Sign In to Chronos Engine</span>
+                  <span
+                    class="material-symbols-outlined text-[20px] transition-transform duration-200 group-hover:translate-x-1"
+                    >arrow_forward</span
+                  >
+                </button>
+              </form>
+              <!-- Requirement #10 Notice Alert -->
+              <div class="rounded-2xl bg-surface-container-low p-3.5 flex items-start gap-2.5">
+                <span class="material-symbols-outlined text-secondary text-[18px] mt-0.5"
+                  >info</span
+                >
+                <p class="font-body-sm text-body-sm text-on-surface-variant leading-snug">
+                  <strong class="font-semibold text-on-surface">Requirement #10:</strong> Only
+                  verified active accounts can initialize sessions. Suspended or deactivated
+                  profiles will be rejected at the gateway.
+                </p>
+              </div>
+            </div>
+            <!-- PANEL 2: Reset Password via OTP Flow -->
+            <div class="space-y-5 hidden" id="panelReset">
+              <div class="rounded-2xl bg-surface-container-low p-4">
+                <div class="flex items-center gap-2 mb-1">
+                  <span class="material-symbols-outlined text-on-surface text-[20px]"
+                    >mark_email_read</span
+                  >
+                  <h3 class="font-title-md text-title-md text-on-background">
+                    Password Recovery Engine
+                  </h3>
+                </div>
+                <p class="font-body-sm text-body-sm text-on-surface-variant">
+                  Requirement #4: Secure password update enforced via single-use numeric code
+                  dispatched exclusively to registered GUC inboxes.
+                </p>
+              </div>
+              <form class="space-y-4" onsubmit="handleOtpReset(event)">
+                <!-- Recovery Email Input -->
+                <div class="space-y-1.5">
+                  <label
+                    class="block font-label-md text-label-md text-on-surface"
+                    for="resetEmailInput"
+                    >Registered GUC Email</label
+                  >
+                  <div class="flex gap-2">
+                    <div class="relative flex-1 flex items-center">
+                      <span
+                        class="absolute left-3.5 text-on-surface-variant pointer-events-none material-symbols-outlined text-[20px]"
+                        >school</span
+                      >
+                      <input
+                        class="w-full bg-surface-container-lowest/80 pl-11 pr-3 py-2.5 rounded-xl font-body-md text-body-md text-on-surface placeholder:text-on-surface-variant/50 focus:outline-none focus:bg-surface-container-lowest transition-all shadow-sm"
+                        id="resetEmailInput"
+                        placeholder="karim.elmasry@student.guc.edu.eg"
+                        required=""
+                        type="email"
+                      />
+                    </div>
+                    <button
+                      class="px-4 py-2.5 rounded-xl bg-surface-container font-label-md text-label-md text-on-surface hover:bg-surface-container-high transition-colors whitespace-nowrap shadow-sm"
+                      id="otpRequestBtn"
+                      onclick="requestOtpToken()"
+                      type="button"
+                    >
+                      Request OTP
+                    </button>
+                  </div>
+                  <p class="font-label-sm text-label-sm text-secondary hidden" id="otpStatusMsg">
+                    Token dispatched to inbox. Valid for 10 minutes.
+                  </p>
+                </div>
+                <!-- 6-Digit Numeric Token Boxes -->
+                <div class="space-y-2">
+                  <label class="block font-label-md text-label-md text-on-surface"
+                    >6-Digit GUC Verification Token</label
+                  >
+                  <div class="grid grid-cols-6 gap-2">
+                    <input
+                      class="w-full h-12 text-center font-headline-sm text-headline-sm bg-surface-container-lowest rounded-xl focus:outline-none focus:bg-surface-container-lowest shadow-sm"
+                      id="otp1"
+                      maxlength="1"
+                      oninput="handleOtpJump(this, 1)"
+                      placeholder="•"
+                      type="text"
+                    />
+                    <input
+                      class="w-full h-12 text-center font-headline-sm text-headline-sm bg-surface-container-lowest rounded-xl focus:outline-none focus:bg-surface-container-lowest shadow-sm"
+                      id="otp2"
+                      maxlength="1"
+                      oninput="handleOtpJump(this, 2)"
+                      placeholder="•"
+                      type="text"
+                    />
+                    <input
+                      class="w-full h-12 text-center font-headline-sm text-headline-sm bg-surface-container-lowest rounded-xl focus:outline-none focus:bg-surface-container-lowest shadow-sm"
+                      id="otp3"
+                      maxlength="1"
+                      oninput="handleOtpJump(this, 3)"
+                      placeholder="•"
+                      type="text"
+                    />
+                    <input
+                      class="w-full h-12 text-center font-headline-sm text-headline-sm bg-surface-container-lowest rounded-xl focus:outline-none focus:bg-surface-container-lowest shadow-sm"
+                      id="otp4"
+                      maxlength="1"
+                      oninput="handleOtpJump(this, 4)"
+                      placeholder="•"
+                      type="text"
+                    />
+                    <input
+                      class="w-full h-12 text-center font-headline-sm text-headline-sm bg-surface-container-lowest rounded-xl focus:outline-none focus:bg-surface-container-lowest shadow-sm"
+                      id="otp5"
+                      maxlength="1"
+                      oninput="handleOtpJump(this, 5)"
+                      placeholder="•"
+                      type="text"
+                    />
+                    <input
+                      class="w-full h-12 text-center font-headline-sm text-headline-sm bg-surface-container-lowest rounded-xl focus:outline-none focus:bg-surface-container-lowest shadow-sm"
+                      id="otp6"
+                      maxlength="1"
+                      oninput="handleOtpJump(this, 6)"
+                      placeholder="•"
+                      type="text"
+                    />
+                  </div>
+                </div>
+                <!-- New Password Fields -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div class="space-y-1.5">
+                    <label
+                      class="block font-label-md text-label-md text-on-surface"
+                      for="newPasswordInput"
+                      >New Password</label
+                    >
+                    <input
+                      class="w-full bg-surface-container-lowest/80 px-3.5 py-2.5 rounded-xl font-body-md text-body-md text-on-surface placeholder:text-on-surface-variant/50 focus:outline-none focus:bg-surface-container-lowest transition-all shadow-sm"
+                      id="newPasswordInput"
+                      placeholder="Min. 8 characters"
+                      required=""
+                      type="password"
+                    />
+                  </div>
+                  <div class="space-y-1.5">
+                    <label
+                      class="block font-label-md text-label-md text-on-surface"
+                      for="confirmPasswordInput"
+                      >Confirm Password</label
+                    >
+                    <input
+                      class="w-full bg-surface-container-lowest/80 px-3.5 py-2.5 rounded-xl font-body-md text-body-md text-on-surface placeholder:text-on-surface-variant/50 focus:outline-none focus:bg-surface-container-lowest transition-all shadow-sm"
+                      id="confirmPasswordInput"
+                      placeholder="Repeat password"
+                      required=""
+                      type="password"
+                    />
+                  </div>
+                </div>
+                <!-- Strength Meter Bar -->
+                <div class="space-y-1">
+                  <div
+                    class="flex justify-between items-center font-label-sm text-label-sm text-on-surface-variant"
+                  >
+                    <span>Entropy Requirement</span>
+                    <span class="text-on-surface font-semibold">Strong (AES-256)</span>
+                  </div>
+                  <div
+                    class="w-full bg-surface-container h-1.5 rounded-full overflow-hidden flex gap-1"
+                  >
+                    <div class="h-full bg-primary flex-1"></div>
+                    <div class="h-full bg-primary flex-1"></div>
+                    <div class="h-full bg-primary flex-1"></div>
+                    <div class="h-full bg-secondary-fixed flex-1"></div>
+                  </div>
+                </div>
+                <!-- Reset Action Button -->
+                <button
+                  class="w-full py-3 px-5 rounded-2xl bg-primary text-on-primary font-title-md text-title-md font-semibold shadow-lg hover:bg-surface-container-highest hover:text-on-surface transition-all duration-200 flex items-center justify-center gap-2"
+                  type="submit"
+                >
+                  <span>Commit New Credentials</span>
+                  <span class="material-symbols-outlined text-[20px]">check_circle</span>
+                </button>
+              </form>
+              <div class="text-center pt-2">
+                <button
+                  class="font-label-md text-label-md text-secondary hover:underline cursor-pointer inline-flex items-center gap-1"
+                  onclick="switchAuthTab('signin')"
+                  type="button"
+                >
+                  <span class="material-symbols-outlined text-[16px]">arrow_back</span>
+                  Return to Active Sign In
+                </button>
+              </div>
+            </div>
+            <!-- Action Confirmation Toast Container -->
+            <div
+              class="mt-4 p-3 rounded-2xl bg-surface-container font-body-sm text-body-sm text-on-surface hidden transition-all duration-300 items-center justify-between"
+              id="statusToast"
+            >
+              <span id="statusToastText">Session validated. Initializing...</span>
+              <span class="material-symbols-outlined text-[18px]">verified</span>
+            </div>
+            <!-- Glass Card Institutional Footer -->
+            <div
+              class="mt-8 pt-5 text-center flex flex-col items-center gap-1 text-on-surface-variant"
+            >
+              <div
+                class="flex flex-wrap items-center justify-center gap-2 font-label-sm text-label-sm"
+              >
+                <span>GUC IT Security &amp; Operations</span>
+                <span>•</span>
+                <span>TLS 1.3 Strict Enclave</span>
+                <span>•</span>
+                <span>LDAP v3 Bound</span>
+              </div>
+              <p class="font-label-sm text-label-sm opacity-60">
+                German University in Cairo • New Cairo City
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <script>
+        function switchAuthTab(target) {
+          const tabSignIn = document.getElementById("tabSignIn");
+          const tabReset = document.getElementById("tabReset");
+          const panelSignIn = document.getElementById("panelSignIn");
+          const panelReset = document.getElementById("panelReset");
+          const toast = document.getElementById("statusToast");
+          if (toast) toast.classList.add("hidden");
+
+          if (target === "signin") {
+            tabSignIn.classList.remove("text-on-surface-variant");
+            tabSignIn.classList.add("bg-surface-container-lowest", "text-on-surface", "shadow-sm");
+            tabReset.classList.add("text-on-surface-variant");
+            tabReset.classList.remove(
+              "bg-surface-container-lowest",
+              "text-on-surface",
+              "shadow-sm",
+            );
+            panelSignIn.classList.remove("hidden");
+            panelSignIn.classList.add("block");
+            panelReset.classList.add("hidden");
+            panelReset.classList.remove("block");
+          } else {
+            tabReset.classList.remove("text-on-surface-variant");
+            tabReset.classList.add("bg-surface-container-lowest", "text-on-surface", "shadow-sm");
+            tabSignIn.classList.add("text-on-surface-variant");
+            tabSignIn.classList.remove(
+              "bg-surface-container-lowest",
+              "text-on-surface",
+              "shadow-sm",
+            );
+            panelReset.classList.remove("hidden");
+            panelReset.classList.add("block");
+            panelSignIn.classList.add("hidden");
+            panelSignIn.classList.remove("block");
+          }
+        }
+
+        function setDomainSuffix(domain) {
+          const emailField = document.getElementById("emailInput");
+          const badge = document.getElementById("domainBadge");
+          badge.innerText = domain;
+          let val = emailField.value.trim();
+          if (val.includes("@")) {
+            val = val.split("@")[0];
+          }
+          if (val.length > 0) {
+            emailField.value = val + domain;
+          } else {
+            emailField.placeholder = "username" + domain;
+          }
+        }
+
+        function applyPersona(role) {
+          const emailInput = document.getElementById("emailInput");
+          const domainBadge = document.getElementById("domainBadge");
+
+          switch (role) {
+            case "student":
+              emailInput.value = "karim.elmasry@student.guc.edu.eg";
+              domainBadge.innerText = "@student.guc.edu.eg";
+              break;
+            case "probation":
+              emailInput.value = "youssef.hassan@student.guc.edu.eg";
+              domainBadge.innerText = "@student.guc.edu.eg";
+              break;
+            case "advisor":
+              emailInput.value = "dr.mona.fouad@guc.edu.eg";
+              domainBadge.innerText = "@guc.edu.eg";
+              break;
+            case "coordinator":
+              emailInput.value = "reg.coordination@guc.edu.eg";
+              domainBadge.innerText = "@guc.edu.eg";
+              break;
+            case "admin":
+              emailInput.value = "sysadmin.chronos@guc.edu.eg";
+              domainBadge.innerText = "@guc.edu.eg";
+              break;
+          }
+        }
+
+        function togglePasswordVisibility() {
+          const pwdInput = document.getElementById("passwordInput");
+          const icon = document.getElementById("pwdEyeIcon");
+          if (pwdInput.type === "password") {
+            pwdInput.type = "text";
+            icon.innerText = "visibility_off";
+          } else {
+            pwdInput.type = "password";
+            icon.innerText = "visibility";
+          }
+        }
+
+        function handleOtpJump(input, index) {
+          if (input.value.length === 1 && index < 6) {
+            const nextInput = document.getElementById("otp" + (index + 1));
+            if (nextInput) nextInput.focus();
+          }
+        }
+
+        function requestOtpToken() {
+          const resetEmail = document.getElementById("resetEmailInput").value.trim();
+          const otpMsg = document.getElementById("otpStatusMsg");
+          const btn = document.getElementById("otpRequestBtn");
+
+          if (
+            !resetEmail ||
+            (!resetEmail.endsWith("@guc.edu.eg") && !resetEmail.endsWith("@student.guc.edu.eg"))
+          ) {
+            alert(
+              "Please specify an authentic @student.guc.edu.eg or @guc.edu.eg account address.",
+            );
+            return;
+          }
+
+          btn.innerText = "Dispatched ✓";
+          btn.classList.add("bg-secondary-fixed");
+          otpMsg.classList.remove("hidden");
+
+          document.getElementById("otp1").value = "4";
+          document.getElementById("otp2").value = "9";
+          document.getElementById("otp3").value = "2";
+          document.getElementById("otp4").value = "0";
+          document.getElementById("otp5").value = "1";
+          document.getElementById("otp6").value = "8";
+        }
+
+        function handleSignIn(e) {
+          e.preventDefault();
+          const email = document.getElementById("emailInput").value.trim();
+          const toast = document.getElementById("statusToast");
+          const toastText = document.getElementById("statusToastText");
+
+          if (!email.endsWith("@guc.edu.eg") && !email.endsWith("@student.guc.edu.eg")) {
+            alert(
+              "Violation: Email address must conclude with @student.guc.edu.eg or @guc.edu.eg (Requirements #1 & #2).",
+            );
+            return;
+          }
+
+          toastText.innerText =
+            "Verifying LDAP Status for " +
+            email +
+            "... Active status confirmed (Req #10). Redirecting...";
+          toast.classList.remove("hidden");
+          toast.classList.add("flex");
+        }
+
+        function handleOtpReset(e) {
+          e.preventDefault();
+          const toast = document.getElementById("statusToast");
+          const toastText = document.getElementById("statusToastText");
+          toastText.innerText =
+            "Token verified. New password hash updated in GUC active directory (Req #4).";
+          toast.classList.remove("hidden");
+          toast.classList.add("flex");
+          setTimeout(() => {
+            switchAuthTab("signin");
+          }, 1800);
+        }
+      </script>
+    </main>
+  </body>
+</html>
