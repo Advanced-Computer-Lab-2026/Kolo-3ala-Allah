@@ -53,7 +53,7 @@ export function WorkspaceLayout() {
       </header>
       <main
         id="main-content"
-        className="mx-auto w-full max-w-[1280px] px-6 pt-[42px] pb-[132px] max-[650px]:px-4 max-[650px]:pt-7 max-[650px]:pb-[130px]"
+        className="mx-auto w-full px-6 pt-[42px] pb-[132px] max-[650px]:px-4 max-[650px]:pt-7 max-[650px]:pb-[130px]"
       >
         <Outlet />
       </main>
@@ -69,6 +69,16 @@ export function WorkspaceLayout() {
           <Icon name="home" />
           <span>Home</span>
         </NavLink>
+        {account.data &&
+          (account.data.role === "administrator" || account.data.role === "coordinator") && (
+            <NavLink
+              to="/roster"
+              className="flex min-w-[84px] flex-col items-center gap-[5px] rounded-2xl px-3.5 py-2.5 text-[10px] font-semibold text-[#62666f] hover:bg-white/50 aria-[current=page]:bg-white/93 aria-[current=page]:text-ink aria-[current=page]:shadow-[0_3px_10px_#090a0f0a] max-[650px]:min-w-[82px] max-[650px]:px-2.5 max-[650px]:py-[9px]"
+            >
+              <Icon name="users" />
+              <span>Roster</span>
+            </NavLink>
+          )}
       </nav>
     </div>
   );

@@ -52,6 +52,7 @@ describe("own role-specific profiles", () => {
     } as unknown as ReturnType<typeof AccountIdentity.findById>);
     const summary = vi.spyOn(schedules, "getScheduleSummary").mockResolvedValue({
       status: "ready-for-student-review",
+      blockingStep: null,
       updatedAt: "2026-09-30T09:00:00.000Z",
     });
     const result = await getOwnProfile(account);
@@ -64,7 +65,11 @@ describe("own role-specific profiles", () => {
       currentSemester: 5,
       academicStanding: "probation",
       assignedAdvisor: { fullName: "Assigned Advisor", email: "advisor@guc.edu.eg" },
-      schedule: { status: "ready-for-student-review", updatedAt: "2026-09-30T09:00:00.000Z" },
+      schedule: {
+        status: "ready-for-student-review",
+        blockingStep: null,
+        updatedAt: "2026-09-30T09:00:00.000Z",
+      },
     });
   });
   it.each(["normal-student", "advising-student"] as const)(
@@ -75,6 +80,7 @@ describe("own role-specific profiles", () => {
       } as unknown as ReturnType<typeof StudentProfile.findOne>);
       const summary = vi.spyOn(schedules, "getScheduleSummary").mockResolvedValue({
         status: role === "normal-student" ? "not-assigned" : "not-started",
+        blockingStep: null,
         updatedAt: null,
       });
       const result = await getOwnProfile({ ...account, role });
@@ -84,6 +90,7 @@ describe("own role-specific profiles", () => {
         assignedAdvisor: null,
         schedule: {
           status: role === "normal-student" ? "not-assigned" : "not-started",
+          blockingStep: null,
           updatedAt: null,
         },
       });

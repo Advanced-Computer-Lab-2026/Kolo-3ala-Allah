@@ -15,7 +15,7 @@ export function HomePage() {
     year: "numeric",
   }).format(new Date());
   return (
-    <>
+    <div className="max-w-[1280px] mx-auto w-full">
       <div className={pageIntro}>
         <div>
           <p className={eyebrow}>Your university, connected</p>
@@ -46,6 +46,6 @@ export function HomePage() {
           correction.
         </p>
       </div>
-    </>
+    </div>
   );
 }

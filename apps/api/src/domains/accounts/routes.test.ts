@@ -27,7 +27,10 @@ describe("profile authorization boundary", () => {
       role: current.role,
       student: null,
     }));
-    server = createApp(auth, { profiles: { getOwnProfile } }).listen(0, "127.0.0.1");
+    server = createApp(auth, { profiles: { getOwnProfile, getAllStudents: vi.fn() } }).listen(
+      0,
+      "127.0.0.1",
+    );
     await new Promise<void>((resolve) => server!.once("listening", resolve));
     const address = server.address() as { port: number };
     const response = await fetch(
@@ -45,7 +48,10 @@ describe("profile authorization boundary", () => {
     async (session) => {
       const auth = { api: { getSession: async () => session } } as unknown as Auth;
       const getOwnProfile = vi.fn();
-      server = createApp(auth, { profiles: { getOwnProfile } }).listen(0, "127.0.0.1");
+      server = createApp(auth, { profiles: { getOwnProfile, getAllStudents: vi.fn() } }).listen(
+        0,
+        "127.0.0.1",
+      );
       await new Promise<void>((resolve) => server!.once("listening", resolve));
       const address = server.address() as { port: number };
       expect((await fetch(`http://127.0.0.1:${address.port}/api/accounts/profile`)).status).toBe(

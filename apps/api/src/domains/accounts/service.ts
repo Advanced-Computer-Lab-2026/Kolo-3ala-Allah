@@ -53,3 +53,50 @@ export async function getAccountIdentity(userId: string) {
     active: user.active === true,
   };
 }
+
+export type RosterStudent = z.infer<typeof import("./contract.js").rosterStudentSchema>;
+
+export async function getAllStudents(): Promise<RosterStudent[]> {
+  const users = await AccountIdentity.find({
+    role: { $in: ["normal-student", "advising-student"] },
+  }).lean();
+  const profiles = await StudentProfile.find({
+    userId: { $in: users.map((u) => u._id.toString()) },
+  }).lean();
+
+  // Cache advisors to avoid N+1 queries
+  const advisorIds = Array.from(new Set(profiles.map((p) => p.assignedAdvisorId).filter(Boolean)));
+  const advisors = await AccountIdentity.find({ _id: { $in: advisorIds } }).lean();
+  const advisorMap = new Map(advisors.map((a) => [a._id.toString(), a]));
+
+  const result: RosterStudent[] = [];
+  for (const user of users) {
+    if (!user.name || !user.email) continue;
+    const profile = profiles.find((p) => p.userId === user._id.toString());
+    const advisor = profile?.assignedAdvisorId ? advisorMap.get(profile.assignedAdvisorId) : null;
+
+    result.push({
+      id: user._id.toString(),
+      fullName: user.name,
+      email: user.email,
+      studentType: user.role as "normal-student" | "advising-student",
+      studentId: profile?.studentId ?? null,
+      major: profile?.major ?? null,
+      currentSemester: profile?.currentSemester ?? null,
+      assignedAdvisor:
+        advisor?.role === "advisor" && advisor.name && advisor.email
+          ? {
+              id: advisor._id.toString(),
+              fullName: advisor.name,
+              email: advisor.email,
+            }
+          : null,
+      schedule: await getScheduleSummary(
+        user._id.toString(),
+        user.role as "normal-student" | "advising-student",
+        profile?.currentAcademicTermId ?? null,
+      ),
+    });
+  }
+  return result;
+}
