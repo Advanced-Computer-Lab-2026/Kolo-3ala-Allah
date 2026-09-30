@@ -124,5 +124,75 @@ describe("profile authorization boundary", () => {
       expect(response.status).toBe(401);
       expect(getAllStudents).not.toHaveBeenCalled();
     });
+
+    it("passes search query parameter to getAllStudents", async () => {
+      const user = {
+        id: "staff-1",
+        name: "Staff Member",
+        email: "coordinator@guc.edu.eg",
+        role: "coordinator" as const,
+        active: true,
+      };
+      const auth = { api: { getSession: async () => ({ user }) } } as unknown as Auth;
+      const getAllStudents = vi.fn(async () => []);
+      server = createApp(auth, { profiles: { getOwnProfile: vi.fn(), getAllStudents } }).listen(
+        0,
+        "127.0.0.1",
+      );
+      await new Promise<void>((resolve) => server!.once("listening", resolve));
+      const address = server.address() as { port: number };
+      const response = await fetch(
+        `http://127.0.0.1:${address.port}/api/accounts/students?search=64-11111`,
+      );
+      expect(response.status).toBe(200);
+      expect(getAllStudents).toHaveBeenCalledWith({ search: "64-11111" });
+    });
+
+    it("passes q query parameter to getAllStudents as search filter", async () => {
+      const user = {
+        id: "staff-1",
+        name: "Staff Member",
+        email: "administrator@guc.edu.eg",
+        role: "administrator" as const,
+        active: true,
+      };
+      const auth = { api: { getSession: async () => ({ user }) } } as unknown as Auth;
+      const getAllStudents = vi.fn(async () => []);
+      server = createApp(auth, { profiles: { getOwnProfile: vi.fn(), getAllStudents } }).listen(
+        0,
+        "127.0.0.1",
+      );
+      await new Promise<void>((resolve) => server!.once("listening", resolve));
+      const address = server.address() as { port: number };
+      const response = await fetch(
+        `http://127.0.0.1:${address.port}/api/accounts/students?q=student@student.guc.edu.eg`,
+      );
+      expect(response.status).toBe(200);
+      expect(getAllStudents).toHaveBeenCalledWith({ search: "student@student.guc.edu.eg" });
+    });
+
+    it("rejects search queries that exceed maximum allowed length", async () => {
+      const user = {
+        id: "staff-1",
+        name: "Staff Member",
+        email: "coordinator@guc.edu.eg",
+        role: "coordinator" as const,
+        active: true,
+      };
+      const auth = { api: { getSession: async () => ({ user }) } } as unknown as Auth;
+      const getAllStudents = vi.fn();
+      server = createApp(auth, { profiles: { getOwnProfile: vi.fn(), getAllStudents } }).listen(
+        0,
+        "127.0.0.1",
+      );
+      await new Promise<void>((resolve) => server!.once("listening", resolve));
+      const address = server.address() as { port: number };
+      const longQuery = "a".repeat(101);
+      const response = await fetch(
+        `http://127.0.0.1:${address.port}/api/accounts/students?search=${longQuery}`,
+      );
+      expect(response.status).toBe(400);
+      expect(getAllStudents).not.toHaveBeenCalled();
+    });
   });
 });

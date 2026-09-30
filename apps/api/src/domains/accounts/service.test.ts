@@ -112,8 +112,8 @@ describe("own role-specific profiles", () => {
     expect(errors).toHaveProperty("academicStanding");
   });
 
-  describe("getAllStudents roster retrieval", () => {
-    it("fetches normal and advising students with profiles, advisors, and schedules", async () => {
+  describe("getAllStudents roster retrieval and search", () => {
+    function setupRosterMocks() {
       const student1Id = "507f1f77bcf86cd799439001";
       const student2Id = "507f1f77bcf86cd799439002";
       const advisorId = "507f1f77bcf86cd799439003";
@@ -179,6 +179,12 @@ describe("own role-specific profiles", () => {
         updatedAt: "2026-09-30T10:00:00.000Z",
       }));
 
+      return { student1Id, student2Id, advisorId };
+    }
+
+    it("fetches normal and advising students with profiles, advisors, and schedules", async () => {
+      const { student1Id, student2Id, advisorId } = setupRosterMocks();
+
       const roster = await getAllStudents();
 
       expect(roster).toHaveLength(2);
@@ -217,6 +223,123 @@ describe("own role-specific profiles", () => {
           updatedAt: "2026-09-30T10:00:00.000Z",
         },
       });
+    });
+
+    it("searches students by student ID", async () => {
+      setupRosterMocks();
+      const results = await getAllStudents({ search: "64-11111" });
+      expect(results).toHaveLength(1);
+      expect(results[0]?.studentId).toBe("64-11111");
+
+      const partial = await getAllStudents({ search: "22222" });
+      expect(partial).toHaveLength(1);
+      expect(partial[0]?.studentId).toBe("64-22222");
+
+      const withoutHyphen = await getAllStudents({ search: "6411111" });
+      expect(withoutHyphen).toHaveLength(1);
+      expect(withoutHyphen[0]?.studentId).toBe("64-11111");
+    });
+
+    it("searches students by full name case-insensitively", async () => {
+      setupRosterMocks();
+      const results = await getAllStudents({ search: "NORMAL" });
+      expect(results).toHaveLength(1);
+      expect(results[0]?.fullName).toBe("Normal Student");
+
+      const partial = await getAllStudents({ search: "advising" });
+      expect(partial).toHaveLength(1);
+      expect(partial[0]?.fullName).toBe("Advising Student");
+    });
+
+    it("searches students by GUC email", async () => {
+      setupRosterMocks();
+      const results = await getAllStudents({ search: "normal@student.guc.edu.eg" });
+      expect(results).toHaveLength(1);
+      expect(results[0]?.email).toBe("normal@student.guc.edu.eg");
+
+      const partial = await getAllStudents({ search: "advising@" });
+      expect(partial).toHaveLength(1);
+      expect(partial[0]?.email).toBe("advising@student.guc.edu.eg");
+    });
+
+    it("returns empty array when search query matches no student", async () => {
+      setupRosterMocks();
+      const results = await getAllStudents({ search: "nonexistent" });
+      expect(results).toEqual([]);
+    });
+
+    it("returns all students when search query is whitespace or empty", async () => {
+      setupRosterMocks();
+      const resultsWhitespace = await getAllStudents({ search: "   " });
+      expect(resultsWhitespace).toHaveLength(2);
+
+      const resultsEmpty = await getAllStudents({ search: "" });
+      expect(resultsEmpty).toHaveLength(2);
+    });
+
+    it("handles students with null studentId gracefully", async () => {
+      const student1Id = "507f1f77bcf86cd799439001";
+      vi.spyOn(AccountIdentity, "find").mockImplementation((query) => {
+        if (query && "role" in query) {
+          return {
+            lean: async () => [
+              {
+                _id: { toString: () => student1Id },
+                name: "Unassigned ID Student",
+                email: "unassigned@student.guc.edu.eg",
+                role: "normal-student",
+              },
+            ],
+          } as unknown as ReturnType<typeof AccountIdentity.find>;
+        }
+        return { lean: async () => [] } as unknown as ReturnType<typeof AccountIdentity.find>;
+      });
+
+      vi.spyOn(StudentProfile, "find").mockReturnValue({
+        lean: async () => [
+          {
+            userId: student1Id,
+            studentId: null,
+            major: null,
+            currentSemester: null,
+            assignedAdvisorId: null,
+            currentAcademicTermId: null,
+          },
+        ],
+      } as unknown as ReturnType<typeof StudentProfile.find>);
+
+      vi.spyOn(schedules, "getScheduleSummary").mockImplementation(async () => ({
+        status: "schedule-assigned",
+        blockingStep: null,
+        updatedAt: null,
+      }));
+
+      const byId = await getAllStudents({ search: "64-11111" });
+      expect(byId).toEqual([]);
+
+      const byName = await getAllStudents({ search: "Unassigned" });
+      expect(byName).toHaveLength(1);
+      expect(byName[0]?.fullName).toBe("Unassigned ID Student");
+
+      const byEmail = await getAllStudents({ search: "unassigned@student" });
+      expect(byEmail).toHaveLength(1);
+      expect(byEmail[0]?.email).toBe("unassigned@student.guc.edu.eg");
+    });
+
+    it("searches with special characters safely without regex errors", async () => {
+      setupRosterMocks();
+      const resultsWithDots = await getAllStudents({ search: "student.guc.edu.eg" });
+      expect(resultsWithDots).toHaveLength(2);
+
+      const resultsWithSymbols = await getAllStudents({ search: "normal+test[0]" });
+      expect(resultsWithSymbols).toEqual([]);
+    });
+
+    it("returns all matching students when multiple match the query", async () => {
+      setupRosterMocks();
+      const results = await getAllStudents({ search: "Student" });
+      expect(results).toHaveLength(2);
+      expect(results.map((s) => s.fullName)).toEqual(["Normal Student", "Advising Student"]);
     });
   });
 });

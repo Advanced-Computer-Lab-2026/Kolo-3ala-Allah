@@ -56,7 +56,11 @@ export async function getAccountIdentity(userId: string) {
 
 export type RosterStudent = z.infer<typeof import("./contract.js").rosterStudentSchema>;
 
-export async function getAllStudents(): Promise<RosterStudent[]> {
+export type RosterFilter = {
+  search?: string;
+};
+
+export async function getAllStudents(filter?: RosterFilter): Promise<RosterStudent[]> {
   const users = await AccountIdentity.find({
     role: { $in: ["normal-student", "advising-student"] },
   }).lean();
@@ -98,5 +102,22 @@ export async function getAllStudents(): Promise<RosterStudent[]> {
       ),
     });
   }
+
+  const term = filter?.search?.trim().toLowerCase();
+  if (term) {
+    const alphanumericTerm = term.replace(/[^a-z0-9]/g, "");
+    return result.filter((student) => {
+      const nameMatch = student.fullName.toLowerCase().includes(term);
+      const emailMatch = student.email.toLowerCase().includes(term);
+      const studentId = student.studentId?.toLowerCase();
+      const idMatch =
+        studentId !== undefined &&
+        (studentId.includes(term) ||
+          (alphanumericTerm.length > 0 &&
+            studentId.replace(/[^a-z0-9]/g, "").includes(alphanumericTerm)));
+      return nameMatch || emailMatch || idMatch;
+    });
+  }
+
   return result;
 }
