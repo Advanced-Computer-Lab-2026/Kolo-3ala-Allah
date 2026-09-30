@@ -30,7 +30,7 @@ export function HomePage() {
             error={profile.isError}
             retry={() => profile.refetch()}
           />
-          {profile.data && <ProfileCard profile={profile.data} />}
+          {profile.data && <ProfileCard profile={profile.data} summary />}
         </div>
         <NotificationInbox compact />
       </div>

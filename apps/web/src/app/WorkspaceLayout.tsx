@@ -50,14 +50,6 @@ export function WorkspaceLayout() {
           <Icon name="home" />
           <span>Home</span>
         </NavLink>
-        <NavLink to="/profile">
-          <Icon name="person" />
-          <span>My profile</span>
-        </NavLink>
-        <NavLink to="/notifications">
-          <Icon name="bell" />
-          <span>Notifications</span>
-        </NavLink>
       </nav>
     </div>
   );

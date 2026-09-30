@@ -57,7 +57,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 18px max(24px, calc((100vw - 1280px) / 2));
+  width: 100%;
+  padding: 18px 24px;
   background: #ffffffa6;
   border-bottom: 1px solid #ffffffcc;
   backdrop-filter: blur(28px);
@@ -145,7 +146,54 @@
   backdrop-filter: blur(28px) saturate(180%);
 }
 .profile-card {
+  position: relative;
   padding: 30px;
+}
+.profile-page-link {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border: 1px solid white;
+  border-radius: 12px;
+  background: #ffffffb3;
+  color: #005ab7 !important;
+}
+.profile-page-link:hover {
+  background: white;
+}
+.profile-card--summary .profile-heading {
+  padding-right: 46px;
+  flex-wrap: nowrap;
+  align-items: start;
+}
+.profile-card--summary .profile-identity {
+  flex: 1;
+}
+.profile-card--summary .profile-identity .role-pill {
+  display: inline-flex;
+  margin: 6px 0 0;
+}
+.profile-summary-details {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 26px 0 22px;
+}
+.profile-summary-details dt {
+  font-size: 10px;
+  font-weight: 600;
+  color: #686c75;
+  margin-bottom: 7px;
+}
+.profile-summary-details dd {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .profile-heading {
   display: flex;
@@ -270,16 +318,6 @@
   grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
   align-items: start;
   gap: 24px;
-}
-.home-grid .profile-details {
-  grid-template-columns: repeat(2, 1fr);
-}
-.home-grid .profile-heading {
-  flex-wrap: wrap;
-}
-.home-grid .role-pill {
-  margin-left: 86px;
-  margin-top: -8px;
 }
 .home-note {
   margin-top: 24px;
@@ -646,12 +684,6 @@
   .home-grid {
     grid-template-columns: 1fr;
   }
-  .home-grid .profile-details {
-    grid-template-columns: repeat(3, 1fr);
-  }
-  .home-grid .role-pill {
-    margin: 0 0 0 auto;
-  }
 }
 @media (max-width: 650px) {
   .workspace-header {
@@ -691,16 +723,27 @@
   .profile-identity h2 {
     font-size: 20px;
   }
-  .role-pill,
-  .home-grid .role-pill {
+  .role-pill {
     margin: 0 0 0 64px;
   }
-  .profile-details,
-  .home-grid .profile-details {
+  .profile-details {
     grid-template-columns: repeat(2, 1fr);
   }
   .profile-details div {
     padding: 14px;
+  }
+  .profile-page-link {
+    top: 18px;
+    right: 18px;
+  }
+  .profile-card--summary .profile-heading {
+    gap: 12px;
+  }
+  .profile-card--summary .profile-identity {
+    width: auto;
+  }
+  .profile-summary-details {
+    gap: 12px;
   }
   .workspace-dock {
     bottom: max(14px, env(safe-area-inset-bottom));

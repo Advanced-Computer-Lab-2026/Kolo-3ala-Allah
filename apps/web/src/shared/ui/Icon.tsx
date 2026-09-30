@@ -3,6 +3,7 @@ const paths = {
   person: "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-3a8 8 0 0 1 16 0v3",
   bell: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4",
   arrow: "M5 12h14m-6-6 6 6-6 6",
+  expand: "M7 17 17 7M7 7h10v10",
   check: "m5 12 4 4L19 6",
   book: "M12 5v16M12 5C8 2 3 3 3 3v16s5-1 9 2c4-3 9-2 9-2V3s-5-1-9 2Z",
   calendar:
