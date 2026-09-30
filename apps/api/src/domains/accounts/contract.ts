@@ -53,6 +53,10 @@ export const rosterStudentSchema = z.object({
   schedule: scheduleSummarySchema,
 });
 export const rosterSchema = z.array(rosterStudentSchema);
+export const rosterQuerySchema = z.object({
+  search: z.string().trim().max(100).optional(),
+  q: z.string().trim().max(100).optional(),
+});
 
 export function registerAccountsOpenApi(registry: OpenAPIRegistry) {
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
@@ -85,6 +89,7 @@ export function registerAccountsOpenApi(registry: OpenAPIRegistry) {
     method: "get",
     path: "/api/accounts/students",
     summary: "List of all students and their workflow status (Admin/Coordinator only)",
+    request: { query: rosterQuerySchema },
     responses: {
       200: { description: "List of students", content: json(rosterSchema) },
       ...errors,

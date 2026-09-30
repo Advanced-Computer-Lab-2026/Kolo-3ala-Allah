@@ -5,7 +5,7 @@ import { createAuth, type Auth } from "./auth.js";
 import { findTaggedDemoUser } from "./demo-users.js";
 import { provisionDemoSystem } from "./demo-system.js";
 import { StudentProfile } from "../domains/accounts/model.js";
-import { getOwnProfile } from "../domains/accounts/service.js";
+import { getOwnProfile, getAllStudents } from "../domains/accounts/service.js";
 import { roles } from "../domains/accounts/contract.js";
 import { Notification } from "../domains/notifications/model.js";
 import { createNotificationService, notifications } from "../domains/notifications/service.js";
@@ -62,6 +62,27 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("complete demo initialization", (
     }
     expect(await StudentProfile.countDocuments()).toBe(2);
     expect(await Notification.countDocuments()).toBe(5);
+  });
+
+  it("searches GUC students in the provisioned roster by ID, name, or email", async () => {
+    await provisionDemoSystem(auth, "create", "DemoPassword123!");
+    const all = await getAllStudents();
+    expect(all).toHaveLength(2);
+
+    const byId = await getAllStudents({ search: "64-10001" });
+    expect(byId).toHaveLength(1);
+    expect(byId[0]?.studentType).toBe("normal-student");
+
+    const byEmail = await getAllStudents({ search: "chronos.advising-student@student.guc.edu.eg" });
+    expect(byEmail).toHaveLength(1);
+    expect(byEmail[0]?.studentType).toBe("advising-student");
+
+    const byName = await getAllStudents({ search: "Normal Student" });
+    expect(byName).toHaveLength(1);
+    expect(byName[0]?.studentType).toBe("normal-student");
+
+    const noMatch = await getAllStudents({ search: "unknown.user" });
+    expect(noMatch).toEqual([]);
   });
 
   it("reruns without changing passwords, academic records, or read notifications", async () => {
