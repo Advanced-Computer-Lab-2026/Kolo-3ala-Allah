@@ -41,6 +41,19 @@ export const profileSchema = z.object({
     .nullable(),
 });
 
+export const rosterStudentSchema = z.object({
+  id: z.string(),
+  fullName: z.string(),
+  email: z.email(),
+  studentType: z.enum(["normal-student", "advising-student"]),
+  studentId: z.string().nullable(),
+  major: z.string().nullable(),
+  currentSemester: z.number().int().positive().nullable(),
+  assignedAdvisor: z.object({ id: z.string(), fullName: z.string(), email: z.email() }).nullable(),
+  schedule: scheduleSummarySchema,
+});
+export const rosterSchema = z.array(rosterStudentSchema);
+
 export function registerAccountsOpenApi(registry: OpenAPIRegistry) {
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
   const errors = {
@@ -65,6 +78,15 @@ export function registerAccountsOpenApi(registry: OpenAPIRegistry) {
     summary: "Current active authenticated account",
     responses: {
       200: { description: "Authenticated account", content: json(sessionSchema) },
+      ...errors,
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/accounts/students",
+    summary: "List of all students and their workflow status (Admin/Coordinator only)",
+    responses: {
+      200: { description: "List of students", content: json(rosterSchema) },
       ...errors,
     },
   });

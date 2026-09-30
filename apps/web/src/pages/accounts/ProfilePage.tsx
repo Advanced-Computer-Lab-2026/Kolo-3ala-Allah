@@ -7,7 +7,7 @@ import { pageIntro, eyebrow, pageTitle, pageSubtitle, glassButton } from "../../
 export function ProfilePage() {
   const profile = useOwnProfile();
   return (
-    <>
+    <div className="max-w-[1280px] mx-auto w-full">
       <div className={pageIntro}>
         <div>
           <p className={eyebrow}>Your university account</p>
@@ -24,6 +24,6 @@ export function ProfilePage() {
         retry={() => profile.refetch()}
       />
       {profile.data && <ProfileCard profile={profile.data} />}
-    </>
+    </div>
   );
 }

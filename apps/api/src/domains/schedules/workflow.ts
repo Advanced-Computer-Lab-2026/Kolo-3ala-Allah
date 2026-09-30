@@ -17,6 +17,7 @@ export function deriveScheduleStatus(
     throw new Error("Workflow action does not match student type.");
   return {
     status: latest?.action ?? (studentType === "normal-student" ? "not-assigned" : "not-started"),
+    blockingStep: null,
     updatedAt: latest?.occurredAt.toISOString() ?? null,
   };
 }

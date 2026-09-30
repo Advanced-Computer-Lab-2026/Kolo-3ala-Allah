@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AccountIdentity, StudentProfile } from "./model.js";
-import { getOwnProfile } from "./service.js";
+import { getOwnProfile, getAllStudents } from "./service.js";
 import { roles } from "./policy.js";
 import * as schedules from "../schedules/service.js";
 
@@ -52,6 +52,7 @@ describe("own role-specific profiles", () => {
     } as unknown as ReturnType<typeof AccountIdentity.findById>);
     const summary = vi.spyOn(schedules, "getScheduleSummary").mockResolvedValue({
       status: "ready-for-student-review",
+      blockingStep: null,
       updatedAt: "2026-09-30T09:00:00.000Z",
     });
     const result = await getOwnProfile(account);
@@ -64,7 +65,11 @@ describe("own role-specific profiles", () => {
       currentSemester: 5,
       academicStanding: "probation",
       assignedAdvisor: { fullName: "Assigned Advisor", email: "advisor@guc.edu.eg" },
-      schedule: { status: "ready-for-student-review", updatedAt: "2026-09-30T09:00:00.000Z" },
+      schedule: {
+        status: "ready-for-student-review",
+        blockingStep: null,
+        updatedAt: "2026-09-30T09:00:00.000Z",
+      },
     });
   });
   it.each(["normal-student", "advising-student"] as const)(
@@ -75,6 +80,7 @@ describe("own role-specific profiles", () => {
       } as unknown as ReturnType<typeof StudentProfile.findOne>);
       const summary = vi.spyOn(schedules, "getScheduleSummary").mockResolvedValue({
         status: role === "normal-student" ? "not-assigned" : "not-started",
+        blockingStep: null,
         updatedAt: null,
       });
       const result = await getOwnProfile({ ...account, role });
@@ -84,6 +90,7 @@ describe("own role-specific profiles", () => {
         assignedAdvisor: null,
         schedule: {
           status: role === "normal-student" ? "not-assigned" : "not-started",
+          blockingStep: null,
           updatedAt: null,
         },
       });
@@ -103,5 +110,113 @@ describe("own role-specific profiles", () => {
     expect(errors).toHaveProperty("studentId");
     expect(errors).toHaveProperty("currentSemester");
     expect(errors).toHaveProperty("academicStanding");
+  });
+
+  describe("getAllStudents roster retrieval", () => {
+    it("fetches normal and advising students with profiles, advisors, and schedules", async () => {
+      const student1Id = "507f1f77bcf86cd799439001";
+      const student2Id = "507f1f77bcf86cd799439002";
+      const advisorId = "507f1f77bcf86cd799439003";
+
+      vi.spyOn(AccountIdentity, "find").mockImplementation((query) => {
+        if (query && "role" in query) {
+          return {
+            lean: async () => [
+              {
+                _id: { toString: () => student1Id },
+                name: "Normal Student",
+                email: "normal@student.guc.edu.eg",
+                role: "normal-student",
+              },
+              {
+                _id: { toString: () => student2Id },
+                name: "Advising Student",
+                email: "advising@student.guc.edu.eg",
+                role: "advising-student",
+              },
+            ],
+          } as unknown as ReturnType<typeof AccountIdentity.find>;
+        }
+        if (query && "_id" in query) {
+          return {
+            lean: async () => [
+              {
+                _id: { toString: () => advisorId },
+                name: "Academic Advisor",
+                email: "advisor@guc.edu.eg",
+                role: "advisor",
+              },
+            ],
+          } as unknown as ReturnType<typeof AccountIdentity.find>;
+        }
+        return { lean: async () => [] } as unknown as ReturnType<typeof AccountIdentity.find>;
+      });
+
+      vi.spyOn(StudentProfile, "find").mockReturnValue({
+        lean: async () => [
+          {
+            userId: student1Id,
+            studentId: "64-11111",
+            major: "CS",
+            currentSemester: 4,
+            assignedAdvisorId: null,
+            currentAcademicTermId: "term-2026-fall",
+          },
+          {
+            userId: student2Id,
+            studentId: "64-22222",
+            major: "DMET",
+            currentSemester: 6,
+            assignedAdvisorId: advisorId,
+            currentAcademicTermId: "term-2026-fall",
+          },
+        ],
+      } as unknown as ReturnType<typeof StudentProfile.find>);
+
+      vi.spyOn(schedules, "getScheduleSummary").mockImplementation(async (_userId, role) => ({
+        status: role === "normal-student" ? "schedule-assigned" : "ready-for-student-review",
+        blockingStep: null,
+        updatedAt: "2026-09-30T10:00:00.000Z",
+      }));
+
+      const roster = await getAllStudents();
+
+      expect(roster).toHaveLength(2);
+      expect(roster[0]).toEqual({
+        id: student1Id,
+        fullName: "Normal Student",
+        email: "normal@student.guc.edu.eg",
+        studentType: "normal-student",
+        studentId: "64-11111",
+        major: "CS",
+        currentSemester: 4,
+        assignedAdvisor: null,
+        schedule: {
+          status: "schedule-assigned",
+          blockingStep: null,
+          updatedAt: "2026-09-30T10:00:00.000Z",
+        },
+      });
+
+      expect(roster[1]).toEqual({
+        id: student2Id,
+        fullName: "Advising Student",
+        email: "advising@student.guc.edu.eg",
+        studentType: "advising-student",
+        studentId: "64-22222",
+        major: "DMET",
+        currentSemester: 6,
+        assignedAdvisor: {
+          id: advisorId,
+          fullName: "Academic Advisor",
+          email: "advisor@guc.edu.eg",
+        },
+        schedule: {
+          status: "ready-for-student-review",
+          blockingStep: null,
+          updatedAt: "2026-09-30T10:00:00.000Z",
+        },
+      });
+    });
   });
 });

@@ -31,6 +31,7 @@ export type ScheduleAction =
 
 export const scheduleSummarySchema = z.object({
   status: z.enum(scheduleStatuses),
+  blockingStep: z.string().nullable(),
   updatedAt: z.iso.datetime().nullable(),
 });
 export type ScheduleSummary = z.infer<typeof scheduleSummarySchema>;

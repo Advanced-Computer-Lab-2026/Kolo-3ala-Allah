@@ -17,6 +17,7 @@ describe("current-term schedule summary", () => {
 
     expect(await getScheduleSummary("student-1", "advising-student", "term-1")).toEqual({
       status: "ready-for-student-review",
+      blockingStep: null,
       updatedAt: "2026-09-30T09:00:00.000Z",
     });
     expect(find).toHaveBeenCalledWith({ studentUserId: "student-1", academicTermId: "term-1" });
@@ -28,6 +29,7 @@ describe("current-term schedule summary", () => {
       const find = vi.spyOn(ScheduleWorkflow, "findOne");
       expect(await getScheduleSummary("student-1", role, null)).toEqual({
         status: role === "normal-student" ? "not-assigned" : "not-started",
+        blockingStep: null,
         updatedAt: null,
       });
       expect(find).not.toHaveBeenCalled();
@@ -40,6 +42,7 @@ describe("current-term schedule summary", () => {
     } as unknown as ReturnType<typeof ScheduleWorkflow.findOne>);
     expect(await getScheduleSummary("student-1", "normal-student", "term-1")).toEqual({
       status: "not-assigned",
+      blockingStep: null,
       updatedAt: null,
     });
   });

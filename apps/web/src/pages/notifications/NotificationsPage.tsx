@@ -4,7 +4,7 @@ import { pageIntro, eyebrow, pageTitle, pageSubtitle, glassButton } from "../../
 
 export function NotificationsPage() {
   return (
-    <>
+    <div className="max-w-[1280px] mx-auto w-full">
       <div className={pageIntro}>
         <div>
           <p className={eyebrow}>Stay in the loop</p>
@@ -16,6 +16,6 @@ export function NotificationsPage() {
         </Link>
       </div>
       <NotificationInbox />
-    </>
+    </div>
   );
 }
