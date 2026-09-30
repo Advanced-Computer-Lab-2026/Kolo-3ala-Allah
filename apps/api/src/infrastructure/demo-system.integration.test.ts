@@ -77,9 +77,15 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("complete demo initialization", (
     expect(byEmail).toHaveLength(1);
     expect(byEmail[0]?.studentType).toBe("advising-student");
 
-    const byName = await getAllStudents({ search: "Normal Student" });
+    const byName = await getAllStudents({ search: "Omar Ahmed" });
     expect(byName).toHaveLength(1);
     expect(byName[0]?.studentType).toBe("normal-student");
+    expect(byName[0]?.fullName).toBe("Omar Ahmed");
+
+    const bySalah = await getAllStudents({ search: "Salah" });
+    expect(bySalah).toHaveLength(1);
+    expect(bySalah[0]?.studentType).toBe("advising-student");
+    expect(bySalah[0]?.fullName).toBe("Mohamed Salah");
 
     const noMatch = await getAllStudents({ search: "unknown.user" });
     expect(noMatch).toEqual([]);

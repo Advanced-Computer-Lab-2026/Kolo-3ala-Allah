@@ -30,10 +30,17 @@ export async function provisionDemoUsers(auth: Auth, mode: "create" | "delete", 
       console.log(`Skipped existing ${email}`);
       continue;
     }
+    const demoUserNames: Record<(typeof roles)[number], string> = {
+      administrator: "Chronos Administrator",
+      coordinator: "Chronos Coordinator",
+      advisor: "Academic Advisor",
+      "normal-student": "Omar Ahmed",
+      "advising-student": "Mohamed Salah",
+    };
     const user = await context.internalAdapter.createUser(
       {
         email,
-        name: `Chronos ${role.replaceAll("-", " ")}`,
+        name: demoUserNames[role],
         emailVerified: true,
         role,
         active: true,
