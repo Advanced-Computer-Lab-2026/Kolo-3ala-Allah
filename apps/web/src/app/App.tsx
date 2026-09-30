@@ -5,15 +5,21 @@ import { useAccount } from "../pages/accounts/session";
 import { WorkspaceLayout } from "./WorkspaceLayout";
 import { ProfilePage } from "../pages/accounts/ProfilePage";
 import { NotificationsPage } from "../pages/notifications/NotificationsPage";
+import { glassButton } from "../shared/ui/styles";
 
 function RequireAccount() {
   const account = useAccount();
   const location = useLocation();
-  if (account.isPending) return <p role="status">Checking your session…</p>;
+  if (account.isPending)
+    return (
+      <p className="p-6" role="status">
+        Checking your session…
+      </p>
+    );
   if (account.isError)
     return (
-      <main className="auth-screen">
-        <button className="auth-submit" style={{ width: "auto" }} onClick={() => account.refetch()}>
+      <main className="grid min-h-svh place-items-center bg-surface px-6 py-10 font-chronos text-ink">
+        <button className={glassButton} onClick={() => account.refetch()}>
           Retry connection
         </button>
       </main>

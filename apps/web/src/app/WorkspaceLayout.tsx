@@ -1,52 +1,71 @@
 import { NavLink, Outlet } from "react-router";
 import { LogoutButton } from "../pages/accounts/LogoutButton";
 import { useAccount } from "../pages/accounts/session";
-import logo from "../pages/accounts/assets/chronos-logo.png";
+import logo from "../shared/assets/chronos-logo.png";
 import { humanize } from "../shared/ui/labels";
 import { Icon } from "../shared/ui/Icon";
-import "./workspace.css";
 import { useUnreadNotificationCount } from "../shared/api/queries";
 
 export function WorkspaceLayout() {
   const account = useAccount();
   const unread = useUnreadNotificationCount();
   return (
-    <div className="workspace">
-      <a className="skip-link" href="#main-content">
+    <div className="min-h-svh bg-[radial-gradient(ellipse_at_75%_15%,#f7f9fd_0,transparent_50%),linear-gradient(150deg,#e8ecf1,#dce2e9)] font-chronos leading-[1.55] text-ink">
+      <a className="absolute -top-20 left-5 z-30 bg-white p-2.5 focus:top-2.5" href="#main-content">
         Skip to content
       </a>
-      <header className="workspace-header">
-        <NavLink to="/" className="workspace-brand">
-          <img src={logo} alt="" />
+      <header className="flex w-full items-center justify-between gap-5 border-b border-white/80 bg-white/65 px-6 py-[18px] backdrop-blur-[28px] max-[650px]:px-4 max-[650px]:py-3.5">
+        <NavLink to="/" className="flex items-center gap-3">
+          <img
+            className="size-[42px] rounded-[14px] border border-white bg-white/73 p-[5px] object-contain shadow-[0_2px_8px_#090a0f0a] max-[650px]:size-9"
+            src={logo}
+            alt=""
+          />
           <span>
-            <strong>Chronos GUC</strong>
-            <small>University scheduling</small>
+            <strong className="block text-base tracking-[-0.025em] max-[650px]:text-sm">
+              Chronos GUC
+            </strong>
+            <small className="block text-[11px] text-muted max-[650px]:text-[10px]">
+              University scheduling
+            </small>
           </span>
         </NavLink>
-        <div className="header-account">
+        <div className="flex items-center gap-5 max-[650px]:gap-2.5">
           <NavLink
             to="/notifications"
-            className="header-notifications"
+            className="relative grid size-10 place-items-center rounded-xl border border-white bg-white/60"
             aria-label={
               unread.data === undefined ? "Notifications" : `Notifications, ${unread.data} unread`
             }
           >
             <Icon name="bell" />
             {unread.data !== undefined && unread.data > 0 && (
-              <span className="header-notification-count">
+              <span className="absolute -top-[5px] -right-2 min-w-[18px] rounded-[30px] border-2 border-surface bg-ink px-1 text-center text-[9px] text-white">
                 {unread.data > 99 ? "99+" : unread.data}
               </span>
             )}
           </NavLink>
-          <span className="header-role">{account.data && humanize(account.data.role)}</span>
+          <span className="text-xs text-muted max-[650px]:hidden">
+            {account.data && humanize(account.data.role)}
+          </span>
           <LogoutButton />
         </div>
       </header>
-      <main id="main-content" className="workspace-content">
+      <main
+        id="main-content"
+        className="mx-auto w-full max-w-[1280px] px-6 pt-[42px] pb-[132px] max-[650px]:px-4 max-[650px]:pt-7 max-[650px]:pb-[130px]"
+      >
         <Outlet />
       </main>
-      <nav className="workspace-dock" aria-label="Main navigation">
-        <NavLink to="/" end>
+      <nav
+        className="fixed bottom-[max(22px,env(safe-area-inset-bottom))] left-1/2 z-20 flex -translate-x-1/2 gap-2 rounded-[23px] border border-white/90 bg-white/70 p-2 shadow-dock backdrop-blur-[35px] backdrop-saturate-200 max-[650px]:bottom-[max(14px,env(safe-area-inset-bottom))]"
+        aria-label="Main navigation"
+      >
+        <NavLink
+          to="/"
+          end
+          className="flex min-w-[84px] flex-col items-center gap-[5px] rounded-2xl px-3.5 py-2.5 text-[10px] font-semibold text-[#62666f] hover:bg-white/50 aria-[current=page]:bg-white/93 aria-[current=page]:text-ink aria-[current=page]:shadow-[0_3px_10px_#090a0f0a] max-[650px]:min-w-[82px] max-[650px]:px-2.5 max-[650px]:py-[9px]"
+        >
           <Icon name="home" />
           <span>Home</span>
         </NavLink>

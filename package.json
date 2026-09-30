@@ -3,6 +3,8 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
+    "demo:init": "tsx scripts/create-users.ts",
+    "demo:delete": "tsx scripts/delete-users.ts",
     "users:create": "tsx scripts/create-users.ts",
     "users:delete": "tsx scripts/delete-users.ts",
     "dev": "pnpm api:generate && pnpm --parallel --filter @chronos/api --filter @chronos/web dev",

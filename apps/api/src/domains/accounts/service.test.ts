@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AccountIdentity, StudentProfile } from "./model.js";
 import { getOwnProfile } from "./service.js";
 import { roles } from "./policy.js";
-import { ScheduleWorkflow } from "../schedules/model.js";
+import * as schedules from "../schedules/service.js";
 
 afterEach(() => vi.restoreAllMocks());
 const account = {
@@ -50,17 +50,13 @@ describe("own role-specific profiles", () => {
         }),
       }),
     } as unknown as ReturnType<typeof AccountIdentity.findById>);
-    const history = vi.spyOn(ScheduleWorkflow, "findOne").mockReturnValue({
-      lean: async () => ({
-        actions: [
-          { action: "draft", occurredAt: new Date("2026-09-29T12:00:00Z") },
-          { action: "ready-for-student-review", occurredAt: new Date("2026-09-30T09:00:00Z") },
-        ],
-      }),
-    } as unknown as ReturnType<typeof ScheduleWorkflow.findOne>);
+    const summary = vi.spyOn(schedules, "getScheduleSummary").mockResolvedValue({
+      status: "ready-for-student-review",
+      updatedAt: "2026-09-30T09:00:00.000Z",
+    });
     const result = await getOwnProfile(account);
     expect(find).toHaveBeenCalledWith({ userId: account.id });
-    expect(history).toHaveBeenCalledWith({ studentUserId: account.id, academicTermId: "term-1" });
+    expect(summary).toHaveBeenCalledWith(account.id, account.role, "term-1");
     expect(result.student).toMatchObject({
       studentId: "64-12345",
       studentType: "advising-student",
@@ -77,7 +73,10 @@ describe("own role-specific profiles", () => {
       vi.spyOn(StudentProfile, "findOne").mockReturnValue({
         lean: async () => null,
       } as unknown as ReturnType<typeof StudentProfile.findOne>);
-      const history = vi.spyOn(ScheduleWorkflow, "findOne");
+      const summary = vi.spyOn(schedules, "getScheduleSummary").mockResolvedValue({
+        status: role === "normal-student" ? "not-assigned" : "not-started",
+        updatedAt: null,
+      });
       const result = await getOwnProfile({ ...account, role });
       expect(result.student).toMatchObject({
         studentType: role,
@@ -88,7 +87,7 @@ describe("own role-specific profiles", () => {
           updatedAt: null,
         },
       });
-      expect(history).not.toHaveBeenCalled();
+      expect(summary).toHaveBeenCalledWith(account.id, role, null);
     },
   );
   it("validates provisioned academic fields", async () => {

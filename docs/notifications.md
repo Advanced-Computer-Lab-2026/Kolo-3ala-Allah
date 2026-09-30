@@ -75,12 +75,13 @@ transaction. Existing SMTP password recovery remains separate from this adapter.
 
 ## Demo data and verification
 
-`pnpm users:create` also provisions sample academic profiles for the two tagged
+`pnpm demo:init` provisions sample academic profiles for the two tagged
 student accounts and one welcome notification for each tagged demo account. It
 fills missing demo profiles and skips existing academic data; running it again
-does not duplicate or unread an existing welcome notification. `users:delete`
+does not duplicate or unread an existing welcome notification. `demo:delete`
 removes those tagged demo profiles and that exact welcome event before removing
 the demo accounts. Neither command changes unrelated users or their inboxes.
+`users:create` and `users:delete` use the same initializer for compatibility.
 
 `pnpm check` runs the ordinary domain/HTTP tests. To include the real MongoDB
 concurrency, pagination and transaction checks against the local replica set:
@@ -94,3 +95,7 @@ Remove-Item Env:MONGODB_TEST_URI
 Those tests create a randomly named `chronos_notification_test_*` database,
 verify its exact name before dropping it, and leave the application DB untouched.
 The integration suite is explicitly skipped when the test URI is absent.
+The complete demo initializer is also tested against an isolated
+`chronos_demo_test_*` database. These checks verify all five profiles/inboxes,
+repeat initialization, preservation of passwords and read state, production
+rejection and cleanup that preserves unrelated users and data.

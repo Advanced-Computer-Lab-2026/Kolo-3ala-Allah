@@ -1,7 +1,9 @@
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
 import { roles } from "./policy.js";
-import { scheduleStatuses } from "../schedules/workflow.js";
+import { scheduleSummarySchema } from "../schedules/contract.js";
+
+export { roles } from "./policy.js";
 
 export const emailSchema = z
   .string()
@@ -34,10 +36,7 @@ export const profileSchema = z.object({
       assignedAdvisor: z
         .object({ id: z.string(), fullName: z.string(), email: z.email() })
         .nullable(),
-      schedule: z.object({
-        status: z.enum(scheduleStatuses),
-        updatedAt: z.iso.datetime().nullable(),
-      }),
+      schedule: scheduleSummarySchema,
     })
     .nullable(),
 });

@@ -7,9 +7,19 @@ The original XLSX is beside it. These are product references, not agent operatin
 instructions. Original design exports are in
 `.agent/stitch_chronos_university_schedule_system/`.
 
-- Start each feature on its own `codex/<feature>` branch. Keep `main` runnable.
-  Use merge commits or pull requests to integrate work; do not rebase shared
-  branches or force push. Preserve each contributor's meaningful commits.
+- Ask for explicit user approval before creating or renaming a branch and before
+  creating a commit. Describe the proposed branch name or commit scope and wait
+  for approval. A request to implement or fix something does not authorize either
+  action. An explicit request to create a branch, commit changes, or merge a
+  branch authorizes that specific action.
+- Name new branches by work type, such as `feat/<description>`,
+  `fix/<description>`, `chore/<description>`, `task/<description>`,
+  `docs/<description>`, or `refactor/<description>`. Do not use the `codex/`
+  prefix. Do not rename existing branches or rewrite existing commits unless
+  explicitly requested.
+- Keep `main` runnable. Use merge commits or pull requests to integrate work;
+  do not rebase shared branches or force push. Preserve each contributor's
+  meaningful commits.
 - Follow `docs/architecture.md` when adding a domain or page. API modules live in
   `apps/api/src/domains/<area>/`; client pages live in
   `apps/web/src/pages/<area>/`. Use matching area names for the same workflow.
@@ -18,6 +28,14 @@ instructions. Original design exports are in
   prototypes portable: plain HTML and CSS, relative navigation links and local
   assets, with no JavaScript, build step or backend dependency. Sample content
   in prototypes illustrates appearance; the course workbook defines requirements.
+- Use Tailwind CSS 4 utility classes for all client UI styling. Reuse the theme
+  in `apps/web/src/style.css` and shared utility groups in
+  `apps/web/src/shared/ui/styles.ts`. Keep class names complete and statically
+  discoverable, including conditional and responsive states. Preserve the
+  prototype's design and accessibility. Limit custom CSS to font declarations,
+  global base styles, and animations that utilities cannot express directly;
+  do not add page-specific CSS stylesheets. Portable prototypes remain plain
+  HTML/CSS and do not depend on the client's Tailwind build.
 - Treat backend Zod schemas and route declarations as the source of the OpenAPI
   contract. Run `pnpm api:generate` after contract changes. Never hand-edit
   `apps/api/openapi.json` or `apps/web/src/shared/api/schema.d.ts`.

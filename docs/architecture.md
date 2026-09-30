@@ -74,3 +74,17 @@ Create these as requirements are implemented, rather than as empty folders:
 External calendar and payment providers belong behind integration adapters.
 Page folders remain organized around user navigation; role-specific pages can
 live within the relevant area without duplicating the underlying API domain.
+
+## Client styling
+
+Use Tailwind CSS 4 utilities in client components. The Vite plugin is configured
+in `apps/web/vite.config.ts`; `apps/web/src/style.css` imports Tailwind, declares
+shared theme values and defines app-wide base styles. Repeated utility groups
+used across page areas live in `shared/ui/styles.ts`. Keep class names complete
+and statically discoverable, including conditional states, so the compiler can
+generate them.
+
+Preserve the prototype's colors, fonts, glass effects and responsive behavior.
+Custom CSS is limited to font declarations, base styles and animations that
+utilities cannot express directly. Prototype HTML/CSS remains portable and does
+not depend on the client's Tailwind build.

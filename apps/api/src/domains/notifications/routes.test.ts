@@ -2,7 +2,7 @@ import type { Server } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Auth } from "../../infrastructure/auth.js";
 import { createApp } from "../../app.js";
-import { roles } from "../accounts/policy.js";
+import { roles } from "../accounts/contract.js";
 import type { NotificationView } from "./contract.js";
 
 let server: Server | undefined;

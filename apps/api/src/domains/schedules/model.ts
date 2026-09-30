@@ -1,5 +1,5 @@
 import mongoose, { Schema } from "mongoose";
-import { normalScheduleActions, advisingScheduleActions } from "./workflow.js";
+import { normalScheduleActions, advisingScheduleActions } from "./contract.js";
 
 // A term-scoped workflow history, separate from timetable/course assignments.
 // Scheduling operations must append actions in the same transaction as their domain changes.

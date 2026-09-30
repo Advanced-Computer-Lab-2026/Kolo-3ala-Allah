@@ -1,7 +1,14 @@
-import type { Auth } from "../../infrastructure/auth.js";
-import { roles } from "./policy.js";
+import type { Auth } from "./auth.js";
+import { roles } from "../domains/accounts/contract.js";
 
 const seedTag = "chronos-auth-demo-v1";
+export async function findTaggedDemoUser(auth: Auth, role: (typeof roles)[number]) {
+  const context = await auth.$context;
+  const email = `chronos.${role}@${role.endsWith("student") ? "student.guc.edu.eg" : "guc.edu.eg"}`;
+  const found = await context.internalAdapter.findUserByEmail(email);
+  return found && (found.user as { seedTag?: string }).seedTag === seedTag ? found.user : null;
+}
+
 export async function provisionDemoUsers(auth: Auth, mode: "create" | "delete", password?: string) {
   const context = await auth.$context;
   if (mode === "create" && (!password || password.length < 8 || password.length > 128))

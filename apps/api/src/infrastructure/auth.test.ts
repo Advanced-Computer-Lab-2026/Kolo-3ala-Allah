@@ -4,7 +4,7 @@ import { configureAuth } from "./auth.js";
 import { createApp } from "../app.js";
 import { roles } from "../domains/accounts/policy.js";
 import type { Server } from "node:http";
-import { provisionDemoUsers } from "../domains/accounts/demo-users.js";
+import { provisionDemoUsers } from "./demo-users.js";
 
 describe("GUC authentication and password recovery", () => {
   let server: Server;

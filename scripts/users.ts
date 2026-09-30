@@ -1,8 +1,6 @@
 import { connectDatabase, loadApiEnvironment } from "../apps/api/src/infrastructure/database.js";
 import { createAuth } from "../apps/api/src/infrastructure/auth.js";
-import { provisionDemoUsers } from "../apps/api/src/domains/accounts/demo-users.js";
-import { provisionDemoProfiles } from "../apps/api/src/domains/accounts/demo-profiles.js";
-import { provisionDemoNotifications } from "../apps/api/src/domains/notifications/demo-notifications.js";
+import { provisionDemoSystem } from "../apps/api/src/infrastructure/demo-system.js";
 
 export async function manageUsers(mode: "create" | "delete") {
   loadApiEnvironment();
@@ -11,10 +9,12 @@ export async function manageUsers(mode: "create" | "delete") {
   const connection = await connectDatabase();
   try {
     const auth = createAuth(connection);
-    if (mode === "create") await provisionDemoUsers(auth, mode, process.env.SEED_USER_PASSWORD);
-    await provisionDemoProfiles(auth, mode);
-    await provisionDemoNotifications(auth, mode);
-    if (mode === "delete") await provisionDemoUsers(auth, mode);
+    await provisionDemoSystem(auth, mode, process.env.SEED_USER_PASSWORD);
+    console.log(
+      mode === "create"
+        ? "Demo initialization complete: accounts, student profiles, and welcome notifications. Existing records were preserved."
+        : "Demo cleanup complete: tagged accounts, profiles, and welcome notifications removed.",
+    );
   } finally {
     await connection.close();
   }
