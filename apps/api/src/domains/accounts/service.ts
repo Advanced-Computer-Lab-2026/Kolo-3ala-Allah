@@ -87,6 +87,7 @@ export async function getAllStudents(filter?: RosterFilter): Promise<RosterStude
       studentId: profile?.studentId ?? null,
       major: profile?.major ?? null,
       currentSemester: profile?.currentSemester ?? null,
+      academicStanding: profile?.academicStanding ?? null,
       assignedAdvisor:
         advisor?.role === "advisor" && advisor.name && advisor.email
           ? {
@@ -120,4 +121,58 @@ export async function getAllStudents(filter?: RosterFilter): Promise<RosterStude
   }
 
   return result;
+}
+
+export type StudentDetails = z.infer<typeof import("./contract.js").studentDetailsSchema>;
+
+export async function getStudentDetails(identifier: string): Promise<StudentDetails | null> {
+  let user = Types.ObjectId.isValid(identifier)
+    ? await AccountIdentity.findById(identifier).lean()
+    : null;
+
+  let profile = null;
+  if (user) {
+    profile = await StudentProfile.findOne({ userId: user._id.toString() }).lean();
+  } else {
+    profile = await StudentProfile.findOne({ studentId: identifier }).lean();
+    if (profile) {
+      user = await AccountIdentity.findById(profile.userId).lean();
+    }
+  }
+
+  if (!user?.name || !user.email) return null;
+  if (user.role !== "normal-student" && user.role !== "advising-student") return null;
+
+  const advisor = profile?.assignedAdvisorId
+    ? await getAccountIdentity(profile.assignedAdvisorId)
+    : null;
+
+  return {
+    id: user._id.toString(),
+    fullName: user.name,
+    email: user.email,
+    studentType: user.role,
+    studentId: profile?.studentId ?? null,
+    faculty: profile?.faculty ?? null,
+    major: profile?.major ?? null,
+    currentSemester: profile?.currentSemester ?? null,
+    academicStanding: profile?.academicStanding ?? null,
+    gpa: profile?.gpa ?? null,
+    studyGroup: profile?.studyGroup ?? null,
+    enrollmentStatus: (profile?.enrollmentStatus as "active" | "inactive") ?? null,
+    assignedAdvisor:
+      advisor?.role === "advisor" && advisor.fullName && advisor.email
+        ? {
+            id: advisor.id,
+            fullName: advisor.fullName,
+            email: advisor.email,
+          }
+        : null,
+    advisingReasons: profile?.advisingReasons ?? [],
+    schedule: await getScheduleSummary(
+      user._id.toString(),
+      user.role,
+      profile?.currentAcademicTermId ?? null,
+    ),
+  };
 }

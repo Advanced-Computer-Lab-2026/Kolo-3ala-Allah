@@ -3,14 +3,18 @@ import { systemRouter } from "./domains/system/routes.js";
 import { toNodeHandler } from "better-auth/node";
 import type { Auth } from "./infrastructure/auth.js";
 import { accountsRouter } from "./domains/accounts/routes.js";
-import { getOwnProfile, getAllStudents } from "./domains/accounts/service.js";
+import { getOwnProfile, getAllStudents, getStudentDetails } from "./domains/accounts/service.js";
 import { notificationsRouter } from "./domains/notifications/routes.js";
 import { createNotificationService } from "./domains/notifications/service.js";
 
 export function createApp(
   auth: Auth,
   services: {
-    profiles?: { getOwnProfile: typeof getOwnProfile; getAllStudents: typeof getAllStudents };
+    profiles?: {
+      getOwnProfile?: typeof getOwnProfile;
+      getAllStudents?: typeof getAllStudents;
+      getStudentDetails?: typeof getStudentDetails;
+    };
     notifications?: ReturnType<typeof createNotificationService>;
   } = {},
 ) {

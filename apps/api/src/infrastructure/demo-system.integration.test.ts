@@ -91,6 +91,33 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("complete demo initialization", (
     expect(noMatch).toEqual([]);
   });
 
+  it("updates names of existing tagged demo students if names in database were outdated", async () => {
+    await provisionDemoSystem(auth, "create", "DemoPassword123!");
+    await mongoose.connection
+      .db!.collection("user")
+      .updateOne(
+        { email: "chronos.normal-student@student.guc.edu.eg" },
+        { $set: { name: "Chronos normal student" } },
+      );
+    await mongoose.connection
+      .db!.collection("user")
+      .updateOne(
+        { email: "chronos.advising-student@student.guc.edu.eg" },
+        { $set: { name: "Chronos advising student" } },
+      );
+
+    const outdatedRoster = await getAllStudents();
+    expect(outdatedRoster.map((s) => s.fullName)).toContain("Chronos normal student");
+
+    await provisionDemoSystem(auth, "create", "DemoPassword123!");
+
+    const updatedRoster = await getAllStudents();
+    const normal = updatedRoster.find((s) => s.studentType === "normal-student");
+    const advising = updatedRoster.find((s) => s.studentType === "advising-student");
+    expect(normal?.fullName).toBe("Omar Ahmed");
+    expect(advising?.fullName).toBe("Mohamed Salah");
+  });
+
   it("reruns without changing passwords, academic records, or read notifications", async () => {
     await provisionDemoSystem(auth, "create", "DemoPassword123!");
     const user = (await findTaggedDemoUser(auth, "normal-student"))!;
