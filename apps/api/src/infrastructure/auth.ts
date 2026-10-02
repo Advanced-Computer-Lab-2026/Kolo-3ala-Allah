@@ -5,8 +5,9 @@ import { emailOTP } from "better-auth/plugins";
 import { Types, type Connection } from "mongoose";
 import type { BetterAuthOptions } from "better-auth";
 import { canAuthenticate } from "../domains/accounts/policy.js";
-import { emailSchema, loginSchema, resetSchema } from "../domains/accounts/contract.js";
+import { emailSchema, loginSchema, resetSchema } from "../domains/accounts/auth-contract.js";
 import { createMailer } from "./mail.js";
+import { isTrustedRequestOrigin } from "./request-origin.js";
 
 export function createAuth(connection: Connection, sendCode = createMailer()) {
   if (!connection.db) throw new Error("MongoDB must be connected before auth starts.");
@@ -50,11 +51,7 @@ export function configureAuth(
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path === "/sign-out") {
           const origin = ctx.headers?.get("origin");
-          const allowedOrigins = [
-            process.env.WEB_ORIGIN ?? "http://localhost:5173",
-            new URL(process.env.BETTER_AUTH_URL ?? "http://localhost:4000").origin,
-          ];
-          if (!origin || !allowedOrigins.includes(origin)) {
+          if (!isTrustedRequestOrigin(origin)) {
             throw new APIError("FORBIDDEN", { message: "Untrusted request origin." });
           }
         }

@@ -208,6 +208,7 @@ describe("profile authorization boundary", () => {
       currentSemester: 6,
       academicStanding: "probation" as const,
       gpa: 1.94,
+      creditHourAllowance: { standardHours: 30, allowedHours: 23, reductionPercent: 25 as const },
       studyGroup: "CS-G12",
       enrollmentStatus: "active" as const,
       assignedAdvisor: {

@@ -4,6 +4,7 @@ import { requireAuth } from "../../infrastructure/auth-middleware.js";
 import { notificationQuerySchema } from "./contract.js";
 import { notificationIdSchema } from "./cursor.js";
 import { createNotificationService } from "./service.js";
+import { isTrustedRequestOrigin } from "../../infrastructure/request-origin.js";
 
 export function notificationsRouter(auth: Auth, service = createNotificationService()) {
   const router = Router();
@@ -20,11 +21,7 @@ export function notificationsRouter(auth: Auth, service = createNotificationServ
     res.json({ unreadCount: await service.countOwnUnread(res.locals.user.id) });
   });
   router.patch("/notifications/:notificationId/read", async (req, res) => {
-    const allowedOrigins = [
-      process.env.WEB_ORIGIN ?? "http://localhost:5173",
-      new URL(process.env.BETTER_AUTH_URL ?? "http://localhost:4000").origin,
-    ];
-    if (!req.get("origin") || !allowedOrigins.includes(req.get("origin")!)) {
+    if (!isTrustedRequestOrigin(req.get("origin"))) {
       res.status(403).json({ message: "Untrusted request origin." });
       return;
     }

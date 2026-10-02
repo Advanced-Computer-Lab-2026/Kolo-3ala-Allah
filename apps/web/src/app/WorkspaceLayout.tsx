@@ -4,7 +4,8 @@ import { useAccount } from "../pages/accounts/session";
 import logo from "../shared/assets/chronos-logo.png";
 import { humanize } from "../shared/ui/labels";
 import { Icon } from "../shared/ui/Icon";
-import { useUnreadNotificationCount } from "../shared/api/queries";
+import { useUnreadNotificationCount } from "../shared/api/notifications";
+import { DockLink } from "./DockLink";
 
 export function WorkspaceLayout() {
   const account = useAccount();
@@ -61,23 +62,16 @@ export function WorkspaceLayout() {
         className="fixed bottom-[max(22px,env(safe-area-inset-bottom))] left-1/2 z-20 flex -translate-x-1/2 gap-2 rounded-[23px] border border-white/90 bg-white/70 p-2 shadow-dock backdrop-blur-[35px] backdrop-saturate-200 max-[650px]:bottom-[max(14px,env(safe-area-inset-bottom))]"
         aria-label="Main navigation"
       >
-        <NavLink
-          to="/"
-          end
-          className="flex min-w-[84px] flex-col items-center gap-[5px] rounded-2xl px-3.5 py-2.5 text-[10px] font-semibold text-[#62666f] hover:bg-white/50 aria-[current=page]:bg-white/93 aria-[current=page]:text-ink aria-[current=page]:shadow-[0_3px_10px_#090a0f0a] max-[650px]:min-w-[82px] max-[650px]:px-2.5 max-[650px]:py-[9px]"
-        >
+        <DockLink to="/" end>
           <Icon name="home" />
           <span>Home</span>
-        </NavLink>
+        </DockLink>
         {account.data &&
           (account.data.role === "administrator" || account.data.role === "coordinator") && (
-            <NavLink
-              to="/roster"
-              className="flex min-w-[84px] flex-col items-center gap-[5px] rounded-2xl px-3.5 py-2.5 text-[10px] font-semibold text-[#62666f] hover:bg-white/50 aria-[current=page]:bg-white/93 aria-[current=page]:text-ink aria-[current=page]:shadow-[0_3px_10px_#090a0f0a] max-[650px]:min-w-[82px] max-[650px]:px-2.5 max-[650px]:py-[9px]"
-            >
+            <DockLink to="/roster">
               <Icon name="users" />
               <span>Roster</span>
-            </NavLink>
+            </DockLink>
           )}
       </nav>
     </div>

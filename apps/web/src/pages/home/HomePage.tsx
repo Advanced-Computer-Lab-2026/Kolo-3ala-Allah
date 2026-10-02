@@ -1,4 +1,4 @@
-import { useOwnProfile } from "../../shared/api/queries";
+import { useOwnProfile } from "../../shared/api/accounts";
 import { ProfileCard } from "../../shared/ui/ProfileCard";
 import { QueryState } from "../../shared/ui/QueryState";
 import { Icon } from "../../shared/ui/Icon";
