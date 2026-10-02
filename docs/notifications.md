@@ -75,7 +75,7 @@ transaction. Existing SMTP password recovery remains separate from this adapter.
 
 ## Demo data and verification
 
-`pnpm demo:init` provisions sample academic profiles for the two tagged
+`pnpm demo:init` provisions academic profiles and weekly schedules for eleven tagged
 student accounts and one welcome notification for each tagged demo account. It
 fills missing demo profiles and skips existing academic data; running it again
 does not duplicate or unread an existing welcome notification. `demo:delete`
@@ -96,6 +96,6 @@ Those tests create a randomly named `chronos_notification_test_*` database,
 verify its exact name before dropping it, and leave the application DB untouched.
 The integration suite is explicitly skipped when the test URI is absent.
 The complete demo initializer is also tested against an isolated
-`chronos_demo_test_*` database. These checks verify all five profiles/inboxes,
+`chronos_demo_test_*` database. These checks verify all five roles and the expanded demo profiles/inboxes,
 repeat initialization, preservation of passwords and read state, production
 rejection and cleanup that preserves unrelated users and data.

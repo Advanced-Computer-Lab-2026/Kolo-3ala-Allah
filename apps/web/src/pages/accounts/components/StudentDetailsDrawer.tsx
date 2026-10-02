@@ -1,7 +1,8 @@
 import { useStudentDetails } from "../queries";
-import { glassPanel } from "../../../shared/ui/styles";
+import { glassPanel, glassButton } from "../../../shared/ui/styles";
 import { humanize, formatInstant } from "../../../shared/ui/labels";
 import { CreditHourAllowance } from "./CreditHourAllowance";
+import { Link } from "react-router";
 
 export function StudentDetailsDrawer({
   studentId,
@@ -64,6 +65,9 @@ export function StudentDetailsDrawer({
 
       {student && (
         <>
+          <Link className={glassButton} to={`/timetable?student=${encodeURIComponent(student.id)}`}>
+            View weekly timetable
+          </Link>
           <CreditHourAllowance allowance={student.creditHourAllowance} />
 
           {/* Audit Attributes */}

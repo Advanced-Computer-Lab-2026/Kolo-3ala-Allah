@@ -12,7 +12,7 @@ export function useRoster(search?: string, enabled = true) {
           query: trimmed ? { search: trimmed } : {},
         },
       });
-      if (!data || !response.ok) throw new Error("Could not fetch the student roster.");
+      if (!data || !response.ok) throw new Error("Could not load students.");
       return data;
     },
   });

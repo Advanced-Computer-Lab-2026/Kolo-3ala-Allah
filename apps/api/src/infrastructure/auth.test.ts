@@ -5,6 +5,7 @@ import { createApp } from "../app.js";
 import { roles } from "../domains/accounts/policy.js";
 import type { Server } from "node:http";
 import { provisionDemoUsers } from "./demo-users.js";
+import { demoUsers } from "./demo-fixtures.js";
 
 describe("GUC authentication and password recovery", () => {
   let server: Server;
@@ -201,7 +202,7 @@ describe("GUC authentication and password recovery", () => {
     const existing = await seed("advisor", true, "chronos.advisor@guc.edu.eg");
     await provisionDemoUsers(auth, "create", "DemoPassword123!");
     await provisionDemoUsers(auth, "create", "DemoPassword123!");
-    expect(db.user).toHaveLength(5);
+    expect(db.user).toHaveLength(demoUsers.length);
     for (const role of roles.filter((role) => role !== "advisor")) {
       db.rateLimit = [];
       const email = `chronos.${role}@${role.endsWith("student") ? "student.guc.edu.eg" : "guc.edu.eg"}`;

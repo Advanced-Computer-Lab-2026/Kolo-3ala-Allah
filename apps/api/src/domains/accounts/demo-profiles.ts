@@ -1,14 +1,27 @@
 import type { Auth } from "../../infrastructure/auth.js";
-import { findTaggedDemoUser } from "../../infrastructure/demo-users.js";
+import { getTaggedDemoUsers } from "../../infrastructure/demo-users.js";
+import { demoSeedTag } from "../../infrastructure/demo-fixtures.js";
+import type { ClientSession } from "mongoose";
 import { StudentProfile } from "./model.js";
 
-const seedTag = "chronos-auth-demo-v1";
+const seedTag = demoSeedTag;
 export async function provisionDemoProfiles(auth: Auth, mode: "create" | "delete") {
   if (mode === "create") await StudentProfile.init();
-  const advisor = await findTaggedDemoUser(auth, "advisor");
-  for (const [index, role] of (["normal-student", "advising-student"] as const).entries()) {
-    const user = await findTaggedDemoUser(auth, role);
-    if (!user) continue;
+  const entries = await getTaggedDemoUsers(auth);
+  const advisors = entries.filter((entry) => entry.fixture.role === "advisor");
+  const students = entries.filter((entry) => entry.fixture.role.endsWith("student"));
+  for (const { fixture, user } of students) {
+    // Stable student IDs even when a colliding untagged account is skipped.
+    const index =
+      fixture.key === "normal-student"
+        ? 0
+        : fixture.key === "advising-student"
+          ? 1
+          : Number(fixture.key.split("-").at(-1));
+    const role = fixture.role;
+    const advisor = advisors.length
+      ? advisors[Math.max(0, index - 1) % advisors.length]?.user
+      : null;
     if (mode === "delete") {
       await StudentProfile.deleteOne({ userId: user.id, seedTag });
       continue;
@@ -18,19 +31,34 @@ export async function provisionDemoProfiles(auth: Auth, mode: "create" | "delete
       {
         $setOnInsert: {
           userId: user.id,
-          studentId: `64-1000${index + 1}`,
+          studentId: `64-${10001 + index}`,
           faculty: "MET",
-          major: index === 0 ? "CS" : "DMET",
+          major: index % 2 === 0 ? "CS" : "DMET",
           currentSemester: 5,
-          academicStanding: index === 0 ? "good-academic-standing" : "probation",
-          gpa: index === 0 ? 1.9 : 3.8,
+          academicStanding: index % 3 === 1 ? "probation" : "good-academic-standing",
+          gpa: index % 3 === 1 ? 3.8 : 1.9,
           studyGroup: index === 0 ? "1" : null,
+          enrollmentStatus: index === 5 ? "inactive" : "active",
           assignedAdvisorId: role === "advising-student" ? (advisor?.id ?? null) : null,
-          advisingReasons: index === 0 ? [] : ["probation"],
+          advisingReasons: index === 0 ? [] : [index % 3 === 1 ? "probation" : "failed-courses"],
           seedTag,
         },
       },
       { upsert: true, runValidators: true },
     );
   }
+}
+
+// Called inside demo timetable provisioning's transaction; existing term choices
+// are preserved, including non-demo academic terms.
+export async function attachDemoTerm(
+  userId: string,
+  academicTermId: string,
+  session: ClientSession,
+) {
+  return StudentProfile.updateOne(
+    { userId, seedTag, currentAcademicTermId: null },
+    { $set: { currentAcademicTermId: academicTermId } },
+    { session },
+  );
 }

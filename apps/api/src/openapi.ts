@@ -2,11 +2,13 @@ import { OpenAPIRegistry, OpenApiGeneratorV31 } from "@asteasolutions/zod-to-ope
 import { registerSystemOpenApi } from "./domains/system/contract.js";
 import { registerAccountsOpenApi } from "./domains/accounts/contract.js";
 import { registerNotificationsOpenApi } from "./domains/notifications/contract.js";
+import { registerSchedulesOpenApi } from "./domains/schedules/calendar-contract.js";
 
 const registry = new OpenAPIRegistry();
 registerSystemOpenApi(registry);
 registerAccountsOpenApi(registry);
 registerNotificationsOpenApi(registry);
+registerSchedulesOpenApi(registry);
 
 export function generateOpenApiDocument() {
   return new OpenApiGeneratorV31(registry.definitions).generateDocument({

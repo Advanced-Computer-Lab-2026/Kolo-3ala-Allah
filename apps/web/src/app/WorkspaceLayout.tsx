@@ -66,11 +66,15 @@ export function WorkspaceLayout() {
           <Icon name="home" />
           <span>Home</span>
         </DockLink>
+        <DockLink to="/timetable">
+          <Icon name="calendar" />
+          <span>Timetable</span>
+        </DockLink>
         {account.data &&
           (account.data.role === "administrator" || account.data.role === "coordinator") && (
             <DockLink to="/roster">
               <Icon name="users" />
-              <span>Roster</span>
+              <span>Students</span>
             </DockLink>
           )}
       </nav>

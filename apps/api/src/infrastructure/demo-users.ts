@@ -1,10 +1,12 @@
 import type { Auth } from "./auth.js";
-import { roles } from "../domains/accounts/contract.js";
+import { demoUsers, demoEmail, demoSeedTag, type DemoUser } from "./demo-fixtures.js";
 
-const seedTag = "chronos-auth-demo-v1";
-export async function findTaggedDemoUser(auth: Auth, role: (typeof roles)[number]) {
+const seedTag = demoSeedTag;
+export async function findTaggedDemoUser(auth: Auth, key: string) {
+  const fixture = demoUsers.find((user) => user.key === key);
+  if (!fixture) return null;
   const context = await auth.$context;
-  const email = `chronos.${role}@${role.endsWith("student") ? "student.guc.edu.eg" : "guc.edu.eg"}`;
+  const email = demoEmail(fixture);
   const found = await context.internalAdapter.findUserByEmail(email);
   return found && (found.user as { seedTag?: string }).seedTag === seedTag ? found.user : null;
 }
@@ -13,8 +15,9 @@ export async function provisionDemoUsers(auth: Auth, mode: "create" | "delete", 
   const context = await auth.$context;
   if (mode === "create" && (!password || password.length < 8 || password.length > 128))
     throw new Error("Set SEED_USER_PASSWORD to 8–128 characters.");
-  for (const role of roles) {
-    const email = `chronos.${role}@${role.endsWith("student") ? "student.guc.edu.eg" : "guc.edu.eg"}`;
+  for (const fixture of demoUsers) {
+    const { role } = fixture;
+    const email = demoEmail(fixture);
     const existing = await context.internalAdapter.findUserByEmail(email);
     if (mode === "delete") {
       if (existing && (existing.user as { seedTag?: string }).seedTag === seedTag) {
@@ -27,13 +30,15 @@ export async function provisionDemoUsers(auth: Auth, mode: "create" | "delete", 
       continue;
     }
     if (existing) {
+      if ((existing.user as { seedTag?: string }).seedTag === seedTag)
+        await context.internalAdapter.updateUser(existing.user.id, { name: fixture.name });
       console.log(`Skipped existing ${email}`);
       continue;
     }
     const user = await context.internalAdapter.createUser(
       {
         email,
-        name: `Chronos ${role.replaceAll("-", " ")}`,
+        name: fixture.name,
         emailVerified: true,
         role,
         active: true,
@@ -54,4 +59,16 @@ export async function provisionDemoUsers(auth: Auth, mode: "create" | "delete", 
     }
     console.log(`Created ${email}`);
   }
+}
+
+export async function getTaggedDemoUsers(auth: Auth) {
+  const entries: {
+    fixture: DemoUser;
+    user: NonNullable<Awaited<ReturnType<typeof findTaggedDemoUser>>>;
+  }[] = [];
+  for (const fixture of demoUsers) {
+    const user = await findTaggedDemoUser(auth, fixture.key);
+    if (user) entries.push({ fixture, user });
+  }
+  return entries;
 }
