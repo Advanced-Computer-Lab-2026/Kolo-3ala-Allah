@@ -48,19 +48,23 @@ Creation supplies one active account per category, using that password:
 | Administrator    | chronos.administrator@guc.edu.eg            |
 
 The entry scripts are `scripts/create-users.ts` and `scripts/delete-users.ts`.
-Both use the complete demo initializer: accounts first, then academic profiles
-and welcome notifications; deletion removes the tagged dependent records before
-the accounts. No running API server is needed; MongoDB must be available and the
-scripts read `apps/api/.env`. Supply `SEED_USER_PASSWORD` through the shell or that
-local environment file. The password must contain 8–128 characters.
-Creation skips existing emails without changing their data or passwords.
-Deletion removes only these five exact emails bearing the script's seed tag,
-along with their credentials, sessions, and reset codes. It preserves unrelated
-accounts and refuses production execution. Initialization also provides sample
-academic profiles for the two tagged student accounts and a welcome notification
-for each demo account, preserving existing data on repeated creation. These
-remain demo records, not the workbook's complete evaluation database. See
-`docs/profiles.md` and `docs/notifications.md`.
+Both use the complete demo initializer: accounts, academic profiles, welcome
+notifications, curriculum, term offerings and weekly schedules. Deletion removes
+tagged dependent records before accounts and preserves referenced demo academic
+records when unrelated schedules still use them. No running API server is needed;
+MongoDB must be available and the scripts read `apps/api/.env`. Supply
+`SEED_USER_PASSWORD` through the shell or that local environment file. The
+password must contain 8–128 characters. Existing passwords and untagged accounts
+are preserved; tagged demo names are refreshed.
+
+The original five login emails above are retained. Additional accounts provide
+ten Advising Students and five Advisors: students use
+`chronos.advising-student-2@student.guc.edu.eg` through
+`chronos.advising-student-10@student.guc.edu.eg`; advisors use
+`chronos.advisor-2@guc.edu.eg` through `chronos.advisor-5@guc.edu.eg`.
+All use the password supplied on their first initialization. See
+[weekly schedule demo states](schedules.md#demo-initialization). Commands refuse
+production execution and preserve unrelated credentials, sessions and inboxes.
 
 ## Routes and recovery
 

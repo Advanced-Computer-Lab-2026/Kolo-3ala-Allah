@@ -28,3 +28,7 @@ for normal students. No sample prototype values are inserted into real profiles.
 
 Profile tests cover all five roles, own-account access, inactive sessions,
 academic field validation, current-term lookup, and workflow-derived status.
+
+Current timetable assignments now live in `StudentSchedule`, alongside term,
+course and offering models. See [weekly schedules](schedules.md) for visibility
+rules and demo states. `ScheduleWorkflow` remains the profile-status authority.

@@ -1,8 +1,9 @@
 # Chronos
 
 Chronos is the University Schedule Management System for CSEN 704 / DMET 706.
-Requirements 1–5 provide GUC login, password reset by emailed OTP, logout,
-own-account profiles and an in-app notification inbox. See
+Chronos provides GUC login, password reset by emailed OTP, logout, own-account
+profiles, an in-app notification inbox, a student roster, and weekly schedules
+with requirement 31 visibility rules. See
 [authentication setup](docs/authentication.md) for configuration and Mailpit,
 [profiles](docs/profiles.md) and [notifications](docs/notifications.md) for the
 new models and notification adapter.
@@ -60,16 +61,20 @@ both apps. Local OTP emails are captured by Mailpit at `http://localhost:8025`.
 
 ## Demo initialization
 
-`pnpm demo:init` initializes all five demo account roles, two student academic
-profiles, the demo advising student's advisor reference and a welcome notification
-for each tagged account. Use the account emails in
-[demo users](docs/authentication.md#demo-users) and the password you chose above.
-Both student profiles start without a schedule: normal students see “Not Assigned”
-and advising students see “Not Started.” Demo fixtures illustrate the implemented
-profile and inbox screens; the complete workbook evaluation database is future work.
+`pnpm demo:init` initializes all five roles with 18 tagged accounts: one Normal
+Student, ten Advising Students, five Advisors, one Coordinator and one
+Administrator. It also supplies academic profiles, advisor references, welcome
+notifications, 65 distinct workbook courses, ten demo electives, a Winter 2026
+term, seven published offerings, and weekly schedules. The normal login shows a
+processed group timetable; the primary advising login shows a completed schedule
+Ready for Student Review. Other advising logins illustrate processed, incomplete,
+private, reopened and stale schedule states. See [weekly schedules](docs/schedules.md)
+for the fixture matrix and [demo users](docs/authentication.md#demo-users) for login
+setup. Use the password you chose above.
 
 Run initialization again to add missing demo records; existing passwords,
-academic data and notification read state are preserved. An existing untagged
+academic data, schedules, workflow history and notification read state are preserved.
+Tagged demo names are refreshed and missing current-term references are initialized. An existing untagged
 account with the same email is skipped. To remove the seeded demo records, run
 `pnpm demo:delete`. The older `users:create` and `users:delete` commands use the
 same complete initializer. Demo commands refuse production execution.
@@ -83,9 +88,11 @@ same complete initializer. Demo commands refuse production execution.
 | `/`               | Compact own-profile card and recent notification preview.                   |
 | `/profile`        | Full profile details for the signed-in user's role.                         |
 | `/notifications`  | Own inbox with unread filtering, pagination and persistent read state.      |
+| `/roster`         | Coordinator/Administrator student roster and details.                       |
+| `/timetable`      | Own or authorized student weekly calendar, including days off.              |
 
 Authenticated pages share an edge-to-edge header with the notification bell,
-unread count and logout button. The bottom dock contains Home. The profile card's
+unread count and logout button. The bottom dock contains Home, Timetable and the role-permitted Roster link. The profile card's
 expand icon opens `/profile`, and the inbox preview links to `/notifications`.
 Protected routes redirect to login when there is no active session.
 
@@ -99,8 +106,9 @@ access is restricted to the signed-in account on the backend.
 Better Auth owns account identities, credentials and sessions. `StudentProfile`
 stores academic fields; `AccountIdentity` is a read-only identity view.
 `ScheduleWorkflow` holds ordered actions per student and term, which determine
-profile status. It is the foundation for future scheduling workflows; timetable
-assignments and the full scheduling audit are still pending.
+profile status. AcademicTerm, Course, CourseOffering, StandardScheduleTemplate and StudentSchedule
+provide current timetable data. Schedule-building operations and the full activity
+audit remain future work. See [schedule models and visibility](docs/schedules.md).
 
 `Notification` stores recipient-owned messages, UTC event timestamps and read
 state. The in-app adapter deduplicates delivery by recipient and event ID, while
@@ -114,15 +122,15 @@ pending. UI dates use `Africa/Cairo`. See the
 
 Run commands from the repository root:
 
-| Command             | Purpose                                                          |
-| ------------------- | ---------------------------------------------------------------- |
-| `pnpm dev`          | Generate API types and start the API and web app.                |
-| `pnpm demo:init`    | Add missing tagged demo accounts, profiles and welcome messages. |
-| `pnpm demo:delete`  | Remove tagged demo fixtures and their accounts.                  |
-| `pnpm api:generate` | Generate OpenAPI and client types from backend schemas.          |
-| `pnpm test:all`     | Run API and web tests.                                           |
-| `pnpm check`        | Check formatting, lint, types, tests and builds.                 |
-| `pnpm build`        | Generate API types and build both applications.                  |
+| Command             | Purpose                                                         |
+| ------------------- | --------------------------------------------------------------- |
+| `pnpm dev`          | Generate API types and start the API and web app.               |
+| `pnpm demo:init`    | Add missing tagged accounts, curriculum and timetable fixtures. |
+| `pnpm demo:delete`  | Remove tagged demo fixtures and their accounts.                 |
+| `pnpm api:generate` | Generate OpenAPI and client types from backend schemas.         |
+| `pnpm test:all`     | Run API and web tests.                                          |
+| `pnpm check`        | Check formatting, lint, types, tests and builds.                |
+| `pnpm build`        | Generate API types and build both applications.                 |
 
 ## UI reference
 
@@ -165,6 +173,6 @@ supplies the compiler API needed by the current OpenAPI type generator.
 
 Login, password recovery, authentication middleware, protected page redirects,
 own-account profiles, the home dashboard, in-app notifications, the notification
-adapter core and complete demo initialization are implemented. Schedule management,
-academic rules, payments, email notification delivery and full evaluation data
-remain future feature work.
+adapter core and complete demo initialization are implemented. Weekly schedule viewing and its supporting models are implemented. Schedule
+building/processing operations, the complete academic rule engine, payments, email
+notification delivery and full transcript/evaluation histories remain future work.

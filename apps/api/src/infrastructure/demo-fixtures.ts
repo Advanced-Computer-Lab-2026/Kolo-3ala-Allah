@@ -1,0 +1,33 @@
+import type { roles } from "../domains/accounts/policy.js";
+
+export const demoSeedTag = "chronos-auth-demo-v1";
+export type DemoUser = { key: string; role: (typeof roles)[number]; name: string };
+export const demoUsers: DemoUser[] = [
+  { key: "normal-student", role: "normal-student", name: "Omar Ahmed" },
+  { key: "advising-student", role: "advising-student", name: "Mohamed Salah" },
+  { key: "advisor", role: "advisor", name: "Dr. Nadia Hassan" },
+  { key: "coordinator", role: "coordinator", name: "Dr. Karim Mostafa" },
+  { key: "administrator", role: "administrator", name: "Salma Adel" },
+  ...[
+    "Mariam El-Sayed",
+    "Youssef Ali",
+    "Nour Ibrahim",
+    "Laila Samir",
+    "Ahmed Tarek",
+    "Farida Mahmoud",
+    "Hana Khaled",
+    "Adam Sherif",
+    "Dina Hossam",
+  ].map((name, i) => ({
+    key: `advising-student-${i + 2}`,
+    role: "advising-student" as const,
+    name,
+  })),
+  ...["Dr. Amr Farouk", "Dr. Manal Youssef", "Dr. Hany Adel", "Dr. Tamer Ibrahim"].map(
+    (name, i) => ({ key: `advisor-${i + 2}`, role: "advisor" as const, name }),
+  ),
+];
+
+export function demoEmail(fixture: Pick<DemoUser, "key" | "role">) {
+  return `chronos.${fixture.key}@${fixture.role.endsWith("student") ? "student.guc.edu.eg" : "guc.edu.eg"}`;
+}

@@ -5,7 +5,7 @@ import { useState, useDeferredValue } from "react";
 import { useAccount } from "./session";
 import { Navigate } from "react-router";
 import { Icon } from "../../shared/ui/Icon";
-import { glassPanel } from "../../shared/ui/styles";
+import { glassPanel, pageTitle, pageSubtitle } from "../../shared/ui/styles";
 
 export function RosterPage() {
   const account = useAccount();
@@ -23,10 +23,8 @@ export function RosterPage() {
   return (
     <div className="w-full space-y-8">
       <header className="w-full">
-        <h1 className="text-3xl font-extrabold tracking-tight">
-          Student Advising & Workflow Roster
-        </h1>
-        <p className="text-sm text-[#62666f] mt-2">Coordinator & Administrator View</p>
+        <h1 className={pageTitle}>Students</h1>
+        <p className={pageSubtitle}>View student profiles, advising and schedule progress.</p>
       </header>
 
       {/* Search Toolbar */}
@@ -64,7 +62,7 @@ export function RosterPage() {
         </div>
       </div>
 
-      {roster.isPending && <p className="w-full">Loading roster...</p>}
+      {roster.isPending && <p className="w-full">Loading students…</p>}
       {roster.isError && (
         <div className="bg-red-50 text-red-700 p-4 rounded-xl w-full">{roster.error.message}</div>
       )}

@@ -1,5 +1,11 @@
 // Public account services for routes and other domains.
 export { getAccountIdentity } from "./identity-service.js";
+export {
+  getScheduleStudent,
+  getScheduleStudents,
+  getReferencedAcademicTermIds,
+  type ScheduleStudent,
+} from "./schedule-context.js";
 export { getOwnProfile, type Profile, type CurrentAccount } from "./profile-service.js";
 export {
   getAllStudents,

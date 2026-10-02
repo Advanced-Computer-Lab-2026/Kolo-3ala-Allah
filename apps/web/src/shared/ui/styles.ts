@@ -14,3 +14,9 @@ export const pageSubtitle = "text-[14px] text-[#62666f]";
 export const textLink =
   "inline-flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap text-secondary [&_svg]:size-3.5";
 export const detailLabel = "mb-[7px] block text-[10px] font-semibold text-subtle";
+
+export const sessionComponentStyles = {
+  lecture: { card: "border-l-ink bg-ink text-white", marker: "bg-ink" },
+  tutorial: { card: "border-l-muted bg-white/90 text-ink", marker: "bg-muted" },
+  lab: { card: "border-l-slate-500 bg-slate-200/80 text-ink", marker: "bg-slate-500" },
+};
