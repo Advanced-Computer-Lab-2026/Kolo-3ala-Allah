@@ -50,6 +50,17 @@ export const rosterQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
   q: z.string().trim().max(100).optional(),
 });
+export const advisorEmailSchema = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email()),
+});
+export const addedAdvisorSchema = z.object({
+  id: z.string(),
+  fullName: z.string(),
+  email: z.email(),
+});
+export const advisorCandidateSchema = z.object({
+  fullName: z.string(),
+});
 export const studentDetailsSchema = z.object({
   ...identityFields,
   ...studentFields,
@@ -99,4 +110,23 @@ export function registerAccountsOpenApi(registry: OpenAPIRegistry) {
     },
   });
   registerAuthOpenApi(registry);
+
+  registry.registerPath({
+    method: "post",
+    path: "/api/accounts/advisors",
+    tags: ["Accounts"],
+    summary: "Add an advisor using their GUC email",
+    request: {
+      body: {
+        content: json(advisorEmailSchema),
+      },
+    },
+    responses: {
+      201: {
+        description: "Advisor added successfully",
+        content: json(addedAdvisorSchema),
+      },
+      ...errors,
+    },
+  });
 }

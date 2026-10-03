@@ -14,3 +14,4 @@ export {
   type RosterFilter,
   type StudentDetails,
 } from "./roster-service.js";
+export { getAdvisorCandidate, addAdvisor } from "./advisor-service.js";
