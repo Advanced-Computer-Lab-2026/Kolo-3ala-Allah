@@ -8,6 +8,8 @@ import { notificationsRouter } from "./domains/notifications/routes.js";
 import { createNotificationService } from "./domains/notifications/service.js";
 import { schedulesRouter } from "./domains/schedules/routes.js";
 import type { createCalendarService } from "./domains/schedules/calendar-service.js";
+import { termsRouter } from "./domains/terms/routes.js";
+import type { createTermService } from "./domains/terms/service.js";
 
 export function createApp(
   auth: Auth,
@@ -19,6 +21,7 @@ export function createApp(
     };
     notifications?: ReturnType<typeof createNotificationService>;
     schedules?: ReturnType<typeof createCalendarService>;
+    terms?: ReturnType<typeof createTermService>;
   } = {},
 ) {
   const app = express();
@@ -40,6 +43,7 @@ export function createApp(
   app.use("/api", accountsRouter(auth, services.profiles));
   app.use("/api", notificationsRouter(auth, services.notifications));
   app.use("/api", schedulesRouter(auth, services.schedules));
+  app.use("/api", termsRouter(auth, services.terms));
 
   app.use("/api", systemRouter);
   app.use(

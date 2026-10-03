@@ -3,12 +3,14 @@ import { registerSystemOpenApi } from "./domains/system/contract.js";
 import { registerAccountsOpenApi } from "./domains/accounts/contract.js";
 import { registerNotificationsOpenApi } from "./domains/notifications/contract.js";
 import { registerSchedulesOpenApi } from "./domains/schedules/calendar-contract.js";
+import { registerTermsOpenApi } from "./domains/terms/contract.js";
 
 const registry = new OpenAPIRegistry();
 registerSystemOpenApi(registry);
 registerAccountsOpenApi(registry);
 registerNotificationsOpenApi(registry);
 registerSchedulesOpenApi(registry);
+registerTermsOpenApi(registry);
 
 export function generateOpenApiDocument() {
   return new OpenApiGeneratorV31(registry.definitions).generateDocument({
