@@ -9,6 +9,7 @@ import { glassButton } from "../shared/ui/styles";
 
 import { RosterPage } from "../pages/accounts/RosterPage";
 import { SchedulesPage } from "../pages/schedules/SchedulesPage";
+import { TermsPage } from "../pages/terms/TermsPage";
 
 function RequireAccount() {
   const account = useAccount();
@@ -49,6 +50,7 @@ export function App() {
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/roster" element={<RosterPage />} />
           <Route path="/timetable" element={<SchedulesPage />} />
+          <Route path="/terms" element={<TermsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Route>
