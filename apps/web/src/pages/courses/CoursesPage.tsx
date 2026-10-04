@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useAccount } from "../accounts/session";
 import { notify } from "../../shared/ui/messages";
 import { QueryState } from "../../shared/ui/QueryState";
@@ -20,6 +20,7 @@ import {
   emptyCourseForm,
   standardMajors,
   toCreateCourseBody,
+  type CourseCatalogueEntry,
   type CourseFormValues,
   type CourseTypeOption,
   type OfferingSeasonOption,
@@ -41,6 +42,7 @@ export function CoursesPage() {
   const [formValues, setFormValues] = useState<CourseFormValues>(emptyCourseForm);
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [selectedCourse, setSelectedCourse] = useState<CourseCatalogueEntry | null>(null);
   const formHeadingRef = useRef<HTMLHeadingElement>(null);
 
   const courses = coursesQuery.data ?? [];
@@ -71,6 +73,15 @@ export function CoursesPage() {
       return true;
     });
   }, [courses, selectedTypeFilter, searchQuery]);
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setSelectedCourse(null);
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   function handleOpenForm() {
     setFormValues(emptyCourseForm);
@@ -625,12 +636,116 @@ export function CoursesPage() {
                         </span>
                       )}
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCourse(course)}
+                      className="mt-4 inline-flex w-fit cursor-pointer items-center gap-1.5 text-xs font-semibold text-ink underline decoration-black/25 underline-offset-4 transition-colors hover:text-black hover:decoration-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black/15"
+                    >
+                      View course details
+                      <Icon name="arrow" />
+                    </button>
                   </article>
                 );
               })}
             </div>
           ))}
       </section>
+
+      {selectedCourse && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/20 p-4 backdrop-blur-sm"
+          role="presentation"
+          onMouseDown={() => setSelectedCourse(null)}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="course-details-heading"
+            className={`${glassPanel} max-h-[calc(100vh-2rem)] w-full max-w-2xl overflow-y-auto p-5 shadow-[0_24px_64px_-8px_rgba(9,10,15,0.18)] sm:p-7`}
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-black/10 pb-5">
+              <div>
+                <p className={eyebrow}>Course catalogue details</p>
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <h2 id="course-details-heading" className="font-mono text-xl font-bold text-ink">
+                    {selectedCourse.code}
+                  </h2>
+                  <span className={`${pillBadge} bg-ink/10 text-ink border border-ink/15`}>
+                    {selectedCourse.courseType}
+                  </span>
+                </div>
+                <p className="mt-1 text-base font-semibold text-ink">{selectedCourse.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedCourse(null)}
+                className={`${glassButton} shrink-0`}
+                aria-label="Close course details"
+              >
+                Close
+              </button>
+            </div>
+
+            <dl className="mt-6 grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
+              <div className="rounded-xl border border-white/80 bg-white/50 p-4">
+                <dt className="text-xs font-semibold text-muted">Credit hours</dt>
+                <dd className="mt-1 font-semibold text-ink">
+                  {selectedCourse.creditHours === null
+                    ? "Not specified"
+                    : selectedCourse.creditHours}
+                </dd>
+              </div>
+              <div className="rounded-xl border border-white/80 bg-white/50 p-4">
+                <dt className="text-xs font-semibold text-muted">Faculty</dt>
+                <dd className="mt-1 font-semibold text-ink">{selectedCourse.faculty}</dd>
+              </div>
+              <div className="rounded-xl border border-white/80 bg-white/50 p-4">
+                <dt className="text-xs font-semibold text-muted">Eligible majors</dt>
+                <dd className="mt-1 font-semibold text-ink">{selectedCourse.majors.join(", ")}</dd>
+              </div>
+              <div className="rounded-xl border border-white/80 bg-white/50 p-4">
+                <dt className="text-xs font-semibold text-muted">Recommended semester</dt>
+                <dd className="mt-1 font-semibold text-ink">
+                  {selectedCourse.recommendedSemesters.join(", ")}
+                </dd>
+              </div>
+              <div className="rounded-xl border border-white/80 bg-white/50 p-4">
+                <dt className="text-xs font-semibold text-muted">Offering season</dt>
+                <dd className="mt-1 font-semibold capitalize text-ink">
+                  {selectedCourse.offeringSeasons.join(", ")}
+                </dd>
+              </div>
+              <div className="rounded-xl border border-white/80 bg-white/50 p-4">
+                <dt className="text-xs font-semibold text-muted">Weekly sessions</dt>
+                <dd className="mt-1 font-semibold text-ink">
+                  {selectedCourse.requiredSessions
+                    ? `${selectedCourse.requiredSessions.lecture} lecture · ${selectedCourse.requiredSessions.tutorial} tutorial · ${selectedCourse.requiredSessions.lab} lab`
+                    : "Not specified"}
+                </dd>
+              </div>
+            </dl>
+
+            <div className="mt-4 rounded-xl border border-white/80 bg-white/50 p-4">
+              <h3 className="text-xs font-semibold text-muted">Prerequisites</h3>
+              {selectedCourse.prerequisites.length > 0 ? (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {selectedCourse.prerequisites.map((prerequisite) => (
+                    <span
+                      key={prerequisite}
+                      className="rounded-md bg-black/5 px-2 py-1 font-mono text-xs font-semibold text-ink"
+                    >
+                      {prerequisite}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-1 text-sm text-muted">This course has no prerequisites.</p>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }
