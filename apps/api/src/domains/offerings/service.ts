@@ -6,6 +6,10 @@ export async function getTermOfferings(academicTermId: string, codes: readonly s
   return CourseOffering.find({ academicTermId, courseCode: { $in: codes } }).lean();
 }
 
+export async function isCourseCodeOffered(courseCode: string): Promise<boolean> {
+  return (await CourseOffering.exists({ courseCode })) !== null;
+}
+
 type CourseRecord = Awaited<ReturnType<typeof getCoursesByCodes>>[number];
 type OfferingRecord = Awaited<ReturnType<typeof getTermOfferings>>[number];
 type SlotRecord = OfferingRecord["slots"][number];
