@@ -4,6 +4,9 @@ import type { Auth } from "../../infrastructure/auth.js";
 import { createApp } from "../../app.js";
 import type { CourseView, CreateCourseInput } from "./contract.js";
 import {
+  CourseChangedError,
+  CourseCodeInUseError,
+  CourseCodeReferencedError,
   CourseInUseError,
   CourseNotFoundError,
   DuplicateCourseError,
@@ -54,6 +57,7 @@ async function start(sessionUser: unknown) {
 
   const courses = {
     createCourse: vi.fn(async () => created),
+    updateCourse: vi.fn(async (_courseId: string, changes: object) => ({ ...created, ...changes })),
     deleteCourse: vi.fn(async () => created),
     listCourses: vi.fn(async () => [created]),
     getCoursesByCodes: vi.fn(async () => []),
@@ -73,8 +77,18 @@ async function start(sessionUser: unknown) {
   const get = () => fetch(url);
   const remove = (courseId: string, origin: string | null = "http://localhost:5173") =>
     fetch(`${url}/${courseId}`, { method: "DELETE", headers: origin ? { Origin: origin } : {} });
+  const patch = (
+    courseId: string,
+    body: unknown,
+    origin: string | null = "http://localhost:5173",
+  ) =>
+    fetch(`${url}/${courseId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...(origin ? { Origin: origin } : {}) },
+      body: JSON.stringify(body),
+    });
 
-  return { post, get, remove, courses };
+  return { post, get, remove, patch, courses };
 }
 
 describe("POST /api/courses", () => {
@@ -170,6 +184,164 @@ describe("GET /api/courses", () => {
     const body = await res.json();
     expect(Array.isArray(body)).toBe(true);
     expect(body[0]?.code).toBe("CSEN 102");
+  });
+});
+
+describe("PATCH /api/courses/:courseId (REQ-20)", () => {
+  it("rejects unauthenticated requests with 401", async () => {
+    const api = await start(null);
+    expect((await api.patch(created.id, { name: "Renamed" })).status).toBe(401);
+    expect(api.courses.updateCourse).not.toHaveBeenCalled();
+  });
+
+  for (const role of ["normal-student", "advising-student", "advisor", "coordinator"]) {
+    it(`rejects non-administrator role "${role}" with 403`, async () => {
+      const api = await start(user(role));
+      const res = await api.patch(created.id, { name: "Renamed" });
+      expect(res.status).toBe(403);
+      expect((await res.json()).message).toContain("Only administrators can update courses");
+      expect(api.courses.updateCourse).not.toHaveBeenCalled();
+    });
+  }
+
+  it("rejects untrusted request origins with 403", async () => {
+    const api = await start(user("administrator"));
+    const res = await api.patch(created.id, { name: "Renamed" }, "https://evil.example.com");
+    expect(res.status).toBe(403);
+    expect(api.courses.updateCourse).not.toHaveBeenCalled();
+  });
+
+  it("updates the selected course for an administrator without creating a new one", async () => {
+    const api = await start(user("administrator"));
+    const changes = {
+      code: "CSEN 103",
+      name: "Computer Science Fundamentals",
+      creditHours: 4,
+      courseType: "elective",
+      faculty: "MET",
+      majors: ["CS"],
+      recommendedSemesters: [2],
+      offeringSeasons: ["spring", "summer"],
+      prerequisites: ["MATH 103"],
+    };
+    const res = await api.patch(created.id, changes);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({ id: created.id, ...changes });
+    expect(api.courses.updateCourse).toHaveBeenCalledWith(created.id, changes);
+    expect(api.courses.createCourse).not.toHaveBeenCalled();
+  });
+
+  it("updates an elective through the same catalogue route", async () => {
+    const api = await start(user("administrator"));
+    const res = await api.patch(created.id, { courseType: "elective", recommendedSemesters: [9] });
+    expect(res.status).toBe(200);
+    expect((await res.json()).courseType).toBe("elective");
+    expect(api.courses.updateCourse).toHaveBeenCalledWith(created.id, {
+      courseType: "elective",
+      recommendedSemesters: [9],
+    });
+  });
+
+  it("rejects a malformed course identifier with 400", async () => {
+    const api = await start(user("administrator"));
+    const res = await api.patch("not-an-id", { name: "Renamed" });
+    expect(res.status).toBe(400);
+    expect((await res.json()).message).toBe("Invalid course identifier.");
+    expect(api.courses.updateCourse).not.toHaveBeenCalled();
+  });
+
+  it("rejects an empty update with 400", async () => {
+    const api = await start(user("administrator"));
+    const res = await api.patch(created.id, {});
+    expect(res.status).toBe(400);
+    expect((await res.json()).message).toBe("Provide at least one course field to update.");
+  });
+
+  it("ignores protected and internal fields", async () => {
+    const api = await start(user("administrator"));
+    const internal = {
+      id: "c31000000000000000000999",
+      _id: "c31000000000000000000999",
+      createdAt: "2020-01-01T00:00:00.000Z",
+      updatedAt: "2020-01-01T00:00:00.000Z",
+      seedTag: "demo",
+      sourceRows: [1, 2],
+    };
+    expect((await api.patch(created.id, internal)).status).toBe(400);
+    expect(api.courses.updateCourse).not.toHaveBeenCalled();
+
+    const res = await api.patch(created.id, { ...internal, name: "Renamed" });
+    expect(res.status).toBe(200);
+    expect(api.courses.updateCourse).toHaveBeenCalledWith(created.id, { name: "Renamed" });
+  });
+
+  it("rejects invalid course data with 400 using the creation rules", async () => {
+    const api = await start(user("administrator"));
+    const invalidChanges = [
+      { code: "" },
+      { name: "   " },
+      { creditHours: -1 },
+      { creditHours: 31 },
+      { courseType: "optional" },
+      { faculty: "" },
+      { majors: [] },
+      { recommendedSemesters: [] },
+      { recommendedSemesters: [0] },
+      { recommendedSemesters: [11] },
+      { recommendedSemesters: [1.5] },
+      { offeringSeasons: [] },
+      { offeringSeasons: ["autumn"] },
+      { prerequisites: [""] },
+      { prerequisites: "CSEN 102" },
+    ];
+    for (const changes of invalidChanges) {
+      const res = await api.patch(created.id, changes);
+      expect(res.status, JSON.stringify(changes)).toBe(400);
+      expect((await res.json()).message).toBeTruthy();
+    }
+    expect(api.courses.updateCourse).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 when the course does not exist", async () => {
+    const api = await start(user("administrator"));
+    api.courses.updateCourse.mockRejectedValueOnce(new CourseNotFoundError());
+    const res = await api.patch(created.id, { name: "Renamed" });
+    expect(res.status).toBe(404);
+    expect((await res.json()).message).toContain("not found");
+  });
+
+  it("returns 400 when the final course breaks a catalogue rule", async () => {
+    const api = await start(user("administrator"));
+    api.courses.updateCourse.mockRejectedValueOnce(
+      new InvalidCourseError(
+        'Prerequisite course "CSEN 999" does not exist in the course catalogue.',
+      ),
+    );
+    const res = await api.patch(created.id, { prerequisites: ["CSEN 999"] });
+    expect(res.status).toBe(400);
+    expect((await res.json()).message).toContain("does not exist in the course catalogue");
+  });
+
+  it.each([
+    ["a duplicate course code", new DuplicateCourseError("CSEN 103"), "already exists"],
+    [
+      "a code still required as a prerequisite",
+      new CourseCodeInUseError("CSEN 102", "CSEN 901"),
+      "prerequisite",
+    ],
+    [
+      "a code referenced by offerings or schedules",
+      new CourseCodeReferencedError("CSEN 102", "an existing course offering"),
+      "already referenced by an existing course offering",
+    ],
+    ["a concurrent change", new CourseChangedError(), "changed by someone else"],
+  ])("returns 409 for %s", async (_label, error, message) => {
+    const api = await start(user("administrator"));
+    api.courses.updateCourse.mockRejectedValueOnce(error);
+    const res = await api.patch(created.id, { code: "CSEN 103" });
+    expect(res.status).toBe(409);
+    expect((await res.json()).message).toContain(message);
   });
 });
 

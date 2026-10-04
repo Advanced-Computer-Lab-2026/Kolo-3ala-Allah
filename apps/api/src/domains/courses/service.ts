@@ -1,5 +1,15 @@
 import { Course } from "./model.js";
-import type { CourseView, CreateCourseInput } from "./contract.js";
+import { isCourseCodeOffered } from "../offerings/service.js";
+import {
+  findScheduleCourseCodeReference,
+  type ScheduleCourseCodeReference,
+} from "../schedules/service.js";
+import {
+  createCourseSchema,
+  type CourseView,
+  type CreateCourseInput,
+  type UpdateCourseInput,
+} from "./contract.js";
 
 export class DuplicateCourseError extends Error {
   constructor(code: string) {
@@ -20,6 +30,52 @@ export class CourseInUseError extends Error {
     super(
       `Course "${courseCode}" cannot be deleted because it is a prerequisite for "${dependentCourseCode}".`,
     );
+  }
+}
+
+export class CourseCodeInUseError extends Error {
+  constructor(courseCode: string, dependentCourseCode: string) {
+    super(
+      `Course code "${courseCode}" cannot be changed because it is a prerequisite for "${dependentCourseCode}".`,
+    );
+  }
+}
+
+export class CourseCodeReferencedError extends Error {
+  constructor(courseCode: string, referencedBy: string) {
+    super(
+      `Course code "${courseCode}" cannot be changed because it is already referenced by ${referencedBy}.`,
+    );
+  }
+}
+
+const scheduleReferenceLabels: Record<ScheduleCourseCodeReference, string> = {
+  "standard-schedule-template": "an existing standard schedule template",
+  "student-schedule-required-courses": "an existing student schedule's required courses",
+  "student-schedule-assignments": "an existing student schedule's assignments",
+};
+
+// Offerings and schedules store course references by code, so a used code must stay stable.
+// The offerings domain imports this module, so its functions are only called lazily.
+export function createCourseCodeReferenceLookup(
+  queries: {
+    isCourseCodeOffered: (code: string) => Promise<boolean>;
+    findScheduleCourseCodeReference: (code: string) => Promise<ScheduleCourseCodeReference | null>;
+  } = {
+    isCourseCodeOffered: (code) => isCourseCodeOffered(code),
+    findScheduleCourseCodeReference: (code) => findScheduleCourseCodeReference(code),
+  },
+) {
+  return async (code: string): Promise<string | null> => {
+    if (await queries.isCourseCodeOffered(code)) return "an existing course offering";
+    const scheduleReference = await queries.findScheduleCourseCodeReference(code);
+    return scheduleReference ? scheduleReferenceLabels[scheduleReference] : null;
+  };
+}
+
+export class CourseChangedError extends Error {
+  constructor() {
+    super("This course was changed by someone else. Reload it and try again.");
   }
 }
 
@@ -67,7 +123,42 @@ function escapeRegex(text: string) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-export function createCourseService(repository: typeof Course = Course) {
+function isDuplicateKey(error: unknown) {
+  return typeof error === "object" && error !== null && "code" in error && error.code === 11000;
+}
+
+export function createCourseService(
+  repository: typeof Course = Course,
+  findCourseCodeReference: (
+    code: string,
+  ) => Promise<string | null> = createCourseCodeReferenceLookup(),
+) {
+  async function validatePrerequisites(code: string, prerequisites: readonly string[]) {
+    const rawPrereqs = prerequisites.map((p) => p.trim());
+    const uniquePrereqs = Array.from(new Set(rawPrereqs.filter(Boolean)));
+
+    for (const prereq of uniquePrereqs) {
+      if (prereq.toLowerCase() === code.toLowerCase()) {
+        throw new InvalidCourseError("A course cannot have itself as a prerequisite.");
+      }
+    }
+
+    if (uniquePrereqs.length > 0) {
+      const found = await repository
+        .find({ code: { $in: uniquePrereqs } })
+        .select("code")
+        .lean();
+      const foundCodes = new Set(found.map((c) => c.code));
+      const missing = uniquePrereqs.filter((c) => !foundCodes.has(c));
+      if (missing.length > 0) {
+        throw new InvalidCourseError(
+          `Prerequisite course "${missing[0]}" does not exist in the course catalogue.`,
+        );
+      }
+    }
+    return uniquePrereqs;
+  }
+
   return {
     async createCourse(input: CreateCourseInput): Promise<CourseView> {
       const code = input.code.trim();
@@ -78,28 +169,7 @@ export function createCourseService(repository: typeof Course = Course) {
         throw new DuplicateCourseError(code);
       }
 
-      const rawPrereqs = (input.prerequisites ?? []).map((p) => p.trim());
-      const uniquePrereqs = Array.from(new Set(rawPrereqs.filter(Boolean)));
-
-      for (const prereq of uniquePrereqs) {
-        if (prereq.toLowerCase() === code.toLowerCase()) {
-          throw new InvalidCourseError("A course cannot have itself as a prerequisite.");
-        }
-      }
-
-      if (uniquePrereqs.length > 0) {
-        const found = await repository
-          .find({ code: { $in: uniquePrereqs } })
-          .select("code")
-          .lean();
-        const foundCodes = new Set(found.map((c) => c.code));
-        const missing = uniquePrereqs.filter((c) => !foundCodes.has(c));
-        if (missing.length > 0) {
-          throw new InvalidCourseError(
-            `Prerequisite course "${missing[0]}" does not exist in the course catalogue.`,
-          );
-        }
-      }
+      const uniquePrereqs = await validatePrerequisites(code, input.prerequisites ?? []);
 
       try {
         const created = await repository.create({
@@ -116,14 +186,71 @@ export function createCourseService(repository: typeof Course = Course) {
         });
         return toView(created);
       } catch (error: unknown) {
-        if (
-          typeof error === "object" &&
-          error !== null &&
-          "code" in error &&
-          error.code === 11000
-        ) {
+        if (isDuplicateKey(error)) {
           throw new DuplicateCourseError(code);
         }
+        throw error;
+      }
+    },
+
+    async updateCourse(courseId: string, changes: UpdateCourseInput): Promise<CourseView> {
+      const current = (await repository.findById(courseId).lean()) as StoredCourse | null;
+      if (!current) throw new CourseNotFoundError();
+
+      const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...stored } = toView(current);
+      const merged = createCourseSchema.safeParse({ ...stored, ...changes });
+      if (!merged.success) {
+        throw new InvalidCourseError(merged.error.issues[0]?.message ?? "Invalid course data.");
+      }
+      const next = merged.data;
+      const code = next.code;
+
+      if (code !== current.code) {
+        const duplicate = await repository
+          .findOne({
+            _id: { $ne: courseId },
+            code: { $regex: new RegExp(`^${escapeRegex(code)}$`, "i") },
+          })
+          .lean();
+        if (duplicate) throw new DuplicateCourseError(code);
+
+        // Other catalogue courses reference prerequisites by code.
+        const dependent = await repository
+          .findOne({ _id: { $ne: courseId }, prerequisites: current.code })
+          .lean();
+        if (dependent) throw new CourseCodeInUseError(current.code, dependent.code);
+
+        const reference = await findCourseCodeReference(current.code);
+        if (reference) throw new CourseCodeReferencedError(current.code, reference);
+      }
+
+      const uniquePrereqs = await validatePrerequisites(code, next.prerequisites);
+
+      try {
+        const updated = (await repository
+          .findOneAndUpdate(
+            { _id: courseId, updatedAt: current.updatedAt ?? null },
+            {
+              $set: {
+                code,
+                name: next.name,
+                creditHours: next.creditHours,
+                courseType: next.courseType,
+                faculty: next.faculty,
+                majors: next.majors,
+                recommendedSemesters: next.recommendedSemesters,
+                offeringSeasons: next.offeringSeasons,
+                prerequisites: uniquePrereqs,
+                requiredSessions: next.requiredSessions ?? null,
+              },
+            },
+            { returnDocument: "after", runValidators: true },
+          )
+          .lean()) as StoredCourse | null;
+        if (!updated) throw new CourseChangedError();
+        return toView(updated);
+      } catch (error: unknown) {
+        if (isDuplicateKey(error)) throw new DuplicateCourseError(code);
         throw error;
       }
     },

@@ -11,15 +11,17 @@ import {
   pageSubtitle,
   pageTitle,
 } from "../../shared/ui/styles";
-import { useCourses, useCreateCourse, useDeleteCourse } from "./queries";
+import { useCourses, useCreateCourse, useDeleteCourse, useUpdateCourse } from "./queries";
 import {
   availableCourseTypes,
   availableSeasons,
   availableSemesters,
   canCreateCourses,
+  courseToFormValues,
   emptyCourseForm,
   standardMajors,
   toCreateCourseBody,
+  toUpdateCourseBody,
   type CourseCatalogueEntry,
   type CourseFormValues,
   type CourseTypeOption,
@@ -38,8 +40,10 @@ export function CoursesPage() {
   const coursesQuery = useCourses(true);
   const createMutation = useCreateCourse();
   const deleteMutation = useDeleteCourse();
+  const updateMutation = useUpdateCourse();
 
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [editingCourse, setEditingCourse] = useState<CourseCatalogueEntry | null>(null);
   const [formValues, setFormValues] = useState<CourseFormValues>(emptyCourseForm);
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -88,13 +92,25 @@ export function CoursesPage() {
   }, []);
 
   function handleOpenForm() {
+    if (updateMutation.isPending) return;
+    setEditingCourse(null);
     setFormValues(emptyCourseForm);
+    setIsFormOpen(true);
+    setTimeout(() => formHeadingRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
+  }
+
+  function handleEditCourse(course: CourseCatalogueEntry) {
+    if (updateMutation.isPending) return;
+    setSelectedCourse(null);
+    setEditingCourse(course);
+    setFormValues(courseToFormValues(course));
     setIsFormOpen(true);
     setTimeout(() => formHeadingRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
   }
 
   function handleCloseForm() {
     setIsFormOpen(false);
+    setEditingCourse(null);
     setFormValues(emptyCourseForm);
   }
 
@@ -103,6 +119,7 @@ export function CoursesPage() {
     deleteMutation.mutate(coursePendingDeletion, {
       onSuccess: () => {
         if (selectedCourse?.id === coursePendingDeletion.id) setSelectedCourse(null);
+        if (editingCourse?.id === coursePendingDeletion.id) handleCloseForm();
         setCoursePendingDeletion(null);
       },
     });
@@ -148,7 +165,25 @@ export function CoursesPage() {
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (createMutation.isPending) return;
+    if (createMutation.isPending || updateMutation.isPending) return;
+
+    if (editingCourse) {
+      const update = toUpdateCourseBody(editingCourse, formValues);
+      if ("error" in update) {
+        notify.error(update.error);
+        return;
+      }
+      updateMutation.mutate(
+        { courseId: editingCourse.id, body: update.body },
+        {
+          onSuccess: (updated) => {
+            handleCloseForm();
+            setSelectedCourse(updated);
+          },
+        },
+      );
+      return;
+    }
 
     const result = toCreateCourseBody(formValues);
     if ("error" in result) {
@@ -219,7 +254,7 @@ export function CoursesPage() {
         </div>
       </section>
 
-      {/* Course Creation Form (Requirement 18) */}
+      {/* Course Creation (Requirement 18) and Update (Requirement 20) Form */}
       {isAdministrator && isFormOpen && (
         <section
           className={`${glassPanel} mb-8 p-6 shadow-xl transition-all`}
@@ -227,19 +262,22 @@ export function CoursesPage() {
         >
           <div className="mb-5 flex items-center justify-between border-b border-black/10 pb-4">
             <div>
-              <p className={eyebrow}>Requirement 18</p>
+              <p className={eyebrow}>{editingCourse ? "Requirement 20" : "Requirement 18"}</p>
               <h2
                 id="create-course-heading"
                 ref={formHeadingRef}
                 className="text-xl font-bold text-ink"
               >
-                Create Course in Catalogue
+                {editingCourse
+                  ? `Update ${editingCourse.code} in Catalogue`
+                  : "Create Course in Catalogue"}
               </h2>
             </div>
             <button
               type="button"
               onClick={handleCloseForm}
-              className="text-xs font-semibold text-muted hover:text-ink cursor-pointer"
+              disabled={updateMutation.isPending}
+              className="text-xs font-semibold text-muted hover:text-ink cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
             >
               Cancel
             </button>
@@ -422,7 +460,11 @@ export function CoursesPage() {
                   <span className="text-xs text-muted">No courses currently in catalogue.</span>
                 ) : (
                   courses
-                    .filter((c) => c.code.toLowerCase() !== formValues.code.toLowerCase().trim())
+                    .filter(
+                      (c) =>
+                        c.id !== editingCourse?.id &&
+                        c.code.toLowerCase() !== formValues.code.toLowerCase().trim(),
+                    )
                     .map((course) => {
                       const isSelected = formValues.prerequisites.includes(course.code);
                       return (
@@ -513,15 +555,26 @@ export function CoursesPage() {
             </fieldset>
 
             <div className="flex justify-end gap-3 pt-2">
-              <button type="button" onClick={handleCloseForm} className={glassButton}>
+              <button
+                type="button"
+                onClick={handleCloseForm}
+                disabled={updateMutation.isPending}
+                className={glassButton}
+              >
                 Cancel
               </button>
               <button
                 type="submit"
-                disabled={createMutation.isPending}
+                disabled={createMutation.isPending || updateMutation.isPending}
                 className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-ink px-5 py-2.5 text-xs font-semibold text-white shadow-md transition-all hover:bg-ink/85 disabled:opacity-50"
               >
-                {createMutation.isPending ? "Creating..." : "Save Course to Catalogue"}
+                {editingCourse
+                  ? updateMutation.isPending
+                    ? "Saving changes..."
+                    : "Save Course Changes"
+                  : createMutation.isPending
+                    ? "Creating..."
+                    : "Save Course to Catalogue"}
               </button>
             </div>
           </form>
@@ -700,14 +753,27 @@ export function CoursesPage() {
                 </div>
                 <p className="mt-1 text-base font-semibold text-ink">{selectedCourse.name}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedCourse(null)}
-                className={`${glassButton} shrink-0`}
-                aria-label="Close course details"
-              >
-                Close
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                {isAdministrator && (
+                  <button
+                    type="button"
+                    onClick={() => handleEditCourse(selectedCourse)}
+                    disabled={updateMutation.isPending}
+                    className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-ink px-3.5 py-2.5 text-[12px] font-semibold text-white shadow-md transition-all hover:bg-ink/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black/15 disabled:cursor-not-allowed disabled:opacity-50"
+                    aria-label={`Edit course ${selectedCourse.code}`}
+                  >
+                    Edit course
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedCourse(null)}
+                  className={glassButton}
+                  aria-label="Close course details"
+                >
+                  Close
+                </button>
+              </div>
             </div>
 
             <dl className="mt-6 grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">

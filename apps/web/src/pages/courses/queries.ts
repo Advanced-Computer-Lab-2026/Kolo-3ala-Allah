@@ -3,8 +3,10 @@ import { apiClient } from "../../shared/api/client";
 import { notify } from "../../shared/ui/messages";
 import {
   createCourseErrorMessage,
+  updateCourseErrorMessage,
   type CourseCatalogueEntry,
   type CreateCourseBody,
+  type UpdateCourseBody,
 } from "./course-form";
 
 export async function createCourse(body: CreateCourseBody): Promise<CourseCatalogueEntry> {
@@ -23,6 +25,37 @@ export function useCreateCourse() {
     mutationFn: createCourse,
     onSuccess: async (course) => {
       notify.success(`Course ${course.code} - ${course.name} created successfully.`);
+      await cache.invalidateQueries({ queryKey: ["courses"] });
+    },
+    onError: (error) => notify.error(error.message),
+  });
+}
+
+export async function updateCourse({
+  courseId,
+  body,
+}: {
+  courseId: string;
+  body: UpdateCourseBody;
+}): Promise<CourseCatalogueEntry> {
+  const { data, error, response } = await apiClient.PATCH("/api/courses/{courseId}", {
+    params: { path: { courseId } },
+    body,
+  });
+  if (!data || !response.ok) {
+    throw new Error(
+      updateCourseErrorMessage(response.status, (error as { message?: string })?.message),
+    );
+  }
+  return data;
+}
+
+export function useUpdateCourse() {
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: updateCourse,
+    onSuccess: async (course) => {
+      notify.success(`Course ${course.code} - ${course.name} updated successfully.`);
       await cache.invalidateQueries({ queryKey: ["courses"] });
     },
     onError: (error) => notify.error(error.message),

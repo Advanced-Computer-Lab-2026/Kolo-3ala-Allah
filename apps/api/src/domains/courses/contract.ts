@@ -20,6 +20,10 @@ export const requiredSessionsSchema = z.object({
 });
 export type RequiredSessionsInput = z.infer<typeof requiredSessionsSchema>;
 
+const prerequisiteCodesSchema = z.array(
+  z.string().trim().min(1, "Prerequisite code cannot be empty."),
+);
+
 export const createCourseSchema = z.object({
   code: z
     .string()
@@ -56,12 +60,21 @@ export const createCourseSchema = z.object({
   offeringSeasons: z
     .array(z.enum(courseSeasons))
     .min(1, "At least one offering season must be specified."),
-  prerequisites: z
-    .array(z.string().trim().min(1, "Prerequisite code cannot be empty."))
-    .default([]),
+  prerequisites: prerequisiteCodesSchema.default([]),
   requiredSessions: requiredSessionsSchema.nullable().optional(),
 });
 export type CreateCourseInput = z.infer<typeof createCourseSchema>;
+
+// Prerequisites carry no default here so an omitted field never clears stored prerequisites.
+// Cross-field and catalogue rules are checked by the service against the merged, final course.
+export const updateCourseSchema = createCourseSchema
+  .extend({ prerequisites: prerequisiteCodesSchema })
+  .partial()
+  .refine(
+    (changes) => Object.values(changes).some((value) => value !== undefined),
+    "Provide at least one course field to update.",
+  );
+export type UpdateCourseInput = z.infer<typeof updateCourseSchema>;
 
 export const courseViewSchema = z.object({
   id: z.string(),
@@ -107,6 +120,32 @@ export function registerCoursesOpenApi(registry: OpenAPIRegistry) {
       200: { description: "Course catalogue entries", content: json(z.array(courseViewSchema)) },
       401: { description: "Unauthenticated or inactive account" },
       403: { description: "Forbidden" },
+      500: { description: "Service unavailable" },
+    },
+  });
+
+  registry.registerPath({
+    method: "patch",
+    path: "/api/courses/{courseId}",
+    summary: "Update a course in the course catalogue",
+    request: {
+      params: courseParameterSchema,
+      body: { required: true, content: json(updateCourseSchema) },
+    },
+    responses: {
+      200: { description: "Updated course catalogue entry", content: json(courseViewSchema) },
+      400: {
+        description: "Invalid course identifier, course data or prerequisites",
+        content: message,
+      },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Administrator role or trusted origin required", content: message },
+      404: { description: "Course catalogue entry not found", content: message },
+      409: {
+        description:
+          "Duplicate course code, code still referenced by prerequisites, offerings or schedules, or the course changed concurrently",
+        content: message,
+      },
       500: { description: "Service unavailable" },
     },
   });
