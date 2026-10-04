@@ -282,6 +282,7 @@ describe("profile authorization boundary", () => {
       email: "mariam.elsayed@student.guc.edu.eg",
       studentType: "advising-student" as const,
       studentId: "64-15201",
+      accountStatus: "active" as const,
       faculty: "MET",
       major: "CS",
       currentSemester: 6,
@@ -393,6 +394,126 @@ describe("profile authorization boundary", () => {
       );
       expect(response.status).toBe(401);
       expect(getStudentDetails).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("REQ-10 account activation and deactivation", () => {
+    it("allows administrators to activate or deactivate a user account", async () => {
+      const user = {
+        id: "staff-1",
+        name: "Admin User",
+        email: "administrator@guc.edu.eg",
+        role: "administrator" as const,
+        active: true,
+      };
+      const auth = { api: { getSession: async () => ({ user }) } } as unknown as Auth;
+      const setAccountStatus = vi.fn(async () => ({
+        id: "student-123",
+        fullName: "Mariam El-Sayed",
+        email: "mariam.elsayed@student.guc.edu.eg",
+        role: "advising-student" as const,
+        accountStatus: "inactive" as const,
+      }));
+      server = createApp(auth, {
+        profiles: {
+          getOwnProfile: vi.fn(),
+          getAllStudents: vi.fn(),
+          getStudentDetails: vi.fn(),
+          setAccountStatus,
+        },
+      }).listen(0, "127.0.0.1");
+      await new Promise<void>((resolve) => server!.once("listening", resolve));
+      const address = server.address() as { port: number };
+
+      const response = await fetch(
+        `http://127.0.0.1:${address.port}/api/accounts/users/student-123/status`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ active: false }),
+        },
+      );
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        id: "student-123",
+        fullName: "Mariam El-Sayed",
+        email: "mariam.elsayed@student.guc.edu.eg",
+        role: "advising-student",
+        accountStatus: "inactive",
+      });
+      expect(setAccountStatus).toHaveBeenCalledWith("student-123", { active: false });
+    });
+
+    it.each(["coordinator", "advisor", "normal-student", "advising-student"] as const)(
+      "forbids %s from changing account status",
+      async (role) => {
+        const user = {
+          id: "user-1",
+          name: "Non Admin User",
+          email: `user@${role.endsWith("student") ? "student.guc.edu.eg" : "guc.edu.eg"}`,
+          role,
+          active: true,
+        };
+        const auth = { api: { getSession: async () => ({ user }) } } as unknown as Auth;
+        const setAccountStatus = vi.fn();
+        server = createApp(auth, {
+          profiles: { getOwnProfile: vi.fn(), getAllStudents: vi.fn(), setAccountStatus },
+        }).listen(0, "127.0.0.1");
+        await new Promise<void>((resolve) => server!.once("listening", resolve));
+        const address = server.address() as { port: number };
+
+        const response = await fetch(
+          `http://127.0.0.1:${address.port}/api/accounts/users/student-123/status`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ active: false }),
+          },
+        );
+
+        expect(response.status).toBe(403);
+        expect(setAccountStatus).not.toHaveBeenCalled();
+      },
+    );
+
+    it("rejects invalid status bodies and returns 404 for unknown users", async () => {
+      const user = {
+        id: "staff-1",
+        name: "Admin User",
+        email: "administrator@guc.edu.eg",
+        role: "administrator" as const,
+        active: true,
+      };
+      const auth = { api: { getSession: async () => ({ user }) } } as unknown as Auth;
+      const setAccountStatus = vi.fn(async () => null);
+      server = createApp(auth, {
+        profiles: { getOwnProfile: vi.fn(), getAllStudents: vi.fn(), setAccountStatus },
+      }).listen(0, "127.0.0.1");
+      await new Promise<void>((resolve) => server!.once("listening", resolve));
+      const address = server.address() as { port: number };
+
+      const invalid = await fetch(
+        `http://127.0.0.1:${address.port}/api/accounts/users/student-123/status`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ active: "no" }),
+        },
+      );
+      expect(invalid.status).toBe(400);
+      expect(setAccountStatus).not.toHaveBeenCalled();
+
+      const missing = await fetch(
+        `http://127.0.0.1:${address.port}/api/accounts/users/unknown/status`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ active: true }),
+        },
+      );
+      expect(missing.status).toBe(404);
+      expect(setAccountStatus).toHaveBeenCalledWith("unknown", { active: true });
     });
   });
 });
