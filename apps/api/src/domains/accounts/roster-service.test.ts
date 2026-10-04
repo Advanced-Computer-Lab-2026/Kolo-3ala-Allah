@@ -174,6 +174,7 @@ describe("getAllStudents roster retrieval and search", () => {
       currentSemester: 4,
       academicStanding: "good-academic-standing",
       assignedAdvisor: null,
+      accountStatus: "active",
       schedule: {
         status: "schedule-assigned",
         blockingStep: null,
@@ -195,6 +196,7 @@ describe("getAllStudents roster retrieval and search", () => {
         fullName: "Dr. Ayman Mostafa",
         email: "ayman.mostafa@guc.edu.eg",
       },
+      accountStatus: "active",
       schedule: {
         status: "ready-for-student-review",
         blockingStep: null,
@@ -350,5 +352,262 @@ describe("getAllStudents roster retrieval and search", () => {
       "Youssef Ibrahim",
       "Nour Mansour",
     ]);
+  });
+
+  describe("REQ-8: Filter students by student type, advisor, major, semester, standing, workflow, blocking step, and account status", () => {
+    it("filters students by student type (normal vs advising)", async () => {
+      setupRosterMocks();
+
+      const normalStudents = await getAllStudents({ studentType: "normal-student" });
+      expect(normalStudents).toHaveLength(3);
+      expect(normalStudents.every((s) => s.studentType === "normal-student")).toBe(true);
+      expect(normalStudents.map((s) => s.fullName)).toEqual([
+        "Omar Ahmed",
+        "Mariam El-Sayed",
+        "Youssef Ibrahim",
+      ]);
+
+      const advisingStudents = await getAllStudents({ studentType: "advising-student" });
+      expect(advisingStudents).toHaveLength(3);
+      expect(advisingStudents.every((s) => s.studentType === "advising-student")).toBe(true);
+      expect(advisingStudents.map((s) => s.fullName)).toEqual([
+        "Mohamed Salah",
+        "Farida Hassan",
+        "Nour Mansour",
+      ]);
+    });
+
+    it("filters students by assigned Advisor (unassigned, assigned, or specific advisor)", async () => {
+      const { advisorId } = setupRosterMocks();
+
+      const unassigned = await getAllStudents({ assignedAdvisor: "unassigned" });
+      expect(unassigned).toHaveLength(3);
+      expect(unassigned.every((s) => s.assignedAdvisor === null)).toBe(true);
+
+      const assigned = await getAllStudents({ assignedAdvisor: "assigned" });
+      expect(assigned).toHaveLength(3);
+      expect(assigned.every((s) => s.assignedAdvisor !== null)).toBe(true);
+
+      const byAdvisorId = await getAllStudents({ assignedAdvisor: advisorId });
+      expect(byAdvisorId).toHaveLength(3);
+      expect(byAdvisorId.every((s) => s.assignedAdvisor?.id === advisorId)).toBe(true);
+
+      const byAdvisorName = await getAllStudents({ assignedAdvisor: "Ayman" });
+      expect(byAdvisorName).toHaveLength(3);
+      expect(byAdvisorName.every((s) => s.assignedAdvisor?.fullName.includes("Ayman"))).toBe(true);
+    });
+
+    it("filters students by major", async () => {
+      setupRosterMocks();
+
+      const cs = await getAllStudents({ major: "CS" });
+      expect(cs).toHaveLength(3);
+      expect(cs.map((s) => s.fullName)).toEqual(["Omar Ahmed", "Mariam El-Sayed", "Nour Mansour"]);
+
+      const dmet = await getAllStudents({ major: "DMET" });
+      expect(dmet).toHaveLength(2);
+      expect(dmet.map((s) => s.fullName)).toEqual(["Mohamed Salah", "Youssef Ibrahim"]);
+
+      const iet = await getAllStudents({ major: "IET" });
+      expect(iet).toHaveLength(1);
+      expect(iet[0]?.fullName).toBe("Farida Hassan");
+
+      const none = await getAllStudents({ major: "Architecture" });
+      expect(none).toEqual([]);
+    });
+
+    it("filters students by current semester", async () => {
+      setupRosterMocks();
+
+      const sem4 = await getAllStudents({ currentSemester: 4 });
+      expect(sem4).toHaveLength(2);
+      expect(sem4.map((s) => s.fullName)).toEqual(["Omar Ahmed", "Youssef Ibrahim"]);
+
+      const sem5 = await getAllStudents({ currentSemester: 5 });
+      expect(sem5).toHaveLength(1);
+      expect(sem5[0]?.fullName).toBe("Farida Hassan");
+
+      const sem6 = await getAllStudents({ currentSemester: 6 });
+      expect(sem6).toHaveLength(2);
+      expect(sem6.map((s) => s.fullName)).toEqual(["Mohamed Salah", "Mariam El-Sayed"]);
+
+      const sem8 = await getAllStudents({ currentSemester: 8 });
+      expect(sem8).toHaveLength(1);
+      expect(sem8[0]?.fullName).toBe("Nour Mansour");
+    });
+
+    it("filters students by academic standing", async () => {
+      setupRosterMocks();
+
+      const probation = await getAllStudents({ academicStanding: "probation" });
+      expect(probation).toHaveLength(2);
+      expect(probation.map((s) => s.fullName)).toEqual(["Mohamed Salah", "Farida Hassan"]);
+
+      const goodStanding = await getAllStudents({ academicStanding: "good-academic-standing" });
+      expect(goodStanding).toHaveLength(4);
+      expect(goodStanding.map((s) => s.fullName)).toEqual([
+        "Omar Ahmed",
+        "Mariam El-Sayed",
+        "Youssef Ibrahim",
+        "Nour Mansour",
+      ]);
+    });
+
+    it("filters students by workflow status", async () => {
+      setupRosterMocks();
+
+      const assigned = await getAllStudents({ workflowStatus: "schedule-assigned" });
+      expect(assigned).toHaveLength(2);
+      expect(assigned.map((s) => s.fullName)).toEqual(["Omar Ahmed", "Mariam El-Sayed"]);
+
+      const review = await getAllStudents({ workflowStatus: "ready-for-student-review" });
+      expect(review).toHaveLength(1);
+      expect(review[0]?.fullName).toBe("Mohamed Salah");
+
+      const changeReq = await getAllStudents({ workflowStatus: "change-request-pending" });
+      expect(changeReq).toHaveLength(1);
+      expect(changeReq[0]?.fullName).toBe("Farida Hassan");
+
+      const swapOpen = await getAllStudents({ workflowStatus: "swap-request-open" });
+      expect(swapOpen).toHaveLength(1);
+      expect(swapOpen[0]?.fullName).toBe("Youssef Ibrahim");
+
+      const draft = await getAllStudents({ workflowStatus: "draft" });
+      expect(draft).toHaveLength(1);
+      expect(draft[0]?.fullName).toBe("Nour Mansour");
+    });
+
+    it("filters students by blocking step", async () => {
+      setupRosterMocks();
+
+      const noBlock = await getAllStudents({ blockingStep: "none" });
+      expect(noBlock).toHaveLength(3);
+      expect(noBlock.every((s) => s.schedule.blockingStep === null)).toBe(true);
+
+      const hasBlock = await getAllStudents({ blockingStep: "blocked" });
+      expect(hasBlock).toHaveLength(3);
+      expect(hasBlock.every((s) => Boolean(s.schedule.blockingStep))).toBe(true);
+
+      const advisorReview = await getAllStudents({ blockingStep: "Advisor Review" });
+      expect(advisorReview).toHaveLength(1);
+      expect(advisorReview[0]?.fullName).toBe("Farida Hassan");
+
+      const coordApproval = await getAllStudents({ blockingStep: "Coordinator" });
+      expect(coordApproval).toHaveLength(1);
+      expect(coordApproval[0]?.fullName).toBe("Nour Mansour");
+    });
+
+    it("filters students by account status (active vs inactive)", async () => {
+      const student1Id = "507f1f77bcf86cd799439001";
+      const student2Id = "507f1f77bcf86cd799439002";
+
+      vi.spyOn(AccountIdentity, "find").mockImplementation((query) => {
+        if (query && "role" in query) {
+          return {
+            lean: async () => [
+              {
+                _id: { toString: () => student1Id },
+                name: "Active Student",
+                email: "active@student.guc.edu.eg",
+                role: "normal-student",
+                active: true,
+              },
+              {
+                _id: { toString: () => student2Id },
+                name: "Inactive Student",
+                email: "inactive@student.guc.edu.eg",
+                role: "normal-student",
+                active: false,
+              },
+            ],
+          } as unknown as ReturnType<typeof AccountIdentity.find>;
+        }
+        return { lean: async () => [] } as unknown as ReturnType<typeof AccountIdentity.find>;
+      });
+
+      vi.spyOn(StudentProfile, "find").mockReturnValue({
+        lean: async () => [
+          {
+            userId: student1Id,
+            studentId: "64-10001",
+            major: "CS",
+            currentSemester: 4,
+            academicStanding: "good-academic-standing",
+            enrollmentStatus: "active",
+            assignedAdvisorId: null,
+            currentAcademicTermId: null,
+          },
+          {
+            userId: student2Id,
+            studentId: "64-10002",
+            major: "CS",
+            currentSemester: 4,
+            academicStanding: "good-academic-standing",
+            enrollmentStatus: "inactive",
+            assignedAdvisorId: null,
+            currentAcademicTermId: null,
+          },
+        ],
+      } as unknown as ReturnType<typeof StudentProfile.find>);
+
+      vi.spyOn(schedules, "getScheduleSummary").mockResolvedValue({
+        status: "schedule-assigned",
+        blockingStep: null,
+        updatedAt: null,
+      });
+
+      const activeOnly = await getAllStudents({ accountStatus: "active" });
+      expect(activeOnly).toHaveLength(1);
+      expect(activeOnly[0]?.fullName).toBe("Active Student");
+      expect(activeOnly[0]?.accountStatus).toBe("active");
+
+      const inactiveOnly = await getAllStudents({ accountStatus: "inactive" });
+      expect(inactiveOnly).toHaveLength(1);
+      expect(inactiveOnly[0]?.fullName).toBe("Inactive Student");
+      expect(inactiveOnly[0]?.accountStatus).toBe("inactive");
+    });
+
+    it("combines multiple filter criteria concurrently (AND logic)", async () => {
+      setupRosterMocks();
+
+      const filtered = await getAllStudents({
+        studentType: "advising-student",
+        major: "DMET",
+        academicStanding: "probation",
+      });
+      expect(filtered).toHaveLength(1);
+      expect(filtered[0]?.fullName).toBe("Mohamed Salah");
+
+      const csSem4 = await getAllStudents({
+        major: "CS",
+        currentSemester: 4,
+        academicStanding: "good-academic-standing",
+      });
+      expect(csSem4).toHaveLength(1);
+      expect(csSem4[0]?.fullName).toBe("Omar Ahmed");
+
+      const noMatch = await getAllStudents({
+        studentType: "normal-student",
+        academicStanding: "probation",
+      });
+      expect(noMatch).toEqual([]);
+    });
+
+    it("combines text search with filter criteria", async () => {
+      setupRosterMocks();
+
+      const searchAndMajor = await getAllStudents({
+        search: "Mariam",
+        major: "CS",
+      });
+      expect(searchAndMajor).toHaveLength(1);
+      expect(searchAndMajor[0]?.fullName).toBe("Mariam El-Sayed");
+
+      const searchAndWrongMajor = await getAllStudents({
+        search: "Mariam",
+        major: "DMET",
+      });
+      expect(searchAndWrongMajor).toEqual([]);
+    });
   });
 });

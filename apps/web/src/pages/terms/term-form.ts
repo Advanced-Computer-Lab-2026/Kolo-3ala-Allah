@@ -3,6 +3,11 @@ import type { paths } from "../../shared/api/schema";
 export type CreateTermBody = NonNullable<
   paths["/api/terms"]["post"]["requestBody"]
 >["content"]["application/json"];
+export type UpdateTermBody = NonNullable<
+  paths["/api/terms/{termId}"]["patch"]["requestBody"]
+>["content"]["application/json"];
+export type AcademicTerm =
+  paths["/api/terms"]["get"]["responses"][200]["content"]["application/json"][number];
 export type TermFormValues = Record<keyof CreateTermBody, string>;
 type DateField = Exclude<keyof CreateTermBody, "name" | "academicYear" | "season">;
 
@@ -72,6 +77,27 @@ export function cairoLocalToInstant(value: string) {
   return new Date(instant).toISOString();
 }
 
+export function instantToCairoLocal(value: string) {
+  const part = Object.fromEntries(
+    cairoClock.formatToParts(new Date(value)).map((p) => [p.type, p.value]),
+  );
+  return `${part.year}-${part.month}-${part.day}T${part.hour}:${part.minute}`;
+}
+
+export function termToFormValues(term: AcademicTerm): TermFormValues {
+  return {
+    name: term.name,
+    academicYear: term.academicYear,
+    season: term.season,
+    startsAt: instantToCairoLocal(term.startsAt),
+    endsAt: instantToCairoLocal(term.endsAt),
+    teachingStartsAt: instantToCairoLocal(term.teachingStartsAt),
+    teachingEndsAt: instantToCairoLocal(term.teachingEndsAt),
+    advisingDeadline: instantToCairoLocal(term.advisingDeadline),
+    swapDeadline: instantToCairoLocal(term.swapDeadline),
+  };
+}
+
 export function toCreateTermBody(
   values: TermFormValues,
 ): { body: CreateTermBody } | { error: string } {
@@ -104,4 +130,12 @@ export function createTermErrorMessage(status: number, message?: string) {
   if ((status === 400 || status === 409) && message) return message;
   if (status === 400) return "Check the term details and try again.";
   return "Could not create the academic term. Please try again.";
+}
+
+export function updateTermErrorMessage(status: number, message?: string) {
+  if (status === 403) return "Only administrators can update academic terms.";
+  if (status === 404) return "This academic term no longer exists. Reload the list and try again.";
+  if ((status === 400 || status === 409) && message) return message;
+  if (status === 400) return "Check the term details and try again.";
+  return "Could not update the academic term. Please try again.";
 }

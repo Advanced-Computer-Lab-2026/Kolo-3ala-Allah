@@ -15,3 +15,9 @@ export {
   type StudentDetails,
 } from "./roster-service.js";
 export { getAdvisorCandidate, addAdvisor } from "./advisor-service.js";
+
+export {
+  setAccountStatus,
+  type AccountStatus,
+  type AccountStatusUpdate,
+} from "./account-status-service.js";

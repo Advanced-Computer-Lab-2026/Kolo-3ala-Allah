@@ -9,7 +9,15 @@ import { calculateCreditHourAllowance } from "./academic-policy.js";
 export type RosterStudent = z.infer<typeof import("./contract.js").rosterStudentSchema>;
 
 export type RosterFilter = {
-  search?: string;
+  search?: string | undefined;
+  studentType?: "normal-student" | "advising-student" | undefined;
+  assignedAdvisor?: string | undefined;
+  major?: string | undefined;
+  currentSemester?: number | undefined;
+  academicStanding?: "good-academic-standing" | "probation" | undefined;
+  workflowStatus?: string | undefined;
+  blockingStep?: string | undefined;
+  accountStatus?: "active" | "inactive" | undefined;
 };
 
 export async function getAllStudents(filter?: RosterFilter): Promise<RosterStudent[]> {
@@ -31,6 +39,7 @@ export async function getAllStudents(filter?: RosterFilter): Promise<RosterStude
     if (!user.name || !user.email) continue;
     const profile = profileMap.get(user._id.toString());
     const advisor = profile?.assignedAdvisorId ? advisorMap.get(profile.assignedAdvisorId) : null;
+    const isInactive = user.active === false || profile?.enrollmentStatus === "inactive";
 
     result.push({
       id: user._id.toString(),
@@ -48,6 +57,7 @@ export async function getAllStudents(filter?: RosterFilter): Promise<RosterStude
             }
           : null,
       ),
+      accountStatus: isInactive ? "inactive" : "active",
       schedule: await getScheduleSummary(
         user._id.toString(),
         user.role as "normal-student" | "advising-student",
@@ -56,10 +66,13 @@ export async function getAllStudents(filter?: RosterFilter): Promise<RosterStude
     });
   }
 
-  const term = filter?.search?.trim().toLowerCase();
-  if (term) {
-    const alphanumericTerm = term.replace(/[^a-z0-9]/g, "");
-    return result.filter((student) => {
+  if (!filter) return result;
+
+  const term = filter.search?.trim().toLowerCase();
+  const alphanumericTerm = term ? term.replace(/[^a-z0-9]/g, "") : "";
+
+  return result.filter((student) => {
+    if (term) {
       const nameMatch = student.fullName.toLowerCase().includes(term);
       const emailMatch = student.email.toLowerCase().includes(term);
       const studentId = student.studentId?.toLowerCase();
@@ -68,11 +81,70 @@ export async function getAllStudents(filter?: RosterFilter): Promise<RosterStude
         (studentId.includes(term) ||
           (alphanumericTerm.length > 0 &&
             studentId.replace(/[^a-z0-9]/g, "").includes(alphanumericTerm)));
-      return nameMatch || emailMatch || idMatch;
-    });
-  }
+      if (!nameMatch && !emailMatch && !idMatch) return false;
+    }
 
-  return result;
+    if (filter.studentType && (filter.studentType as string) !== "all") {
+      if (student.studentType !== filter.studentType) return false;
+    }
+
+    if (filter.assignedAdvisor && filter.assignedAdvisor !== "all") {
+      const adv = filter.assignedAdvisor.trim().toLowerCase();
+      if (adv === "unassigned" || adv === "none") {
+        if (student.assignedAdvisor !== null) return false;
+      } else if (adv === "assigned") {
+        if (student.assignedAdvisor === null) return false;
+      } else {
+        if (!student.assignedAdvisor) return false;
+        const matchesId = student.assignedAdvisor.id.toLowerCase() === adv;
+        const matchesName = student.assignedAdvisor.fullName.toLowerCase().includes(adv);
+        const matchesEmail = student.assignedAdvisor.email.toLowerCase().includes(adv);
+        if (!matchesId && !matchesName && !matchesEmail) return false;
+      }
+    }
+
+    if (filter.major && filter.major !== "all") {
+      const majorFilter = filter.major.trim().toLowerCase();
+      if (!student.major || student.major.trim().toLowerCase() !== majorFilter) return false;
+    }
+
+    if (filter.currentSemester !== undefined && filter.currentSemester !== null) {
+      if ((filter.currentSemester as unknown as string) !== "all") {
+        if (student.currentSemester !== Number(filter.currentSemester)) return false;
+      }
+    }
+
+    if (filter.academicStanding && (filter.academicStanding as string) !== "all") {
+      if (student.academicStanding !== filter.academicStanding) return false;
+    }
+
+    if (filter.workflowStatus && filter.workflowStatus !== "all") {
+      const statusFilter = filter.workflowStatus.trim().toLowerCase();
+      if (student.schedule.status.toLowerCase() !== statusFilter) return false;
+    }
+
+    if (filter.blockingStep && filter.blockingStep !== "all") {
+      const blockFilter = filter.blockingStep.trim().toLowerCase();
+      if (blockFilter === "none" || blockFilter === "no-blocking-step") {
+        if (student.schedule.blockingStep) return false;
+      } else if (blockFilter === "blocked" || blockFilter === "has-blocking-step") {
+        if (!student.schedule.blockingStep) return false;
+      } else {
+        if (
+          !student.schedule.blockingStep ||
+          !student.schedule.blockingStep.toLowerCase().includes(blockFilter)
+        ) {
+          return false;
+        }
+      }
+    }
+
+    if (filter.accountStatus && (filter.accountStatus as string) !== "all") {
+      if (student.accountStatus !== filter.accountStatus) return false;
+    }
+
+    return true;
+  });
 }
 
 export type StudentDetails = z.infer<typeof import("./contract.js").studentDetailsSchema>;
@@ -105,6 +177,7 @@ export async function getStudentDetails(identifier: string): Promise<StudentDeta
     email: user.email,
     studentType: user.role,
     ...studentAcademicFields(profile),
+    accountStatus: user.active === false ? "inactive" : "active",
     faculty: profile?.faculty ?? null,
     creditHourAllowance: calculateCreditHourAllowance(
       profile?.currentSemester,

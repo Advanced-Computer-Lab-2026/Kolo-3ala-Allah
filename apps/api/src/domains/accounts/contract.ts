@@ -44,11 +44,28 @@ export const rosterStudentSchema = z.object({
   ...identityFields,
   ...studentFields,
   academicStanding: academicStandingSchema.optional(),
+  accountStatus: z.enum(["active", "inactive"]),
+});
+export const accountStatusUpdateSchema = z.object({
+  active: z.boolean(),
+});
+export const accountStatusSchema = z.object({
+  ...identityFields,
+  role: z.enum(roles),
+  accountStatus: z.enum(["active", "inactive"]),
 });
 export const rosterSchema = z.array(rosterStudentSchema);
 export const rosterQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
   q: z.string().trim().max(100).optional(),
+  studentType: studentTypeSchema.optional(),
+  assignedAdvisor: z.string().trim().max(100).optional(),
+  major: z.string().trim().max(100).optional(),
+  currentSemester: z.coerce.number().int().positive().optional(),
+  academicStanding: z.enum(["good-academic-standing", "probation"]).optional(),
+  workflowStatus: z.string().trim().max(100).optional(),
+  blockingStep: z.string().trim().max(100).optional(),
+  accountStatus: z.enum(["active", "inactive"]).optional(),
 });
 export const advisorEmailSchema = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email()),
@@ -64,6 +81,7 @@ export const advisorCandidateSchema = z.object({
 export const studentDetailsSchema = z.object({
   ...identityFields,
   ...studentFields,
+  accountStatus: z.enum(["active", "inactive"]),
   faculty: z.string().nullable(),
   gpa: z.number().nullable(),
   studyGroup: z.string().nullable(),
@@ -106,6 +124,20 @@ export function registerAccountsOpenApi(registry: OpenAPIRegistry) {
     responses: {
       200: { description: "Student details", content: json(studentDetailsSchema) },
       404: { description: "Student not found" },
+      ...errors,
+    },
+  });
+  registry.registerPath({
+    method: "patch",
+    path: "/api/accounts/users/{id}/status",
+    summary: "Activate or deactivate a user account (Administrator only)",
+    request: {
+      params: z.object({ id: z.string() }),
+      body: { content: json(accountStatusUpdateSchema) },
+    },
+    responses: {
+      200: { description: "Updated account status", content: json(accountStatusSchema) },
+      404: { description: "User not found" },
       ...errors,
     },
   });

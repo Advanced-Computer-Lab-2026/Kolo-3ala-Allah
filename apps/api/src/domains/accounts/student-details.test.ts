@@ -21,6 +21,7 @@ describe("getStudentDetails student inspector", () => {
           name: "Mariam El-Sayed",
           email: "mariam.elsayed@student.guc.edu.eg",
           role: "advising-student",
+          active: false,
         });
       }
       if (idStr === advisorObjectId) {
@@ -65,6 +66,7 @@ describe("getStudentDetails student inspector", () => {
       email: "mariam.elsayed@student.guc.edu.eg",
       studentType: "advising-student",
       studentId: "64-15201",
+      accountStatus: "inactive",
       faculty: "Media Engineering and Technology",
       major: "CS",
       currentSemester: 6,
@@ -118,6 +120,7 @@ describe("getStudentDetails student inspector", () => {
           name: "Mariam El-Sayed",
           email: "mariam.elsayed@student.guc.edu.eg",
           role: "normal-student",
+          active: true,
         }),
       }),
       lean: async () => ({
@@ -125,6 +128,7 @@ describe("getStudentDetails student inspector", () => {
         name: "Mariam El-Sayed",
         email: "mariam.elsayed@student.guc.edu.eg",
         role: "normal-student",
+        active: true,
       }),
     } as unknown as ReturnType<typeof AccountIdentity.findById>);
 
@@ -138,6 +142,7 @@ describe("getStudentDetails student inspector", () => {
     expect(details).not.toBeNull();
     expect(details?.fullName).toBe("Mariam El-Sayed");
     expect(details?.studentId).toBe("64-15201");
+    expect(details?.accountStatus).toBe("active");
     expect(details?.assignedAdvisor).toBeNull();
   });
 

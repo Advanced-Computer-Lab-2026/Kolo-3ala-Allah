@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ScheduleWorkflow } from "./model.js";
-import { getScheduleSummary } from "./service.js";
+import { ScheduleWorkflow, StandardScheduleTemplate, StudentSchedule } from "./model.js";
+import { findScheduleCourseCodeReference, getScheduleSummary } from "./service.js";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -45,5 +45,38 @@ describe("current-term schedule summary", () => {
       blockingStep: null,
       updatedAt: null,
     });
+  });
+});
+
+describe("course-code references (REQ-20)", () => {
+  function stubExists(matches: { templates?: string; students?: string }) {
+    const answer = (filter: object, model: "templates" | "students") =>
+      Promise.resolve(
+        Object.keys(filter)[0] === matches[model] ? { _id: "reference" } : null,
+      ) as never;
+    const templates = vi
+      .spyOn(StandardScheduleTemplate, "exists")
+      .mockImplementation((filter) => answer(filter, "templates"));
+    const students = vi
+      .spyOn(StudentSchedule, "exists")
+      .mockImplementation((filter) => answer(filter, "students"));
+    return { templates, students };
+  }
+
+  it.each([
+    [{ templates: "assignments.courseCode" }, "standard-schedule-template"],
+    [{ students: "requiredCourseCodes" }, "student-schedule-required-courses"],
+    [{ students: "assignments.courseCode" }, "student-schedule-assignments"],
+  ] as const)("reports a code referenced by %o", async (matches, expected) => {
+    stubExists(matches);
+    expect(await findScheduleCourseCodeReference("CSEN 102")).toBe(expected);
+  });
+
+  it("queries only template and student schedule course-code fields", async () => {
+    const { templates, students } = stubExists({});
+    expect(await findScheduleCourseCodeReference("CSEN 102")).toBeNull();
+    expect(templates).toHaveBeenCalledWith({ "assignments.courseCode": "CSEN 102" });
+    expect(students).toHaveBeenCalledWith({ requiredCourseCodes: "CSEN 102" });
+    expect(students).toHaveBeenCalledWith({ "assignments.courseCode": "CSEN 102" });
   });
 });
