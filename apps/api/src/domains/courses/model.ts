@@ -7,7 +7,7 @@ const courseSchema = new Schema(
     creditHours: { type: Number, min: 0, default: null },
     courseType: { type: String, enum: ["core", "elective", "huma"], required: true },
     faculty: { type: String, required: true },
-    majors: { type: [String], enum: ["CS", "DMET"], required: true },
+    majors: { type: [String], required: true },
     recommendedSemesters: { type: [Number], required: true },
     offeringSeasons: { type: [String], enum: ["winter", "spring", "summer"], required: true },
     prerequisites: { type: [String], default: [] },

@@ -1,0 +1,110 @@
+import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
+import { z } from "zod";
+
+export const courseTypes = ["core", "elective", "huma"] as const;
+export const courseSeasons = ["winter", "spring", "summer"] as const;
+
+export const requiredSessionsSchema = z.object({
+  lecture: z
+    .number()
+    .int("Lecture count must be an integer.")
+    .min(0, "Lecture count cannot be negative."),
+  tutorial: z
+    .number()
+    .int("Tutorial count must be an integer.")
+    .min(0, "Tutorial count cannot be negative."),
+  lab: z.number().int("Lab count must be an integer.").min(0, "Lab count cannot be negative."),
+});
+export type RequiredSessionsInput = z.infer<typeof requiredSessionsSchema>;
+
+export const createCourseSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .min(1, "Course code is required.")
+    .max(30, "Course code must be at most 30 characters."),
+  name: z
+    .string()
+    .trim()
+    .min(1, "Course name is required.")
+    .max(120, "Course name must be at most 120 characters."),
+  creditHours: z
+    .number()
+    .min(0, "Credit hours must be at least 0.")
+    .max(30, "Credit hours cannot exceed 30."),
+  courseType: z.enum(courseTypes),
+  faculty: z
+    .string()
+    .trim()
+    .min(1, "Faculty is required.")
+    .max(50, "Faculty name must be at most 50 characters."),
+  majors: z
+    .array(z.string().trim().min(1, "Major name cannot be empty."))
+    .min(1, "At least one major must be specified."),
+  recommendedSemesters: z
+    .array(
+      z
+        .number()
+        .int("Recommended semester must be an integer.")
+        .min(1, "Recommended semester must be between 1 and 10.")
+        .max(10, "Recommended semester must be between 1 and 10."),
+    )
+    .min(1, "At least one recommended semester must be specified."),
+  offeringSeasons: z
+    .array(z.enum(courseSeasons))
+    .min(1, "At least one offering season must be specified."),
+  prerequisites: z
+    .array(z.string().trim().min(1, "Prerequisite code cannot be empty."))
+    .default([]),
+  requiredSessions: requiredSessionsSchema.nullable().optional(),
+});
+export type CreateCourseInput = z.infer<typeof createCourseSchema>;
+
+export const courseViewSchema = z.object({
+  id: z.string(),
+  code: z.string(),
+  name: z.string(),
+  creditHours: z.number().nullable(),
+  courseType: z.enum(courseTypes),
+  faculty: z.string(),
+  majors: z.array(z.string()),
+  recommendedSemesters: z.array(z.number()),
+  offeringSeasons: z.array(z.enum(courseSeasons)),
+  prerequisites: z.array(z.string()),
+  requiredSessions: requiredSessionsSchema.nullable().optional(),
+  createdAt: z.string().optional(),
+  updatedAt: z.string().optional(),
+});
+export type CourseView = z.infer<typeof courseViewSchema>;
+
+export function registerCoursesOpenApi(registry: OpenAPIRegistry) {
+  const json = (schema: z.ZodType) => ({ "application/json": { schema } });
+  const message = json(z.object({ message: z.string() }));
+
+  registry.registerPath({
+    method: "post",
+    path: "/api/courses",
+    summary: "Create a course in the course catalogue",
+    request: { body: { required: true, content: json(createCourseSchema) } },
+    responses: {
+      201: { description: "Created course catalogue entry", content: json(courseViewSchema) },
+      400: { description: "Invalid course data or nonexistent prerequisites", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Administrator role or trusted origin required", content: message },
+      409: { description: "A course with this code already exists", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/courses",
+    summary: "List courses in the course catalogue",
+    responses: {
+      200: { description: "Course catalogue entries", content: json(z.array(courseViewSchema)) },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Forbidden" },
+      500: { description: "Service unavailable" },
+    },
+  });
+}

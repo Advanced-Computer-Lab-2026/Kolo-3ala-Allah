@@ -83,6 +83,12 @@ export function WorkspaceLayout() {
             <span>Terms</span>
           </DockLink>
         )}
+        {account.data?.role === "administrator" && (
+          <DockLink to="/courses">
+            <Icon name="book" />
+            <span>Courses</span>
+          </DockLink>
+        )}
       </nav>
     </div>
   );
