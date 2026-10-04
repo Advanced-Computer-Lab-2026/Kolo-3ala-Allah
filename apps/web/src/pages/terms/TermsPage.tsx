@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Navigate } from "react-router";
 import { useAccount } from "../accounts/session";
 import { notify } from "../../shared/ui/messages";
-import { humanize } from "../../shared/ui/labels";
+import { formatInstant, humanize } from "../../shared/ui/labels";
+import { QueryState } from "../../shared/ui/QueryState";
 import {
   eyebrow,
   glassButton,
@@ -11,14 +12,16 @@ import {
   pageSubtitle,
   pageTitle,
 } from "../../shared/ui/styles";
-import { useCreateTerm } from "./queries";
+import { useCreateTerm, useTerms, useUpdateTerm } from "./queries";
 import {
   canCreateTerms,
   deadlineFields,
   emptyTermForm,
   seasons,
   termPeriodFields,
+  termToFormValues,
   toCreateTermBody,
+  type AcademicTerm,
   type TermFormValues,
 } from "./term-form";
 
@@ -29,13 +32,28 @@ const fieldsetClass = "m-0 min-w-0 border-0 p-0";
 
 export function TermsPage() {
   const account = useAccount();
+  const isAdministrator = canCreateTerms(account.data?.role);
+  const terms = useTerms(isAdministrator);
   const create = useCreateTerm();
+  const update = useUpdateTerm();
   const [values, setValues] = useState<TermFormValues>(emptyTermForm);
-  if (!canCreateTerms(account.data?.role)) return <Navigate to="/" replace />;
+  const [editing, setEditing] = useState<AcademicTerm | null>(null);
+  const formHeading = useRef<HTMLHeadingElement>(null);
+  if (!isAdministrator) return <Navigate to="/" replace />;
 
-  const pending = create.isPending;
+  const pending = create.isPending || update.isPending;
   const set = (name: keyof TermFormValues) => (value: string) =>
     setValues((current) => ({ ...current, [name]: value }));
+  function startEditing(term: AcademicTerm) {
+    setEditing(term);
+    setValues(termToFormValues(term));
+    formHeading.current?.focus();
+  }
+  function startCreating() {
+    setEditing(null);
+    setValues(emptyTermForm);
+    formHeading.current?.focus();
+  }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
@@ -52,7 +70,17 @@ export function TermsPage() {
       notify.error(result.error);
       return;
     }
-    create.mutate(result.body, { onSuccess: () => setValues(emptyTermForm) });
+    if (editing)
+      update.mutate(
+        { termId: editing.id, body: result.body },
+        {
+          onSuccess: (term) => {
+            setEditing(term);
+            setValues(termToFormValues(term));
+          },
+        },
+      );
+    else create.mutate(result.body, { onSuccess: () => setValues(emptyTermForm) });
   }
 
   return (
@@ -60,13 +88,83 @@ export function TermsPage() {
       <div className={pageIntro}>
         <div>
           <p className={eyebrow}>Academic calendar</p>
-          <h1 className={pageTitle}>Create academic term</h1>
+          <h1 className={pageTitle}>Academic terms</h1>
           <p className={pageSubtitle}>
             Define the term, teaching period and advising-season deadlines. Times are in Cairo.
           </p>
         </div>
       </div>
+      <section className={`${glassPanel} mb-6 p-6`} aria-labelledby="existing-terms-heading">
+        <h2 id="existing-terms-heading" className={eyebrow}>
+          Existing terms
+        </h2>
+        <QueryState pending={terms.isPending} error={terms.isError} retry={() => terms.refetch()} />
+        {terms.data?.length === 0 && (
+          <p className="text-xs text-muted">No academic terms yet. Create the first one below.</p>
+        )}
+        {terms.data && terms.data.length > 0 && (
+          <ul className="grid gap-2.5">
+            {terms.data.map((term) => {
+              const selected = editing?.id === term.id;
+              return (
+                <li
+                  key={term.id}
+                  aria-current={selected ? "true" : undefined}
+                  className={`flex items-center justify-between gap-4 rounded-2xl border border-white/80 px-4 py-3 max-[650px]:flex-col max-[650px]:items-start ${selected ? "bg-white/93 shadow-[0_3px_10px_#090a0f0a]" : "bg-white/60"}`}
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold">
+                      {term.name}{" "}
+                      <span className="font-normal text-muted">
+                        · {term.academicYear} · {humanize(term.season)}
+                      </span>
+                    </p>
+                    <p className="text-[11px] text-muted">
+                      {formatInstant(term.startsAt)} – {formatInstant(term.endsAt)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className={glassButton}
+                    disabled={pending}
+                    aria-label={`Edit ${term.name} (${term.academicYear})`}
+                    onClick={() => startEditing(term)}
+                  >
+                    {selected ? "Editing" : "Edit"}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
       <form className={`${glassPanel} grid gap-8 p-6`} onSubmit={submit} noValidate>
+        <div className="flex items-start justify-between gap-4 max-[650px]:flex-col">
+          <div>
+            <h2
+              ref={formHeading}
+              tabIndex={-1}
+              className="text-lg font-semibold tracking-[-0.02em] focus:outline-none"
+            >
+              {editing ? `Edit ${editing.name}` : "Create academic term"}
+            </h2>
+            <p className="text-xs text-muted">
+              {editing
+                ? `Changes are saved to the existing ${editing.academicYear} ${humanize(editing.season)} term.`
+                : "A new academic term will be added."}
+            </p>
+          </div>
+          {editing && (
+            <button
+              type="button"
+              className={glassButton}
+              disabled={pending}
+              onClick={startCreating}
+            >
+              Create a new term instead
+            </button>
+          )}
+        </div>
         <fieldset className={fieldsetClass} disabled={pending}>
           <legend className={eyebrow}>Term</legend>
           <div className="grid gap-4 sm:grid-cols-3">
@@ -166,7 +264,13 @@ export function TermsPage() {
         </fieldset>
         <div className="flex justify-end">
           <button type="submit" className={glassButton} disabled={pending} aria-busy={pending}>
-            {pending ? "Creating term…" : "Create term"}
+            {editing
+              ? update.isPending
+                ? "Saving changes…"
+                : "Save changes"
+              : create.isPending
+                ? "Creating term…"
+                : "Create term"}
           </button>
         </div>
       </form>
