@@ -1,13 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiClient } from "../../shared/api/client";
-import { createTerm } from "./queries";
+import { createTerm, updateTerm } from "./queries";
 import {
   cairoLocalToInstant,
   canCreateTerms,
   createTermErrorMessage,
   deadlineFields,
+  instantToCairoLocal,
   termPeriodFields,
+  termToFormValues,
   toCreateTermBody,
+  updateTermErrorMessage,
   type TermFormValues,
 } from "./term-form";
 
@@ -104,6 +107,60 @@ describe("createTerm request", () => {
     } as never);
     await expect(createTerm(body)).rejects.toThrow(
       "A term already exists for this academic year and season.",
+    );
+  });
+});
+
+describe("editing an existing term (REQ-17)", () => {
+  const existing = { id: "c31000000000000000000001", timezone: "Africa/Cairo" as const, ...body };
+
+  it("pre-fills the form with the stored values in Cairo time", () => {
+    expect(instantToCairoLocal("2027-10-15T20:59:00.000Z")).toBe("2027-10-15T23:59");
+    expect(instantToCairoLocal("2028-01-14T22:00:00.000Z")).toBe("2028-01-15T00:00");
+    expect(termToFormValues(existing)).toEqual({ ...values, name: "Winter 2027" });
+  });
+
+  it("round-trips unchanged pre-filled values to the same instants", () => {
+    expect(toCreateTermBody(termToFormValues(existing))).toEqual({ body });
+  });
+
+  it("sends edited values to the selected term only", async () => {
+    const edited = toCreateTermBody({
+      ...termToFormValues(existing),
+      advisingDeadline: "2027-10-22T23:59",
+    });
+    if (!("body" in edited)) throw new Error(edited.error);
+    const updated = { ...existing, advisingDeadline: "2027-10-22T20:59:00.000Z" };
+    const patch = vi.spyOn(apiClient, "PATCH").mockResolvedValue({
+      data: updated,
+      response: new Response(null, { status: 200 }),
+    } as never);
+    const post = vi.spyOn(apiClient, "POST");
+    await expect(updateTerm({ termId: existing.id, body: edited.body })).resolves.toEqual(updated);
+    expect(patch).toHaveBeenCalledWith("/api/terms/{termId}", {
+      params: { path: { termId: existing.id } },
+      body: { ...body, advisingDeadline: "2027-10-22T20:59:00.000Z" },
+    });
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [404, undefined, "This academic term no longer exists. Reload the list and try again."],
+    [409, "A term already exists for this academic year and season.", undefined],
+    [400, "The term must start before it ends.", undefined],
+    [403, undefined, "Only administrators can update academic terms."],
+  ])("surfaces a readable %i update error", async (status, message, expected) => {
+    vi.spyOn(apiClient, "PATCH").mockResolvedValue({
+      error: message ? { message } : undefined,
+      response: new Response(null, { status }),
+    } as never);
+    await expect(updateTerm({ termId: existing.id, body })).rejects.toThrow(expected ?? message!);
+  });
+
+  it("explains update failures without server details", () => {
+    expect(updateTermErrorMessage(400)).toBe("Check the term details and try again.");
+    expect(updateTermErrorMessage(500)).toBe(
+      "Could not update the academic term. Please try again.",
     );
   });
 });
