@@ -2,8 +2,10 @@ import { Router } from "express";
 import type { Auth } from "../../infrastructure/auth.js";
 import { requireAuth } from "../../infrastructure/auth-middleware.js";
 import { isTrustedRequestOrigin } from "../../infrastructure/request-origin.js";
-import { createCourseSchema } from "./contract.js";
+import { courseParameterSchema, createCourseSchema } from "./contract.js";
 import {
+  CourseInUseError,
+  CourseNotFoundError,
   DuplicateCourseError,
   InvalidCourseError,
   courseService,
@@ -57,6 +59,40 @@ export function coursesRouter(
 
     const courses = await service.listCourses({ courseType, offeringSeason, search });
     res.json(courses);
+  });
+
+  router.delete("/courses/:courseId", async (req, res) => {
+    if (res.locals.user.role !== "administrator") {
+      res
+        .status(403)
+        .json({ message: "Only administrators can delete courses from the course catalogue." });
+      return;
+    }
+    if (!isTrustedRequestOrigin(req.get("origin"))) {
+      res.status(403).json({ message: "Untrusted request origin." });
+      return;
+    }
+    const parsed = courseParameterSchema.safeParse(req.params);
+    if (!parsed.success) {
+      res
+        .status(400)
+        .json({ message: parsed.error.issues[0]?.message ?? "Invalid course identifier." });
+      return;
+    }
+    try {
+      await service.deleteCourse(parsed.data.courseId);
+      res.sendStatus(204);
+    } catch (error) {
+      if (error instanceof CourseNotFoundError) {
+        res.status(404).json({ message: error.message });
+        return;
+      }
+      if (error instanceof CourseInUseError) {
+        res.status(409).json({ message: error.message });
+        return;
+      }
+      throw error;
+    }
   });
 
   return router;

@@ -3,6 +3,9 @@ import { z } from "zod";
 
 export const courseTypes = ["core", "elective", "huma"] as const;
 export const courseSeasons = ["winter", "spring", "summer"] as const;
+export const courseParameterSchema = z.object({
+  courseId: z.string().regex(/^[a-f\d]{24}$/i, "Invalid course identifier."),
+});
 
 export const requiredSessionsSchema = z.object({
   lecture: z
@@ -104,6 +107,25 @@ export function registerCoursesOpenApi(registry: OpenAPIRegistry) {
       200: { description: "Course catalogue entries", content: json(z.array(courseViewSchema)) },
       401: { description: "Unauthenticated or inactive account" },
       403: { description: "Forbidden" },
+      500: { description: "Service unavailable" },
+    },
+  });
+
+  registry.registerPath({
+    method: "delete",
+    path: "/api/courses/{courseId}",
+    summary: "Delete a course from the course catalogue",
+    request: { params: courseParameterSchema },
+    responses: {
+      204: { description: "Course catalogue entry deleted" },
+      400: { description: "Invalid course identifier", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Administrator role or trusted origin required", content: message },
+      404: { description: "Course catalogue entry not found", content: message },
+      409: {
+        description: "Course is a prerequisite of another catalogue course",
+        content: message,
+      },
       500: { description: "Service unavailable" },
     },
   });

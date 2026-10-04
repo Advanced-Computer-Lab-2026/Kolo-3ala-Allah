@@ -11,7 +11,7 @@ import {
   pageSubtitle,
   pageTitle,
 } from "../../shared/ui/styles";
-import { useCourses, useCreateCourse } from "./queries";
+import { useCourses, useCreateCourse, useDeleteCourse } from "./queries";
 import {
   availableCourseTypes,
   availableSeasons,
@@ -37,12 +37,16 @@ export function CoursesPage() {
   const isAdministrator = canCreateCourses(account.data?.role);
   const coursesQuery = useCourses(true);
   const createMutation = useCreateCourse();
+  const deleteMutation = useDeleteCourse();
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [formValues, setFormValues] = useState<CourseFormValues>(emptyCourseForm);
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [selectedCourse, setSelectedCourse] = useState<CourseCatalogueEntry | null>(null);
+  const [coursePendingDeletion, setCoursePendingDeletion] = useState<CourseCatalogueEntry | null>(
+    null,
+  );
   const formHeadingRef = useRef<HTMLHeadingElement>(null);
 
   const courses = coursesQuery.data ?? [];
@@ -92,6 +96,16 @@ export function CoursesPage() {
   function handleCloseForm() {
     setIsFormOpen(false);
     setFormValues(emptyCourseForm);
+  }
+
+  function handleDeleteCourse() {
+    if (!coursePendingDeletion || deleteMutation.isPending) return;
+    deleteMutation.mutate(coursePendingDeletion, {
+      onSuccess: () => {
+        if (selectedCourse?.id === coursePendingDeletion.id) setSelectedCourse(null);
+        setCoursePendingDeletion(null);
+      },
+    });
   }
 
   function toggleMajor(major: string) {
@@ -644,6 +658,15 @@ export function CoursesPage() {
                       View course details
                       <Icon name="arrow" />
                     </button>
+                    {isAdministrator && (
+                      <button
+                        type="button"
+                        onClick={() => setCoursePendingDeletion(course)}
+                        className="mt-3 inline-flex w-fit cursor-pointer items-center text-xs font-semibold text-red-700 underline decoration-red-300 underline-offset-4 transition-colors hover:text-red-900 hover:decoration-red-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
+                      >
+                        Delete course
+                      </button>
+                    )}
                   </article>
                 );
               })}
@@ -742,6 +765,50 @@ export function CoursesPage() {
               ) : (
                 <p className="mt-1 text-sm text-muted">This course has no prerequisites.</p>
               )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {coursePendingDeletion && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-ink/20 p-4 backdrop-blur-sm"
+          role="presentation"
+          onMouseDown={() => !deleteMutation.isPending && setCoursePendingDeletion(null)}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-course-heading"
+            className={`${glassPanel} w-full max-w-md p-6 shadow-[0_24px_64px_-8px_rgba(9,10,15,0.18)]`}
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <p className={eyebrow}>Requirement 21</p>
+            <h2 id="delete-course-heading" className="mt-1 text-xl font-bold text-ink">
+              Delete {coursePendingDeletion.code}?
+            </h2>
+            <p className="mt-3 text-sm leading-6 text-muted">
+              This permanently removes{" "}
+              <span className="font-semibold text-ink">{coursePendingDeletion.name}</span> from the
+              course catalogue. This cannot be undone.
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                type="button"
+                disabled={deleteMutation.isPending}
+                onClick={() => setCoursePendingDeletion(null)}
+                className={glassButton}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleteMutation.isPending}
+                onClick={handleDeleteCourse}
+                className="cursor-pointer rounded-xl bg-red-700 px-4 py-2.5 text-xs font-semibold text-white shadow-md transition-colors hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {deleteMutation.isPending ? "Deleting..." : "Delete course"}
+              </button>
             </div>
           </section>
         </div>
