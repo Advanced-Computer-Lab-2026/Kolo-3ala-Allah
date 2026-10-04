@@ -8,6 +8,7 @@ import { NotificationsPage } from "../pages/notifications/NotificationsPage";
 import { glassButton } from "../shared/ui/styles";
 
 import { RosterPage } from "../pages/accounts/RosterPage";
+import { OfferingsPage } from "../pages/offerings/OfferingsPage";
 import { SchedulesPage } from "../pages/schedules/SchedulesPage";
 import { TermsPage } from "../pages/terms/TermsPage";
 import { CoursesPage } from "../pages/courses/CoursesPage";
@@ -51,6 +52,7 @@ export function App() {
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/roster" element={<RosterPage />} />
           <Route path="/timetable" element={<SchedulesPage />} />
+          <Route path="/offerings" element={<OfferingsPage />} />
           <Route path="/terms" element={<TermsPage />} />
           <Route path="/courses" element={<CoursesPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
