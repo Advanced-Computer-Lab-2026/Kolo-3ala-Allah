@@ -1,8 +1,9 @@
-import { useStudentDetails } from "../queries";
+import { useSetAccountStatus, useStudentDetails } from "../queries";
 import { glassPanel, glassButton } from "../../../shared/ui/styles";
 import { humanize, formatInstant } from "../../../shared/ui/labels";
 import { CreditHourAllowance } from "./CreditHourAllowance";
 import { Link } from "react-router";
+import { useAccount } from "../session";
 
 export function StudentDetailsDrawer({
   studentId,
@@ -11,8 +12,12 @@ export function StudentDetailsDrawer({
   studentId: string;
   onClose: () => void;
 }) {
+  const account = useAccount();
   const details = useStudentDetails(studentId);
+  const statusMutation = useSetAccountStatus();
   const student = details.data;
+  const canManageStatus = account.data?.role === "administrator";
+  const isActive = student?.accountStatus === "active";
 
   return (
     <div
@@ -68,6 +73,39 @@ export function StudentDetailsDrawer({
           <Link className={glassButton} to={`/timetable?student=${encodeURIComponent(student.id)}`}>
             View weekly timetable
           </Link>
+          {canManageStatus && (
+            <div className="flex flex-col gap-3 rounded-2xl border border-white/80 bg-white/55 p-3.5 shadow-inner">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#62666f]">
+                    Account Access
+                  </div>
+                  <div className="text-xs font-semibold text-ink">
+                    {isActive
+                      ? "Active accounts can sign in."
+                      : "Inactive accounts cannot sign in."}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => statusMutation.mutate({ id: student.id, active: !isActive })}
+                  disabled={statusMutation.isPending}
+                  className={`shrink-0 rounded-xl px-3 py-2 text-xs font-extrabold transition ${
+                    isActive
+                      ? "bg-red-50 text-red-700 hover:bg-red-100"
+                      : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                  } disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer`}
+                >
+                  {statusMutation.isPending ? "Saving..." : isActive ? "Deactivate" : "Activate"}
+                </button>
+              </div>
+              {statusMutation.isError && (
+                <div className="rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+                  {statusMutation.error.message}
+                </div>
+              )}
+            </div>
+          )}
           <CreditHourAllowance allowance={student.creditHourAllowance} />
 
           {/* Audit Attributes */}
@@ -127,6 +165,17 @@ export function StudentDetailsDrawer({
                 {student.studyGroup || (
                   <span className="italic text-neutral-400">Not assigned</span>
                 )}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between p-2.5 rounded-xl bg-white/40">
+              <span className="text-[#62666f] font-medium">Account Status:</span>
+              <span
+                className={`font-bold uppercase ${
+                  student.accountStatus === "active" ? "text-emerald-700" : "text-red-700"
+                }`}
+              >
+                {student.accountStatus}
               </span>
             </div>
 

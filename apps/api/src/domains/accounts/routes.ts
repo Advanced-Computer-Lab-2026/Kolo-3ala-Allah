@@ -1,9 +1,15 @@
 import { Router } from "express";
 import type { Auth } from "../../infrastructure/auth.js";
 import { requireAuth } from "../../infrastructure/auth-middleware.js";
-import { getOwnProfile, getAllStudents, getStudentDetails, type RosterFilter } from "./service.js";
-import { rosterQuerySchema } from "./contract.js";
-import { canViewStudentRoster } from "./policy.js";
+import {
+  getOwnProfile,
+  getAllStudents,
+  getStudentDetails,
+  setAccountStatus,
+  type RosterFilter,
+} from "./service.js";
+import { accountStatusUpdateSchema, rosterQuerySchema } from "./contract.js";
+import { canManageAccountStatus, canViewStudentRoster } from "./policy.js";
 
 export function accountsRouter(
   auth: Auth,
@@ -11,12 +17,14 @@ export function accountsRouter(
     getOwnProfile?: typeof getOwnProfile;
     getAllStudents?: typeof getAllStudents;
     getStudentDetails?: typeof getStudentDetails;
+    setAccountStatus?: typeof setAccountStatus;
   } = {},
 ) {
   const resolvedProfiles = {
     getOwnProfile: profiles.getOwnProfile ?? getOwnProfile,
     getAllStudents: profiles.getAllStudents ?? getAllStudents,
     getStudentDetails: profiles.getStudentDetails ?? getStudentDetails,
+    setAccountStatus: profiles.setAccountStatus ?? setAccountStatus,
   };
   const router = Router();
   router.use("/accounts/students", requireAuth(auth), (_req, res, next) => {
@@ -32,6 +40,28 @@ export function accountsRouter(
   });
   router.get("/accounts/profile", requireAuth(auth), async (_req, res) => {
     res.json(await resolvedProfiles.getOwnProfile(res.locals.user));
+  });
+  router.patch("/accounts/users/:id/status", requireAuth(auth), async (req, res) => {
+    if (!canManageAccountStatus(res.locals.user.role)) {
+      res.status(403).json({ message: "Forbidden" });
+      return;
+    }
+    const id = req.params.id;
+    if (typeof id !== "string" || !id.trim()) {
+      res.status(400).json({ message: "User ID parameter is required" });
+      return;
+    }
+    const parsed = accountStatusUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid request" });
+      return;
+    }
+    const updated = await resolvedProfiles.setAccountStatus(id, parsed.data);
+    if (!updated) {
+      res.status(404).json({ message: "User not found" });
+      return;
+    }
+    res.json(updated);
   });
   router.get("/accounts/students", async (req, res) => {
     const parsed = rosterQuerySchema.safeParse(req.query);

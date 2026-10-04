@@ -177,6 +177,7 @@ export async function getStudentDetails(identifier: string): Promise<StudentDeta
     email: user.email,
     studentType: user.role,
     ...studentAcademicFields(profile),
+    accountStatus: user.active === false ? "inactive" : "active",
     faculty: profile?.faculty ?? null,
     creditHourAllowance: calculateCreditHourAllowance(
       profile?.currentSemester,

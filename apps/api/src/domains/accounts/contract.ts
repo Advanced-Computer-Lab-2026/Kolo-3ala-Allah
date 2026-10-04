@@ -46,6 +46,14 @@ export const rosterStudentSchema = z.object({
   academicStanding: academicStandingSchema.optional(),
   accountStatus: z.enum(["active", "inactive"]),
 });
+export const accountStatusUpdateSchema = z.object({
+  active: z.boolean(),
+});
+export const accountStatusSchema = z.object({
+  ...identityFields,
+  role: z.enum(roles),
+  accountStatus: z.enum(["active", "inactive"]),
+});
 export const rosterSchema = z.array(rosterStudentSchema);
 export const rosterQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
@@ -62,6 +70,7 @@ export const rosterQuerySchema = z.object({
 export const studentDetailsSchema = z.object({
   ...identityFields,
   ...studentFields,
+  accountStatus: z.enum(["active", "inactive"]),
   faculty: z.string().nullable(),
   gpa: z.number().nullable(),
   studyGroup: z.string().nullable(),
@@ -104,6 +113,20 @@ export function registerAccountsOpenApi(registry: OpenAPIRegistry) {
     responses: {
       200: { description: "Student details", content: json(studentDetailsSchema) },
       404: { description: "Student not found" },
+      ...errors,
+    },
+  });
+  registry.registerPath({
+    method: "patch",
+    path: "/api/accounts/users/{id}/status",
+    summary: "Activate or deactivate a user account (Administrator only)",
+    request: {
+      params: z.object({ id: z.string() }),
+      body: { content: json(accountStatusUpdateSchema) },
+    },
+    responses: {
+      200: { description: "Updated account status", content: json(accountStatusSchema) },
+      404: { description: "User not found" },
       ...errors,
     },
   });
