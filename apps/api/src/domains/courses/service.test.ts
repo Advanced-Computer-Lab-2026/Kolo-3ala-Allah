@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { Course } from "./model.js";
-import { createCourseService, DuplicateCourseError, InvalidCourseError } from "./service.js";
+import {
+  CourseInUseError,
+  CourseNotFoundError,
+  createCourseService,
+  DuplicateCourseError,
+  InvalidCourseError,
+} from "./service.js";
 import type { CreateCourseInput } from "./contract.js";
 
 const validCoreCourse: CreateCourseInput = {
@@ -158,5 +164,52 @@ describe("listCourses", () => {
     expect(list).toHaveLength(2);
     expect(list[0]?.code).toBe("CSEN 102");
     expect(list[1]?.code).toBe("CSEN 901");
+  });
+});
+
+describe("deleteCourse", () => {
+  it("deletes an existing course that no other catalogue course requires", async () => {
+    const course = new Course(validCoreCourse);
+    const findById = vi.fn().mockReturnValue({ lean: async () => course });
+    const findOne = vi.fn().mockReturnValue({ lean: async () => null });
+    const deleteOne = vi.fn(async () => ({ deletedCount: 1 }));
+    const service = createCourseService({ findById, findOne, deleteOne } as never);
+
+    const deleted = await service.deleteCourse(course.id);
+
+    expect(deleted.code).toBe("CSEN 102");
+    expect(deleteOne).toHaveBeenCalledWith({ _id: course.id });
+  });
+
+  it("rejects deletion when the course does not exist", async () => {
+    const findById = vi.fn().mockReturnValue({ lean: async () => null });
+    const service = createCourseService({ findById } as never);
+
+    await expect(service.deleteCourse("c31000000000000000000001")).rejects.toThrow(
+      CourseNotFoundError,
+    );
+  });
+
+  it("deletes a course that has prerequisites without checking reverse dependencies", async () => {
+    const course = new Course(validElectiveCourse);
+    const findById = vi.fn().mockReturnValue({ lean: async () => course });
+    const findOne = vi.fn();
+    const deleteOne = vi.fn(async () => ({ deletedCount: 1 }));
+    const service = createCourseService({ findById, findOne, deleteOne } as never);
+
+    await expect(service.deleteCourse(course.id)).resolves.toMatchObject({ code: "CSEN 901" });
+    expect(findOne).not.toHaveBeenCalled();
+    expect(deleteOne).toHaveBeenCalledWith({ _id: course.id });
+  });
+
+  it("prevents deleting a course that another course requires as a prerequisite", async () => {
+    const course = new Course(validCoreCourse);
+    const findById = vi.fn().mockReturnValue({ lean: async () => course });
+    const findOne = vi.fn().mockReturnValue({ lean: async () => ({ code: "CSEN 901" }) });
+    const deleteOne = vi.fn();
+    const service = createCourseService({ findById, findOne, deleteOne } as never);
+
+    await expect(service.deleteCourse(course.id)).rejects.toThrow(CourseInUseError);
+    expect(deleteOne).not.toHaveBeenCalled();
   });
 });

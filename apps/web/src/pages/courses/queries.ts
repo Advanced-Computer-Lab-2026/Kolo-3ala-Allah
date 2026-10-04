@@ -29,6 +29,31 @@ export function useCreateCourse() {
   });
 }
 
+export async function deleteCourse(course: CourseCatalogueEntry): Promise<CourseCatalogueEntry> {
+  const { error, response } = await apiClient.DELETE("/api/courses/{courseId}", {
+    params: { path: { courseId: course.id } },
+  });
+  if (!response.ok) {
+    throw new Error(
+      (error as { message?: string } | undefined)?.message ??
+        "Could not delete this course from the catalogue.",
+    );
+  }
+  return course;
+}
+
+export function useDeleteCourse() {
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: deleteCourse,
+    onSuccess: async (course) => {
+      notify.success(`Course ${course.code} - ${course.name} deleted from the catalogue.`);
+      await cache.invalidateQueries({ queryKey: ["courses"] });
+    },
+    onError: (error) => notify.error(error.message),
+  });
+}
+
 export function useCourses(enabled = true) {
   return useQuery({
     queryKey: ["courses"],

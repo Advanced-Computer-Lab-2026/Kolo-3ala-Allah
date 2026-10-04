@@ -9,6 +9,20 @@ export class DuplicateCourseError extends Error {
 
 export class InvalidCourseError extends Error {}
 
+export class CourseNotFoundError extends Error {
+  constructor() {
+    super("Course not found in the course catalogue.");
+  }
+}
+
+export class CourseInUseError extends Error {
+  constructor(courseCode: string, dependentCourseCode: string) {
+    super(
+      `Course "${courseCode}" cannot be deleted because it is a prerequisite for "${dependentCourseCode}".`,
+    );
+  }
+}
+
 type StoredCourse = {
   _id: { toString(): string };
   code: string;
@@ -136,6 +150,22 @@ export function createCourseService(repository: typeof Course = Course) {
 
       const courses = await repository.find(query).sort({ code: 1 }).lean();
       return (courses as unknown as StoredCourse[]).map(toView);
+    },
+
+    async deleteCourse(courseId: string): Promise<CourseView> {
+      const course = (await repository.findById(courseId).lean()) as StoredCourse | null;
+      if (!course) throw new CourseNotFoundError();
+
+      if (course.prerequisites.length === 0) {
+        const dependent = await repository.findOne({ prerequisites: course.code }).lean();
+        if (dependent) {
+          throw new CourseInUseError(course.code, dependent.code);
+        }
+      }
+
+      const result = await repository.deleteOne({ _id: courseId });
+      if (result.deletedCount !== 1) throw new CourseNotFoundError();
+      return toView(course);
     },
 
     async getCoursesByCodes(codes: readonly string[]) {

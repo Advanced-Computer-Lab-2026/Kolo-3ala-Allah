@@ -3,7 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Auth } from "../../infrastructure/auth.js";
 import { createApp } from "../../app.js";
 import type { CourseView, CreateCourseInput } from "./contract.js";
-import { DuplicateCourseError, InvalidCourseError } from "./service.js";
+import {
+  CourseInUseError,
+  CourseNotFoundError,
+  DuplicateCourseError,
+  InvalidCourseError,
+} from "./service.js";
 
 let server: Server | undefined;
 afterEach(async () => {
@@ -49,6 +54,7 @@ async function start(sessionUser: unknown) {
 
   const courses = {
     createCourse: vi.fn(async () => created),
+    deleteCourse: vi.fn(async () => created),
     listCourses: vi.fn(async () => [created]),
     getCoursesByCodes: vi.fn(async () => []),
   };
@@ -65,8 +71,10 @@ async function start(sessionUser: unknown) {
     });
 
   const get = () => fetch(url);
+  const remove = (courseId: string, origin: string | null = "http://localhost:5173") =>
+    fetch(`${url}/${courseId}`, { method: "DELETE", headers: origin ? { Origin: origin } : {} });
 
-  return { post, get, courses };
+  return { post, get, remove, courses };
 }
 
 describe("POST /api/courses", () => {
@@ -162,5 +170,45 @@ describe("GET /api/courses", () => {
     const body = await res.json();
     expect(Array.isArray(body)).toBe(true);
     expect(body[0]?.code).toBe("CSEN 102");
+  });
+});
+
+describe("DELETE /api/courses/:courseId", () => {
+  it("rejects unauthenticated requests with 401", async () => {
+    const api = await start(null);
+    expect((await api.remove(created.id)).status).toBe(401);
+  });
+
+  it("rejects non-administrators with 403", async () => {
+    const api = await start(user("coordinator"));
+    const res = await api.remove(created.id);
+    expect(res.status).toBe(403);
+    expect((await res.json()).message).toContain("Only administrators can delete");
+  });
+
+  it("rejects an untrusted request origin with 403", async () => {
+    const api = await start(user("administrator"));
+    expect((await api.remove(created.id, "https://evil.example.com")).status).toBe(403);
+  });
+
+  it("deletes a course for an administrator", async () => {
+    const api = await start(user("administrator"));
+    const res = await api.remove(created.id);
+    expect(res.status).toBe(204);
+    expect(api.courses.deleteCourse).toHaveBeenCalledWith(created.id);
+  });
+
+  it("returns 404 when the course no longer exists", async () => {
+    const api = await start(user("administrator"));
+    api.courses.deleteCourse.mockRejectedValueOnce(new CourseNotFoundError());
+    expect((await api.remove(created.id)).status).toBe(404);
+  });
+
+  it("returns 409 when another course requires this course", async () => {
+    const api = await start(user("administrator"));
+    api.courses.deleteCourse.mockRejectedValueOnce(new CourseInUseError("CSEN 102", "CSEN 901"));
+    const res = await api.remove(created.id);
+    expect(res.status).toBe(409);
+    expect((await res.json()).message).toContain("prerequisite");
   });
 });
