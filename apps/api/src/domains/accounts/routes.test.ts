@@ -566,6 +566,55 @@ describe("profile authorization boundary", () => {
 
       expect(addAdvisor).toHaveBeenCalledWith(auth, "salma@guc.edu.eg");
     });
+
+    it("allows a coordinator to remove an advisor by GUC email", async () => {
+      const user = {
+        id: "coordinator-1",
+        name: "Dr. Karim Mostafa",
+        email: "coordinator@guc.edu.eg",
+        role: "coordinator" as const,
+        active: true,
+      };
+
+      const auth = {
+        api: { getSession: async () => ({ user }) },
+      } as unknown as Auth;
+
+      const removeAdvisor = vi.fn(async () => ({
+        id: "advisor-1",
+        fullName: "Salma Adel",
+        email: "salma@guc.edu.eg",
+      }));
+
+      server = createApp(auth, {
+        profiles: {
+          removeAdvisor,
+        },
+      }).listen(0, "127.0.0.1");
+
+      await new Promise<void>((resolve) => server!.once("listening", resolve));
+      const address = server.address() as { port: number };
+
+      const response = await fetch(`http://127.0.0.1:${address.port}/api/accounts/advisors`, {
+        method: "DELETE",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          email: "salma@guc.edu.eg",
+        }),
+      });
+
+      expect(response.status).toBe(200);
+
+      expect(await response.json()).toEqual({
+        id: "advisor-1",
+        fullName: "Salma Adel",
+        email: "salma@guc.edu.eg",
+      });
+
+      expect(removeAdvisor).toHaveBeenCalledWith(auth, "salma@guc.edu.eg");
+    });
   });
 
   it.each(["normal-student", "advising-student", "advisor", "administrator"] as const)(
