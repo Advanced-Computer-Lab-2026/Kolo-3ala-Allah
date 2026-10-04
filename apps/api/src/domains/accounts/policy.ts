@@ -10,6 +10,10 @@ export function canViewStudentRoster(role: unknown) {
   return role === "administrator" || role === "coordinator";
 }
 
+export function canManageAdvisors(role: unknown) {
+  return role === "coordinator";
+}
+
 export function canManageAccountStatus(role: unknown) {
   return role === "administrator";
 }

@@ -7,6 +7,8 @@ import {
   getOwnProfile,
   getAllStudents,
   getStudentDetails,
+  getAdvisorCandidate,
+  addAdvisor,
   setAccountStatus,
 } from "./domains/accounts/service.js";
 import { notificationsRouter } from "./domains/notifications/routes.js";
@@ -27,6 +29,8 @@ export function createApp(
       getOwnProfile?: typeof getOwnProfile;
       getAllStudents?: typeof getAllStudents;
       getStudentDetails?: typeof getStudentDetails;
+      getAdvisorCandidate?: typeof getAdvisorCandidate;
+      addAdvisor?: typeof addAdvisor;
       setAccountStatus?: typeof setAccountStatus;
     };
     notifications?: ReturnType<typeof createNotificationService>;
