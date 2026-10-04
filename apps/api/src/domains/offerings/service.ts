@@ -1,6 +1,21 @@
 import { CourseOffering } from "./model.js";
 import { getCoursesByCodes } from "../courses/service.js";
-import type { OfferingDetailView, OfferingListItemView, SlotComponent } from "./contract.js";
+import { getAcademicTerm } from "../terms/service.js";
+import type {
+  CreateOfferingInput,
+  CreateOfferingSlotInput,
+  OfferingDetailView,
+  OfferingListItemView,
+  SlotComponent,
+} from "./contract.js";
+
+export class OfferingReferenceError extends Error {}
+
+export class DuplicateOfferingError extends Error {
+  constructor() {
+    super("This course already has an offering in the selected academic term.");
+  }
+}
 
 export async function getTermOfferings(academicTermId: string, codes: readonly string[]) {
   return CourseOffering.find({ academicTermId, courseCode: { $in: codes } }).lean();
@@ -107,8 +122,70 @@ export async function getOfferingById(offeringId: string): Promise<OfferingDetai
   return detailView(offering, courses);
 }
 
+export function buildOfferingSlots(slots: readonly CreateOfferingSlotInput[]) {
+  const sessionCounts = new Map<string, number>();
+  return slots.map((slot) => {
+    const group = `${slot.component}-${slot.groupNumber}`;
+    const sessionNumber = (sessionCounts.get(group) ?? 0) + 1;
+    sessionCounts.set(group, sessionNumber);
+    return {
+      id: `${group}-${sessionNumber}`,
+      component: slot.component,
+      groupNumber: slot.groupNumber,
+      sessionNumber,
+      day: slot.day,
+      startTime: slot.startTime,
+      endTime: slot.endTime,
+      room: slot.room,
+      instructor: null,
+      maximumCapacity: slot.maximumCapacity,
+      assignedStudentCount: 0,
+    };
+  });
+}
+
+function uniqueEligibleGroups(groups: CreateOfferingInput["eligibleGroups"]) {
+  const seen = new Set<string>();
+  return groups.filter((group) => {
+    const key = `${group.major}\u0000${group.semester}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function isDuplicateKeyError(error: unknown) {
+  return typeof error === "object" && error !== null && "code" in error && error.code === 11000;
+}
+
+export async function createOffering(input: CreateOfferingInput): Promise<OfferingDetailView> {
+  const term = await getAcademicTerm(input.academicTermId);
+  if (!term) throw new OfferingReferenceError("The selected academic term does not exist.");
+  const [course] = await getCoursesByCodes([input.courseCode]);
+  if (!course)
+    throw new OfferingReferenceError("The selected course does not exist in the course catalogue.");
+  const academicTermId = term._id.toString();
+  if (await CourseOffering.exists({ academicTermId, courseCode: course.code }))
+    throw new DuplicateOfferingError();
+  try {
+    const created = await CourseOffering.create({
+      academicTermId,
+      courseCode: course.code,
+      revision: 1,
+      published: input.published,
+      instructors: [...new Set(input.instructors)],
+      eligibleGroups: uniqueEligibleGroups(input.eligibleGroups),
+      slots: buildOfferingSlots(input.slots),
+    });
+    return detailView(created.toObject(), new Map([[course.code, course]]));
+  } catch (error) {
+    if (isDuplicateKeyError(error)) throw new DuplicateOfferingError();
+    throw error;
+  }
+}
+
 export function createOfferingService() {
-  return { listOfferingsForTerm, getOfferingById };
+  return { listOfferingsForTerm, getOfferingById, createOffering };
 }
 
 export const offeringService = createOfferingService();
