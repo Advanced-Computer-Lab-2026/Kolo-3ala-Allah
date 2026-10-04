@@ -161,4 +161,23 @@ export function registerAccountsOpenApi(registry: OpenAPIRegistry) {
       ...errors,
     },
   });
+
+  registry.registerPath({
+    method: "delete",
+    path: "/api/accounts/advisors",
+    tags: ["Accounts"],
+    summary: "Remove an advisor using their GUC email",
+    request: {
+      body: {
+        content: json(advisorEmailSchema),
+      },
+    },
+    responses: {
+      200: {
+        description: "Advisor removed successfully",
+        content: json(addedAdvisorSchema),
+      },
+      ...errors,
+    },
+  });
 }

@@ -9,6 +9,7 @@ import {
   addAdvisor,
   setAccountStatus,
   type RosterFilter,
+  removeAdvisor,
 } from "./service.js";
 import { accountStatusUpdateSchema, rosterQuerySchema, advisorEmailSchema } from "./contract.js";
 import { canManageAccountStatus, canViewStudentRoster, canManageAdvisors } from "./policy.js";
@@ -22,6 +23,7 @@ export function accountsRouter(
     getAdvisorCandidate?: typeof getAdvisorCandidate;
     addAdvisor?: typeof addAdvisor;
     setAccountStatus?: typeof setAccountStatus;
+    removeAdvisor?: typeof removeAdvisor;
   } = {},
 ) {
   const resolvedProfiles = {
@@ -31,6 +33,7 @@ export function accountsRouter(
     getAdvisorCandidate: profiles.getAdvisorCandidate ?? getAdvisorCandidate,
     addAdvisor: profiles.addAdvisor ?? addAdvisor,
     setAccountStatus: profiles.setAccountStatus ?? setAccountStatus,
+    removeAdvisor: profiles.removeAdvisor ?? removeAdvisor,
   };
 
   const router = Router();
@@ -92,6 +95,25 @@ export function accountsRouter(
     }
   });
 
+  router.delete("/accounts/advisors", async (req, res) => {
+    const parsed = advisorEmailSchema.safeParse(req.body);
+
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid advisor GUC email" });
+      return;
+    }
+
+    const email = parsed.data.email;
+
+    try {
+      const advisor = await resolvedProfiles.removeAdvisor(auth, email);
+      res.status(200).json(advisor);
+    } catch (error) {
+      res.status(400).json({
+        message: error instanceof Error ? error.message : "Unable to remove advisor",
+      });
+    }
+  });
   router.get("/accounts/session", requireAuth(auth), (_req, res) => {
     const { id, name, email, role } = res.locals.user;
     res.json({ user: { id, name, email, role } });

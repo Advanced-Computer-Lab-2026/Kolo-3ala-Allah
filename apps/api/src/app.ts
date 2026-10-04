@@ -10,6 +10,7 @@ import {
   getAdvisorCandidate,
   addAdvisor,
   setAccountStatus,
+  removeAdvisor,
 } from "./domains/accounts/service.js";
 import { notificationsRouter } from "./domains/notifications/routes.js";
 import { createNotificationService } from "./domains/notifications/service.js";
@@ -32,6 +33,7 @@ export function createApp(
       getAdvisorCandidate?: typeof getAdvisorCandidate;
       addAdvisor?: typeof addAdvisor;
       setAccountStatus?: typeof setAccountStatus;
+      removeAdvisor?: typeof removeAdvisor;
     };
     notifications?: ReturnType<typeof createNotificationService>;
     offerings?: ReturnType<typeof createOfferingService>;

@@ -50,3 +50,26 @@ export async function addAdvisor(auth: Auth, email: string) {
     email: updatedUser.email,
   };
 }
+
+//Remove existing advisor (w/o deleting account)
+export async function removeAdvisor(auth: Auth, email: string) {
+  const normalizedEmail = normalizeAdvisorEmail(email);
+  const context = await auth.$context;
+  const existing = await context.internalAdapter.findUserByEmail(normalizedEmail);
+
+  if (!existing) {
+    throw new Error("User does not exist");
+  }
+
+  if ((existing.user as { role?: string }).role !== "advisor") {
+    throw new Error("User is not an advisor");
+  }
+
+  const updatedUser = await context.internalAdapter.updateUser(existing.user.id, { active: false });
+
+  return {
+    id: updatedUser.id,
+    fullName: updatedUser.name,
+    email: updatedUser.email,
+  };
+}
