@@ -2,7 +2,8 @@ import type { Server } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Auth } from "../../infrastructure/auth.js";
 import { createApp } from "../../app.js";
-import type { OfferingDetailView, OfferingListItemView } from "./contract.js";
+import type { CreateOfferingInput, OfferingDetailView, OfferingListItemView } from "./contract.js";
+import { DuplicateOfferingError, OfferingReferenceError } from "./service.js";
 
 let server: Server | undefined;
 afterEach(async () => {
@@ -81,6 +82,9 @@ async function start(sessionUser: unknown) {
   const offerings = {
     listOfferingsForTerm: vi.fn(async () => [listItem]),
     getOfferingById: vi.fn(async (): Promise<OfferingDetailView | null> => detail),
+    createOffering: vi.fn(
+      async (_input: CreateOfferingInput): Promise<OfferingDetailView> => detail,
+    ),
   };
   server = createApp(auth, { offerings }).listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server!.once("listening", resolve));
@@ -152,5 +156,248 @@ describe("course offerings HTTP boundary (REQ-23)", () => {
     const response = await fetch(`${url}/${offeringId}`);
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({ message: "Course offering not found." });
+  });
+});
+
+describe("course offering creation HTTP boundary (REQ-22)", () => {
+  const validBody = () => ({
+    academicTermId: termId,
+    courseCode: "CSEN 501",
+    instructors: ["Dr. Networks"],
+    eligibleGroups: [{ major: "CS", semester: 5 }],
+    published: true,
+    slots: [
+      {
+        component: "lecture",
+        groupNumber: "1",
+        day: 0,
+        startTime: "08:30",
+        endTime: "10:30",
+        room: "C1.101",
+        maximumCapacity: 40,
+      },
+      {
+        component: "tutorial",
+        groupNumber: "1",
+        day: 2,
+        startTime: "10:45",
+        endTime: "12:45",
+        room: "C1.102",
+        maximumCapacity: 40,
+      },
+      {
+        component: "lab",
+        groupNumber: "1",
+        day: 3,
+        startTime: "13:00",
+        endTime: "14:30",
+        room: "C7.201",
+        maximumCapacity: 20,
+      },
+    ],
+  });
+
+  const post = (url: string, body: unknown, origin: string | null = "http://localhost:5173") =>
+    fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(origin ? { Origin: origin } : {}) },
+      body: JSON.stringify(body),
+    });
+
+  it("lets administrators create an offering with lecture, tutorial and lab slots", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    const response = await post(url, validBody());
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual(detail);
+    expect(offerings.createOffering).toHaveBeenCalledWith(validBody());
+  });
+
+  it("trims text fields before they reach the service", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    const body = validBody();
+    body.courseCode = "  CSEN 501  ";
+    body.instructors = ["  Dr. Networks "];
+    body.eligibleGroups = [{ major: " CS ", semester: 5 }];
+    body.slots[0] = { ...body.slots[0]!, groupNumber: " 1 ", room: " C1.101 " };
+    expect((await post(url, body)).status).toBe(201);
+    expect(offerings.createOffering).toHaveBeenCalledWith(validBody());
+  });
+
+  it("ignores client-supplied system-owned capacity and slot identity fields", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    const body = validBody();
+    const tampered = {
+      ...body,
+      revision: 9,
+      slots: body.slots.map((slot) => ({
+        ...slot,
+        id: "lecture-9-9",
+        sessionNumber: 9,
+        instructor: "Someone",
+        assignedStudentCount: 35,
+        remainingCapacity: 999,
+      })),
+    };
+    expect((await post(url, tampered)).status).toBe(201);
+    const received = offerings.createOffering.mock.calls[0]![0];
+    expect(received).toEqual(validBody());
+    for (const slot of received.slots) {
+      expect(slot).not.toHaveProperty("assignedStudentCount");
+      expect(slot).not.toHaveProperty("remainingCapacity");
+      expect(slot).not.toHaveProperty("id");
+      expect(slot).not.toHaveProperty("sessionNumber");
+    }
+  });
+
+  it.each([null, user("administrator", false)])(
+    "rejects unauthenticated or inactive creators",
+    async (sessionUser) => {
+      const { offerings, url } = await start(sessionUser);
+      expect((await post(url, validBody())).status).toBe(401);
+      expect(offerings.createOffering).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["normal-student", "advising-student", "advisor", "coordinator"])(
+    "forbids %s from creating offerings",
+    async (role) => {
+      const { offerings, url } = await start(user(role));
+      expect((await post(url, validBody())).status).toBe(403);
+      expect(offerings.createOffering).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects creation from untrusted origins", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    const response = await post(url, validBody(), "https://attacker.example");
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ message: "Untrusted request origin." });
+    expect(offerings.createOffering).not.toHaveBeenCalled();
+  });
+
+  type Body = ReturnType<typeof validBody>;
+  const withSlot = (change: Record<string, unknown>) => (body: Body) => ({
+    ...body,
+    slots: [{ ...body.slots[0]!, ...change }],
+  });
+  const without = (key: keyof Body) => (body: Body) =>
+    Object.fromEntries(Object.entries(body).filter(([name]) => name !== key));
+
+  it.each<[string, (body: Body) => unknown, string]>([
+    ["a missing course", without("courseCode"), "expected string"],
+    ["a blank course", (body) => ({ ...body, courseCode: "  " }), "Select a catalogue course."],
+    ["a missing term", without("academicTermId"), "expected string"],
+    [
+      "a malformed term",
+      (body) => ({ ...body, academicTermId: "term-1" }),
+      "Invalid academic term identifier.",
+    ],
+    ["no instructors", (body) => ({ ...body, instructors: [] }), "Assign at least one instructor."],
+    [
+      "a blank instructor",
+      (body) => ({ ...body, instructors: [" "] }),
+      "Instructor name cannot be empty.",
+    ],
+    [
+      "no eligible groups",
+      (body) => ({ ...body, eligibleGroups: [] }),
+      "Add at least one eligible major/semester group.",
+    ],
+    [
+      "a blank eligible major",
+      (body) => ({ ...body, eligibleGroups: [{ major: " ", semester: 5 }] }),
+      "Eligible major is required.",
+    ],
+    [
+      "an eligible semester below 1",
+      (body) => ({ ...body, eligibleGroups: [{ major: "CS", semester: 0 }] }),
+      "Eligible semester must be between 1 and 10.",
+    ],
+    [
+      "an eligible semester above 10",
+      (body) => ({ ...body, eligibleGroups: [{ major: "CS", semester: 11 }] }),
+      "Eligible semester must be between 1 and 10.",
+    ],
+    [
+      "a fractional eligible semester",
+      (body) => ({ ...body, eligibleGroups: [{ major: "CS", semester: 2.5 }] }),
+      "Eligible semester must be an integer.",
+    ],
+    ["a missing published status", without("published"), "expected boolean"],
+    [
+      "a non-boolean published status",
+      (body) => ({ ...body, published: "yes" }),
+      "expected boolean",
+    ],
+    [
+      "no slots",
+      (body) => ({ ...body, slots: [] }),
+      "Add at least one lecture, tutorial or lab group.",
+    ],
+    ["an invalid slot type", withSlot({ component: "seminar" }), "lecture"],
+    ["a blank group number", withSlot({ groupNumber: " " }), "Group number is required."],
+    [
+      "a day below Sunday",
+      withSlot({ day: -1 }),
+      "Day must be between Sunday (0) and Saturday (6).",
+    ],
+    [
+      "a day above Saturday",
+      withSlot({ day: 7 }),
+      "Day must be between Sunday (0) and Saturday (6).",
+    ],
+    ["a fractional day", withSlot({ day: 1.5 }), "Day must be a whole number."],
+    ["a malformed start time", withSlot({ startTime: "8:30" }), "Use a 24-hour HH:MM time."],
+    ["a malformed end time", withSlot({ endTime: "25:00" }), "Use a 24-hour HH:MM time."],
+    [
+      "an end time before the start time",
+      withSlot({ startTime: "10:30", endTime: "08:30" }),
+      "A slot must start before it ends.",
+    ],
+    [
+      "an end time equal to the start time",
+      withSlot({ startTime: "10:30", endTime: "10:30" }),
+      "A slot must start before it ends.",
+    ],
+    ["a blank room", withSlot({ room: "  " }), "Room is required."],
+    ["a zero capacity", withSlot({ maximumCapacity: 0 }), "Maximum capacity must be at least 1."],
+    [
+      "a negative capacity",
+      withSlot({ maximumCapacity: -5 }),
+      "Maximum capacity must be at least 1.",
+    ],
+    [
+      "a fractional capacity",
+      withSlot({ maximumCapacity: 12.5 }),
+      "Maximum capacity must be a whole number.",
+    ],
+  ])("rejects %s", async (_label, change, message) => {
+    const { offerings, url } = await start(user("administrator"));
+    const response = await post(url, change(validBody()));
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { message: string }).message).toContain(message);
+    expect(offerings.createOffering).not.toHaveBeenCalled();
+  });
+
+  it("returns bad request when the course or term does not exist", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    offerings.createOffering.mockRejectedValueOnce(
+      new OfferingReferenceError("The selected course does not exist in the course catalogue."),
+    );
+    const response = await post(url, validBody());
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      message: "The selected course does not exist in the course catalogue.",
+    });
+  });
+
+  it("returns conflict when the course already has an offering in the term", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    offerings.createOffering.mockRejectedValueOnce(new DuplicateOfferingError());
+    const response = await post(url, validBody());
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      message: "This course already has an offering in the selected academic term.",
+    });
   });
 });

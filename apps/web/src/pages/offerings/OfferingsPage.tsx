@@ -14,9 +14,9 @@ import {
   pageSubtitle,
   pageTitle,
 } from "../../shared/ui/styles";
+import { CreateOfferingForm } from "./components/CreateOfferingForm";
+import { dayNames } from "./offering-form";
 import { useOfferingDetail, useOfferings, type OfferingDetail } from "./queries";
-
-const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 function CapacityMeter({
   assignedStudentCount,
@@ -292,6 +292,17 @@ export function OfferingsPage() {
           )}
         </div>
       </div>
+
+      {terms.data && (
+        <CreateOfferingForm
+          terms={terms.data}
+          defaultTermId={selectedTermId}
+          onCreated={(offering) => {
+            setSelectedTermId(offering.academicTermId);
+            setSelectedOfferingId(offering.id);
+          }}
+        />
+      )}
     </div>
   );
 }

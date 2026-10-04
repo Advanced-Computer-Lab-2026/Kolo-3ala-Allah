@@ -62,6 +62,57 @@ export const offeringDetailSchema = offeringBaseSchema.extend({
 });
 export type OfferingDetailView = z.infer<typeof offeringDetailSchema>;
 
+const slotTime = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "Use a 24-hour HH:MM time.");
+
+// Slot ids, session numbers and assigned-student counts are system-owned and never accepted here.
+export const createOfferingSlotSchema = z
+  .object({
+    component: z.enum(components),
+    groupNumber: z.string().trim().min(1, "Group number is required."),
+    day: z
+      .number()
+      .int("Day must be a whole number.")
+      .min(0, "Day must be between Sunday (0) and Saturday (6).")
+      .max(6, "Day must be between Sunday (0) and Saturday (6)."),
+    startTime: slotTime,
+    endTime: slotTime,
+    room: z.string().trim().min(1, "Room is required."),
+    maximumCapacity: z
+      .number()
+      .int("Maximum capacity must be a whole number.")
+      .min(1, "Maximum capacity must be at least 1."),
+  })
+  .refine((slot) => slot.startTime < slot.endTime, {
+    message: "A slot must start before it ends.",
+    path: ["endTime"],
+  });
+export type CreateOfferingSlotInput = z.infer<typeof createOfferingSlotSchema>;
+
+export const createOfferingSchema = z.object({
+  academicTermId: z.string().regex(/^[a-f\d]{24}$/i, "Invalid academic term identifier."),
+  courseCode: z.string().trim().min(1, "Select a catalogue course."),
+  instructors: z
+    .array(z.string().trim().min(1, "Instructor name cannot be empty."))
+    .min(1, "Assign at least one instructor."),
+  eligibleGroups: z
+    .array(
+      z.object({
+        major: z.string().trim().min(1, "Eligible major is required."),
+        semester: z
+          .number()
+          .int("Eligible semester must be an integer.")
+          .min(1, "Eligible semester must be between 1 and 10.")
+          .max(10, "Eligible semester must be between 1 and 10."),
+      }),
+    )
+    .min(1, "Add at least one eligible major/semester group."),
+  published: z.boolean(),
+  slots: z
+    .array(createOfferingSlotSchema)
+    .min(1, "Add at least one lecture, tutorial or lab group."),
+});
+export type CreateOfferingInput = z.infer<typeof createOfferingSchema>;
+
 export function registerOfferingsOpenApi(registry: OpenAPIRegistry) {
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
   const message = json(z.object({ message: z.string() }));
@@ -82,6 +133,26 @@ export function registerOfferingsOpenApi(registry: OpenAPIRegistry) {
         content: json(z.array(offeringListItemSchema)),
       },
       ...readErrors,
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/offerings",
+    summary: "Create a course offering with its lecture, tutorial and lab slots",
+    request: { body: { required: true, content: json(createOfferingSchema) } },
+    responses: {
+      201: { description: "Created course offering", content: json(offeringDetailSchema) },
+      400: {
+        description: "Invalid offering data, or the course or academic term does not exist",
+        content: message,
+      },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Administrator role or trusted origin required", content: message },
+      409: {
+        description: "The course already has an offering in this academic term",
+        content: message,
+      },
+      500: { description: "Service unavailable" },
     },
   });
   registry.registerPath({
