@@ -44,11 +44,20 @@ export const rosterStudentSchema = z.object({
   ...identityFields,
   ...studentFields,
   academicStanding: academicStandingSchema.optional(),
+  accountStatus: z.enum(["active", "inactive"]),
 });
 export const rosterSchema = z.array(rosterStudentSchema);
 export const rosterQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
   q: z.string().trim().max(100).optional(),
+  studentType: studentTypeSchema.optional(),
+  assignedAdvisor: z.string().trim().max(100).optional(),
+  major: z.string().trim().max(100).optional(),
+  currentSemester: z.coerce.number().int().positive().optional(),
+  academicStanding: z.enum(["good-academic-standing", "probation"]).optional(),
+  workflowStatus: z.string().trim().max(100).optional(),
+  blockingStep: z.string().trim().max(100).optional(),
+  accountStatus: z.enum(["active", "inactive"]).optional(),
 });
 export const studentDetailsSchema = z.object({
   ...identityFields,

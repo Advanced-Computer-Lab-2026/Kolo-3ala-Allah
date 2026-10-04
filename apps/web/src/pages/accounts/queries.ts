@@ -1,15 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "../../shared/api/client";
+import { buildRosterQueryParams, type RosterFilterParams } from "./roster-filter";
 
-export function useRoster(search?: string, enabled = true) {
+export { type RosterFilterParams, buildRosterQueryParams } from "./roster-filter";
+
+export function useRoster(filters?: string | RosterFilterParams, enabled = true) {
+  const queryParams = buildRosterQueryParams(filters);
+
   return useQuery({
-    queryKey: ["roster", search?.trim()],
+    queryKey: ["roster", queryParams],
     enabled,
     queryFn: async () => {
-      const trimmed = search?.trim();
       const { data, response } = await apiClient.GET("/api/accounts/students", {
         params: {
-          query: trimmed ? { search: trimmed } : {},
+          query: queryParams,
         },
       });
       if (!data || !response.ok) throw new Error("Could not load students.");

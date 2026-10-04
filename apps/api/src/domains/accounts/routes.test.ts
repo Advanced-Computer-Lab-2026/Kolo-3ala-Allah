@@ -194,6 +194,85 @@ describe("profile authorization boundary", () => {
       expect(response.status).toBe(400);
       expect(getAllStudents).not.toHaveBeenCalled();
     });
+
+    it("passes all REQ-8 filter parameters to getAllStudents", async () => {
+      const user = {
+        id: "staff-1",
+        name: "Staff Member",
+        email: "coordinator@guc.edu.eg",
+        role: "coordinator" as const,
+        active: true,
+      };
+      const auth = { api: { getSession: async () => ({ user }) } } as unknown as Auth;
+      const getAllStudents = vi.fn(async () => []);
+      server = createApp(auth, { profiles: { getOwnProfile: vi.fn(), getAllStudents } }).listen(
+        0,
+        "127.0.0.1",
+      );
+      await new Promise<void>((resolve) => server!.once("listening", resolve));
+      const address = server.address() as { port: number };
+
+      const queryParams = new URLSearchParams({
+        studentType: "advising-student",
+        assignedAdvisor: "Dr. Ayman",
+        major: "DMET",
+        currentSemester: "6",
+        academicStanding: "probation",
+        workflowStatus: "ready-for-student-review",
+        blockingStep: "Advisor Review",
+        accountStatus: "active",
+      });
+
+      const response = await fetch(
+        `http://127.0.0.1:${address.port}/api/accounts/students?${queryParams.toString()}`,
+      );
+      expect(response.status).toBe(200);
+      expect(getAllStudents).toHaveBeenCalledWith({
+        studentType: "advising-student",
+        assignedAdvisor: "Dr. Ayman",
+        major: "DMET",
+        currentSemester: 6,
+        academicStanding: "probation",
+        workflowStatus: "ready-for-student-review",
+        blockingStep: "Advisor Review",
+        accountStatus: "active",
+      });
+    });
+
+    it("rejects invalid filter query parameters", async () => {
+      const user = {
+        id: "staff-1",
+        name: "Staff Member",
+        email: "coordinator@guc.edu.eg",
+        role: "coordinator" as const,
+        active: true,
+      };
+      const auth = { api: { getSession: async () => ({ user }) } } as unknown as Auth;
+      const getAllStudents = vi.fn();
+      server = createApp(auth, { profiles: { getOwnProfile: vi.fn(), getAllStudents } }).listen(
+        0,
+        "127.0.0.1",
+      );
+      await new Promise<void>((resolve) => server!.once("listening", resolve));
+      const address = server.address() as { port: number };
+
+      const invalidStudentType = await fetch(
+        `http://127.0.0.1:${address.port}/api/accounts/students?studentType=invalid-type`,
+      );
+      expect(invalidStudentType.status).toBe(400);
+
+      const invalidAccountStatus = await fetch(
+        `http://127.0.0.1:${address.port}/api/accounts/students?accountStatus=suspended`,
+      );
+      expect(invalidAccountStatus.status).toBe(400);
+
+      const invalidSemester = await fetch(
+        `http://127.0.0.1:${address.port}/api/accounts/students?currentSemester=-1`,
+      );
+      expect(invalidSemester.status).toBe(400);
+
+      expect(getAllStudents).not.toHaveBeenCalled();
+    });
   });
 
   describe("student details endpoint authorization and retrieval", () => {
