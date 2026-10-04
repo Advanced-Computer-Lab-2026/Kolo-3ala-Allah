@@ -49,7 +49,20 @@ export function StudentRosterTable({
                 <div className="text-xs text-[#62666f]">{student.email}</div>
               </td>
               <td className="py-4 px-4">
-                <div>{student.studentId || "Not assigned"}</div>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-medium text-ink">
+                    {student.studentId || "Not assigned"}
+                  </span>
+                  {student.accountStatus === "inactive" ? (
+                    <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-neutral-200 text-neutral-600 uppercase">
+                      Inactive
+                    </span>
+                  ) : (
+                    <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 uppercase">
+                      Active
+                    </span>
+                  )}
+                </div>
                 <div className="text-xs text-[#62666f] capitalize">
                   {humanize(student.studentType)}
                 </div>

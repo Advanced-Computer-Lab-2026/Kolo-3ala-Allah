@@ -1,7 +1,7 @@
 import { Router } from "express";
 import type { Auth } from "../../infrastructure/auth.js";
 import { requireAuth } from "../../infrastructure/auth-middleware.js";
-import { getOwnProfile, getAllStudents, getStudentDetails } from "./service.js";
+import { getOwnProfile, getAllStudents, getStudentDetails, type RosterFilter } from "./service.js";
 import { rosterQuerySchema } from "./contract.js";
 import { canViewStudentRoster } from "./policy.js";
 
@@ -40,7 +40,21 @@ export function accountsRouter(
       return;
     }
     const search = parsed.data.search ?? parsed.data.q;
-    res.json(await resolvedProfiles.getAllStudents(search ? { search } : undefined));
+    const filter: RosterFilter = {};
+    if (search) filter.search = search;
+    if (parsed.data.studentType) filter.studentType = parsed.data.studentType;
+    if (parsed.data.assignedAdvisor) filter.assignedAdvisor = parsed.data.assignedAdvisor;
+    if (parsed.data.major) filter.major = parsed.data.major;
+    if (parsed.data.currentSemester !== undefined) {
+      filter.currentSemester = parsed.data.currentSemester;
+    }
+    if (parsed.data.academicStanding) filter.academicStanding = parsed.data.academicStanding;
+    if (parsed.data.workflowStatus) filter.workflowStatus = parsed.data.workflowStatus;
+    if (parsed.data.blockingStep) filter.blockingStep = parsed.data.blockingStep;
+    if (parsed.data.accountStatus) filter.accountStatus = parsed.data.accountStatus;
+
+    const hasFilters = Object.keys(filter).length > 0;
+    res.json(await resolvedProfiles.getAllStudents(hasFilters ? filter : undefined));
   });
   router.get("/accounts/students/:id", async (req, res) => {
     const id = req.params.id;
