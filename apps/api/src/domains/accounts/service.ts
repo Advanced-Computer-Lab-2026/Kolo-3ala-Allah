@@ -6,7 +6,12 @@ export {
   getReferencedAcademicTermIds,
   type ScheduleStudent,
 } from "./schedule-context.js";
-export { getOwnProfile, type Profile, type CurrentAccount } from "./profile-service.js";
+export {
+  getOwnProfile,
+  getStudentProfile,
+  type Profile,
+  type CurrentAccount,
+} from "./profile-service.js";
 export {
   getAllStudents,
   getStudentDetails,

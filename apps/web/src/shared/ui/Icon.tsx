@@ -12,6 +12,9 @@ const paths = {
   users:
     "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M13 7a4 4 0 1 1-8 0a4 4 0 0 1 8 0Z M22 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75",
   search: "m21 21-4.35-4.35M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z",
+  clock: "M12 6v6l4 2 M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z",
+  location:
+    "M12 21s-6-5.33-6-10a6 6 0 0 1 12 0c0 4.67-6 10-6 10z M12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
 } as const;
 export function Icon({ name }: { name: keyof typeof paths }) {
   return (

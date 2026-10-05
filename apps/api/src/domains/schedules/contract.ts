@@ -35,3 +35,111 @@ export const scheduleSummarySchema = z.object({
   updatedAt: z.iso.datetime().nullable(),
 });
 export type ScheduleSummary = z.infer<typeof scheduleSummarySchema>;
+
+export const scheduleDays = [
+  "Saturday",
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+] as const;
+
+export const slotTypes = ["lecture", "tutorial", "lab"] as const;
+
+export const scheduleSlotSchema = z.object({
+  type: z.enum(slotTypes),
+  groupNumber: z.string(),
+  day: z.enum(scheduleDays),
+  startTime: z.string(),
+  endTime: z.string(),
+  room: z.string(),
+  instructor: z.string().nullable().default(null),
+});
+export type ScheduleSlot = z.infer<typeof scheduleSlotSchema>;
+
+export const registeredCourseSchema = z.object({
+  courseCode: z.string(),
+  courseTitle: z.string(),
+  creditHours: z.number().int().positive(),
+  courseType: z.enum(["core", "elective", "huma"]).default("core"),
+  lecture: scheduleSlotSchema.nullable().default(null),
+  tutorial: scheduleSlotSchema.nullable().default(null),
+  lab: scheduleSlotSchema.nullable().default(null),
+  slots: z.array(scheduleSlotSchema).default([]),
+});
+export type RegisteredCourse = z.infer<typeof registeredCourseSchema>;
+
+export const studentScheduleViewSchema = z.object({
+  studentUserId: z.string(),
+  studentId: z.string().nullable(),
+  studentName: z.string(),
+  studentRole: z.enum(["normal-student", "advising-student"]),
+  academicTermId: z.string(),
+  scheduleGroupId: z.string().nullable(),
+  status: z.enum(scheduleStatuses),
+  totalCreditHours: z.number().int().nonnegative(),
+  registeredCourses: z.array(registeredCourseSchema),
+});
+export type StudentScheduleView = z.infer<typeof studentScheduleViewSchema>;
+
+export function registerSchedulesOpenApi(
+  registry: import("@asteasolutions/zod-to-openapi").OpenAPIRegistry,
+) {
+  const json = (schema: z.ZodType) => ({ "application/json": { schema } });
+  const errors = {
+    400: {
+      description: "Invalid request parameters",
+      content: json(z.object({ message: z.string() })),
+    },
+    401: { description: "Authentication required" },
+    403: {
+      description: "Forbidden access or draft schedule not ready for student review",
+      content: json(z.object({ message: z.string(), code: z.string().optional() })),
+    },
+    404: {
+      description: "Schedule or registered course not found",
+      content: json(z.object({ message: z.string() })),
+    },
+    500: { description: "Service unavailable" },
+  };
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/schedules/my-schedule",
+    summary: "Current student's registered courses and schedule details",
+    request: {
+      query: z.object({
+        academicTermId: z.string().optional(),
+      }),
+    },
+    responses: {
+      200: {
+        description: "Student's registered courses and timetable details",
+        content: json(studentScheduleViewSchema),
+      },
+      ...errors,
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/schedules/my-schedule/courses/{courseCode}",
+    summary: "Selected registered course lecture, tutorial and lab details",
+    request: {
+      params: z.object({
+        courseCode: z.string(),
+      }),
+      query: z.object({
+        academicTermId: z.string().optional(),
+      }),
+    },
+    responses: {
+      200: {
+        description: "Assigned lecture, tutorial and lab details for the selected course",
+        content: json(registeredCourseSchema),
+      },
+      ...errors,
+    },
+  });
+}

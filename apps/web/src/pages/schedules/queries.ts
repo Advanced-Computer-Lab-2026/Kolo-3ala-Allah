@@ -1,0 +1,52 @@
+import { useQuery } from "@tanstack/react-query";
+import { apiClient } from "../../shared/api/client";
+
+export function useMySchedule(academicTermId?: string) {
+  return useQuery({
+    queryKey: ["my-schedule", academicTermId],
+    queryFn: async () => {
+      const { data, response, error } = await apiClient.GET("/api/schedules/my-schedule", {
+        params: {
+          query: academicTermId ? { academicTermId } : {},
+        },
+      });
+      if (response.status === 403) {
+        const message =
+          (error as any)?.message ||
+          "Your schedule draft is currently in progress and will become available once marked Ready for Student Review.";
+        const code = (error as any)?.code ?? "DRAFT_NOT_READY";
+        const err = new Error(message) as Error & { code?: string; status?: number };
+        err.code = code;
+        err.status = 403;
+        throw err;
+      }
+      if (!data || !response.ok) {
+        throw new Error("Could not load your registered schedule. Please try again.");
+      }
+      return data;
+    },
+  });
+}
+
+export function useRegisteredCourseDetails(courseCode: string | null, academicTermId?: string) {
+  return useQuery({
+    queryKey: ["my-course-details", courseCode, academicTermId],
+    enabled: Boolean(courseCode),
+    queryFn: async () => {
+      if (!courseCode) return null;
+      const { data, response } = await apiClient.GET(
+        "/api/schedules/my-schedule/courses/{courseCode}",
+        {
+          params: {
+            path: { courseCode },
+            query: academicTermId ? { academicTermId } : {},
+          },
+        },
+      );
+      if (!data || !response.ok) {
+        throw new Error(`Could not load details for course ${courseCode}.`);
+      }
+      return data;
+    },
+  });
+}
