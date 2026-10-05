@@ -12,8 +12,8 @@ export async function manageUsers(mode: "create" | "delete") {
     await provisionDemoSystem(auth, mode, process.env.SEED_USER_PASSWORD);
     console.log(
       mode === "create"
-        ? "Demo initialization complete: accounts, student profiles, and welcome notifications. Existing records were preserved."
-        : "Demo cleanup complete: tagged accounts, profiles, and welcome notifications removed.",
+        ? "Demo initialization complete: accounts, profiles, notifications, curriculum, offerings and weekly schedules. Existing records were preserved."
+        : "Demo cleanup complete: tagged demo fixtures removed; unrelated records preserved.",
     );
   } finally {
     await connection.close();

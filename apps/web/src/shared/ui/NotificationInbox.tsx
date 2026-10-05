@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { useMarkNotificationRead, useNotificationInbox } from "../api/queries";
+import { useMarkNotificationRead, useNotificationInbox } from "../api/notifications";
 import { Icon } from "./Icon";
 import { formatInstant } from "./labels";
 import { QueryState } from "./QueryState";

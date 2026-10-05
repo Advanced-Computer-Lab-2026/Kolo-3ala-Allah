@@ -1,8 +1,19 @@
 import type { Auth } from "./auth.js";
 import { provisionDemoUsers } from "./demo-users.js";
 import { provisionDemoProfiles } from "../domains/accounts/demo-profiles.js";
+import { getReferencedAcademicTermIds } from "../domains/accounts/service.js";
 import { provisionDemoNotifications } from "../domains/notifications/demo-notifications.js";
-import { provisionDemoSchedules } from "../domains/schedules/demo-schedules.js";
+import { provisionDemoTerm } from "../domains/terms/demo-terms.js";
+import { provisionDemoCourses } from "../domains/courses/demo-courses.js";
+import {
+  provisionDemoOfferings,
+  getRetainedOfferingCourseCodes,
+  getRetainedOfferingTermIds,
+} from "../domains/offerings/demo-offerings.js";
+import {
+  provisionDemoSchedules,
+  getProtectedDemoReferences,
+} from "../domains/schedules/demo-schedules.js";
 
 export async function provisionDemoSystem(
   auth: Auth,
@@ -17,6 +28,23 @@ export async function provisionDemoSystem(
   if (mode === "create") await provisionDemoUsers(auth, mode, password);
   await provisionDemoProfiles(auth, mode);
   await provisionDemoNotifications(auth, mode);
-  await provisionDemoSchedules(auth, mode);
+  if (mode === "create") {
+    const term = await provisionDemoTerm(mode);
+    await provisionDemoCourses(mode);
+    const offerings = await provisionDemoOfferings(mode, term?._id.toString());
+    await provisionDemoSchedules(auth, mode, term?._id.toString(), offerings);
+  } else {
+    await provisionDemoSchedules(auth, mode);
+    const protectedReferences = await getProtectedDemoReferences();
+    const termIds = [
+      ...protectedReferences.termIds,
+      ...(await getReferencedAcademicTermIds()),
+      ...(await getRetainedOfferingTermIds()),
+    ];
+    const offeringCodes = await getRetainedOfferingCourseCodes(termIds);
+    await provisionDemoOfferings(mode, undefined, termIds);
+    await provisionDemoTerm(mode, termIds);
+    await provisionDemoCourses(mode, [...protectedReferences.courseCodes, ...offeringCodes]);
+  }
   if (mode === "delete") await provisionDemoUsers(auth, mode);
 }

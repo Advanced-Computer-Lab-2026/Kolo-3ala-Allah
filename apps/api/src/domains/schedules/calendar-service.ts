@@ -1,0 +1,157 @@
+import {
+  getScheduleStudent,
+  getScheduleStudents,
+  type CurrentAccount,
+} from "../accounts/service.js";
+import { getAcademicTerm } from "../terms/service.js";
+import { getCoursesByCodes } from "../courses/service.js";
+import { getTermOfferings } from "../offerings/service.js";
+import { StudentSchedule, ScheduleWorkflow, StandardScheduleTemplate } from "./model.js";
+import { canViewScheduleStudent, scheduleStage } from "./visibility.js";
+import { inspectAssignments } from "./validation.js";
+import { deriveScheduleStatus } from "./workflow.js";
+import type { WeeklySchedule } from "./calendar-contract.js";
+import { Types } from "mongoose";
+
+export class ScheduleAccessError extends Error {
+  constructor(
+    public readonly status: 403 | 404,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export function createCalendarService(
+  deps = {
+    getStudent: getScheduleStudent,
+    listStudents: getScheduleStudents,
+    getTerm: getAcademicTerm,
+    getCourses: getCoursesByCodes,
+    getOfferings: getTermOfferings,
+    getSchedule: async (studentUserId: string, academicTermId: string) =>
+      StudentSchedule.findOne({ studentUserId, academicTermId }).lean(),
+    getWorkflow: async (studentUserId: string, academicTermId: string) =>
+      ScheduleWorkflow.findOne({ studentUserId, academicTermId }).lean(),
+    getTemplate: async (id: string) =>
+      Types.ObjectId.isValid(id) ? StandardScheduleTemplate.findById(id).lean() : null,
+  },
+) {
+  return {
+    async listStudents(caller: CurrentAccount) {
+      if (!["advisor", "coordinator", "administrator"].includes(caller.role))
+        throw new ScheduleAccessError(403, "Staff access required.");
+      return deps.listStudents(caller.role === "advisor");
+    },
+    async getWeeklySchedule(caller: CurrentAccount, studentId: string): Promise<WeeklySchedule> {
+      // Reject cross-student requests before any student data is loaded.
+      if (caller.role.endsWith("student") && caller.id !== studentId)
+        throw new ScheduleAccessError(403, "You may view only your own schedule.");
+      const student = await deps.getStudent(studentId);
+      if (!student) throw new ScheduleAccessError(404, "Student not found.");
+      if (!canViewScheduleStudent(caller.role, caller.id, student.id, student.studentType))
+        throw new ScheduleAccessError(
+          403,
+          "This student's schedule is outside your permitted scope.",
+        );
+      const base = {
+        student: {
+          id: student.id,
+          fullName: student.fullName,
+          studentId: student.studentId,
+          studentType: student.studentType,
+        },
+        schedule: null,
+      };
+      if (!student.currentAcademicTermId) return { ...base, availability: "no-current-term" };
+      const termId = student.currentAcademicTermId;
+      const [term, record, workflow] = await Promise.all([
+        deps.getTerm(termId),
+        deps.getSchedule(student.id, termId),
+        deps.getWorkflow(student.id, termId),
+      ]);
+      if (!term) return { ...base, availability: "no-current-term" };
+      if (!record) return { ...base, availability: "no-schedule" };
+      const stage = scheduleStage(
+        record.kind,
+        record._id.toString(),
+        record.revision,
+        workflow?.actions ?? [],
+      );
+      const isStudent = caller.role.endsWith("student");
+      const kindMatches =
+        record.kind === (student.studentType === "normal-student" ? "standard" : "advising");
+      if (isStudent && (!kindMatches || stage === "draft"))
+        return { ...base, availability: "not-released" };
+      const codes = record.assignments.map((a) => a.courseCode);
+      const [courses, offerings] = await Promise.all([
+        deps.getCourses(codes),
+        deps.getOfferings(termId, codes),
+      ]);
+      const inspected = inspectAssignments(
+        termId,
+        record.requiredCourseCodes,
+        record.assignments,
+        courses,
+        offerings,
+      );
+      const issues = [...inspected.issues, ...(record.validation?.blockingIssues ?? [])];
+      if (!kindMatches) issues.push("Schedule type does not match the student.");
+      if (
+        record.validation?.revision !== record.revision ||
+        !record.validation.checkedAt ||
+        !record.validation.checkedBy
+      )
+        issues.push("This schedule revision has no completed academic validation.");
+      if (record.kind === "standard") {
+        const template = record.standardTemplateId
+          ? await deps.getTemplate(record.standardTemplateId)
+          : null;
+        const assignmentKey = (assignments: typeof record.assignments) =>
+          JSON.stringify(
+            assignments
+              .map((a) => ({
+                code: a.courseCode,
+                revision: a.offeringRevision,
+                slots: [...a.slotIds].sort(),
+              }))
+              .sort((a, b) => a.code.localeCompare(b.code)),
+          );
+        if (
+          !template?.published ||
+          template.academicTermId !== termId ||
+          template.groupNumber !== record.groupNumber ||
+          template.major !== student.major ||
+          template.semester !== student.currentSemester ||
+          assignmentKey(template.assignments) !== assignmentKey(record.assignments)
+        )
+          issues.push("The standard schedule does not match its published group template.");
+      }
+      if (isStudent && issues.length) return { ...base, availability: "not-released" };
+      return {
+        student: base.student,
+        availability: "available",
+        schedule: {
+          id: record._id.toString(),
+          revision: record.revision,
+          kind: record.kind,
+          stage,
+          workflow: deriveScheduleStatus(student.studentType, workflow?.actions ?? []),
+          groupNumber: record.groupNumber ?? null,
+          term: {
+            id: termId,
+            name: term.name,
+            academicYear: term.academicYear,
+            season: term.season,
+            timezone: "Africa/Cairo",
+          },
+          sessions: inspected.sessions,
+          daysOff: inspected.daysOff,
+          blockingIssues: [...new Set(issues)],
+          updatedAt: record.updatedAt.toISOString(),
+        },
+      };
+    },
+  };
+}
+export const calendarService = createCalendarService();

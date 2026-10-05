@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import { useOwnProfile } from "../../shared/api/queries";
+import { useOwnProfile } from "../../shared/api/accounts";
 import { ProfileCard } from "../../shared/ui/ProfileCard";
 import { QueryState } from "../../shared/ui/QueryState";
 import { pageIntro, eyebrow, pageTitle, pageSubtitle, glassButton } from "../../shared/ui/styles";

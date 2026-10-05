@@ -1,13 +1,10 @@
 import type { Auth } from "../../infrastructure/auth.js";
-import { findTaggedDemoUser } from "../../infrastructure/demo-users.js";
-import { roles } from "../accounts/contract.js";
+import { getTaggedDemoUsers } from "../../infrastructure/demo-users.js";
 import { Notification } from "./model.js";
 import { notifications } from "./service.js";
 
 export async function provisionDemoNotifications(auth: Auth, mode: "create" | "delete") {
-  for (const role of roles) {
-    const user = await findTaggedDemoUser(auth, role);
-    if (!user) continue;
+  for (const { user } of await getTaggedDemoUsers(auth)) {
     if (mode === "delete") {
       await Notification.deleteOne({
         recipientUserId: user.id,

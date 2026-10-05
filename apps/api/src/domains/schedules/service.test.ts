@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ScheduleWorkflow } from "./model.js";
-import { getScheduleSummary } from "./service.js";
+import { ScheduleWorkflow, StandardScheduleTemplate, StudentSchedule } from "./model.js";
+import {
+  findReleasedScheduleStageForCourse,
+  findScheduleCourseCodeReference,
+  getScheduleSummary,
+} from "./service.js";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -48,290 +52,132 @@ describe("current-term schedule summary", () => {
   });
 });
 
-describe("getStudentSchedule and getRegisteredCourseDetails", () => {
-  const mockCourse = {
-    courseCode: "CSEN 601",
-    courseTitle: "Computer Architecture",
-    creditHours: 4,
-    courseType: "core" as const,
-    lecture: {
-      type: "lecture" as const,
-      groupNumber: "LEC 02",
-      day: "Sunday" as const,
-      startTime: "08:30",
-      endTime: "10:00",
-      room: "C7.02",
-      instructor: "Dr. Tamer Abdelrahman",
-    },
-    tutorial: {
-      type: "tutorial" as const,
-      groupNumber: "T-04",
-      day: "Tuesday" as const,
-      startTime: "10:15",
-      endTime: "11:45",
-      room: "C3.104",
-      instructor: "Eng. Ahmed Hassan",
-    },
-    lab: {
-      type: "lab" as const,
-      groupNumber: "Lab 02",
-      day: "Tuesday" as const,
-      startTime: "12:00",
-      endTime: "13:30",
-      room: "C3.104",
-      instructor: "Eng. Sarah Nabil",
-    },
-    slots: [],
-  };
+describe("course-code references (REQ-20)", () => {
+  function stubExists(matches: { templates?: string; students?: string }) {
+    const answer = (filter: object, model: "templates" | "students") =>
+      Promise.resolve(
+        Object.keys(filter)[0] === matches[model] ? { _id: "reference" } : null,
+      ) as never;
+    const templates = vi
+      .spyOn(StandardScheduleTemplate, "exists")
+      .mockImplementation((filter) => answer(filter, "templates"));
+    const students = vi
+      .spyOn(StudentSchedule, "exists")
+      .mockImplementation((filter) => answer(filter, "students"));
+    return { templates, students };
+  }
 
-  const mockCourseNoLab = {
-    courseCode: "MATH 501",
-    courseTitle: "Discrete Mathematics",
-    creditHours: 4,
-    courseType: "core" as const,
-    lecture: {
-      type: "lecture" as const,
-      groupNumber: "LEC 01",
-      day: "Sunday" as const,
-      startTime: "10:15",
-      endTime: "11:45",
-      room: "C5.201",
-      instructor: "Dr. Noha Farouk",
-    },
-    tutorial: {
-      type: "tutorial" as const,
-      groupNumber: "T-04",
-      day: "Monday" as const,
-      startTime: "12:00",
-      endTime: "13:30",
-      room: "C5.201",
-      instructor: "Eng. Kareem Adel",
-    },
-    lab: null,
-    slots: [],
-  };
-
-  it("allows a normal student to view their assigned registered courses and total credits", async () => {
-    vi.spyOn(ScheduleWorkflow, "findOne").mockReturnValue({
-      lean: async () => ({
-        actions: [{ action: "schedule-assigned", occurredAt: new Date("2026-09-30T10:00:00Z") }],
-      }),
-    } as any);
-
-    const { StudentSchedule } = await import("./model.js");
-    vi.spyOn(StudentSchedule, "findOne").mockReturnValue({
-      lean: async () => ({
-        studentUserId: "student-1",
-        academicTermId: "2024-2025-spring",
-        scheduleGroupId: "CS-MET 04",
-        courses: [mockCourse, mockCourseNoLab],
-      }),
-    } as any);
-
-    const accountsService = await import("../accounts/service.js");
-    vi.spyOn(accountsService, "getStudentProfile").mockResolvedValue({
-      studentId: "64-10001",
-      currentAcademicTermId: "2024-2025-spring",
-      studyGroup: "CS-MET 04",
-    } as any);
-
-    const { getStudentSchedule } = await import("./service.js");
-    const result = await getStudentSchedule({
-      id: "student-1",
-      role: "normal-student",
-      name: "Omar Ahmed",
-    });
-
-    expect(result.status).toBe("schedule-assigned");
-    expect(result.totalCreditHours).toBe(8);
-    expect(result.registeredCourses).toHaveLength(2);
-    expect(result.registeredCourses[0]!.courseCode).toBe("CSEN 601");
-    expect(result.registeredCourses[0]!.lecture?.room).toBe("C7.02");
-    expect(result.registeredCourses[0]!.tutorial?.groupNumber).toBe("T-04");
-    expect(result.registeredCourses[0]!.lab?.instructor).toBe("Eng. Sarah Nabil");
+  it.each([
+    [{ templates: "assignments.courseCode" }, "standard-schedule-template"],
+    [{ students: "requiredCourseCodes" }, "student-schedule-required-courses"],
+    [{ students: "assignments.courseCode" }, "student-schedule-assignments"],
+  ] as const)("reports a code referenced by %o", async (matches, expected) => {
+    stubExists(matches);
+    expect(await findScheduleCourseCodeReference("CSEN 102")).toBe(expected);
   });
 
-  it("selects a registered course and retrieves its assigned lecture, tutorial and lab details", async () => {
-    vi.spyOn(ScheduleWorkflow, "findOne").mockReturnValue({
-      lean: async () => ({
-        actions: [{ action: "schedule-assigned", occurredAt: new Date("2026-09-30T10:00:00Z") }],
-      }),
-    } as any);
+  it("queries only template and student schedule course-code fields", async () => {
+    const { templates, students } = stubExists({});
+    expect(await findScheduleCourseCodeReference("CSEN 102")).toBeNull();
+    expect(templates).toHaveBeenCalledWith({ "assignments.courseCode": "CSEN 102" });
+    expect(students).toHaveBeenCalledWith({ requiredCourseCodes: "CSEN 102" });
+    expect(students).toHaveBeenCalledWith({ "assignments.courseCode": "CSEN 102" });
+  });
+});
 
-    const { StudentSchedule } = await import("./model.js");
-    vi.spyOn(StudentSchedule, "findOne").mockReturnValue({
-      lean: async () => ({
-        studentUserId: "student-1",
-        academicTermId: "2024-2025-spring",
-        scheduleGroupId: "CS-MET 04",
-        courses: [mockCourse, mockCourseNoLab],
-      }),
-    } as any);
+describe("released schedules using a course offering (REQ-27)", () => {
+  const chain = (value: unknown) => ({
+    select: () => ({ session: () => ({ lean: async () => value }) }),
+  });
+  const schedule = (studentUserId: string, kind = "advising", revision = 1) => ({
+    _id: { toString: () => `schedule-${studentUserId}` },
+    studentUserId,
+    kind,
+    revision,
+  });
+  const act = (studentUserId: string, action: string, extra: object = {}) => ({
+    action,
+    sourceId: `schedule-${studentUserId}`,
+    revision: 1,
+    actorRole: "advisor",
+    ...extra,
+  });
+  function stub(schedules: unknown[], workflows: { studentUserId: string; actions: unknown[] }[]) {
+    const students = vi.spyOn(StudentSchedule, "find").mockReturnValue(chain(schedules) as never);
+    const flows = vi.spyOn(ScheduleWorkflow, "find").mockReturnValue(chain(workflows) as never);
+    return { students, flows };
+  }
 
-    const accountsService = await import("../accounts/service.js");
-    vi.spyOn(accountsService, "getStudentProfile").mockResolvedValue({
-      studentId: "64-10001",
-      currentAcademicTermId: "2024-2025-spring",
-    } as any);
+  it("returns null without reading workflows when no schedule assigns the course", async () => {
+    const { students, flows } = stub([], []);
+    expect(await findReleasedScheduleStageForCourse("term-1", "CSEN 501")).toBeNull();
+    expect(students).toHaveBeenCalledWith({
+      academicTermId: "term-1",
+      "assignments.courseCode": "CSEN 501",
+    });
+    expect(flows).not.toHaveBeenCalled();
+  });
 
-    const { getRegisteredCourseDetails } = await import("./service.js");
-    const courseDetails = await getRegisteredCourseDetails(
-      { id: "student-1", role: "normal-student", name: "Omar Ahmed" },
-      "CSEN 601",
+  it("reads workflows only for the matching students in the same term", async () => {
+    const { flows } = stub([schedule("s1")], [{ studentUserId: "s1", actions: [] }]);
+    await findReleasedScheduleStageForCourse("term-1", "CSEN 501");
+    expect(flows).toHaveBeenCalledWith({
+      academicTermId: "term-1",
+      studentUserId: { $in: ["s1"] },
+    });
+  });
+
+  it.each([
+    [
+      "a processed advising schedule",
+      [act("s1", "draft"), act("s1", "ready-for-student-review"), act("s1", "processed")],
+      "processed",
+    ],
+    [
+      "an advising schedule Ready for Student Review",
+      [act("s1", "draft"), act("s1", "ready-for-student-review")],
+      "review-ready",
+    ],
+    [
+      "a review-ready schedule with a pending change request",
+      [act("s1", "ready-for-student-review"), act("s1", "change-request-pending")],
+      "review-ready",
+    ],
+    ["an unreleased draft", [act("s1", "draft")], null],
+    ["a schedule reopened after processing", [act("s1", "processed"), act("s1", "reopened")], null],
+    ["a release for an older schedule revision", [act("s1", "processed", { revision: 0 })], null],
+    [
+      "a release by a non-staff actor",
+      [act("s1", "processed", { actorRole: "administrator" })],
+      null,
+    ],
+    ["no workflow actions", [], null],
+  ] as const)("classifies %s", async (_label, actions, expected) => {
+    stub([schedule("s1")], [{ studentUserId: "s1", actions: [...actions] }]);
+    expect(await findReleasedScheduleStageForCourse("term-1", "CSEN 501")).toBe(expected);
+  });
+
+  it("treats an assigned standard schedule as processed", async () => {
+    stub(
+      [schedule("n1", "standard")],
+      [
+        {
+          studentUserId: "n1",
+          actions: [act("n1", "schedule-assigned", { actorRole: "coordinator" })],
+        },
+      ],
     );
-
-    expect(courseDetails).not.toBeNull();
-    expect(courseDetails?.courseCode).toBe("CSEN 601");
-    expect(courseDetails?.courseTitle).toBe("Computer Architecture");
-    expect(courseDetails?.lecture).toEqual({
-      type: "lecture",
-      groupNumber: "LEC 02",
-      day: "Sunday",
-      startTime: "08:30",
-      endTime: "10:00",
-      room: "C7.02",
-      instructor: "Dr. Tamer Abdelrahman",
-    });
-    expect(courseDetails?.tutorial).toEqual({
-      type: "tutorial",
-      groupNumber: "T-04",
-      day: "Tuesday",
-      startTime: "10:15",
-      endTime: "11:45",
-      room: "C3.104",
-      instructor: "Eng. Ahmed Hassan",
-    });
-    expect(courseDetails?.lab).toEqual({
-      type: "lab",
-      groupNumber: "Lab 02",
-      day: "Tuesday",
-      startTime: "12:00",
-      endTime: "13:30",
-      room: "C3.104",
-      instructor: "Eng. Sarah Nabil",
-    });
+    expect(await findReleasedScheduleStageForCourse("term-1", "CSEN 501")).toBe("processed");
   });
 
-  it("selects a registered course that has no lab and returns lab as null", async () => {
-    vi.spyOn(ScheduleWorkflow, "findOne").mockReturnValue({
-      lean: async () => ({
-        actions: [{ action: "schedule-assigned", occurredAt: new Date("2026-09-30T10:00:00Z") }],
-      }),
-    } as any);
-
-    const { StudentSchedule } = await import("./model.js");
-    vi.spyOn(StudentSchedule, "findOne").mockReturnValue({
-      lean: async () => ({
-        studentUserId: "student-1",
-        academicTermId: "2024-2025-spring",
-        courses: [mockCourse, mockCourseNoLab],
-      }),
-    } as any);
-
-    const accountsService = await import("../accounts/service.js");
-    vi.spyOn(accountsService, "getStudentProfile").mockResolvedValue({
-      studentId: "64-10001",
-      currentAcademicTermId: "2024-2025-spring",
-    } as any);
-
-    const { getRegisteredCourseDetails } = await import("./service.js");
-    const courseDetails = await getRegisteredCourseDetails(
-      { id: "student-1", role: "normal-student" },
-      "MATH 501",
+  it("reports processed when both active and processed schedules use the course", async () => {
+    stub(
+      [schedule("s1"), schedule("s2")],
+      [
+        { studentUserId: "s1", actions: [act("s1", "ready-for-student-review")] },
+        { studentUserId: "s2", actions: [act("s2", "processed")] },
+      ],
     );
-
-    expect(courseDetails).not.toBeNull();
-    expect(courseDetails?.courseCode).toBe("MATH 501");
-    expect(courseDetails?.lecture).not.toBeNull();
-    expect(courseDetails?.tutorial).not.toBeNull();
-    expect(courseDetails?.lab).toBeNull();
-  });
-
-  it("returns null when selecting a course not registered in the student's schedule", async () => {
-    vi.spyOn(ScheduleWorkflow, "findOne").mockReturnValue({
-      lean: async () => ({
-        actions: [{ action: "schedule-assigned", occurredAt: new Date("2026-09-30T10:00:00Z") }],
-      }),
-    } as any);
-
-    const { StudentSchedule } = await import("./model.js");
-    vi.spyOn(StudentSchedule, "findOne").mockReturnValue({
-      lean: async () => ({
-        studentUserId: "student-1",
-        academicTermId: "2024-2025-spring",
-        courses: [mockCourse],
-      }),
-    } as any);
-
-    const accountsService = await import("../accounts/service.js");
-    vi.spyOn(accountsService, "getStudentProfile").mockResolvedValue({
-      studentId: "64-10001",
-      currentAcademicTermId: "2024-2025-spring",
-    } as any);
-
-    const { getRegisteredCourseDetails } = await import("./service.js");
-    const result = await getRegisteredCourseDetails(
-      { id: "student-1", role: "normal-student" },
-      "NONEXISTENT 999",
-    );
-
-    expect(result).toBeNull();
-  });
-
-  it("allows an advising student to view when schedule status is ready-for-student-review", async () => {
-    vi.spyOn(ScheduleWorkflow, "findOne").mockReturnValue({
-      lean: async () => ({
-        actions: [
-          { action: "draft", occurredAt: new Date("2026-09-28T10:00:00Z") },
-          { action: "ready-for-student-review", occurredAt: new Date("2026-09-30T10:00:00Z") },
-        ],
-      }),
-    } as any);
-
-    const { StudentSchedule } = await import("./model.js");
-    vi.spyOn(StudentSchedule, "findOne").mockReturnValue({
-      lean: async () => ({
-        studentUserId: "advising-1",
-        academicTermId: "2024-2025-spring",
-        scheduleGroupId: "DMET-02",
-        courses: [mockCourse],
-      }),
-    } as any);
-
-    const accountsService = await import("../accounts/service.js");
-    vi.spyOn(accountsService, "getStudentProfile").mockResolvedValue({
-      studentId: "64-10002",
-      currentAcademicTermId: "2024-2025-spring",
-    } as any);
-
-    const { getStudentSchedule } = await import("./service.js");
-    const result = await getStudentSchedule({
-      id: "advising-1",
-      role: "advising-student",
-      name: "Mohamed Salah",
-    });
-
-    expect(result.status).toBe("ready-for-student-review");
-    expect(result.registeredCourses).toHaveLength(1);
-  });
-
-  it("hides incomplete draft schedules from advising students per Req 31", async () => {
-    vi.spyOn(ScheduleWorkflow, "findOne").mockReturnValue({
-      lean: async () => ({
-        actions: [{ action: "draft", occurredAt: new Date("2026-09-28T10:00:00Z") }],
-      }),
-    } as any);
-
-    const accountsService = await import("../accounts/service.js");
-    vi.spyOn(accountsService, "getStudentProfile").mockResolvedValue({
-      studentId: "64-10002",
-      currentAcademicTermId: "2024-2025-spring",
-    } as any);
-
-    const { getStudentSchedule, DraftNotReadyError } = await import("./service.js");
-
-    await expect(
-      getStudentSchedule({ id: "advising-1", role: "advising-student", name: "Mohamed Salah" }),
-    ).rejects.toThrow(DraftNotReadyError);
+    expect(await findReleasedScheduleStageForCourse("term-1", "CSEN 501")).toBe("processed");
   });
 });

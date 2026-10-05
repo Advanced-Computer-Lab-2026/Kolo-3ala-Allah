@@ -1,0 +1,2 @@
+# Match the formatter's LF output on every platform; binary files stay untouched.
+* text=auto eol=lf

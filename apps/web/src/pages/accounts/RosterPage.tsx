@@ -1,240 +1,122 @@
-import { useState, useDeferredValue } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { apiClient } from "../../shared/api/client";
+import { useRoster, type RosterFilterParams } from "./queries";
+import { StudentDetailsDrawer } from "./components/StudentDetailsDrawer";
+import { StudentRosterTable } from "./components/StudentRosterTable";
+import { useState, useDeferredValue, useEffect } from "react";
 import { useAccount } from "./session";
 import { Navigate } from "react-router";
 import { Icon } from "../../shared/ui/Icon";
-import { glassPanel } from "../../shared/ui/styles";
-
-function useRoster(search?: string) {
-  return useQuery({
-    queryKey: ["roster", search],
-    queryFn: async () => {
-      const trimmed = search?.trim();
-      const { data, response } = await apiClient.GET("/api/accounts/students", {
-        params: {
-          query: trimmed ? { search: trimmed } : {},
-        },
-      });
-      if (!data || !response.ok) throw new Error("Could not fetch the student roster.");
-      return data;
-    },
-  });
-}
-
-function useStudentDetails(id: string | null) {
-  return useQuery({
-    queryKey: ["student-details", id],
-    queryFn: async () => {
-      if (!id) return null;
-      const { data, response } = await apiClient.GET("/api/accounts/students/{id}", {
-        params: {
-          path: { id },
-        },
-      });
-      if (!data || !response.ok) throw new Error("Could not fetch student details.");
-      return data;
-    },
-    enabled: Boolean(id),
-  });
-}
-
-function StudentDetailsDrawer({ studentId, onClose }: { studentId: string; onClose: () => void }) {
-  const details = useStudentDetails(studentId);
-  const student = details.data;
-
-  return (
-    <div
-      id="drawerPanel"
-      className={`${glassPanel} p-6 relative w-full space-y-5 animate-[message-enter_0.2s_ease-out]`}
-    >
-      {/* Header */}
-      <div className="flex items-start justify-between pb-4 border-b border-black/5">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="w-2 h-2 rounded-full bg-black animate-pulse" />
-            <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#62666f]">
-              Selected Record Audit
-            </span>
-          </div>
-          <h3 id="drawerStudentName" className="text-xl font-extrabold text-ink tracking-tight">
-            {student?.fullName ?? (details.isPending ? "Loading..." : "Student Details")}
-          </h3>
-          <div id="drawerStudentId" className="text-xs text-[#62666f] font-medium mt-0.5">
-            {student ? (
-              <>
-                GUC ID: {student.studentId || "Unassigned"} • {student.major || "Undeclared"}
-                {student.currentSemester ? ` Sem ${student.currentSemester}` : ""}
-              </>
-            ) : details.isPending ? (
-              "Retrieving profile..."
-            ) : null}
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close details"
-          title="Close details"
-          className="w-8 h-8 rounded-xl bg-white border border-white/80 hover:bg-neutral-100 flex items-center justify-center text-neutral-600 transition shadow-xs cursor-pointer"
-        >
-          ✕
-        </button>
-      </div>
-
-      {details.isPending && (
-        <div className="py-12 text-center text-xs text-[#62666f] font-medium">
-          Loading student details...
-        </div>
-      )}
-
-      {details.isError && (
-        <div className="bg-red-50 text-red-700 p-3 rounded-xl text-xs">{details.error.message}</div>
-      )}
-
-      {student && (
-        <>
-          {/* Calculated Credit Allowance (Apple Glass Metric Chip / Policy §8.2) */}
-          <div className="p-4 rounded-2xl bg-white/70 border border-white/90 shadow-inner">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-bold text-[#62666f] uppercase tracking-wider">
-                Calculated Allowance
-              </span>
-              <span className="px-2 py-0.5 rounded-full bg-black text-white text-[10px] font-bold">
-                Policy §8.2
-              </span>
-            </div>
-            <div className="flex items-baseline gap-2 mb-1">
-              <span id="drawerHoursAllowance" className="text-3xl font-extrabold text-ink">
-                {student.academicStanding === "probation" ? "18 hrs" : "24 hrs"}
-              </span>
-              <span className="text-xs text-[#62666f] font-medium">/ 24 base term</span>
-            </div>
-            <div className="text-[11px] text-[#62666f] font-mono bg-black/5 p-2 rounded-xl border border-white/60">
-              {student.academicStanding === "probation"
-                ? "Formula: 24 base × 0.75 ratio = 18 hrs Max"
-                : "Formula: 24 base × 1.00 ratio = 24 hrs Max (Standard load)"}
-            </div>
-          </div>
-
-          {/* Audit Attributes */}
-          <div className="flex flex-col gap-2.5 text-xs">
-            <div className="flex items-center justify-between p-2.5 rounded-xl bg-white/40">
-              <span className="text-[#62666f] font-medium">Academic Standing:</span>
-              <span id="drawerTriggerReason" className="font-bold text-ink">
-                {student.academicStanding === "probation"
-                  ? `Academic Probation${student.gpa != null ? ` (GPA ${student.gpa.toFixed(2)})` : ""}`
-                  : `Good Academic Standing${student.gpa != null ? ` (GPA ${student.gpa.toFixed(2)})` : ""}`}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between p-2.5 rounded-xl bg-white/40">
-              <span className="text-[#62666f] font-medium">Faculty:</span>
-              <span className="font-bold text-ink">{student.faculty || "Not assigned"}</span>
-            </div>
-
-            <div className="flex items-center justify-between p-2.5 rounded-xl bg-white/40">
-              <span className="text-[#62666f] font-medium">Assigned Advisor:</span>
-              <span id="drawerAdvisor" className="font-bold text-ink text-right">
-                {student.assignedAdvisor ? (
-                  <>
-                    <div>{student.assignedAdvisor.fullName}</div>
-                    <div className="text-[10px] font-normal text-[#62666f]">
-                      {student.assignedAdvisor.email}
-                    </div>
-                  </>
-                ) : (
-                  <span className="italic text-neutral-400">Unassigned</span>
-                )}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between p-2.5 rounded-xl bg-white/40">
-              <span className="text-[#62666f] font-medium">Workflow Stage:</span>
-              <span
-                id="drawerStatusBadge"
-                className="font-bold text-neutral-900 px-2.5 py-0.5 rounded-full bg-neutral-200 capitalize text-[11px]"
-              >
-                {student.schedule.status.replace(/-/g, " ")}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between p-2.5 rounded-xl bg-white/40">
-              <span className="text-[#62666f] font-medium">Blocking Step:</span>
-              <span className="font-bold text-ink">
-                {student.schedule.blockingStep || (
-                  <span className="italic text-neutral-400">None</span>
-                )}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between p-2.5 rounded-xl bg-white/40">
-              <span className="text-[#62666f] font-medium">Study Group:</span>
-              <span className="font-bold text-ink">
-                {student.studyGroup || (
-                  <span className="italic text-neutral-400">Not assigned</span>
-                )}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between p-2.5 rounded-xl bg-white/40">
-              <span className="text-[#62666f] font-medium">Enrollment Status:</span>
-              <span className="font-bold uppercase text-ink">
-                {student.enrollmentStatus || "Active"}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between p-2.5 rounded-xl bg-white/40">
-              <span className="text-[#62666f] font-medium">Last Schedule Update:</span>
-              <span className="text-[11px] text-[#62666f]">
-                {student.schedule.updatedAt
-                  ? new Date(student.schedule.updatedAt).toLocaleString()
-                  : "Never"}
-              </span>
-            </div>
-          </div>
-
-          {/* Advising Reasons / Triggers if present */}
-          {student.advisingReasons && student.advisingReasons.length > 0 && (
-            <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200/80 text-xs">
-              <div className="font-bold text-amber-900 mb-1.5 flex items-center gap-1.5">
-                <span>Advising Triggers</span>
-              </div>
-              <ul className="list-disc pl-4 space-y-1 text-amber-900 text-[11px]">
-                {student.advisingReasons.map((reason, idx) => (
-                  <li key={idx}>{reason}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
+import { glassPanel, pageTitle, pageSubtitle } from "../../shared/ui/styles";
 
 export function RosterPage() {
   const account = useAccount();
   const [search, setSearch] = useState("");
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
-  const deferredSearch = useDeferredValue(search);
-  const roster = useRoster(deferredSearch);
 
-  if (account.data?.role !== "administrator" && account.data?.role !== "coordinator") {
+  // REQ-8 filter states
+  const [studentType, setStudentType] = useState<string>("all");
+  const [assignedAdvisor, setAssignedAdvisor] = useState<string>("all");
+  const [major, setMajor] = useState<string>("all");
+  const [currentSemester, setCurrentSemester] = useState<string>("all");
+  const [academicStanding, setAcademicStanding] = useState<string>("all");
+  const [workflowStatus, setWorkflowStatus] = useState<string>("all");
+  const [blockingStep, setBlockingStep] = useState<string>("all");
+  const [accountStatus, setAccountStatus] = useState<string>("all");
+
+  // Keep track of all known options across filtered responses
+  const [knownAdvisors, setKnownAdvisors] = useState<Map<string, string>>(new Map());
+  const [knownMajors, setKnownMajors] = useState<Set<string>>(new Set(["CS", "DMET", "IET"]));
+  const [knownBlockingSteps, setKnownBlockingSteps] = useState<Set<string>>(new Set());
+
+  const deferredSearch = useDeferredValue(search);
+  const canViewRoster =
+    account.data?.role === "administrator" || account.data?.role === "coordinator";
+
+  const filters: RosterFilterParams = {
+    search: deferredSearch || undefined,
+    studentType:
+      studentType !== "all" ? (studentType as "normal-student" | "advising-student") : undefined,
+    assignedAdvisor: assignedAdvisor !== "all" ? assignedAdvisor : undefined,
+    major: major !== "all" ? major : undefined,
+    currentSemester: currentSemester !== "all" ? Number(currentSemester) : undefined,
+    academicStanding:
+      academicStanding !== "all"
+        ? (academicStanding as "good-academic-standing" | "probation")
+        : undefined,
+    workflowStatus: workflowStatus !== "all" ? workflowStatus : undefined,
+    blockingStep: blockingStep !== "all" ? blockingStep : undefined,
+    accountStatus: accountStatus !== "all" ? (accountStatus as "active" | "inactive") : undefined,
+  };
+
+  const roster = useRoster(filters, canViewRoster);
+
+  useEffect(() => {
+    if (!roster.data) return;
+    setKnownAdvisors((prev) => {
+      const next = new Map(prev);
+      for (const s of roster.data!) {
+        if (s.assignedAdvisor) {
+          next.set(s.assignedAdvisor.id, s.assignedAdvisor.fullName);
+        }
+      }
+      return next;
+    });
+    setKnownMajors((prev) => {
+      const next = new Set(prev);
+      for (const s of roster.data!) {
+        if (s.major) next.add(s.major);
+      }
+      return next;
+    });
+    setKnownBlockingSteps((prev) => {
+      const next = new Set(prev);
+      for (const s of roster.data!) {
+        if (s.schedule.blockingStep) next.add(s.schedule.blockingStep);
+      }
+      return next;
+    });
+  }, [roster.data]);
+
+  const hasActiveFilters =
+    search.trim() !== "" ||
+    studentType !== "all" ||
+    assignedAdvisor !== "all" ||
+    major !== "all" ||
+    currentSemester !== "all" ||
+    academicStanding !== "all" ||
+    workflowStatus !== "all" ||
+    blockingStep !== "all" ||
+    accountStatus !== "all";
+
+  const clearAllFilters = () => {
+    setSearch("");
+    setStudentType("all");
+    setAssignedAdvisor("all");
+    setMajor("all");
+    setCurrentSemester("all");
+    setAcademicStanding("all");
+    setWorkflowStatus("all");
+    setBlockingStep("all");
+    setAccountStatus("all");
+  };
+
+  if (!canViewRoster) {
     return <Navigate to="/" replace />;
   }
+
+  const selectStyle =
+    "w-full rounded-xl border border-white/80 bg-white/70 px-3 py-2 text-xs font-semibold text-ink outline-none focus:ring-2 focus:ring-black/10 transition cursor-pointer";
+  const labelStyle = "text-[11px] font-bold text-neutral-500 uppercase tracking-wider";
 
   return (
     <div className="w-full space-y-8">
       <header className="w-full">
-        <h1 className="text-3xl font-extrabold tracking-tight">
-          Student Advising & Workflow Roster
-        </h1>
-        <p className="text-sm text-[#62666f] mt-2">Coordinator & Administrator View</p>
+        <h1 className={pageTitle}>Students</h1>
+        <p className={pageSubtitle}>View student profiles, advising and schedule progress.</p>
       </header>
 
-      {/* Search Toolbar */}
-      <div className={`${glassPanel} p-5`}>
+      {/* Filter and Search Panel */}
+      <div className={`${glassPanel} p-5 space-y-4`}>
+        {/* Search Toolbar */}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
           <div className="relative flex-1 flex items-center">
             <span className="pointer-events-none absolute left-3.5 text-neutral-400">
@@ -266,9 +148,207 @@ export function RosterPage() {
             </div>
           )}
         </div>
+
+        {/* REQ-8 Dropdowns Matrix */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-4 xl:grid-cols-8 gap-3 pt-4 border-t border-black/5">
+          {/* 1. Student Type */}
+          <div className="flex flex-col gap-1">
+            <label htmlFor="filterStudentType" className={labelStyle}>
+              Student Type
+            </label>
+            <select
+              id="filterStudentType"
+              aria-label="Filter by student type"
+              value={studentType}
+              onChange={(e) => setStudentType(e.target.value)}
+              className={selectStyle}
+            >
+              <option value="all">All Types</option>
+              <option value="normal-student">Normal Student</option>
+              <option value="advising-student">Advising Student</option>
+            </select>
+          </div>
+
+          {/* 2. Assigned Advisor */}
+          <div className="flex flex-col gap-1">
+            <label htmlFor="filterAssignedAdvisor" className={labelStyle}>
+              Advisor
+            </label>
+            <select
+              id="filterAssignedAdvisor"
+              aria-label="Filter by assigned advisor"
+              value={assignedAdvisor}
+              onChange={(e) => setAssignedAdvisor(e.target.value)}
+              className={selectStyle}
+            >
+              <option value="all">All Advisors</option>
+              <option value="unassigned">Unassigned</option>
+              <option value="assigned">Assigned</option>
+              {Array.from(knownAdvisors.entries()).map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* 3. Major */}
+          <div className="flex flex-col gap-1">
+            <label htmlFor="filterMajor" className={labelStyle}>
+              Major
+            </label>
+            <select
+              id="filterMajor"
+              aria-label="Filter by major"
+              value={major}
+              onChange={(e) => setMajor(e.target.value)}
+              className={selectStyle}
+            >
+              <option value="all">All Majors</option>
+              {Array.from(knownMajors).map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* 4. Current Semester */}
+          <div className="flex flex-col gap-1">
+            <label htmlFor="filterSemester" className={labelStyle}>
+              Semester
+            </label>
+            <select
+              id="filterSemester"
+              aria-label="Filter by current semester"
+              value={currentSemester}
+              onChange={(e) => setCurrentSemester(e.target.value)}
+              className={selectStyle}
+            >
+              <option value="all">All Semesters</option>
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((sem) => (
+                <option key={sem} value={String(sem)}>
+                  Semester {sem}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* 5. Academic Standing */}
+          <div className="flex flex-col gap-1">
+            <label htmlFor="filterAcademicStanding" className={labelStyle}>
+              Standing
+            </label>
+            <select
+              id="filterAcademicStanding"
+              aria-label="Filter by academic standing"
+              value={academicStanding}
+              onChange={(e) => setAcademicStanding(e.target.value)}
+              className={selectStyle}
+            >
+              <option value="all">All Standings</option>
+              <option value="good-academic-standing">Good Standing</option>
+              <option value="probation">Academic Probation</option>
+            </select>
+          </div>
+
+          {/* 6. Workflow Status */}
+          <div className="flex flex-col gap-1">
+            <label htmlFor="filterWorkflowStatus" className={labelStyle}>
+              Workflow
+            </label>
+            <select
+              id="filterWorkflowStatus"
+              aria-label="Filter by workflow status"
+              value={workflowStatus}
+              onChange={(e) => setWorkflowStatus(e.target.value)}
+              className={selectStyle}
+            >
+              <option value="all">All Stages</option>
+              <optgroup label="Normal Student">
+                <option value="schedule-assigned">Schedule Assigned</option>
+                <option value="swap-request-open">Swap Request Open</option>
+                <option value="swap-completed">Swap Completed</option>
+                <option value="swap-withdrawn">Swap Withdrawn</option>
+                <option value="swap-expired">Swap Expired</option>
+              </optgroup>
+              <optgroup label="Advising Student">
+                <option value="not-started">Not Started</option>
+                <option value="draft">Draft</option>
+                <option value="ready-for-student-review">Ready for Review</option>
+                <option value="change-request-pending">Change Request Pending</option>
+                <option value="pending-approval">Pending Approval</option>
+                <option value="awaiting-payment-choice">Awaiting Payment Choice</option>
+                <option value="deferred-to-next-installment">Deferred Installment</option>
+                <option value="ready-to-process">Ready to Process</option>
+                <option value="processed">Processed</option>
+                <option value="reopened">Reopened</option>
+              </optgroup>
+            </select>
+          </div>
+
+          {/* 7. Blocking Step */}
+          <div className="flex flex-col gap-1">
+            <label htmlFor="filterBlockingStep" className={labelStyle}>
+              Blocking Step
+            </label>
+            <select
+              id="filterBlockingStep"
+              aria-label="Filter by blocking step"
+              value={blockingStep}
+              onChange={(e) => setBlockingStep(e.target.value)}
+              className={selectStyle}
+            >
+              <option value="all">All Steps</option>
+              <option value="none">No Blocking Step</option>
+              <option value="blocked">Has Blocking Step</option>
+              {Array.from(knownBlockingSteps).map((step) => (
+                <option key={step} value={step}>
+                  {step}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* 8. Account Status */}
+          <div className="flex flex-col gap-1">
+            <label htmlFor="filterAccountStatus" className={labelStyle}>
+              Account Status
+            </label>
+            <select
+              id="filterAccountStatus"
+              aria-label="Filter by account status"
+              value={accountStatus}
+              onChange={(e) => setAccountStatus(e.target.value)}
+              className={selectStyle}
+            >
+              <option value="all">All Accounts</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Active Filters Reset Bar */}
+        {hasActiveFilters && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 text-xs text-[#62666f] border-t border-black/5">
+            <div className="flex items-center gap-1.5 font-medium">
+              <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+              <span>Active filters applied</span>
+            </div>
+            <button
+              type="button"
+              id="clearFiltersButton"
+              onClick={clearAllFilters}
+              className="text-xs font-semibold text-ink hover:underline cursor-pointer flex items-center gap-1"
+            >
+              <span>✕ Reset all filters</span>
+            </button>
+          </div>
+        )}
       </div>
 
-      {roster.isPending && <p className="w-full">Loading roster...</p>}
+      {roster.isPending && <p className="w-full">Loading students…</p>}
       {roster.isError && (
         <div className="bg-red-50 text-red-700 p-4 rounded-xl w-full">{roster.error.message}</div>
       )}
@@ -282,106 +362,30 @@ export function RosterPage() {
             }`}
           >
             {roster.data.length === 0 ? (
-              <div className="py-12 text-center text-sm text-[#62666f]">
-                {search.trim() ? (
-                  <>
-                    No students found matching &ldquo;
-                    <span className="font-semibold text-ink">{search.trim()}</span>&rdquo;.
-                  </>
-                ) : (
-                  "No students enrolled."
+              <div className="py-12 text-center text-sm text-[#62666f] space-y-3">
+                <p>
+                  {hasActiveFilters ? (
+                    <>No students found matching your search or filter criteria.</>
+                  ) : (
+                    "No students enrolled."
+                  )}
+                </p>
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={clearAllFilters}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-ink text-white text-xs font-semibold hover:bg-ink/80 transition cursor-pointer"
+                  >
+                    Clear all filters
+                  </button>
                 )}
               </div>
             ) : (
-              <table className="w-full text-left text-sm">
-                <thead className="bg-white/50 text-[#62666f] border-b border-white">
-                  <tr>
-                    <th className="py-3 px-4 font-semibold">Student Name & Email</th>
-                    <th className="py-3 px-4 font-semibold">ID & Type</th>
-                    <th className="py-3 px-4 font-semibold">Program & Standing</th>
-                    <th className="py-3 px-4 font-semibold">Advisor</th>
-                    <th className="py-3 px-4 font-semibold">Workflow Status</th>
-                    <th className="py-3 px-4 font-semibold">Blocking / Next Step</th>
-                    <th className="py-3 px-4 font-semibold">Last Update</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white">
-                  {roster.data.map((student) => {
-                    const isSelected = selectedStudentId === student.id;
-                    return (
-                      <tr
-                        key={student.id}
-                        role="button"
-                        tabIndex={0}
-                        aria-selected={isSelected}
-                        onClick={() => setSelectedStudentId(student.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            setSelectedStudentId(student.id);
-                          }
-                        }}
-                        className={`cursor-pointer transition-colors focus:outline-none focus:bg-white/80 ${
-                          isSelected
-                            ? "bg-white/90 ring-2 ring-black/10 shadow-xs"
-                            : "hover:bg-white/40"
-                        }`}
-                      >
-                        <td className="py-4 px-4">
-                          <div className="font-semibold text-ink">{student.fullName}</div>
-                          <div className="text-xs text-[#62666f]">{student.email}</div>
-                        </td>
-                        <td className="py-4 px-4">
-                          <div>{student.studentId || "Not assigned"}</div>
-                          <div className="text-xs text-[#62666f] capitalize">
-                            {student.studentType.replace("-", " ")}
-                          </div>
-                        </td>
-                        <td className="py-4 px-4">
-                          <div>{student.major || "Undeclared"}</div>
-                          <div className="text-xs text-[#62666f]">
-                            {student.currentSemester
-                              ? `Semester ${student.currentSemester}`
-                              : "No semester"}
-                            {student.academicStanding === "probation" && (
-                              <span className="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800">
-                                Probation
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="py-4 px-4">
-                          {student.assignedAdvisor ? (
-                            <>
-                              <div className="text-ink">{student.assignedAdvisor.fullName}</div>
-                              <div className="text-xs text-[#62666f]">
-                                {student.assignedAdvisor.email}
-                              </div>
-                            </>
-                          ) : (
-                            <span className="text-neutral-400 italic">Unassigned</span>
-                          )}
-                        </td>
-                        <td className="py-4 px-4">
-                          <span className="inline-block px-2.5 py-1 rounded-full text-[11px] font-bold bg-neutral-200 text-neutral-800 capitalize">
-                            {student.schedule.status.replace(/-/g, " ")}
-                          </span>
-                        </td>
-                        <td className="py-4 px-4 text-ink">
-                          {student.schedule.blockingStep || (
-                            <span className="text-neutral-400 italic">None</span>
-                          )}
-                        </td>
-                        <td className="py-4 px-4 text-[#62666f] text-xs">
-                          {student.schedule.updatedAt
-                            ? new Date(student.schedule.updatedAt).toLocaleString()
-                            : "Never"}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+              <StudentRosterTable
+                students={roster.data}
+                selectedStudentId={selectedStudentId}
+                onSelect={setSelectedStudentId}
+              />
             )}
           </div>
 

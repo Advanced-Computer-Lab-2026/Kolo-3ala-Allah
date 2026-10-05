@@ -1,93 +1,96 @@
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
 import { roles } from "./policy.js";
+import { registerAuthOpenApi } from "./auth-contract.js";
 import { scheduleSummarySchema } from "../schedules/contract.js";
+import { json, accountErrorResponses as errors } from "./contract-responses.js";
 
 export { roles } from "./policy.js";
 
-export const emailSchema = z
-  .string()
-  .trim()
-  .toLowerCase()
-  .pipe(z.email())
-  .refine((value) => /^[^@\s]+@(student\.)?guc\.edu\.eg$/.test(value), "Use your GUC email.");
-export const loginSchema = z.object({ email: emailSchema, password: z.string().min(1).max(128) });
-export const resetSchema = z.object({
-  email: emailSchema,
-  otp: z.string().regex(/^\d{6}$/),
-  password: z.string().min(8).max(128),
-});
+export { emailSchema, loginSchema, resetSchema } from "./auth-contract.js";
+
 export const sessionSchema = z.object({
   user: z.object({ id: z.string(), name: z.string(), email: z.email(), role: z.enum(roles) }),
 });
-export const profileSchema = z.object({
-  id: z.string(),
-  fullName: z.string(),
-  email: z.email(),
-  role: z.enum(roles),
-  student: z
-    .object({
-      studentType: z.enum(["normal-student", "advising-student"]),
-      studentId: z.string().nullable(),
-      faculty: z.string().nullable(),
-      major: z.string().nullable(),
-      currentSemester: z.number().int().positive().nullable(),
-      academicStanding: z.enum(["good-academic-standing", "probation"]).nullable(),
-      assignedAdvisor: z
-        .object({ id: z.string(), fullName: z.string(), email: z.email() })
-        .nullable(),
-      schedule: scheduleSummarySchema,
-    })
-    .nullable(),
-});
-
-export const rosterStudentSchema = z.object({
-  id: z.string(),
-  fullName: z.string(),
-  email: z.email(),
-  studentType: z.enum(["normal-student", "advising-student"]),
+const identityFields = { id: z.string(), fullName: z.string(), email: z.email() };
+const studentTypeSchema = z.enum(["normal-student", "advising-student"]);
+const academicStandingSchema = z.enum(["good-academic-standing", "probation"]).nullable();
+const advisorSchema = z.object(identityFields).nullable();
+const academicFields = {
   studentId: z.string().nullable(),
   major: z.string().nullable(),
   currentSemester: z.number().int().positive().nullable(),
-  academicStanding: z.enum(["good-academic-standing", "probation"]).nullable().optional(),
-  assignedAdvisor: z.object({ id: z.string(), fullName: z.string(), email: z.email() }).nullable(),
+  academicStanding: academicStandingSchema,
+};
+const studentFields = {
+  studentType: studentTypeSchema,
+  ...academicFields,
+  assignedAdvisor: advisorSchema,
   schedule: scheduleSummarySchema,
+};
+const creditHourAllowanceSchema = z
+  .object({
+    standardHours: z.number().int().positive(),
+    allowedHours: z.number().int().positive(),
+    reductionPercent: z.union([z.literal(0), z.literal(25)]),
+  })
+  .nullable();
+export const profileSchema = z.object({
+  ...identityFields,
+  role: z.enum(roles),
+  student: z.object({ ...studentFields, faculty: z.string().nullable() }).nullable(),
+});
+export const rosterStudentSchema = z.object({
+  ...identityFields,
+  ...studentFields,
+  academicStanding: academicStandingSchema.optional(),
+  accountStatus: z.enum(["active", "inactive"]),
+});
+export const accountStatusUpdateSchema = z.object({
+  active: z.boolean(),
+});
+export const accountStatusSchema = z.object({
+  ...identityFields,
+  role: z.enum(roles),
+  accountStatus: z.enum(["active", "inactive"]),
 });
 export const rosterSchema = z.array(rosterStudentSchema);
 export const rosterQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
   q: z.string().trim().max(100).optional(),
+  studentType: studentTypeSchema.optional(),
+  assignedAdvisor: z.string().trim().max(100).optional(),
+  major: z.string().trim().max(100).optional(),
+  currentSemester: z.coerce.number().int().positive().optional(),
+  academicStanding: z.enum(["good-academic-standing", "probation"]).optional(),
+  workflowStatus: z.string().trim().max(100).optional(),
+  blockingStep: z.string().trim().max(100).optional(),
+  accountStatus: z.enum(["active", "inactive"]).optional(),
 });
-export const studentDetailsSchema = z.object({
+export const advisorEmailSchema = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email()),
+});
+export const addedAdvisorSchema = z.object({
   id: z.string(),
   fullName: z.string(),
   email: z.email(),
-  studentType: z.enum(["normal-student", "advising-student"]),
-  studentId: z.string().nullable(),
+});
+export const advisorCandidateSchema = z.object({
+  fullName: z.string(),
+});
+export const studentDetailsSchema = z.object({
+  ...identityFields,
+  ...studentFields,
+  accountStatus: z.enum(["active", "inactive"]),
   faculty: z.string().nullable(),
-  major: z.string().nullable(),
-  currentSemester: z.number().int().positive().nullable(),
-  academicStanding: z.enum(["good-academic-standing", "probation"]).nullable(),
   gpa: z.number().nullable(),
   studyGroup: z.string().nullable(),
   enrollmentStatus: z.enum(["active", "inactive"]).nullable(),
-  assignedAdvisor: z.object({ id: z.string(), fullName: z.string(), email: z.email() }).nullable(),
   advisingReasons: z.array(z.string()),
-  schedule: scheduleSummarySchema,
+  creditHourAllowance: creditHourAllowanceSchema,
 });
 
 export function registerAccountsOpenApi(registry: OpenAPIRegistry) {
-  const json = (schema: z.ZodType) => ({ "application/json": { schema } });
-  const errors = {
-    400: {
-      description: "Invalid request or OTP",
-      content: json(z.object({ message: z.string(), code: z.string().optional() })),
-    },
-    401: { description: "Unauthenticated or inactive account" },
-    403: { description: "Untrusted request origin or exhausted OTP attempts" },
-    429: { description: "Too many attempts" },
-    500: { description: "Service unavailable" },
-  };
   registry.registerPath({
     method: "get",
     path: "/api/accounts/profile",
@@ -124,29 +127,57 @@ export function registerAccountsOpenApi(registry: OpenAPIRegistry) {
       ...errors,
     },
   });
-  for (const [path, schema, response] of [
-    [
-      "/api/auth/sign-in/email",
-      loginSchema,
-      z.object({
-        redirect: z.boolean(),
-        token: z.string(),
-        user: z.object({ id: z.string(), name: z.string(), email: z.string() }).passthrough(),
-      }),
-    ],
-    [
-      "/api/auth/email-otp/request-password-reset",
-      z.object({ email: emailSchema }),
-      z.object({ success: z.boolean() }),
-    ],
-    ["/api/auth/email-otp/reset-password", resetSchema, z.object({ success: z.boolean() })],
-    ["/api/auth/sign-out", z.object({}), z.object({ success: z.boolean() })],
-  ] as const) {
-    registry.registerPath({
-      method: "post",
-      path,
-      request: { body: { content: json(schema) } },
-      responses: { 200: { description: "Successful request", content: json(response) }, ...errors },
-    });
-  }
+  registry.registerPath({
+    method: "patch",
+    path: "/api/accounts/users/{id}/status",
+    summary: "Activate or deactivate a user account (Administrator only)",
+    request: {
+      params: z.object({ id: z.string() }),
+      body: { content: json(accountStatusUpdateSchema) },
+    },
+    responses: {
+      200: { description: "Updated account status", content: json(accountStatusSchema) },
+      404: { description: "User not found" },
+      ...errors,
+    },
+  });
+  registerAuthOpenApi(registry);
+
+  registry.registerPath({
+    method: "post",
+    path: "/api/accounts/advisors",
+    tags: ["Accounts"],
+    summary: "Add an advisor using their GUC email",
+    request: {
+      body: {
+        content: json(advisorEmailSchema),
+      },
+    },
+    responses: {
+      201: {
+        description: "Advisor added successfully",
+        content: json(addedAdvisorSchema),
+      },
+      ...errors,
+    },
+  });
+
+  registry.registerPath({
+    method: "delete",
+    path: "/api/accounts/advisors",
+    tags: ["Accounts"],
+    summary: "Remove an advisor using their GUC email",
+    request: {
+      body: {
+        content: json(advisorEmailSchema),
+      },
+    },
+    responses: {
+      200: {
+        description: "Advisor removed successfully",
+        content: json(addedAdvisorSchema),
+      },
+      ...errors,
+    },
+  });
 }

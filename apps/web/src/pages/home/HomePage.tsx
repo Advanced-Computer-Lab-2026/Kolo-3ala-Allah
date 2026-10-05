@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import { useOwnProfile } from "../../shared/api/queries";
+import { useOwnProfile } from "../../shared/api/accounts";
 import { ProfileCard } from "../../shared/ui/ProfileCard";
 import { QueryState } from "../../shared/ui/QueryState";
 import { Icon } from "../../shared/ui/Icon";
@@ -12,16 +12,19 @@ import {
   pageSubtitle,
   glassButton,
 } from "../../shared/ui/styles";
+import { TodayScheduleCard } from "./components/TodayScheduleCard";
+import { useToday } from "./today";
 
 export function HomePage() {
   const profile = useOwnProfile();
+  const now = useToday();
   const today = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Africa/Cairo",
     weekday: "long",
     day: "numeric",
     month: "long",
     year: "numeric",
-  }).format(new Date());
+  }).format(now);
   return (
     <div className="max-w-[1280px] mx-auto w-full">
       <div className={pageIntro}>
@@ -35,13 +38,14 @@ export function HomePage() {
         <time className="text-xs whitespace-nowrap text-[#62666f]">{today}</time>
       </div>
       <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start gap-6 max-[1000px]:grid-cols-1">
-        <div>
+        <div className="min-w-0 space-y-6">
           <QueryState
             pending={profile.isPending}
             error={profile.isError}
             retry={() => profile.refetch()}
           />
           {profile.data && <ProfileCard profile={profile.data} summary />}
+          {profile.data?.student && <TodayScheduleCard now={now} />}
         </div>
         <NotificationInbox compact />
       </div>
