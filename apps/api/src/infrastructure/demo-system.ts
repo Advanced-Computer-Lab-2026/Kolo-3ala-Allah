@@ -2,6 +2,7 @@ import type { Auth } from "./auth.js";
 import { provisionDemoUsers } from "./demo-users.js";
 import { provisionDemoProfiles } from "../domains/accounts/demo-profiles.js";
 import { provisionDemoNotifications } from "../domains/notifications/demo-notifications.js";
+import { provisionDemoSchedules } from "../domains/schedules/demo-schedules.js";
 
 export async function provisionDemoSystem(
   auth: Auth,
@@ -16,5 +17,6 @@ export async function provisionDemoSystem(
   if (mode === "create") await provisionDemoUsers(auth, mode, password);
   await provisionDemoProfiles(auth, mode);
   await provisionDemoNotifications(auth, mode);
+  await provisionDemoSchedules(auth, mode);
   if (mode === "delete") await provisionDemoUsers(auth, mode);
 }

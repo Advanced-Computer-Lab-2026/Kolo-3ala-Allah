@@ -176,3 +176,7 @@ export async function getStudentDetails(identifier: string): Promise<StudentDeta
     ),
   };
 }
+
+export async function getStudentProfile(userId: string) {
+  return StudentProfile.findOne({ userId }).lean();
+}

@@ -1,9 +1,17 @@
+import { Link } from "react-router";
 import { useOwnProfile } from "../../shared/api/queries";
 import { ProfileCard } from "../../shared/ui/ProfileCard";
 import { QueryState } from "../../shared/ui/QueryState";
 import { Icon } from "../../shared/ui/Icon";
 import { NotificationInbox } from "../../shared/ui/NotificationInbox";
-import { glassPanel, pageIntro, eyebrow, pageTitle, pageSubtitle } from "../../shared/ui/styles";
+import {
+  glassPanel,
+  pageIntro,
+  eyebrow,
+  pageTitle,
+  pageSubtitle,
+  glassButton,
+} from "../../shared/ui/styles";
 
 export function HomePage() {
   const profile = useOwnProfile();
@@ -37,6 +45,27 @@ export function HomePage() {
         </div>
         <NotificationInbox compact />
       </div>
+      {profile.data?.student && (
+        <div
+          className={`${glassPanel} mt-6 flex items-center justify-between p-5 max-[650px]:flex-col max-[650px]:items-start max-[650px]:gap-3`}
+        >
+          <div className="flex items-center gap-3.5">
+            <div className="size-10 rounded-xl bg-black/5 text-ink flex items-center justify-center shrink-0">
+              <Icon name="calendar" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-ink">My Registered Schedule</h3>
+              <p className="text-xs text-muted">
+                Inspect your enrolled courses, assigned lecture, tutorial and lab slots.
+              </p>
+            </div>
+          </div>
+          <Link to="/schedule" className={glassButton}>
+            <span>Open Schedule</span>
+            <Icon name="arrow" />
+          </Link>
+        </div>
+      )}
       <div
         className={`${glassPanel} mt-6 flex items-center gap-3.5 px-6 py-5 text-xs text-[#62666f]`}
       >

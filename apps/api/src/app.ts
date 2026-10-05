@@ -6,6 +6,8 @@ import { accountsRouter } from "./domains/accounts/routes.js";
 import { getOwnProfile, getAllStudents, getStudentDetails } from "./domains/accounts/service.js";
 import { notificationsRouter } from "./domains/notifications/routes.js";
 import { createNotificationService } from "./domains/notifications/service.js";
+import { schedulesRouter } from "./domains/schedules/routes.js";
+import { getStudentSchedule, getRegisteredCourseDetails } from "./domains/schedules/service.js";
 
 export function createApp(
   auth: Auth,
@@ -16,6 +18,10 @@ export function createApp(
       getStudentDetails?: typeof getStudentDetails;
     };
     notifications?: ReturnType<typeof createNotificationService>;
+    schedules?: {
+      getStudentSchedule?: typeof getStudentSchedule;
+      getRegisteredCourseDetails?: typeof getRegisteredCourseDetails;
+    };
   } = {},
 ) {
   const app = express();
@@ -36,6 +42,7 @@ export function createApp(
   app.use(express.json());
   app.use("/api", accountsRouter(auth, services.profiles));
   app.use("/api", notificationsRouter(auth, services.notifications));
+  app.use("/api", schedulesRouter(auth, services.schedules));
 
   app.use("/api", systemRouter);
   app.use(
