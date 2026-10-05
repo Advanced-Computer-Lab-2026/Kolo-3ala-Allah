@@ -9,6 +9,9 @@ const time = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 
 export const offeringTermQuerySchema = z.object({ academicTermId: objectId });
 export const offeringParameterSchema = z.object({ offeringId: objectId });
+export const offeringSlotParameterSchema = offeringParameterSchema.extend({
+  slotId: z.string().trim().min(1).max(80),
+});
 
 const courseSummarySchema = z.object({
   code: z.string(),
@@ -24,6 +27,13 @@ const capacitySummarySchema = z.object({
   remainingCapacity: z.number().int().nonnegative(),
 });
 
+const academicTermSummarySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  academicYear: z.string(),
+  season: z.enum(["winter", "spring", "summer"]),
+});
+
 const eligibleGroupSchema = z.object({
   major: z.string(),
   semester: z.number().int().positive(),
@@ -32,6 +42,7 @@ const eligibleGroupSchema = z.object({
 const offeringBaseSchema = z.object({
   id: z.string(),
   academicTermId: z.string(),
+  academicTerm: academicTermSummarySchema.nullable(),
   course: courseSummarySchema,
   revision: z.number().int().positive(),
   published: z.boolean(),
@@ -113,6 +124,60 @@ export const createOfferingSchema = z.object({
 });
 export type CreateOfferingInput = z.infer<typeof createOfferingSchema>;
 
+export const updateOfferingSlotSchema = z.object({
+  id: z.string().trim().min(1, "Slot ID is required.").max(80),
+  component: z.enum(components),
+  groupNumber: z.string().trim().min(1, "Group number is required."),
+  sessionNumber: z
+    .number()
+    .int("Session must be a whole number.")
+    .positive("Session must be at least 1."),
+  day: createOfferingSlotSchema.shape.day,
+  startTime: slotTime,
+  endTime: slotTime,
+  room: createOfferingSlotSchema.shape.room,
+  instructor: z.string().trim().min(1, "Instructor name cannot be empty.").nullable().optional(),
+  maximumCapacity: createOfferingSlotSchema.shape.maximumCapacity,
+});
+
+const updateOfferingFieldsSchema = z.object({
+  expectedRevision: z.number().int().positive().optional(),
+  published: z.boolean().optional(),
+  instructors: createOfferingSchema.shape.instructors.optional(),
+  eligibleGroups: createOfferingSchema.shape.eligibleGroups.optional(),
+  slots: z.array(updateOfferingSlotSchema).optional(),
+});
+
+export const updateOfferingSchema = updateOfferingFieldsSchema
+  .refine(
+    (changes) =>
+      Object.entries(changes).some(
+        ([key, value]) => key !== "expectedRevision" && value !== undefined,
+      ),
+    "Provide at least one offering field to update.",
+  )
+  .superRefine((changes, context) => {
+    const slots = changes.slots;
+    if (!slots) return;
+    const ids = new Set<string>();
+    for (const [index, slot] of slots.entries()) {
+      if (ids.has(slot.id))
+        context.addIssue({
+          code: "custom",
+          path: ["slots", index, "id"],
+          message: "Slot IDs must be unique within an offering.",
+        });
+      ids.add(slot.id);
+      if (slot.endTime <= slot.startTime)
+        context.addIssue({
+          code: "custom",
+          path: ["slots", index, "endTime"],
+          message: "End time must follow start time.",
+        });
+    }
+  });
+export type UpdateOfferingInput = z.infer<typeof updateOfferingSchema>;
+
 export function registerOfferingsOpenApi(registry: OpenAPIRegistry) {
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
   const message = json(z.object({ message: z.string() }));
@@ -164,6 +229,57 @@ export function registerOfferingsOpenApi(registry: OpenAPIRegistry) {
       200: { description: "Course offering details", content: json(offeringDetailSchema) },
       404: { description: "Course offering not found", content: message },
       ...readErrors,
+    },
+  });
+  registry.registerPath({
+    method: "patch",
+    path: "/api/offerings/{offeringId}",
+    summary: "Update a course offering and its weekly slots",
+    request: {
+      params: offeringParameterSchema,
+      body: { required: true, content: json(updateOfferingSchema) },
+    },
+    responses: {
+      200: { description: "Updated course offering details", content: json(offeringDetailSchema) },
+      400: { description: "Invalid offering identifier or offering data", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Administrator role or trusted origin required", content: message },
+      404: { description: "Course offering not found", content: message },
+      409: {
+        description: "The offering changed concurrently or the update would invalidate schedules",
+        content: message,
+      },
+      500: { description: "Service unavailable" },
+    },
+  });
+  registry.registerPath({
+    method: "delete",
+    path: "/api/offerings/{offeringId}",
+    summary: "Delete a course offering with no assigned students",
+    request: { params: offeringParameterSchema },
+    responses: {
+      204: { description: "Course offering deleted" },
+      400: { description: "Invalid offering identifier", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Administrator role or trusted origin required", content: message },
+      404: { description: "Course offering not found", content: message },
+      409: { description: "Offering still has assigned students or schedules", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
+  registry.registerPath({
+    method: "delete",
+    path: "/api/offerings/{offeringId}/slots/{slotId}",
+    summary: "Delete one lecture, tutorial or lab slot with no assigned students",
+    request: { params: offeringSlotParameterSchema },
+    responses: {
+      200: { description: "Updated course offering details", content: json(offeringDetailSchema) },
+      400: { description: "Invalid offering or slot identifier", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Administrator role or trusted origin required", content: message },
+      404: { description: "Course offering or slot not found", content: message },
+      409: { description: "Slot still has assigned students or schedules", content: message },
+      500: { description: "Service unavailable" },
     },
   });
 }
