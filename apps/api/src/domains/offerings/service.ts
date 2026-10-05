@@ -2,6 +2,7 @@ import { CourseOffering } from "./model.js";
 import { getCoursesByCodes } from "../courses/service.js";
 import { StudentSchedule, StandardScheduleTemplate } from "../schedules/model.js";
 import { getAcademicTerm } from "../terms/service.js";
+import { findReleasedScheduleStageForCourse } from "../schedules/service.js";
 import {
   inspectAssignments,
   type Assignment,
@@ -44,6 +45,7 @@ export class OfferingSlotNotFoundError extends Error {
   }
 }
 export class OfferingHasAssignmentsError extends Error {}
+export class OfferingPublicationBlockedError extends Error {}
 
 export async function getTermOfferings(
   academicTermId: string,
@@ -563,6 +565,45 @@ export async function deleteOfferingSlot(
   return detailView(updated, courses, terms);
 }
 
+export async function setOfferingPublication(
+  offeringId: string,
+  published: boolean,
+): Promise<OfferingDetailView | null> {
+  if (!Types.ObjectId.isValid(offeringId)) return null;
+  const reference = await CourseOffering.findById(offeringId).lean();
+  if (!reference) return null;
+  return withOfferingMutation(reference.academicTermId, async (session) => {
+    const current = await CourseOffering.findById(offeringId).session(session).lean();
+    if (!current) return null;
+    let result = current;
+    if (current.published !== published) {
+      if (!published) {
+        const stage = await findReleasedScheduleStageForCourse(
+          current.academicTermId,
+          current.courseCode,
+          session,
+        );
+        if (stage)
+          throw new OfferingPublicationBlockedError(
+            stage === "processed"
+              ? "This offering cannot be unpublished because it is used by a processed schedule."
+              : "This offering cannot be unpublished because it is used by an active schedule that is Ready for Student Review.",
+          );
+      }
+      // Revision is left unchanged: schedules pin it, and publication does not alter slots.
+      const updated = await CourseOffering.findOneAndUpdate(
+        { _id: offeringId, revision: current.revision, published: current.published },
+        { $set: { published } },
+        { returnDocument: "after", session },
+      ).lean();
+      if (!updated) throw new OfferingChangedError();
+      result = updated;
+    }
+    const [courses, terms] = await Promise.all([courseMapFor([result]), termMapFor([result])]);
+    return detailView(result, courses, terms);
+  });
+}
+
 export function buildOfferingSlots(slots: readonly CreateOfferingSlotInput[]) {
   const sessionCounts = new Map<string, number>();
   return slots.map((slot) => {
@@ -637,6 +678,7 @@ export function createOfferingService() {
     updateOffering,
     deleteOffering,
     deleteOfferingSlot,
+    setOfferingPublication,
   };
 }
 

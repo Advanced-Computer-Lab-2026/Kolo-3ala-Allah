@@ -9,6 +9,7 @@ import {
   OfferingHasAssignmentsError,
   InvalidOfferingError,
   OfferingChangedError,
+  OfferingPublicationBlockedError,
   OfferingScheduleConflictError,
   OfferingSlotNotFoundError,
 } from "./service.js";
@@ -109,6 +110,12 @@ async function start(sessionUser: unknown) {
       revision: detail.revision + 1,
       slots: detail.slots.slice(1),
     })),
+    setOfferingPublication: vi.fn(
+      async (_offeringId: string, published: boolean): Promise<OfferingDetailView | null> => ({
+        ...detail,
+        published,
+      }),
+    ),
   };
   server = createApp(auth, { offerings }).listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server!.once("listening", resolve));
@@ -631,5 +638,117 @@ describe("course offering deletion (REQ-26)", () => {
     const slotResponse = await removeSlot(url);
     expect(slotResponse.status).toBe(409);
     expect(await slotResponse.json()).toEqual({ message: error.message });
+  });
+});
+
+describe("course offering publication HTTP boundary (REQ-27)", () => {
+  const publish = (
+    url: string,
+    body: unknown,
+    id = offeringId,
+    origin: string | null = "http://localhost:5173",
+  ) =>
+    fetch(`${url}/${id}/publication`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...(origin ? { Origin: origin } : {}) },
+      body: JSON.stringify(body),
+    });
+
+  it.each([true, false])("lets administrators set published to %s", async (published) => {
+    const { offerings, url } = await start(user("administrator"));
+    const response = await publish(url, { published });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ...detail, published });
+    expect(offerings.setOfferingPublication).toHaveBeenCalledWith(offeringId, published);
+  });
+
+  it("passes only the publication state to the service, ignoring other offering fields", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    const response = await publish(url, {
+      published: true,
+      _id: "c31000000000000000000099",
+      academicTermId: "c31000000000000000000098",
+      courseCode: "HACK 101",
+      instructors: ["Someone else"],
+      eligibleGroups: [{ major: "DMET", semester: 1 }],
+      slots: [],
+      revision: 99,
+      seedTag: "tampered",
+      createdAt: "2020-01-01T00:00:00.000Z",
+      assignedStudentCount: 5,
+      remainingCapacity: 999,
+    });
+    expect(response.status).toBe(200);
+    expect(offerings.setOfferingPublication).toHaveBeenCalledTimes(1);
+    expect(offerings.setOfferingPublication.mock.calls[0]).toEqual([offeringId, true]);
+    expect(offerings.updateOffering).not.toHaveBeenCalled();
+  });
+
+  it.each([null, user("administrator", false)])(
+    "rejects unauthenticated or inactive callers",
+    async (sessionUser) => {
+      const { offerings, url } = await start(sessionUser);
+      expect((await publish(url, { published: true })).status).toBe(401);
+      expect(offerings.setOfferingPublication).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["normal-student", "advising-student", "advisor", "coordinator"])(
+    "forbids %s from changing publication",
+    async (role) => {
+      const { offerings, url } = await start(user(role));
+      expect((await publish(url, { published: false })).status).toBe(403);
+      expect(offerings.setOfferingPublication).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects publication changes from untrusted origins", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    const response = await publish(url, { published: true }, offeringId, "https://evil.example");
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ message: "Untrusted request origin." });
+    expect(offerings.setOfferingPublication).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed offering identifiers", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    const response = await publish(url, { published: true }, "invalid");
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ message: "Invalid offering identifier." });
+    expect(offerings.setOfferingPublication).not.toHaveBeenCalled();
+  });
+
+  it.each([{}, { published: "true" }, { published: 1 }, { published: null }])(
+    "rejects an invalid publication state %j",
+    async (body) => {
+      const { offerings, url } = await start(user("administrator"));
+      const response = await publish(url, body);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({
+        message: "Choose whether the offering is published.",
+      });
+      expect(offerings.setOfferingPublication).not.toHaveBeenCalled();
+    },
+  );
+
+  it("returns not found for a missing offering", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    offerings.setOfferingPublication.mockResolvedValueOnce(null);
+    const response = await publish(url, { published: true });
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ message: "Course offering not found." });
+  });
+
+  it.each([
+    new OfferingPublicationBlockedError(
+      "This offering cannot be unpublished because it is used by a processed schedule.",
+    ),
+    new OfferingChangedError(),
+  ])("maps a blocked or concurrent change to conflict: %s", async (error) => {
+    const { offerings, url } = await start(user("administrator"));
+    offerings.setOfferingPublication.mockRejectedValueOnce(error);
+    const response = await publish(url, { published: false });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ message: error.message });
   });
 });

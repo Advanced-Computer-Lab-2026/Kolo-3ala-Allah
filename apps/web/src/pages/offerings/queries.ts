@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { apiClient } from "../../shared/api/client";
 import { notify } from "../../shared/ui/messages";
 import type { paths } from "../../shared/api/schema";
 import { createOfferingErrorMessage, type CreateOfferingBody } from "./offering-form";
+import { publicationErrorMessage, publicationSuccessMessage } from "./offering-publication";
 
 export type OfferingListItem =
   paths["/api/offerings"]["get"]["responses"][200]["content"]["application/json"][number];
@@ -117,6 +118,48 @@ export function useUpdateOffering(academicTermId: string | null) {
       ]);
     },
   });
+}
+
+export type OfferingPublicationBody = NonNullable<
+  paths["/api/offerings/{offeringId}/publication"]["patch"]["requestBody"]
+>["content"]["application/json"];
+
+export async function setOfferingPublication({
+  offeringId,
+  published,
+}: { offeringId: string } & OfferingPublicationBody) {
+  const { data, error, response } = await apiClient
+    .PATCH("/api/offerings/{offeringId}/publication", {
+      params: { path: { offeringId } },
+      body: { published },
+    })
+    .catch(() => {
+      throw new Error("Could not reach the server. Check your connection and try again.");
+    });
+  if (!data || !response.ok)
+    throw new Error(
+      publicationErrorMessage(response.status, (error as { message?: string })?.message),
+    );
+  return data;
+}
+
+export function offeringPublicationMutation(cache: QueryClient, academicTermId: string | null) {
+  return {
+    mutationFn: setOfferingPublication,
+    onSuccess: async (offering: OfferingDetail) => {
+      notify.success(publicationSuccessMessage(offering.course.code, offering.published));
+      cache.setQueryData(["offering", offering.id], offering);
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: ["offerings", academicTermId] }),
+        cache.invalidateQueries({ queryKey: ["offering", offering.id] }),
+      ]);
+    },
+    onError: (error: Error) => notify.error(error.message),
+  };
+}
+
+export function useSetOfferingPublication(academicTermId: string | null) {
+  return useMutation(offeringPublicationMutation(useQueryClient(), academicTermId));
 }
 
 function deleteOfferingErrorMessage(

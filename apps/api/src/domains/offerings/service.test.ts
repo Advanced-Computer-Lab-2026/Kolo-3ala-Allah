@@ -2,6 +2,7 @@ import { Types } from "mongoose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getCoursesByCodes } from "../courses/service.js";
 import { StudentSchedule, StandardScheduleTemplate } from "../schedules/model.js";
+import { findReleasedScheduleStageForCourse } from "../schedules/service.js";
 import { getAcademicTerm } from "../terms/service.js";
 import type { CreateOfferingInput } from "./contract.js";
 import { CourseOffering } from "./model.js";
@@ -10,6 +11,7 @@ import {
   InvalidOfferingError,
   OfferingChangedError,
   OfferingHasAssignmentsError,
+  OfferingPublicationBlockedError,
   OfferingReferenceError,
   OfferingScheduleConflictError,
   buildOfferingSlots,
@@ -19,11 +21,13 @@ import {
   isCourseCodeOffered,
   listOfferingsForTerm,
   getOfferingById,
+  setOfferingPublication,
   updateOffering,
 } from "./service.js";
 
 vi.mock("../terms/service.js", () => ({ getAcademicTerm: vi.fn() }));
 vi.mock("../courses/service.js", () => ({ getCoursesByCodes: vi.fn() }));
+vi.mock("../schedules/service.js", () => ({ findReleasedScheduleStageForCourse: vi.fn() }));
 vi.mock("./mutation.js", () => ({
   withOfferingMutation: (_termId: string, mutate: (session: null) => Promise<unknown>) =>
     mutate(null),
@@ -970,5 +974,117 @@ describe("course offering deletion (REQ-26)", () => {
     });
     expect(StandardScheduleTemplate.updateMany).not.toHaveBeenCalled();
     expect(CourseOffering.findOneAndUpdate).toHaveBeenCalled();
+  });
+});
+
+describe("course offering publication (REQ-27)", () => {
+  function arrange(currentPublished: boolean, releasedStage: "review-ready" | "processed" | null) {
+    const current = persistedOffering({ published: currentPublished });
+    vi.spyOn(CourseOffering, "findById").mockReturnValue(query(current) as never);
+    mockOfferingDependencies({ updated: { ...current, published: !currentPublished } });
+    vi.mocked(findReleasedScheduleStageForCourse).mockReset().mockResolvedValue(releasedStage);
+    return current;
+  }
+
+  it("publishes a draft by updating only the publication state of the same document", async () => {
+    const current = arrange(false, null);
+    const view = await setOfferingPublication(persistedOfferingId, true);
+    expect(CourseOffering.findOneAndUpdate).toHaveBeenCalledTimes(1);
+    expect(CourseOffering.findOneAndUpdate).toHaveBeenCalledWith(
+      { _id: persistedOfferingId, revision: current.revision, published: false },
+      { $set: { published: true } },
+      expect.objectContaining({ returnDocument: "after" }),
+    );
+    expect(findReleasedScheduleStageForCourse).not.toHaveBeenCalled();
+    expect(view).toMatchObject({
+      id: persistedOfferingId,
+      academicTermId: persistedTermId,
+      course: { code: "CSEN 501" },
+      revision: current.revision,
+      published: true,
+      instructors: current.instructors,
+      eligibleGroups: [{ major: "CS", semester: 5 }],
+      slotCount: 2,
+    });
+    expect(
+      view?.slots.map((slot) => [slot.id, slot.maximumCapacity, slot.assignedStudentCount]),
+    ).toEqual([
+      ["lecture-1-1", 40, 15],
+      ["tutorial-1-1", 40, 20],
+    ]);
+  });
+
+  it("unpublishes when no active or processed schedule uses the course in the term", async () => {
+    const current = arrange(true, null);
+    const view = await setOfferingPublication(persistedOfferingId, false);
+    expect(findReleasedScheduleStageForCourse).toHaveBeenCalledWith(
+      persistedTermId,
+      "CSEN 501",
+      null,
+    );
+    expect(CourseOffering.findOneAndUpdate).toHaveBeenCalledWith(
+      { _id: persistedOfferingId, revision: current.revision, published: true },
+      { $set: { published: false } },
+      expect.objectContaining({ returnDocument: "after" }),
+    );
+    expect(view).toMatchObject({ id: persistedOfferingId, published: false, revision: 2 });
+  });
+
+  it.each([
+    [
+      "processed",
+      "This offering cannot be unpublished because it is used by a processed schedule.",
+    ],
+    [
+      "review-ready",
+      "This offering cannot be unpublished because it is used by an active schedule that is Ready for Student Review.",
+    ],
+  ] as const)(
+    "blocks unpublishing used by a %s schedule without writing",
+    async (stage, message) => {
+      arrange(true, stage);
+      await expect(setOfferingPublication(persistedOfferingId, false)).rejects.toThrow(
+        new OfferingPublicationBlockedError(message),
+      );
+      expect(CourseOffering.findOneAndUpdate).not.toHaveBeenCalled();
+    },
+  );
+
+  it("never consults schedules when publishing, even if released schedules exist", async () => {
+    arrange(false, "processed");
+    await expect(setOfferingPublication(persistedOfferingId, true)).resolves.toMatchObject({
+      published: true,
+    });
+    expect(findReleasedScheduleStageForCourse).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])(
+    "treats setting the current state (%s) as a no-op that returns the offering",
+    async (published) => {
+      arrange(published, "processed");
+      await expect(setOfferingPublication(persistedOfferingId, published)).resolves.toMatchObject({
+        id: persistedOfferingId,
+        published,
+        revision: 2,
+      });
+      expect(CourseOffering.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(findReleasedScheduleStageForCourse).not.toHaveBeenCalled();
+    },
+  );
+
+  it("returns null for a missing or malformed offering identity", async () => {
+    vi.spyOn(CourseOffering, "findById").mockReturnValue(query(null) as never);
+    const update = vi.spyOn(CourseOffering, "findOneAndUpdate");
+    await expect(setOfferingPublication(persistedOfferingId, true)).resolves.toBeNull();
+    await expect(setOfferingPublication("invalid", true)).resolves.toBeNull();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("reports a concurrent change when the conditional write matches nothing", async () => {
+    arrange(true, null);
+    vi.mocked(CourseOffering.findOneAndUpdate).mockReturnValue(query(null) as never);
+    await expect(setOfferingPublication(persistedOfferingId, false)).rejects.toBeInstanceOf(
+      OfferingChangedError,
+    );
   });
 });
