@@ -5,6 +5,7 @@ import { isTrustedRequestOrigin } from "../../infrastructure/request-origin.js";
 import {
   createOfferingSchema,
   offeringParameterSchema,
+  offeringPublicationSchema,
   offeringSlotParameterSchema,
   offeringTermQuerySchema,
   updateOfferingSchema,
@@ -14,6 +15,7 @@ import {
   OfferingHasAssignmentsError,
   InvalidOfferingError,
   OfferingChangedError,
+  OfferingPublicationBlockedError,
   OfferingReferenceError,
   OfferingSlotNotFoundError,
   OfferingScheduleConflictError,
@@ -113,6 +115,44 @@ export function offeringsRouter(
         error instanceof OfferingChangedError ||
         error instanceof OfferingScheduleConflictError ||
         error instanceof OfferingHasAssignmentsError
+      ) {
+        res.status(409).json({ message: error.message });
+        return;
+      }
+      throw error;
+    }
+  });
+  router.patch("/offerings/:offeringId/publication", async (req, res) => {
+    if (!isTrustedRequestOrigin(req.get("origin"))) {
+      res.status(403).json({ message: "Untrusted request origin." });
+      return;
+    }
+    const params = offeringParameterSchema.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ message: "Invalid offering identifier." });
+      return;
+    }
+    const parsed = offeringPublicationSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res
+        .status(400)
+        .json({ message: parsed.error.issues[0]?.message ?? "Invalid publication state." });
+      return;
+    }
+    try {
+      const offering = await service.setOfferingPublication(
+        params.data.offeringId,
+        parsed.data.published,
+      );
+      if (!offering) {
+        res.status(404).json({ message: "Course offering not found." });
+        return;
+      }
+      res.json(offering);
+    } catch (error) {
+      if (
+        error instanceof OfferingPublicationBlockedError ||
+        error instanceof OfferingChangedError
       ) {
         res.status(409).json({ message: error.message });
         return;
