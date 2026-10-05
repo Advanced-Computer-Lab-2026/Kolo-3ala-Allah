@@ -1,13 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../../shared/api/client";
-import type { paths } from "../../shared/api/schema";
 import { notify } from "../../shared/ui/messages";
+import type { paths } from "../../shared/api/schema";
 import { createOfferingErrorMessage, type CreateOfferingBody } from "./offering-form";
 
 export type OfferingListItem =
   paths["/api/offerings"]["get"]["responses"][200]["content"]["application/json"][number];
 export type OfferingDetail =
   paths["/api/offerings/{offeringId}"]["get"]["responses"][200]["content"]["application/json"];
+export type UpdateOfferingBody = NonNullable<
+  paths["/api/offerings/{offeringId}"]["patch"]["requestBody"]
+>["content"]["application/json"];
 
 export function useOfferings(academicTermId: string | null) {
   return useQuery({
@@ -62,6 +65,148 @@ export function useOfferingDetail(offeringId: string | null) {
             : "Could not load the course offering. Please try again.",
         );
       return data;
+    },
+  });
+}
+
+function updateOfferingErrorMessage(status: number, message?: string) {
+  if (status === 401) return "Your session has expired. Sign in again before saving.";
+  if (status === 403)
+    return message === "Untrusted request origin."
+      ? "This page could not be verified. Reload it and try again."
+      : "You do not have permission to update course offerings.";
+  if (status === 404)
+    return "This course offering no longer exists. Reload the list and try again.";
+  if ((status === 400 || status === 409) && message) return message;
+  if (status === 400) return "Check the offering details and try again.";
+  return "Could not update the course offering. Please try again.";
+}
+
+export async function updateOffering({
+  offeringId,
+  body,
+}: {
+  offeringId: string;
+  body: UpdateOfferingBody;
+}) {
+  const { data, error, response } = await apiClient
+    .PATCH("/api/offerings/{offeringId}", {
+      params: { path: { offeringId } },
+      body,
+    })
+    .catch(() => {
+      throw new Error("Could not reach the server. Check your connection and try saving again.");
+    });
+  if (!data || !response.ok)
+    throw new Error(
+      updateOfferingErrorMessage(response.status, (error as { message?: string })?.message),
+    );
+  return data;
+}
+
+export function useUpdateOffering(academicTermId: string | null) {
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: updateOffering,
+    onSuccess: async (offering) => {
+      notify.success(`${offering.course.code} was updated.`);
+      cache.setQueryData(["offering", offering.id], offering);
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: ["offerings", academicTermId] }),
+        cache.invalidateQueries({ queryKey: ["offering", offering.id] }),
+      ]);
+    },
+  });
+}
+
+function deleteOfferingErrorMessage(
+  status: number,
+  message?: string,
+  resource = "course offering",
+) {
+  if (status === 401) return "Your session has expired. Sign in again before deleting.";
+  if (status === 403)
+    return message === "Untrusted request origin."
+      ? "This page could not be verified. Reload it and try again."
+      : "You do not have permission to delete course offerings.";
+  if (status === 404)
+    return message === "Course offering slot not found."
+      ? "This slot no longer exists. Reload the offering to see its current slots."
+      : "This course offering no longer exists. Reload the list and try again.";
+  if ((status === 400 || status === 409) && message) return message;
+  return `Could not delete the ${resource}. Please try again.`;
+}
+
+export async function deleteOffering({
+  offeringId,
+  academicTermId,
+  courseCode,
+}: {
+  offeringId: string;
+  academicTermId: string;
+  courseCode: string;
+}) {
+  const { error, response } = await apiClient
+    .DELETE("/api/offerings/{offeringId}", {
+      params: { path: { offeringId } },
+    })
+    .catch(() => {
+      throw new Error("Could not reach the server. Check your connection and try deleting again.");
+    });
+  if (!response.ok)
+    throw new Error(
+      deleteOfferingErrorMessage(response.status, (error as { message?: string })?.message),
+    );
+  return { offeringId, academicTermId, courseCode };
+}
+
+export function useDeleteOffering() {
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: deleteOffering,
+    onSuccess: async ({ offeringId, academicTermId, courseCode }) => {
+      notify.success(`${courseCode} offering was deleted.`);
+      cache.setQueryData<OfferingListItem[]>(["offerings", academicTermId], (offerings) =>
+        offerings?.filter((offering) => offering.id !== offeringId),
+      );
+      cache.setQueryData(["offering", offeringId], null);
+      await cache.invalidateQueries({ queryKey: ["offerings", academicTermId] });
+    },
+  });
+}
+
+export async function deleteOfferingSlot({
+  offeringId,
+  slotId,
+}: {
+  offeringId: string;
+  slotId: string;
+}) {
+  const { data, error, response } = await apiClient
+    .DELETE("/api/offerings/{offeringId}/slots/{slotId}", {
+      params: { path: { offeringId, slotId } },
+    })
+    .catch(() => {
+      throw new Error("Could not reach the server. Check your connection and try deleting again.");
+    });
+  if (!data || !response.ok)
+    throw new Error(
+      deleteOfferingErrorMessage(response.status, (error as { message?: string })?.message, "slot"),
+    );
+  return data;
+}
+
+export function useDeleteOfferingSlot(academicTermId: string | null) {
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: deleteOfferingSlot,
+    onSuccess: async (offering) => {
+      notify.success(`${offering.course.code} slot was deleted.`);
+      cache.setQueryData(["offering", offering.id], offering);
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: ["offerings", academicTermId] }),
+        cache.invalidateQueries({ queryKey: ["offering", offering.id] }),
+      ]);
     },
   });
 }

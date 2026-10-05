@@ -3,7 +3,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Auth } from "../../infrastructure/auth.js";
 import { createApp } from "../../app.js";
 import type { CreateOfferingInput, OfferingDetailView, OfferingListItemView } from "./contract.js";
-import { DuplicateOfferingError, OfferingReferenceError } from "./service.js";
+import {
+  DuplicateOfferingError,
+  OfferingReferenceError,
+  OfferingHasAssignmentsError,
+  InvalidOfferingError,
+  OfferingChangedError,
+  OfferingScheduleConflictError,
+  OfferingSlotNotFoundError,
+} from "./service.js";
 
 let server: Server | undefined;
 afterEach(async () => {
@@ -16,6 +24,12 @@ const offeringId = "c31000000000000000000023";
 const listItem: OfferingListItemView = {
   id: offeringId,
   academicTermId: termId,
+  academicTerm: {
+    id: termId,
+    name: "Winter 2026",
+    academicYear: "2025/2026",
+    season: "winter",
+  },
   course: {
     code: "CSEN 501",
     name: "Computer Networks",
@@ -85,6 +99,16 @@ async function start(sessionUser: unknown) {
     createOffering: vi.fn(
       async (_input: CreateOfferingInput): Promise<OfferingDetailView> => detail,
     ),
+    updateOffering: vi.fn(async (): Promise<OfferingDetailView | null> => ({
+      ...detail,
+      revision: detail.revision + 1,
+    })),
+    deleteOffering: vi.fn(async () => true),
+    deleteOfferingSlot: vi.fn(async (): Promise<OfferingDetailView | null> => ({
+      ...detail,
+      revision: detail.revision + 1,
+      slots: detail.slots.slice(1),
+    })),
   };
   server = createApp(auth, { offerings }).listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server!.once("listening", resolve));
@@ -399,5 +423,213 @@ describe("course offering creation HTTP boundary (REQ-22)", () => {
     expect(await response.json()).toEqual({
       message: "This course already has an offering in the selected academic term.",
     });
+  });
+});
+
+describe("course offering update (REQ-25)", () => {
+  const changes = {
+    published: true,
+    instructors: ["Dr. Networks", "Dr. Routing"],
+    eligibleGroups: [{ major: "CS", semester: 5 }],
+    slots: [
+      {
+        id: "lecture-1-1",
+        component: "lecture",
+        groupNumber: "1",
+        sessionNumber: 1,
+        day: 1,
+        startTime: "09:00",
+        endTime: "11:00",
+        room: "C1.201",
+        instructor: "Dr. Routing",
+        maximumCapacity: 45,
+      },
+    ],
+  } as const;
+
+  async function patch(
+    url: string,
+    body: unknown,
+    origin: string | null = "http://localhost:5173",
+    offering = offeringId,
+  ) {
+    return fetch(`${url}/${offering}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...(origin ? { Origin: origin } : {}) },
+      body: JSON.stringify(body),
+    });
+  }
+
+  it("lets an administrator update an offering and returns the next revision", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    const updated = { ...detail, revision: detail.revision + 1, published: true };
+    offerings.updateOffering.mockResolvedValueOnce(updated);
+    const response = await patch(url, changes);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(updated);
+    expect(offerings.updateOffering).toHaveBeenCalledWith(offeringId, changes);
+  });
+
+  it.each([null, user("administrator", false)])(
+    "rejects unauthenticated or inactive callers",
+    async (sessionUser) => {
+      const { offerings, url } = await start(sessionUser);
+      expect((await patch(url, changes)).status).toBe(401);
+      expect(offerings.updateOffering).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["normal-student", "advising-student", "advisor", "coordinator"])(
+    "forbids %s from updating offerings",
+    async (role) => {
+      const { offerings, url } = await start(user(role));
+      expect((await patch(url, changes)).status).toBe(403);
+      expect(offerings.updateOffering).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects writes from untrusted origins", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    expect((await patch(url, changes, null)).status).toBe(403);
+    expect((await patch(url, changes, "https://untrusted.example")).status).toBe(403);
+    expect(offerings.updateOffering).not.toHaveBeenCalled();
+  });
+
+  it("validates path identifiers and update payloads", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    expect((await patch(url, changes, undefined, "invalid")).status).toBe(400);
+    expect((await patch(url, {})).status).toBe(400);
+    expect((await patch(url, { slots: [{ ...changes.slots[0], endTime: "08:00" }] })).status).toBe(
+      400,
+    );
+    expect((await patch(url, { slots: [changes.slots[0], { ...changes.slots[0] }] })).status).toBe(
+      400,
+    );
+    expect(offerings.updateOffering).not.toHaveBeenCalled();
+  });
+
+  it("returns not found when the offering does not exist", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    offerings.updateOffering.mockResolvedValueOnce(null);
+    const response = await patch(url, changes);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ message: "Course offering not found." });
+  });
+
+  it.each([
+    [
+      new InvalidOfferingError("lecture-1-1: maximum capacity cannot be below assigned students."),
+      400,
+    ],
+    [new OfferingScheduleConflictError("This update would invalidate existing schedules."), 409],
+    [new OfferingChangedError(), 409],
+  ])("maps %s to HTTP %s", async (error, status) => {
+    const { offerings, url } = await start(user("administrator"));
+    offerings.updateOffering.mockRejectedValueOnce(error);
+    const response = await patch(url, changes);
+    expect(response.status).toBe(status);
+    expect(await response.json()).toEqual({ message: error.message });
+  });
+});
+
+describe("course offering deletion (REQ-26)", () => {
+  async function remove(
+    url: string,
+    origin: string | null = "http://localhost:5173",
+    offering = offeringId,
+  ) {
+    const init: RequestInit = { method: "DELETE" };
+    if (origin) init.headers = { Origin: origin };
+    return fetch(`${url}/${offering}`, init);
+  }
+
+  async function removeSlot(
+    url: string,
+    slot = "lecture-1-1",
+    origin: string | null = "http://localhost:5173",
+    offering = offeringId,
+  ) {
+    const init: RequestInit = { method: "DELETE" };
+    if (origin) init.headers = { Origin: origin };
+    return fetch(`${url}/${offering}/slots/${slot}`, init);
+  }
+
+  it("lets an administrator delete an unassigned offering", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    const response = await remove(url);
+    expect(response.status).toBe(204);
+    expect(offerings.deleteOffering).toHaveBeenCalledWith(offeringId);
+  });
+
+  it("lets an administrator delete an unassigned slot and returns the revised offering", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    const response = await removeSlot(url);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ revision: detail.revision + 1 });
+    expect(offerings.deleteOfferingSlot).toHaveBeenCalledWith(offeringId, "lecture-1-1");
+  });
+
+  it.each([null, user("administrator", false)])(
+    "rejects unauthenticated or inactive callers",
+    async (sessionUser) => {
+      const { offerings, url } = await start(sessionUser);
+      expect((await remove(url)).status).toBe(401);
+      expect((await removeSlot(url)).status).toBe(401);
+      expect(offerings.deleteOffering).not.toHaveBeenCalled();
+      expect(offerings.deleteOfferingSlot).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["normal-student", "advising-student", "advisor", "coordinator"])(
+    "forbids %s from deleting offerings or slots",
+    async (role) => {
+      const { offerings, url } = await start(user(role));
+      expect((await remove(url)).status).toBe(403);
+      expect((await removeSlot(url)).status).toBe(403);
+      expect(offerings.deleteOffering).not.toHaveBeenCalled();
+      expect(offerings.deleteOfferingSlot).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects deletes from untrusted origins", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    expect((await remove(url, null)).status).toBe(403);
+    expect((await removeSlot(url, "lecture-1-1", "https://untrusted.example")).status).toBe(403);
+    expect(offerings.deleteOffering).not.toHaveBeenCalled();
+    expect(offerings.deleteOfferingSlot).not.toHaveBeenCalled();
+  });
+
+  it("validates path identifiers before deleting", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    expect((await remove(url, undefined, "invalid")).status).toBe(400);
+    expect((await removeSlot(url, "x".repeat(81))).status).toBe(400);
+    expect((await removeSlot(url, "lecture-1-1", undefined, "invalid")).status).toBe(400);
+    expect(offerings.deleteOffering).not.toHaveBeenCalled();
+    expect(offerings.deleteOfferingSlot).not.toHaveBeenCalled();
+  });
+
+  it("returns not found for missing offerings and slots", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    offerings.deleteOffering.mockResolvedValueOnce(false);
+    expect((await remove(url)).status).toBe(404);
+    offerings.deleteOfferingSlot.mockResolvedValueOnce(null);
+    expect((await removeSlot(url)).status).toBe(404);
+    offerings.deleteOfferingSlot.mockRejectedValueOnce(new OfferingSlotNotFoundError());
+    const slotResponse = await removeSlot(url);
+    expect(slotResponse.status).toBe(404);
+    expect(await slotResponse.json()).toEqual({ message: "Course offering slot not found." });
+  });
+
+  it("blocks deleting offerings or slots while assignments still exist", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    const error = new OfferingHasAssignmentsError(
+      "This slot has assigned students. Move or remove those assignments before deleting it.",
+    );
+    offerings.deleteOffering.mockRejectedValueOnce(error);
+    offerings.deleteOfferingSlot.mockRejectedValueOnce(error);
+    expect((await remove(url)).status).toBe(409);
+    const slotResponse = await removeSlot(url);
+    expect(slotResponse.status).toBe(409);
+    expect(await slotResponse.json()).toEqual({ message: error.message });
   });
 });
