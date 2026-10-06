@@ -80,6 +80,12 @@ export function WorkspaceLayout() {
               <span>Schedule</span>
             </NavLink>
           )}
+        {account.data?.role === "advising-student" && (
+          <DockLink to="/wallet">
+            <Icon name="wallet" />
+            <span>Wallet</span>
+          </DockLink>
+        )}
         {account.data &&
           (account.data.role === "administrator" || account.data.role === "coordinator") && (
             <DockLink to="/roster">
