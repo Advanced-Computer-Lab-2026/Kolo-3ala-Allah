@@ -81,6 +81,13 @@ export const studentScheduleViewSchema = z.object({
   totalCreditHours: z.number().int().nonnegative(),
   registeredCourses: z.array(registeredCourseSchema),
 });
+
+export const assignStandardScheduleGroupSchema = z.object({
+  studentUserId: z.string().min(1),
+  academicTermId: z.string().min(1),
+  groupNumber: z.string().min(1),
+});
+
 export type StudentScheduleView = z.infer<typeof studentScheduleViewSchema>;
 
 export function registerSchedulesOpenApi(

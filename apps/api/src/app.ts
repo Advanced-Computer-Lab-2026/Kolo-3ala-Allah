@@ -18,6 +18,7 @@ import { offeringsRouter } from "./domains/offerings/routes.js";
 import type { createOfferingService } from "./domains/offerings/service.js";
 import { schedulesRouter } from "./domains/schedules/routes.js";
 import type { createCalendarService } from "./domains/schedules/calendar-service.js";
+import { assignStandardScheduleGroup } from "./domains/schedules/service.js";
 import { termsRouter } from "./domains/terms/routes.js";
 import type { createTermService } from "./domains/terms/service.js";
 import { coursesRouter } from "./domains/courses/routes.js";
@@ -38,34 +39,41 @@ export function createApp(
     notifications?: ReturnType<typeof createNotificationService>;
     offerings?: ReturnType<typeof createOfferingService>;
     schedules?: ReturnType<typeof createCalendarService>;
+    assignStandardScheduleGroup?: typeof assignStandardScheduleGroup;
     terms?: ReturnType<typeof createTermService>;
     courses?: ReturnType<typeof createCourseService>;
   } = {},
 ) {
   const app = express();
+
   const allowed = new Set([
     "POST /sign-in/email",
     "POST /sign-out",
     "POST /email-otp/request-password-reset",
     "POST /email-otp/reset-password",
   ]);
+
   app.use("/api/auth", (req, res, next) => {
     if (!allowed.has(`${req.method} ${req.path}`)) {
       res.sendStatus(404);
       return;
     }
+
     next();
   });
+
   app.all("/api/auth/*splat", toNodeHandler(auth));
   app.use(express.json());
+
   app.use("/api", accountsRouter(auth, services.profiles));
   app.use("/api", notificationsRouter(auth, services.notifications));
   app.use("/api", offeringsRouter(auth, services.offerings));
-  app.use("/api", schedulesRouter(auth, services.schedules));
+  app.use("/api", schedulesRouter(auth, services.schedules, services.assignStandardScheduleGroup));
   app.use("/api", termsRouter(auth, services.terms));
   app.use("/api", coursesRouter(auth, services.courses));
 
   app.use("/api", systemRouter);
+
   app.use(
     (error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
       console.error("API request failed", error);
