@@ -8,6 +8,7 @@ import { registerSchedulesOpenApi } from "./domains/schedules/contract.js";
 import { registerTermsOpenApi } from "./domains/terms/contract.js";
 import { registerCoursesOpenApi } from "./domains/courses/contract.js";
 import { registerAdvisingOpenApi } from "./domains/advising/contract.js";
+import { registerFinanceOpenApi } from "./domains/finance/contract.js";
 
 const registry = new OpenAPIRegistry();
 registerSystemOpenApi(registry);
@@ -19,6 +20,7 @@ registerSchedulesOpenApi(registry);
 registerTermsOpenApi(registry);
 registerCoursesOpenApi(registry);
 registerAdvisingOpenApi(registry);
+registerFinanceOpenApi(registry);
 
 export function generateOpenApiDocument() {
   return new OpenApiGeneratorV31(registry.definitions).generateDocument({
