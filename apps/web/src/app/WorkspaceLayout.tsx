@@ -59,7 +59,7 @@ export function WorkspaceLayout() {
         <Outlet />
       </main>
       <nav
-        className="fixed bottom-[max(22px,env(safe-area-inset-bottom))] left-1/2 z-20 flex -translate-x-1/2 gap-2 rounded-[23px] border border-white/90 bg-white/70 p-2 shadow-dock backdrop-blur-[35px] backdrop-saturate-200 max-[650px]:bottom-[max(14px,env(safe-area-inset-bottom))]"
+        className="fixed bottom-[max(22px,env(safe-area-inset-bottom))] left-1/2 z-20 flex -translate-x-1/2 gap-2 rounded-[23px] border border-white/90 bg-white/70 p-2 shadow-dock backdrop-blur-[3px]"
         aria-label="Main navigation"
       >
         <DockLink to="/" end>
@@ -88,6 +88,15 @@ export function WorkspaceLayout() {
               <span>Schedule</span>
             </NavLink>
           )}
+        {(account.data?.role === "normal-student" || account.data?.role === "advising-student") && (
+          <NavLink
+            to="/schedule"
+            className="flex min-w-[84px] flex-col items-center gap-[5px] rounded-2xl px-3.5 py-2.5 text-[10px] font-semibold text-[#62666f] hover:bg-white/50 aria-[current=page]:bg-white/93 aria-[current=page]:text-ink"
+          >
+            <Icon name="calendar" />
+            <span>Schedule</span>
+          </NavLink>
+        )}
         {account.data?.role === "advising-student" && (
           <DockLink to="/wallet">
             <Icon name="wallet" />

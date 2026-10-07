@@ -109,6 +109,8 @@ export async function getEligibleDestinationGroups(
   return results.sort((a, b) =>
     a.groupNumber.localeCompare(b.groupNumber, undefined, { numeric: true }),
   );
+}
+
 export type ScheduleCourseCodeReference =
   | "standard-schedule-template"
   | "student-schedule-required-courses"
