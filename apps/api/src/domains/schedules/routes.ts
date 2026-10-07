@@ -14,13 +14,26 @@ import {
 } from "../requests/service.js";
 import { assignStandardScheduleGroupSchema } from "./contract.js";
 import { assignStandardScheduleGroup, ScheduleAssignmentError } from "./service.js";
+import {
+  listStandardScheduleTemplates,
+  updateStandardScheduleTemplate,
+} from "./standard-template-service.js";
+import { updateStandardScheduleTemplateSchema } from "./contract.js";
 
 export function schedulesRouter(
   auth: Auth,
   service: ReturnType<typeof createCalendarService> = calendarService,
   reqService: ReturnType<typeof createRequestsService> = requestsService,
   assignGroup = assignStandardScheduleGroup,
+  templates: {
+    list?: typeof listStandardScheduleTemplates;
+    update?: typeof updateStandardScheduleTemplate;
+  } = {},
 ) {
+  const resolvedTemplates = {
+    list: templates.list ?? listStandardScheduleTemplates,
+    update: templates.update ?? updateStandardScheduleTemplate,
+  };
   const router = Router();
   router.use("/schedules", requireAuth(auth));
 
@@ -68,6 +81,36 @@ export function schedulesRouter(
     );
 
     res.status(200).json(schedule);
+  });
+
+  router.get("/schedules/standard-templates", async (_req, res) => {
+    if (res.locals.user.role !== "coordinator") {
+      res.status(403).json({ message: "Coordinator access required." });
+      return;
+    }
+
+    res.json(await resolvedTemplates.list());
+  });
+
+  router.put("/schedules/standard-templates", async (req, res) => {
+    if (res.locals.user.role !== "coordinator") {
+      res.status(403).json({ message: "Coordinator access required." });
+      return;
+    }
+
+    const parsed = updateStandardScheduleTemplateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid standard schedule template." });
+      return;
+    }
+
+    const updated = await resolvedTemplates.update(parsed.data);
+    if (!updated) {
+      res.status(404).json({ message: "Standard schedule template not found." });
+      return;
+    }
+
+    res.json(updated);
   });
 
   router.use(

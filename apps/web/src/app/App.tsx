@@ -16,6 +16,7 @@ import { CoursesPage } from "../pages/courses/CoursesPage";
 import { RequestsPage } from "../pages/requests/RequestsPage";
 import { AdvisingStudentsPage } from "../pages/advising/AdvisingStudentsPage";
 import { WalletPage } from "../pages/finance/WalletPage";
+import { StandardScheduleTemplatesPage } from "../pages/schedules/StandardScheduleTemplatesPage";
 
 function RequireAccount() {
   const account = useAccount();
@@ -57,6 +58,7 @@ export function App() {
           <Route path="/roster" element={<RosterPage />} />
           <Route path="/schedule" element={<SchedulePage />} />
           <Route path="/timetable" element={<SchedulesPage />} />
+          <Route path="/schedule-templates" element={<StandardScheduleTemplatesPage />} />
           <Route path="/offerings" element={<OfferingsPage />} />
           <Route path="/terms" element={<TermsPage />} />
           <Route path="/courses" element={<CoursesPage />} />

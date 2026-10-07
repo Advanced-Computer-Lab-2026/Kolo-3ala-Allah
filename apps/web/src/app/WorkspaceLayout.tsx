@@ -125,6 +125,12 @@ export function WorkspaceLayout() {
             <span>Courses</span>
           </DockLink>
         )}
+        {account.data?.role === "coordinator" && (
+          <DockLink to="/schedule-templates">
+            <Icon name="calendar" />
+            <span>Templates</span>
+          </DockLink>
+        )}
       </nav>
     </div>
   );
