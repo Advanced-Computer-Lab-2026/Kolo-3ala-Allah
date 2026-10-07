@@ -85,7 +85,15 @@ export function createApp(
   app.use("/api", accountsRouter(auth, services.profiles));
   app.use("/api", notificationsRouter(auth, services.notifications));
   app.use("/api", offeringsRouter(auth, services.offerings));
-  app.use("/api", schedulesRouter(auth, services.schedules, services.requests, services.assignStandardScheduleGroup));
+  app.use(
+    "/api",
+    schedulesRouter(
+      auth,
+      services.schedules,
+      services.requests,
+      services.assignStandardScheduleGroup,
+    ),
+  );
   app.use("/api", termsRouter(auth, services.terms));
   app.use("/api", coursesRouter(auth, services.courses));
   app.use("/api", requestsRouter(auth, services.requests));
