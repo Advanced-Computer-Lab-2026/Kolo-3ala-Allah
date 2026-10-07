@@ -31,6 +31,10 @@ import { advisingRouter } from "./domains/advising/routes.js";
 import { getAdvisingStudents } from "./domains/advising/service.js";
 import { financeRouter } from "./domains/finance/routes.js";
 import { getOwnWallet } from "./domains/finance/service.js";
+import type {
+  listStandardScheduleTemplates,
+  updateStandardScheduleTemplate,
+} from "./domains/schedules/standard-template-service.js";
 
 export function createApp(
   auth: Auth,
@@ -50,6 +54,10 @@ export function createApp(
     offerings?: ReturnType<typeof createOfferingService>;
     schedules?: ReturnType<typeof createCalendarService>;
     assignStandardScheduleGroup?: typeof assignStandardScheduleGroup;
+    standardTemplates?: {
+      list?: typeof listStandardScheduleTemplates;
+      update?: typeof updateStandardScheduleTemplate;
+    };
     terms?: ReturnType<typeof createTermService>;
     courses?: ReturnType<typeof createCourseService>;
     requests?: ReturnType<typeof createRequestsService>;
@@ -92,6 +100,7 @@ export function createApp(
       services.schedules,
       services.requests,
       services.assignStandardScheduleGroup,
+      services.standardTemplates,
     ),
   );
   app.use("/api", termsRouter(auth, services.terms));

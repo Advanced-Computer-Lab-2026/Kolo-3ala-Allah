@@ -88,6 +88,32 @@ export const assignStandardScheduleGroupSchema = z.object({
   groupNumber: z.string().min(1),
 });
 
+export const standardScheduleTemplateAssignmentSchema = z.object({
+  courseCode: z.string().trim().min(1),
+  offeringRevision: z.number().int().positive(),
+  slotIds: z.array(z.string().trim().min(1)),
+});
+
+export const standardScheduleTemplateSchema = z.object({
+  id: z.string(),
+  academicTermId: z.string(),
+  major: z.string(),
+  semester: z.number().int().positive(),
+  groupNumber: z.string(),
+  published: z.boolean(),
+  assignments: z.array(standardScheduleTemplateAssignmentSchema),
+});
+
+export const updateStandardScheduleTemplateSchema = z.object({
+  academicTermId: z.string().trim().min(1),
+  major: z.string().trim().min(1),
+  semester: z.number().int().positive(),
+  groupNumber: z.string().trim().min(1),
+  assignments: z.array(standardScheduleTemplateAssignmentSchema),
+});
+
+export const standardScheduleTemplatesSchema = z.array(standardScheduleTemplateSchema);
+
 export type StudentScheduleView = z.infer<typeof studentScheduleViewSchema>;
 
 export function registerSchedulesOpenApi(
@@ -145,6 +171,33 @@ export function registerSchedulesOpenApi(
       200: {
         description: "Assigned lecture, tutorial and lab details for the selected course",
         content: json(registeredCourseSchema),
+      },
+      ...errors,
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/schedules/standard-templates",
+    summary: "List standard schedule templates for Coordinator editing",
+    responses: {
+      200: {
+        description: "Standard schedule templates",
+        content: json(standardScheduleTemplatesSchema),
+      },
+      ...errors,
+    },
+  });
+
+  registry.registerPath({
+    method: "put",
+    path: "/api/schedules/standard-templates",
+    summary: "Update a standard schedule template by term, major, semester and study group",
+    request: { body: { content: json(updateStandardScheduleTemplateSchema) } },
+    responses: {
+      200: {
+        description: "Updated standard schedule template",
+        content: json(standardScheduleTemplateSchema),
       },
       ...errors,
     },

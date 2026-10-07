@@ -1,5 +1,12 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../../shared/api/client";
+import type { paths } from "../../shared/api/schema";
+
+export type StandardScheduleTemplate =
+  paths["/api/schedules/standard-templates"]["get"]["responses"][200]["content"]["application/json"][number];
+export type StandardScheduleTemplateUpdate = NonNullable<
+  paths["/api/schedules/standard-templates"]["put"]["requestBody"]
+>["content"]["application/json"];
 
 export function useMySchedule(academicTermId?: string) {
   return useQuery({
@@ -47,6 +54,35 @@ export function useRegisteredCourseDetails(courseCode: string | null, academicTe
         throw new Error(`Could not load details for course ${courseCode}.`);
       }
       return data;
+    },
+  });
+}
+
+export function useStandardScheduleTemplates(enabled: boolean) {
+  return useQuery({
+    queryKey: ["standard-schedule-templates"],
+    enabled,
+    queryFn: async () => {
+      const { data, response } = await apiClient.GET("/api/schedules/standard-templates");
+      if (!data || !response.ok) throw new Error("Could not load standard schedule templates.");
+      return data;
+    },
+  });
+}
+
+export function useUpdateStandardScheduleTemplate() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (update: StandardScheduleTemplateUpdate) => {
+      const { data, response } = await apiClient.PUT("/api/schedules/standard-templates", {
+        body: update,
+      });
+      if (!data || !response.ok)
+        throw new Error("Could not update the standard schedule template.");
+      return data;
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["standard-schedule-templates"] });
     },
   });
 }
