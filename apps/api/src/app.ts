@@ -25,6 +25,8 @@ import { termsRouter } from "./domains/terms/routes.js";
 import type { createTermService } from "./domains/terms/service.js";
 import { coursesRouter } from "./domains/courses/routes.js";
 import type { createCourseService } from "./domains/courses/service.js";
+import { requestsRouter } from "./domains/requests/routes.js";
+import type { createRequestsService } from "./domains/requests/service.js";
 import { advisingRouter } from "./domains/advising/routes.js";
 import { getAdvisingStudents } from "./domains/advising/service.js";
 import { financeRouter } from "./domains/finance/routes.js";
@@ -50,6 +52,7 @@ export function createApp(
     assignStandardScheduleGroup?: typeof assignStandardScheduleGroup;
     terms?: ReturnType<typeof createTermService>;
     courses?: ReturnType<typeof createCourseService>;
+    requests?: ReturnType<typeof createRequestsService>;
     advising?: {
       getAdvisingStudents?: typeof getAdvisingStudents;
     };
@@ -82,9 +85,18 @@ export function createApp(
   app.use("/api", accountsRouter(auth, services.profiles));
   app.use("/api", notificationsRouter(auth, services.notifications));
   app.use("/api", offeringsRouter(auth, services.offerings));
-  app.use("/api", schedulesRouter(auth, services.schedules, services.assignStandardScheduleGroup));
+  app.use(
+    "/api",
+    schedulesRouter(
+      auth,
+      services.schedules,
+      services.requests,
+      services.assignStandardScheduleGroup,
+    ),
+  );
   app.use("/api", termsRouter(auth, services.terms));
   app.use("/api", coursesRouter(auth, services.courses));
+  app.use("/api", requestsRouter(auth, services.requests));
   app.use("/api", advisingRouter(auth, services.advising));
   app.use("/api", financeRouter(auth, services.finance));
 
