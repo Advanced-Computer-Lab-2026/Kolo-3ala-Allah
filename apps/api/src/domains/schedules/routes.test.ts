@@ -2,7 +2,7 @@ import type { Server } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Auth } from "../../infrastructure/auth.js";
 import { createApp } from "../../app.js";
-import type { assignStandardScheduleGroup } from "./service.js";
+import { DraftNotReadyError, type assignStandardScheduleGroup } from "./service.js";
 
 let server: Server | undefined;
 
@@ -12,7 +12,13 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-async function start(session: unknown) {
+async function start(
+  session: unknown,
+  scheduleHelpers?: {
+    getStudentSchedule?: any;
+    getRegisteredCourseDetails?: any;
+  },
+) {
   const auth = { api: { getSession: async () => session } } as unknown as Auth;
 
   const service = {
@@ -25,6 +31,7 @@ async function start(session: unknown) {
   server = createApp(auth, {
     schedules: service,
     assignStandardScheduleGroup: assignGroup,
+    ...(scheduleHelpers ? { scheduleHelpers } : {}),
   }).listen(0, "127.0.0.1");
 
   await new Promise<void>((resolve) => server!.once("listening", resolve));
@@ -205,5 +212,166 @@ describe("schedule HTTP boundary", () => {
     });
 
     expect(assignGroup).not.toHaveBeenCalled();
+  });
+
+  describe("student schedule inspection (REQ-33)", () => {
+    const mockSchedule = {
+      studentUserId: "student-1",
+      studentId: "64-1000",
+      studentName: "Amira Tarek",
+      studentRole: "normal-student",
+      academicTermId: "2024-2025-spring",
+      scheduleGroupId: "CS-01",
+      status: "schedule-assigned",
+      totalCreditHours: 7,
+      registeredCourses: [
+        {
+          courseCode: "CSEN 501",
+          courseTitle: "Database Systems",
+          creditHours: 4,
+          courseType: "core",
+          lecture: {
+            type: "lecture",
+            groupNumber: "L1",
+            day: "Sunday",
+            startTime: "08:30",
+            endTime: "10:00",
+            room: "H1",
+            instructor: "Dr. Mohamed",
+          },
+          tutorial: {
+            type: "tutorial",
+            groupNumber: "T1",
+            day: "Monday",
+            startTime: "10:15",
+            endTime: "11:45",
+            room: "C3.201",
+            instructor: "Eng. Salma",
+          },
+          lab: {
+            type: "lab",
+            groupNumber: "Lab1",
+            day: "Tuesday",
+            startTime: "12:00",
+            endTime: "13:30",
+            room: "C3.104",
+            instructor: "Eng. Kareem",
+          },
+          slots: [],
+        },
+      ],
+    };
+
+    it.each(["normal-student", "advising-student"] as const)(
+      "allows %s to access their own registered schedule via /schedules/my-schedule",
+      async (role) => {
+        const user = {
+          id: "student-1",
+          name: "Amira Tarek",
+          email: `${role}@student.guc.edu.eg`,
+          role,
+          active: true,
+        };
+
+        const getStudentSchedule = vi.fn(async () => ({ ...mockSchedule, studentRole: role }));
+        const { url } = await start({ user }, { getStudentSchedule });
+
+        const response = await fetch(`${url}/my-schedule`);
+        expect(response.status).toBe(200);
+        const data = await response.json();
+        expect(data.studentUserId).toBe("student-1");
+        expect(data.registeredCourses).toHaveLength(1);
+        expect(data.registeredCourses[0].courseCode).toBe("CSEN 501");
+        expect(getStudentSchedule).toHaveBeenCalledWith(
+          expect.objectContaining({ id: "student-1" }),
+        );
+      },
+    );
+
+    it("rejects non-student roles attempting to access /schedules/my-schedule", async () => {
+      const user = {
+        id: "staff-1",
+        name: "Staff",
+        email: "staff@guc.edu.eg",
+        role: "coordinator",
+        active: true,
+      };
+
+      const getStudentSchedule = vi.fn();
+      const { url } = await start({ user }, { getStudentSchedule });
+
+      const response = await fetch(`${url}/my-schedule`);
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({
+        message: "Only students have access to their registered schedule.",
+      });
+      expect(getStudentSchedule).not.toHaveBeenCalled();
+    });
+
+    it("returns 403 DRAFT_NOT_READY when advising student schedule is in draft", async () => {
+      const user = {
+        id: "advising-1",
+        name: "Advising Student",
+        email: "advising@student.guc.edu.eg",
+        role: "advising-student",
+        active: true,
+      };
+
+      const getStudentSchedule = vi.fn(async () => {
+        throw new DraftNotReadyError(
+          "Your schedule draft is currently in progress and will become available once marked Ready for Student Review.",
+        );
+      });
+      const { url } = await start({ user }, { getStudentSchedule });
+
+      const response = await fetch(`${url}/my-schedule`);
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({
+        message:
+          "Your schedule draft is currently in progress and will become available once marked Ready for Student Review.",
+        code: "DRAFT_NOT_READY",
+      });
+    });
+
+    it("returns course details via /schedules/my-schedule/courses/:courseCode", async () => {
+      const user = {
+        id: "student-1",
+        name: "Amira Tarek",
+        email: "student@student.guc.edu.eg",
+        role: "normal-student",
+        active: true,
+      };
+
+      const course = mockSchedule.registeredCourses[0];
+      const getRegisteredCourseDetails = vi.fn(async () => course);
+      const { url } = await start({ user }, { getRegisteredCourseDetails });
+
+      const response = await fetch(`${url}/my-schedule/courses/CSEN%20501`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual(course);
+      expect(getRegisteredCourseDetails).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "student-1" }),
+        "CSEN 501",
+      );
+    });
+
+    it("returns 404 when requested course is not found in schedule", async () => {
+      const user = {
+        id: "student-1",
+        name: "Amira Tarek",
+        email: "student@student.guc.edu.eg",
+        role: "normal-student",
+        active: true,
+      };
+
+      const getRegisteredCourseDetails = vi.fn(async () => null);
+      const { url } = await start({ user }, { getRegisteredCourseDetails });
+
+      const response = await fetch(`${url}/my-schedule/courses/UNKNOWN`);
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({
+        message: 'Registered course "UNKNOWN" not found.',
+      });
+    });
   });
 });

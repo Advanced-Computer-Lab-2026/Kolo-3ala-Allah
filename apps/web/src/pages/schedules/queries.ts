@@ -8,6 +8,12 @@ export type StandardScheduleTemplateUpdate = NonNullable<
   paths["/api/schedules/standard-templates"]["put"]["requestBody"]
 >["content"]["application/json"];
 
+export type StudentScheduleView =
+  paths["/api/schedules/my-schedule"]["get"]["responses"][200]["content"]["application/json"];
+export type RegisteredCourse =
+  paths["/api/schedules/my-schedule/courses/{courseCode}"]["get"]["responses"][200]["content"]["application/json"];
+export type ScheduleSlot = NonNullable<RegisteredCourse["lecture"]>;
+
 export function useMySchedule(academicTermId?: string) {
   return useQuery({
     queryKey: ["my-schedule", academicTermId],

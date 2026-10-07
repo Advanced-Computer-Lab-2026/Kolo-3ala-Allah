@@ -9,10 +9,7 @@ import {
   pageSubtitle,
   glassButton,
 } from "../../shared/ui/styles";
-import type {
-  RegisteredCourse,
-  ScheduleSlot,
-} from "../../../../api/src/domains/schedules/contract";
+import type { RegisteredCourse, ScheduleSlot } from "./queries";
 
 function SlotDetailCard({
   title,

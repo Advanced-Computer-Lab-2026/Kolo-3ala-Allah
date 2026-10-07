@@ -13,7 +13,13 @@ import {
   type createRequestsService,
 } from "../requests/service.js";
 import { assignStandardScheduleGroupSchema } from "./contract.js";
-import { assignStandardScheduleGroup, ScheduleAssignmentError } from "./service.js";
+import {
+  assignStandardScheduleGroup,
+  ScheduleAssignmentError,
+  getStudentSchedule,
+  getRegisteredCourseDetails,
+  DraftNotReadyError,
+} from "./service.js";
 import {
   listStandardScheduleTemplates,
   updateStandardScheduleTemplate,
@@ -29,13 +35,68 @@ export function schedulesRouter(
     list?: typeof listStandardScheduleTemplates;
     update?: typeof updateStandardScheduleTemplate;
   } = {},
+  scheduleHelpers: {
+    getStudentSchedule?: typeof getStudentSchedule;
+    getRegisteredCourseDetails?: typeof getRegisteredCourseDetails;
+  } = {},
 ) {
   const resolvedTemplates = {
     list: templates.list ?? listStandardScheduleTemplates,
     update: templates.update ?? updateStandardScheduleTemplate,
   };
+  const resolvedSchedule = {
+    getStudentSchedule: scheduleHelpers.getStudentSchedule ?? getStudentSchedule,
+    getRegisteredCourseDetails:
+      scheduleHelpers.getRegisteredCourseDetails ?? getRegisteredCourseDetails,
+  };
   const router = Router();
   router.use("/schedules", requireAuth(auth));
+
+  router.get("/schedules/my-schedule", async (_req, res) => {
+    if (res.locals.user.role !== "normal-student" && res.locals.user.role !== "advising-student") {
+      res.status(403).json({ message: "Only students have access to their registered schedule." });
+      return;
+    }
+    try {
+      const schedule = await resolvedSchedule.getStudentSchedule(res.locals.user);
+      res.json(schedule);
+    } catch (error: any) {
+      if (error instanceof DraftNotReadyError) {
+        res.status(403).json({ message: error.message, code: error.code });
+        return;
+      }
+      throw error;
+    }
+  });
+
+  router.get("/schedules/my-schedule/courses/:courseCode", async (req, res) => {
+    if (res.locals.user.role !== "normal-student" && res.locals.user.role !== "advising-student") {
+      res.status(403).json({ message: "Only students have access to their registered schedule." });
+      return;
+    }
+    const { courseCode } = req.params;
+    if (!courseCode) {
+      res.status(400).json({ message: "Course code is required." });
+      return;
+    }
+    try {
+      const details = await resolvedSchedule.getRegisteredCourseDetails(
+        res.locals.user,
+        courseCode,
+      );
+      if (!details) {
+        res.status(404).json({ message: `Registered course "${courseCode}" not found.` });
+        return;
+      }
+      res.json(details);
+    } catch (error: any) {
+      if (error instanceof DraftNotReadyError) {
+        res.status(403).json({ message: error.message, code: error.code });
+        return;
+      }
+      throw error;
+    }
+  });
 
   router.get("/schedules/me", async (_req, res) => {
     res.json(await service.getWeeklySchedule(res.locals.user, res.locals.user.id));
