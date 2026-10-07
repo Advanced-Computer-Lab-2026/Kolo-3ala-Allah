@@ -227,7 +227,6 @@ export function CoursesPage() {
         >
           <div className="mb-5 flex items-center justify-between border-b border-black/10 pb-4">
             <div>
-              <p className={eyebrow}>Requirement 18</p>
               <h2
                 id="create-course-heading"
                 ref={formHeadingRef}
@@ -236,13 +235,6 @@ export function CoursesPage() {
                 Create Course in Catalogue
               </h2>
             </div>
-            <button
-              type="button"
-              onClick={handleCloseForm}
-              className="text-xs font-semibold text-muted hover:text-ink cursor-pointer"
-            >
-              Cancel
-            </button>
           </div>
 
           <form onSubmit={handleSubmit} className="flex flex-col gap-5">

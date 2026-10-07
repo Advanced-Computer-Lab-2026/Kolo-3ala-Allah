@@ -12,6 +12,7 @@ import { OfferingsPage } from "../pages/offerings/OfferingsPage";
 import { SchedulesPage } from "../pages/schedules/SchedulesPage";
 import { TermsPage } from "../pages/terms/TermsPage";
 import { CoursesPage } from "../pages/courses/CoursesPage";
+import { RequestsPage } from "../pages/requests/RequestsPage";
 
 function RequireAccount() {
   const account = useAccount();
@@ -55,6 +56,8 @@ export function App() {
           <Route path="/offerings" element={<OfferingsPage />} />
           <Route path="/terms" element={<TermsPage />} />
           <Route path="/courses" element={<CoursesPage />} />
+          <Route path="/requests" element={<RequestsPage />} />
+          <Route path="/swaps" element={<RequestsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Route>

@@ -41,6 +41,12 @@ export function SchedulesPage() {
               : "View a student's current schedule and advising progress."}
           </p>
         </div>
+        {account.data?.role === "normal-student" && (
+          <Link className={glassButton} to="/requests">
+            <Icon name="swap" />
+            Explore whole-schedule swaps
+          </Link>
+        )}
         {staff && (
           <Link className={glassButton} to={account.data?.role === "advisor" ? "/" : "/roster"}>
             <Icon name="arrow" />
