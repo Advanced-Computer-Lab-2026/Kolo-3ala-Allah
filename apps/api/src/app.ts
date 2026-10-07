@@ -11,6 +11,8 @@ import {
   addAdvisor,
   setAccountStatus,
   removeAdvisor,
+  assignAdvisorToAdvisingStudent,
+  listActiveAdvisors,
 } from "./domains/accounts/service.js";
 import { notificationsRouter } from "./domains/notifications/routes.js";
 import { createNotificationService } from "./domains/notifications/service.js";
@@ -39,6 +41,8 @@ export function createApp(
       addAdvisor?: typeof addAdvisor;
       setAccountStatus?: typeof setAccountStatus;
       removeAdvisor?: typeof removeAdvisor;
+      listActiveAdvisors?: typeof listActiveAdvisors;
+      assignAdvisorToAdvisingStudent?: typeof assignAdvisorToAdvisingStudent;
     };
     notifications?: ReturnType<typeof createNotificationService>;
     offerings?: ReturnType<typeof createOfferingService>;

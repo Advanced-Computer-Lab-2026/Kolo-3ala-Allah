@@ -1,9 +1,16 @@
-import { useSetAccountStatus, useStudentDetails } from "../queries";
+import {
+  useAdvisorOptions,
+  useAssignAdvisor,
+  useSetAccountStatus,
+  useStudentDetails,
+} from "../queries";
 import { glassPanel, glassButton } from "../../../shared/ui/styles";
 import { humanize, formatInstant } from "../../../shared/ui/labels";
 import { CreditHourAllowance } from "./CreditHourAllowance";
 import { Link } from "react-router";
 import { useAccount } from "../session";
+import { useEffect, useState } from "react";
+import { notify } from "../../../shared/ui/messages";
 
 export function StudentDetailsDrawer({
   studentId,
@@ -15,9 +22,30 @@ export function StudentDetailsDrawer({
   const account = useAccount();
   const details = useStudentDetails(studentId);
   const statusMutation = useSetAccountStatus();
+  const canAssignAdvisor =
+    account.data?.role === "coordinator" && details.data?.studentType === "advising-student";
+  const advisors = useAdvisorOptions(canAssignAdvisor);
+  const assignMutation = useAssignAdvisor();
+  const [selectedAdvisorId, setSelectedAdvisorId] = useState("");
   const student = details.data;
   const canManageStatus = account.data?.role === "administrator";
   const isActive = student?.accountStatus === "active";
+
+  useEffect(() => setSelectedAdvisorId(""), [studentId]);
+
+  const assignAdvisor = () => {
+    if (!student || !selectedAdvisorId) return;
+    assignMutation.mutate(
+      { studentId: student.id, advisorId: selectedAdvisorId },
+      {
+        onSuccess: () => {
+          setSelectedAdvisorId("");
+          notify.success(`Advisor assignment updated for ${student.fullName}.`);
+        },
+        onError: (error) => notify.error(error.message),
+      },
+    );
+  };
 
   return (
     <div
@@ -118,6 +146,79 @@ export function StudentDetailsDrawer({
                   : `Good Academic Standing${student.gpa != null ? ` (GPA ${student.gpa.toFixed(2)})` : ""}`}
               </span>
             </div>
+
+            {canAssignAdvisor && (
+              <div className="flex flex-col gap-3 rounded-2xl border border-white/80 bg-white/55 p-3.5 shadow-inner">
+                <div>
+                  <label
+                    htmlFor="advisorAssignment"
+                    className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-[#62666f]"
+                  >
+                    Assign or reassign advisor
+                  </label>
+                  <p className="text-xs font-medium text-ink">
+                    Choose an active advisor for this advising student.
+                  </p>
+                </div>
+                {advisors.isPending ? (
+                  <p className="text-xs text-[#62666f]">Loading advisors…</p>
+                ) : advisors.isError ? (
+                  <p
+                    className="rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-700"
+                    role="alert"
+                  >
+                    {advisors.error.message}
+                  </p>
+                ) : (
+                  <>
+                    <select
+                      id="advisorAssignment"
+                      aria-label="Select an advisor"
+                      value={selectedAdvisorId}
+                      onChange={(event) => setSelectedAdvisorId(event.target.value)}
+                      disabled={assignMutation.isPending || advisors.data.length === 0}
+                      className="w-full rounded-xl border border-white/80 bg-white/80 px-3 py-2 text-xs font-semibold text-ink outline-none focus:ring-2 focus:ring-black/10 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      <option value="">
+                        {advisors.data.length === 0
+                          ? "No active advisors available"
+                          : "Select an advisor"}
+                      </option>
+                      {advisors.data.map((advisor) => (
+                        <option key={advisor.id} value={advisor.id}>
+                          {advisor.fullName} · {advisor.email}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className={`${glassButton} w-full disabled:cursor-not-allowed disabled:opacity-60`}
+                      onClick={assignAdvisor}
+                      disabled={
+                        !selectedAdvisorId ||
+                        selectedAdvisorId === student.assignedAdvisor?.id ||
+                        assignMutation.isPending ||
+                        advisors.data.length === 0
+                      }
+                    >
+                      {assignMutation.isPending
+                        ? "Saving..."
+                        : student.assignedAdvisor
+                          ? "Reassign advisor"
+                          : "Assign advisor"}
+                    </button>
+                  </>
+                )}
+                {assignMutation.isError && (
+                  <p
+                    className="rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-700"
+                    role="alert"
+                  >
+                    {assignMutation.error.message}
+                  </p>
+                )}
+              </div>
+            )}
 
             <div className="flex items-center justify-between p-2.5 rounded-xl bg-white/40">
               <span className="text-[#62666f] font-medium">Faculty:</span>

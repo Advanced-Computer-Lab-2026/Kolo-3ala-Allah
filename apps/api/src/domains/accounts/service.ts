@@ -20,6 +20,11 @@ export {
   type StudentDetails,
 } from "./roster-service.js";
 export { getAdvisorCandidate, addAdvisor, removeAdvisor } from "./advisor-service.js";
+export {
+  AdvisorAssignmentError,
+  assignAdvisorToAdvisingStudent,
+  listActiveAdvisors,
+} from "./advisor-assignment-service.js";
 
 export {
   setAccountStatus,
