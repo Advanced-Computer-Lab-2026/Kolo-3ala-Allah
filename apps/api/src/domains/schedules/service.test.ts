@@ -544,3 +544,257 @@ describe("standard schedule group assignment (REQ-30)", () => {
     expect(endSession).toHaveBeenCalledOnce();
   });
 });
+
+describe("student schedule & registered course details (REQ-33)", () => {
+  const mockWeeklySchedule = {
+    student: {
+      id: "student-1",
+      fullName: "Nouran Ahmed",
+      studentId: "64-1234",
+      studentType: "normal-student" as const,
+    },
+    availability: "available" as const,
+    schedule: {
+      id: "sched-1",
+      revision: 1,
+      kind: "standard" as const,
+      stage: "processed" as const,
+      workflow: { status: "schedule-assigned" as const, blockingStep: null, updatedAt: null },
+      groupNumber: "CS-01",
+      term: {
+        id: "2024-2025-spring",
+        name: "Spring 2025",
+        academicYear: "2024/2025",
+        season: "spring",
+        timezone: "Africa/Cairo" as const,
+      },
+      sessions: [
+        {
+          id: "s1",
+          courseCode: "CSEN 501",
+          courseName: "Database Systems",
+          component: "lecture" as const,
+          groupNumber: "L1",
+          sessionNumber: 1,
+          day: 0, // Sunday
+          startTime: "08:30",
+          endTime: "10:00",
+          room: "H1",
+          instructor: "Dr. Mohamed",
+        },
+        {
+          id: "s2",
+          courseCode: "CSEN 501",
+          courseName: "Database Systems",
+          component: "tutorial" as const,
+          groupNumber: "T1",
+          sessionNumber: 1,
+          day: 1, // Monday
+          startTime: "10:15",
+          endTime: "11:45",
+          room: "C3.201",
+          instructor: "Eng. Salma",
+        },
+        {
+          id: "s3",
+          courseCode: "CSEN 501",
+          courseName: "Database Systems",
+          component: "lab" as const,
+          groupNumber: "Lab1",
+          sessionNumber: 1,
+          day: 2, // Tuesday
+          startTime: "12:00",
+          endTime: "13:30",
+          room: "C3.104",
+          instructor: "Eng. Kareem",
+        },
+        {
+          id: "s4",
+          courseCode: "MATH 501",
+          courseName: "Discrete Mathematics",
+          component: "lecture" as const,
+          groupNumber: "L2",
+          sessionNumber: 1,
+          day: 3, // Wednesday
+          startTime: "08:30",
+          endTime: "10:00",
+          room: "H2",
+          instructor: "Dr. Tamer",
+        },
+        {
+          id: "s5",
+          courseCode: "MATH 501",
+          courseName: "Discrete Mathematics",
+          component: "tutorial" as const,
+          groupNumber: "T2",
+          sessionNumber: 1,
+          day: 4, // Thursday
+          startTime: "10:15",
+          endTime: "11:45",
+          room: "C5.201",
+          instructor: null,
+        },
+      ],
+      daysOff: [5, 6],
+      blockingIssues: [],
+      updatedAt: "2026-10-07T12:00:00Z",
+    },
+  };
+
+  const mockCourses = [
+    {
+      code: "CSEN 501",
+      name: "Database Systems",
+      creditHours: 4,
+      courseType: "core",
+    },
+    {
+      code: "MATH 501",
+      name: "Discrete Mathematics",
+      creditHours: 3,
+      courseType: "core",
+    },
+  ];
+
+  it("allows a normal student to view their registered courses and lecture/tutorial/lab slots", async () => {
+    const { getStudentSchedule } = await import("./service.js");
+    const deps = {
+      getWeeklySchedule: vi.fn(async () => mockWeeklySchedule),
+      getCourses: vi.fn(async () => mockCourses as any),
+    };
+
+    const result = await getStudentSchedule(
+      { id: "student-1", role: "normal-student", name: "Nouran Ahmed" },
+      {},
+      deps,
+    );
+
+    expect(result.studentUserId).toBe("student-1");
+    expect(result.totalCreditHours).toBe(7);
+    expect(result.registeredCourses).toHaveLength(2);
+
+    const csen501 = result.registeredCourses.find((c) => c.courseCode === "CSEN 501");
+    expect(csen501).toBeDefined();
+    expect(csen501?.lecture).toEqual({
+      type: "lecture",
+      groupNumber: "L1",
+      day: "Sunday",
+      startTime: "08:30",
+      endTime: "10:00",
+      room: "H1",
+      instructor: "Dr. Mohamed",
+    });
+    expect(csen501?.tutorial).toEqual({
+      type: "tutorial",
+      groupNumber: "T1",
+      day: "Monday",
+      startTime: "10:15",
+      endTime: "11:45",
+      room: "C3.201",
+      instructor: "Eng. Salma",
+    });
+    expect(csen501?.lab).toEqual({
+      type: "lab",
+      groupNumber: "Lab1",
+      day: "Tuesday",
+      startTime: "12:00",
+      endTime: "13:30",
+      room: "C3.104",
+      instructor: "Eng. Kareem",
+    });
+
+    // MATH 501 has no lab session
+    const math501 = result.registeredCourses.find((c) => c.courseCode === "MATH 501");
+    expect(math501).toBeDefined();
+    expect(math501?.lab).toBeNull();
+    expect(math501?.lecture?.day).toBe("Wednesday");
+    expect(math501?.tutorial?.day).toBe("Thursday");
+  });
+
+  it("blocks an advising student from seeing draft schedules that are not released", async () => {
+    const { getStudentSchedule, DraftNotReadyError } = await import("./service.js");
+    const unreleasedSchedule = {
+      ...mockWeeklySchedule,
+      availability: "not-released" as const,
+      schedule: null,
+    };
+    const deps = {
+      getWeeklySchedule: vi.fn(async () => unreleasedSchedule),
+      getCourses: vi.fn(async () => []),
+    };
+
+    await expect(
+      getStudentSchedule(
+        { id: "advising-1", role: "advising-student", name: "Hassan Omar" },
+        {},
+        deps,
+      ),
+    ).rejects.toThrow(DraftNotReadyError);
+  });
+
+  it("allows an advising student to view their schedule once released", async () => {
+    const { getStudentSchedule } = await import("./service.js");
+    const releasedAdvising = {
+      ...mockWeeklySchedule,
+      student: {
+        ...mockWeeklySchedule.student,
+        id: "advising-1",
+        studentType: "advising-student" as const,
+      },
+      schedule: {
+        ...mockWeeklySchedule.schedule,
+        kind: "advising" as const,
+        stage: "review-ready" as const,
+      },
+    };
+    const deps = {
+      getWeeklySchedule: vi.fn(async () => releasedAdvising),
+      getCourses: vi.fn(async () => mockCourses as any),
+    };
+
+    const result = await getStudentSchedule(
+      { id: "advising-1", role: "advising-student", name: "Hassan Omar" },
+      {},
+      deps,
+    );
+
+    expect(result.studentRole).toBe("advising-student");
+    expect(result.registeredCourses).toHaveLength(2);
+  });
+
+  it("rejects non-student roles attempting to call getStudentSchedule", async () => {
+    const { getStudentSchedule } = await import("./service.js");
+    await expect(
+      getStudentSchedule({ id: "staff-1", role: "coordinator", name: "Coordinator" }),
+    ).rejects.toThrow("Only normal and advising students have a registered course schedule.");
+  });
+
+  it("returns specific course details via getRegisteredCourseDetails", async () => {
+    const { getRegisteredCourseDetails } = await import("./service.js");
+    const deps = {
+      getWeeklySchedule: vi.fn(async () => mockWeeklySchedule),
+      getCourses: vi.fn(async () => mockCourses as any),
+    };
+
+    const course = await getRegisteredCourseDetails(
+      { id: "student-1", role: "normal-student", name: "Nouran Ahmed" },
+      "csen 501",
+      {},
+      deps,
+    );
+
+    expect(course).not.toBeNull();
+    expect(course?.courseCode).toBe("CSEN 501");
+    expect(course?.lecture?.room).toBe("H1");
+    expect(course?.tutorial?.room).toBe("C3.201");
+    expect(course?.lab?.room).toBe("C3.104");
+
+    const nonExistent = await getRegisteredCourseDetails(
+      { id: "student-1", role: "normal-student", name: "Nouran Ahmed" },
+      "CSEN 999",
+      {},
+      deps,
+    );
+    expect(nonExistent).toBeNull();
+  });
+});

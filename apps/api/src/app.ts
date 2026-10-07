@@ -20,7 +20,11 @@ import { offeringsRouter } from "./domains/offerings/routes.js";
 import type { createOfferingService } from "./domains/offerings/service.js";
 import { schedulesRouter } from "./domains/schedules/routes.js";
 import type { createCalendarService } from "./domains/schedules/calendar-service.js";
-import { assignStandardScheduleGroup } from "./domains/schedules/service.js";
+import {
+  assignStandardScheduleGroup,
+  getStudentSchedule,
+  getRegisteredCourseDetails,
+} from "./domains/schedules/service.js";
 import { termsRouter } from "./domains/terms/routes.js";
 import type { createTermService } from "./domains/terms/service.js";
 import { coursesRouter } from "./domains/courses/routes.js";
@@ -68,6 +72,10 @@ export function createApp(
     finance?: {
       getOwnWallet?: typeof getOwnWallet;
     };
+    scheduleHelpers?: {
+      getStudentSchedule?: typeof getStudentSchedule;
+      getRegisteredCourseDetails?: typeof getRegisteredCourseDetails;
+    };
   } = {},
 ) {
   const app = express();
@@ -102,6 +110,7 @@ export function createApp(
       services.requests,
       services.assignStandardScheduleGroup,
       services.standardTemplates,
+      services.scheduleHelpers,
     ),
   );
   app.use("/api", termsRouter(auth, services.terms));
