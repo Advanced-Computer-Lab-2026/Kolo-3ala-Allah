@@ -46,6 +46,14 @@ export const rosterStudentSchema = z.object({
   academicStanding: academicStandingSchema.optional(),
   accountStatus: z.enum(["active", "inactive"]),
 });
+export const accountStatusUpdateSchema = z.object({
+  active: z.boolean(),
+});
+export const accountStatusSchema = z.object({
+  ...identityFields,
+  role: z.enum(roles),
+  accountStatus: z.enum(["active", "inactive"]),
+});
 export const rosterSchema = z.array(rosterStudentSchema);
 export const rosterQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
@@ -59,9 +67,38 @@ export const rosterQuerySchema = z.object({
   blockingStep: z.string().trim().max(100).optional(),
   accountStatus: z.enum(["active", "inactive"]).optional(),
 });
+export const advisorEmailSchema = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email()),
+});
+export const addedAdvisorSchema = z.object({
+  id: z.string(),
+  fullName: z.string(),
+  email: z.email(),
+});
+export const advisorCandidateSchema = z.object({
+  fullName: z.string(),
+});
+export const advisorAssignmentRequestSchema = z.object({
+  advisorId: z
+    .string()
+    .trim()
+    .min(1)
+    .refine((advisorId) => /^[a-f\d]{24}$/i.test(advisorId), "Select a valid advisor."),
+});
+export const advisorHistoryEntrySchema = z.object({
+  advisorId: z.string(),
+  changedAt: z.iso.datetime(),
+});
+export const advisorOptionsSchema = z.array(z.object(identityFields));
+export const advisorAssignmentResponseSchema = z.object({
+  studentId: z.string(),
+  assignedAdvisor: z.object(identityFields),
+  advisorHistory: z.array(advisorHistoryEntrySchema),
+});
 export const studentDetailsSchema = z.object({
   ...identityFields,
   ...studentFields,
+  accountStatus: z.enum(["active", "inactive"]),
   faculty: z.string().nullable(),
   gpa: z.number().nullable(),
   studyGroup: z.string().nullable(),
@@ -107,5 +144,88 @@ export function registerAccountsOpenApi(registry: OpenAPIRegistry) {
       ...errors,
     },
   });
+  registry.registerPath({
+    method: "patch",
+    path: "/api/accounts/users/{id}/status",
+    summary: "Activate or deactivate a user account (Administrator only)",
+    request: {
+      params: z.object({ id: z.string() }),
+      body: { content: json(accountStatusUpdateSchema) },
+    },
+    responses: {
+      200: { description: "Updated account status", content: json(accountStatusSchema) },
+      404: { description: "User not found" },
+      ...errors,
+    },
+  });
   registerAuthOpenApi(registry);
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/accounts/advisors/options",
+    tags: ["Accounts"],
+    summary: "List active advisors for coordinator assignment",
+    responses: {
+      200: { description: "Active advisors", content: json(advisorOptionsSchema) },
+      ...errors,
+    },
+  });
+
+  registry.registerPath({
+    method: "post",
+    path: "/api/accounts/advisors",
+    tags: ["Accounts"],
+    summary: "Add an advisor using their GUC email",
+    request: {
+      body: {
+        content: json(advisorEmailSchema),
+      },
+    },
+    responses: {
+      201: {
+        description: "Advisor added successfully",
+        content: json(addedAdvisorSchema),
+      },
+      ...errors,
+    },
+  });
+
+  registry.registerPath({
+    method: "patch",
+    path: "/api/accounts/students/{id}/advisor",
+    tags: ["Accounts"],
+    summary: "Assign or reassign the advisor for an advising student",
+    request: {
+      params: z.object({ id: z.string() }),
+      body: { content: json(advisorAssignmentRequestSchema) },
+    },
+    responses: {
+      200: {
+        description: "Advisor assignment updated",
+        content: json(advisorAssignmentResponseSchema),
+      },
+      404: { description: "Student or active advisor not found" },
+      409: { description: "Advisor assignment changed concurrently" },
+      ...errors,
+    },
+  });
+
+  registry.registerPath({
+    method: "delete",
+    path: "/api/accounts/advisors",
+    tags: ["Accounts"],
+    summary: "Remove an advisor using their GUC email",
+    request: {
+      body: {
+        content: json(advisorEmailSchema),
+      },
+    },
+    responses: {
+      200: {
+        description: "Advisor removed successfully",
+        content: json(addedAdvisorSchema),
+      },
+      ...errors,
+    },
+  });
 }

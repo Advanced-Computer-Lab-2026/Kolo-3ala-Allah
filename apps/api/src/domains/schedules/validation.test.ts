@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { buildOfferingSlots } from "../offerings/service.js";
 import { inspectAssignments, type CalendarOffering } from "./validation.js";
 
 const course = {
@@ -94,5 +95,61 @@ describe("schedule completeness", () => {
     expect(
       inspectAssignments("winter", [], [assignment], [course], [{ ...offering, slots }]).issues,
     ).toContain(`${course.code} and ${course.code}: timetable clash.`);
+  });
+});
+
+describe("scheduling administrator-created offerings (REQ-22)", () => {
+  const networks = {
+    code: "CSEN 501",
+    name: "Computer Networks",
+    requiredSessions: { lecture: 1, tutorial: 1, lab: 0 },
+  };
+  const created: CalendarOffering = {
+    academicTermId: "winter",
+    courseCode: networks.code,
+    revision: 1,
+    published: true,
+    slots: buildOfferingSlots([
+      {
+        component: "lecture",
+        groupNumber: "1",
+        day: 0,
+        startTime: "08:30",
+        endTime: "10:00",
+        room: "H1",
+        maximumCapacity: 100,
+      },
+      {
+        component: "tutorial",
+        groupNumber: "4",
+        day: 1,
+        startTime: "10:15",
+        endTime: "11:45",
+        room: "C3.204",
+        maximumCapacity: 25,
+      },
+    ]),
+  };
+  const choice = {
+    courseCode: networks.code,
+    offeringRevision: 1,
+    slotIds: ["lecture-1-1", "tutorial-4-1"],
+  };
+  const issues = (offerings: CalendarOffering[], termId = "winter") =>
+    inspectAssignments(termId, [networks.code], [choice], [networks], offerings).issues;
+
+  it("allows a published offering in the selected term to be scheduled", () => {
+    expect(issues([created])).toEqual([]);
+  });
+  it("blocks scheduling a draft offering", () => {
+    expect(issues([{ ...created, published: false }])).toContain(
+      `${networks.code}: offering is unpublished.`,
+    );
+  });
+  it("blocks scheduling when the course has no offering in the selected term", () => {
+    expect(issues([created], "spring")).toContain(
+      `${networks.code}: course or term offering is missing.`,
+    );
+    expect(issues([])).toContain(`${networks.code}: course or term offering is missing.`);
   });
 });

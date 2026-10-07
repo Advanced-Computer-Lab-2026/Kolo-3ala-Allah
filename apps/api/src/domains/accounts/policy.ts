@@ -10,6 +10,14 @@ export function canViewStudentRoster(role: unknown) {
   return role === "administrator" || role === "coordinator";
 }
 
+export function canManageAdvisors(role: unknown) {
+  return role === "coordinator";
+}
+
+export function canManageAccountStatus(role: unknown) {
+  return role === "administrator";
+}
+
 export function canAuthenticate(user: { email: string; role?: unknown; active?: unknown }) {
   if (user.active !== true || !roles.includes(user.role as (typeof roles)[number])) return false;
   const domain =

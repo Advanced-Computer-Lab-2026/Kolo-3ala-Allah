@@ -34,3 +34,7 @@ export async function getOwnProfile(user: CurrentAccount): Promise<Profile> {
     },
   };
 }
+
+export async function getStudentProfile(userId: string) {
+  return StudentProfile.findOne({ userId }).lean();
+}

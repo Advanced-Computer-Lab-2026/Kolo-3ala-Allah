@@ -25,6 +25,18 @@ const studentProfileSchema = new Schema(
     studyGroup: { type: String, default: null },
     enrollmentStatus: { type: String, enum: ["active", "inactive"], default: "active" },
     assignedAdvisorId: { type: String, default: null },
+    advisorHistory: {
+      type: [
+        new Schema(
+          {
+            advisorId: { type: String, required: true },
+            changedAt: { type: Date, required: true },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
     currentAcademicTermId: { type: String, default: null },
     advisingReasons: {
       type: [String],
