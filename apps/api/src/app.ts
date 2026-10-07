@@ -28,7 +28,7 @@ import type { createCourseService } from "./domains/courses/service.js";
 import { requestsRouter } from "./domains/requests/routes.js";
 import type { createRequestsService } from "./domains/requests/service.js";
 import { advisingRouter } from "./domains/advising/routes.js";
-import { getAdvisingStudents } from "./domains/advising/service.js";
+import { getAdvisingStudents, searchAdvisingStudentRoster } from "./domains/advising/service.js";
 import { financeRouter } from "./domains/finance/routes.js";
 import { getOwnWallet } from "./domains/finance/service.js";
 
@@ -55,6 +55,7 @@ export function createApp(
     requests?: ReturnType<typeof createRequestsService>;
     advising?: {
       getAdvisingStudents?: typeof getAdvisingStudents;
+      searchAdvisingStudentRoster?: typeof searchAdvisingStudentRoster;
     };
     finance?: {
       getOwnWallet?: typeof getOwnWallet;
