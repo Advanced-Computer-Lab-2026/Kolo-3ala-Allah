@@ -16,6 +16,7 @@ const identityFields = { id: z.string(), fullName: z.string(), email: z.email() 
 const studentTypeSchema = z.enum(["normal-student", "advising-student"]);
 const academicStandingSchema = z.enum(["good-academic-standing", "probation"]).nullable();
 const advisorSchema = z.object(identityFields).nullable();
+const profileAdvisorSchema = z.object({ fullName: z.string(), email: z.email() }).nullable();
 const academicFields = {
   studentId: z.string().nullable(),
   major: z.string().nullable(),
@@ -38,7 +39,13 @@ const creditHourAllowanceSchema = z
 export const profileSchema = z.object({
   ...identityFields,
   role: z.enum(roles),
-  student: z.object({ ...studentFields, faculty: z.string().nullable() }).nullable(),
+  student: z
+    .object({
+      ...studentFields,
+      assignedAdvisor: profileAdvisorSchema,
+      faculty: z.string().nullable(),
+    })
+    .nullable(),
 });
 export const rosterStudentSchema = z.object({
   ...identityFields,
