@@ -15,6 +15,7 @@ export {
 export {
   getAllStudents,
   getStudentDetails,
+  searchAdvisingStudents,
   type RosterStudent,
   type RosterFilter,
   type StudentDetails,

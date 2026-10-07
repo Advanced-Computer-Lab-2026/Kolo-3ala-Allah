@@ -10,6 +10,7 @@ export type RosterStudent = z.infer<typeof import("./contract.js").rosterStudent
 
 export type RosterFilter = {
   search?: string | undefined;
+  userIds?: string[] | undefined;
   studentType?: "normal-student" | "advising-student" | undefined;
   assignedAdvisor?: string | undefined;
   major?: string | undefined;
@@ -21,9 +22,14 @@ export type RosterFilter = {
 };
 
 export async function getAllStudents(filter?: RosterFilter): Promise<RosterStudent[]> {
-  const users = await AccountIdentity.find({
-    role: { $in: ["normal-student", "advising-student"] },
-  }).lean();
+  const userQuery: Record<string, unknown> = {
+    role: filter?.studentType
+      ? filter.studentType
+      : { $in: ["normal-student", "advising-student"] },
+  };
+  if (filter?.userIds) userQuery._id = { $in: filter.userIds };
+
+  const users = await AccountIdentity.find(userQuery).lean();
   const profiles = await StudentProfile.find({
     userId: { $in: users.map((u) => u._id.toString()) },
   }).lean();
@@ -144,6 +150,37 @@ export async function getAllStudents(filter?: RosterFilter): Promise<RosterStude
     }
 
     return true;
+  });
+}
+
+function escapeRegex(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export async function searchAdvisingStudents(query: string): Promise<RosterStudent[]> {
+  const term = query.trim();
+  if (!term) return getAllStudents({ studentType: "advising-student" });
+
+  if (/^\d{2}-/.test(term)) {
+    if (!/^\d{2}-\d{4,5}$/.test(term)) return [];
+    const profiles = await StudentProfile.find({ studentId: term }).select("userId").lean();
+    return getAllStudents({
+      studentType: "advising-student",
+      userIds: profiles.map((profile) => profile.userId),
+    });
+  }
+
+  const match = new RegExp(escapeRegex(term), "i");
+  const users = await AccountIdentity.find({
+    role: "advising-student",
+    $or: [{ name: match }, { email: match }],
+  })
+    .select("_id")
+    .lean();
+
+  return getAllStudents({
+    studentType: "advising-student",
+    userIds: users.map((user) => user._id.toString()),
   });
 }
 

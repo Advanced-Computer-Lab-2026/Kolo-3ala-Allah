@@ -1,4 +1,5 @@
 import { Navigate } from "react-router";
+import { useEffect, useState } from "react";
 import { useAccount } from "../accounts/session";
 import { useAdvisingStudents } from "./queries";
 import { humanize, formatInstant } from "../../shared/ui/labels";
@@ -7,7 +8,15 @@ import { glassPanel, pageSubtitle, pageTitle } from "../../shared/ui/styles";
 export function AdvisingStudentsPage() {
   const account = useAccount();
   const canViewAdvisingStudents = account.data?.role === "advisor";
-  const students = useAdvisingStudents(canViewAdvisingStudents);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setDebouncedSearchTerm(searchTerm.trim()), 300);
+    return () => window.clearTimeout(timeout);
+  }, [searchTerm]);
+
+  const students = useAdvisingStudents(debouncedSearchTerm, canViewAdvisingStudents);
 
   if (!canViewAdvisingStudents) {
     return <Navigate to="/" replace />;
@@ -22,6 +31,45 @@ export function AdvisingStudentsPage() {
         </p>
       </header>
 
+      <div className={`${glassPanel} flex items-center gap-3 p-4`}>
+        <label className="sr-only" htmlFor="advising-student-search">
+          Search advising students
+        </label>
+        <svg
+          aria-hidden="true"
+          className="size-5 shrink-0 text-[#62666f]"
+          fill="none"
+          viewBox="0 0 24 24"
+        >
+          <circle cx="10.8" cy="10.8" r="6.3" stroke="currentColor" strokeWidth="1.7" />
+          <path
+            d="m15.5 15.5 4.2 4.2"
+            stroke="currentColor"
+            strokeLinecap="round"
+            strokeWidth="1.7"
+          />
+        </svg>
+        <input
+          autoComplete="off"
+          className="min-w-0 flex-1 rounded-xl border border-white/80 bg-white/70 px-4 py-3 text-sm text-ink shadow-inner placeholder:text-[#777b83] focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/20"
+          id="advising-student-search"
+          onChange={(event) => setSearchTerm(event.target.value)}
+          placeholder="Search by student ID (e.g. 64-12345), full name, or GUC email"
+          type="search"
+          value={searchTerm}
+        />
+        {searchTerm && (
+          <button
+            aria-label="Clear student search"
+            className="rounded-lg px-3 py-2 text-sm font-semibold text-[#62666f] hover:bg-white/70 hover:text-ink"
+            onClick={() => setSearchTerm("")}
+            type="button"
+          >
+            Clear
+          </button>
+        )}
+      </div>
+
       {students.isPending && <p className="w-full">Loading advising students…</p>}
       {students.isError && (
         <div className="w-full rounded-xl bg-red-50 p-4 text-red-700">{students.error.message}</div>
@@ -30,7 +78,9 @@ export function AdvisingStudentsPage() {
       {students.data && (
         <section className={`${glassPanel} overflow-hidden`}>
           <div className="flex items-center justify-between gap-4 border-b border-white/80 px-5 py-4">
-            <h2 className="text-sm font-semibold text-ink">All advising students</h2>
+            <h2 className="text-sm font-semibold text-ink">
+              {debouncedSearchTerm ? "Search results" : "All advising students"}
+            </h2>
             <span className="text-xs font-semibold text-[#62666f]">
               {students.data.length === 1 ? "1 student" : `${students.data.length} students`}
             </span>
@@ -38,7 +88,9 @@ export function AdvisingStudentsPage() {
 
           {students.data.length === 0 ? (
             <p className="px-5 py-12 text-center text-sm text-[#62666f]">
-              No advising students are available.
+              {debouncedSearchTerm
+                ? "No advising students match your search."
+                : "No advising students are available."}
             </p>
           ) : (
             <div className="overflow-x-auto">
