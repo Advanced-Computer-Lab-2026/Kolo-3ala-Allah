@@ -24,7 +24,7 @@ const studentProfileSchema = new Schema(
     gpa: { type: Number, min: 0, max: 5, default: null },
     studyGroup: { type: String, default: null },
     enrollmentStatus: { type: String, enum: ["active", "inactive"], default: "active" },
-    assignedAdvisorId: { type: String, default: null },
+    assignedAdvisorId: { type: String, ref: "AccountIdentity", default: null },
     advisorHistory: {
       type: [
         new Schema(
