@@ -36,3 +36,28 @@ export function useAdvisingStudentDetails(id: string | null) {
     },
   });
 }
+
+export function useMandatoryCourseCandidates(id: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["mandatory-course-candidates", id],
+    enabled: Boolean(id) && enabled,
+    queryFn: async () => {
+      if (!id) return null;
+
+      const { data, response } = await apiClient.GET(
+        "/api/advising/students/{id}/mandatory-course-candidates",
+        {
+          params: {
+            path: { id },
+          },
+        },
+      );
+
+      if (!data || !response.ok) {
+        throw new Error("Could not load mandatory-course candidates.");
+      }
+
+      return data;
+    },
+  });
+}
