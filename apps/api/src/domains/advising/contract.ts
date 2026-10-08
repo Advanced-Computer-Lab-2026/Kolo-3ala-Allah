@@ -17,9 +17,7 @@ export const academicHistorySchema = z.object({
     id: z.string(),
     fullName: z.string(),
     studentId: z.string(),
-    advisor: z
-      .object({ id: z.string(), fullName: z.string(), email: z.email() })
-      .nullable(),
+    advisor: z.object({ id: z.string(), fullName: z.string(), email: z.email() }).nullable(),
     major: z.string().nullable(),
     gpa: z.number().nullable(),
     completedHours: z.number(),
@@ -56,7 +54,10 @@ export function registerAdvisingOpenApi(registry: OpenAPIRegistry) {
     summary: "View an advising student's academic history",
     request: { params: z.object({ id: z.string() }) },
     responses: {
-      200: { description: "Academic history grouped by course progress", content: json(academicHistorySchema) },
+      200: {
+        description: "Academic history grouped by course progress",
+        content: json(academicHistorySchema),
+      },
     },
   });
   registry.registerPath({

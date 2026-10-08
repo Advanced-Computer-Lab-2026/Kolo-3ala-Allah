@@ -27,9 +27,14 @@ export async function getAcademicHistory(studentUserId: string): Promise<Academi
   const completedGrades = new Map(
     (profile.completedCourses ?? []).map((course) => [course.courseCode, course.grade]),
   );
-  const currentCodes = [...new Set(schedule?.assignments.map((assignment) => assignment.courseCode) ?? [])];
+  const currentCodes = [
+    ...new Set(schedule?.assignments.map((assignment) => assignment.courseCode) ?? []),
+  ];
   const courses = await Course.find({
-    $or: [{ code: { $in: [...completedGrades.keys(), ...currentCodes] } }, { majors: profile.major }],
+    $or: [
+      { code: { $in: [...completedGrades.keys(), ...currentCodes] } },
+      { majors: profile.major },
+    ],
   }).lean();
   const coursesByCode = new Map(courses.map((course) => [course.code, course]));
 
@@ -47,7 +52,9 @@ export async function getAcademicHistory(studentUserId: string): Promise<Academi
   const currentCourses = currentCodes.map(courseView).sort((a, b) => a.code.localeCompare(b.code));
   const excludedCodes = new Set([...completedGrades.keys(), ...currentCodes]);
   const remainingCourses = courses
-    .filter((course) => course.majors.includes(profile.major ?? "") && !excludedCodes.has(course.code))
+    .filter(
+      (course) => course.majors.includes(profile.major ?? "") && !excludedCodes.has(course.code),
+    )
     .map((course) => ({
       code: course.code,
       name: course.name,
@@ -64,12 +71,20 @@ export async function getAcademicHistory(studentUserId: string): Promise<Academi
       studentId: profile.studentId,
       advisor: advisorView(
         advisor?.name && advisor.email
-          ? { id: advisor._id.toString(), fullName: advisor.name, email: advisor.email, role: advisor.role }
+          ? {
+              id: advisor._id.toString(),
+              fullName: advisor.name,
+              email: advisor.email,
+              role: advisor.role,
+            }
           : null,
       ),
       major: profile.major,
       gpa: profile.gpa,
-      completedHours: completedCourses.reduce((total, course) => total + (course.creditHours ?? 0), 0),
+      completedHours: completedCourses.reduce(
+        (total, course) => total + (course.creditHours ?? 0),
+        0,
+      ),
       currentSemester: profile.currentSemester,
     },
     completedCourses,
