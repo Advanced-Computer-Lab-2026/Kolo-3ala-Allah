@@ -32,8 +32,12 @@ import type { createCourseService } from "./domains/courses/service.js";
 import { requestsRouter } from "./domains/requests/routes.js";
 import type { createRequestsService } from "./domains/requests/service.js";
 import { advisingRouter } from "./domains/advising/routes.js";
-import { getAdvisingStudents, searchAdvisingStudentRoster } from "./domains/advising/service.js";
 import { getAcademicHistory } from "./domains/advising/academic-history-service.js";
+import {
+  getAdvisingStudents,
+  getMandatoryCourseCandidates,
+  searchAdvisingStudentRoster,
+} from "./domains/advising/service.js";
 import { financeRouter } from "./domains/finance/routes.js";
 import { getOwnWallet } from "./domains/finance/service.js";
 import type {
@@ -70,6 +74,7 @@ export function createApp(
     advising?: {
       getAdvisingStudents?: typeof getAdvisingStudents;
       searchAdvisingStudentRoster?: typeof searchAdvisingStudentRoster;
+      getMandatoryCourseCandidates?: typeof getMandatoryCourseCandidates;
       getStudentDetails?: typeof getStudentDetails;
     };
     finance?: {
