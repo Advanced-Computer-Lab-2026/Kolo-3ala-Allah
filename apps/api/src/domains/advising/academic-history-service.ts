@@ -18,9 +18,9 @@ export async function getAcademicHistory(studentUserId: string): Promise<Academi
     profile.assignedAdvisorId ? AccountIdentity.findById(profile.assignedAdvisorId).lean() : null,
     profile.currentAcademicTermId
       ? StudentSchedule.findOne({
-        studentUserId,
-        academicTermId: profile.currentAcademicTermId,
-      }).lean()
+          studentUserId,
+          academicTermId: profile.currentAcademicTermId,
+        }).lean()
       : null,
   ]);
 
@@ -72,11 +72,11 @@ export async function getAcademicHistory(studentUserId: string): Promise<Academi
       advisor: advisorView(
         advisor?.name && advisor.email
           ? {
-            id: advisor._id.toString(),
-            fullName: advisor.name,
-            email: advisor.email,
-            role: advisor.role,
-          }
+              id: advisor._id.toString(),
+              fullName: advisor.name,
+              email: advisor.email,
+              role: advisor.role,
+            }
           : null,
       ),
       major: profile.major ?? null,
