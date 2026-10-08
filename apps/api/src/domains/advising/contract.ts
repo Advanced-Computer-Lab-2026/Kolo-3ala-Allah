@@ -57,6 +57,10 @@ export function registerAdvisingOpenApi(registry: OpenAPIRegistry) {
     request: { params: z.object({ id: z.string() }) },
     responses: {
       200: { description: "Academic history grouped by course progress", content: json(academicHistorySchema) },
+    },
+  });
+  registry.registerPath({
+    method: "get",
     path: "/api/advising/students/{id}/mandatory-course-candidates",
     tags: ["Advising"],
     summary: "View failed and unattended courses as mandatory-course candidates",

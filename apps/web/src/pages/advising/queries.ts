@@ -47,6 +47,10 @@ export function useAcademicHistory(id: string | null) {
         params: { path: { id } },
       });
       if (!data || !response.ok) throw new Error("Could not load the academic history.");
+      return data;
+    },
+  });
+}
 export function useMandatoryCourseCandidates(id: string | null, enabled = true) {
   return useQuery({
     queryKey: ["mandatory-course-candidates", id],
