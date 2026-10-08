@@ -4,6 +4,7 @@ import {
   useSetAccountStatus,
   useStudentDetails,
 } from "../queries";
+import { useAdvisingStudentDetails } from "../../advising/queries";
 import { glassPanel, glassButton } from "../../../shared/ui/styles";
 import { humanize, formatInstant } from "../../../shared/ui/labels";
 import { CreditHourAllowance } from "./CreditHourAllowance";
@@ -20,7 +21,10 @@ export function StudentDetailsDrawer({
   onClose: () => void;
 }) {
   const account = useAccount();
-  const details = useStudentDetails(studentId);
+  const isAdvisor = account.data?.role == "advisor";
+  const accountDetails = useStudentDetails(isAdvisor ? null : studentId);
+  const advisingDetails = useAdvisingStudentDetails(isAdvisor ? studentId : null);
+  const details = isAdvisor ? advisingDetails : accountDetails;
   const statusMutation = useSetAccountStatus();
   const canAssignAdvisor =
     account.data?.role === "coordinator" && details.data?.studentType === "advising-student";

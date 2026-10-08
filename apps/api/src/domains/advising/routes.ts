@@ -2,6 +2,7 @@ import { Router } from "express";
 import type { Auth } from "../../infrastructure/auth.js";
 import { requireAuth } from "../../infrastructure/auth-middleware.js";
 import { getAdvisingStudents, searchAdvisingStudentRoster } from "./service.js";
+import { getStudentDetails } from "../accounts/roster-service.js";
 import { advisingStudentsQuerySchema } from "./contract.js";
 
 export function advisingRouter(
@@ -9,11 +10,13 @@ export function advisingRouter(
   service: {
     getAdvisingStudents?: typeof getAdvisingStudents;
     searchAdvisingStudentRoster?: typeof searchAdvisingStudentRoster;
+    getStudentDetails?: typeof getStudentDetails;
   } = {},
 ) {
   const resolvedService = {
     getAdvisingStudents: service.getAdvisingStudents ?? getAdvisingStudents,
     searchAdvisingStudentRoster: service.searchAdvisingStudentRoster ?? searchAdvisingStudentRoster,
+    getStudentDetails: service.getStudentDetails ?? getStudentDetails,
   };
 
   const router = Router();
@@ -37,6 +40,31 @@ export function advisingRouter(
         : await resolvedService.getAdvisingStudents(),
     );
   });
+
+  router.get("/advising/students/:id", requireAuth(auth), async (req, res) => {
+  // Only Advisors can access advising student details
+  if (res.locals.user.role !== "advisor") {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
+
+  const id = req.params.id;
+
+  if (typeof id !== "string" || !id.trim()) {
+    res.status(400).json({ message: "Student ID is required" });
+    return;
+  }
+
+  const student = await resolvedService.getStudentDetails(id);
+
+  // Student must exist and must be an advising student
+  if (!student || student.studentType !== "advising-student") {
+    res.status(404).json({ message: "Advising student not found" });
+    return;
+  }
+
+  res.json(student);
+});
 
   return router;
 }
