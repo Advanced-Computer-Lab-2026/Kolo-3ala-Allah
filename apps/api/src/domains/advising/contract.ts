@@ -8,23 +8,23 @@ export const advisingStudentsQuerySchema = z.object({ q: z.string().trim().max(1
 
 export function registerAdvisingOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
-  method: "get",
-  path: "/api/advising/students/{id}",
-  tags: ["Advising"],
-  summary: "View an advising student's academic and advising details",
-  request: {
-    params: z.object({
-      id: z.string(),
-    }),
-  },
-  responses: {
-    200: {
-      description: "Academic and advising details of the selected advising student",
-      content: json(studentDetailsSchema),
+    method: "get",
+    path: "/api/advising/students/{id}",
+    tags: ["Advising"],
+    summary: "View an advising student's academic and advising details",
+    request: {
+      params: z.object({
+        id: z.string(),
+      }),
     },
-    ...errors,
-  },
-});
+    responses: {
+      200: {
+        description: "Academic and advising details of the selected advising student",
+        content: json(studentDetailsSchema),
+      },
+      ...errors,
+    },
+  });
   registry.registerPath({
     method: "get",
     path: "/api/advising/students",

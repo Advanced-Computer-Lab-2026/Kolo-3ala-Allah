@@ -22,14 +22,11 @@ export function useAdvisingStudentDetails(id: string | null) {
     queryFn: async () => {
       if (!id) return null;
 
-      const { data, response } = await apiClient.GET(
-        "/api/advising/students/{id}",
-        {
-          params: {
-            path: { id },
-          },
+      const { data, response } = await apiClient.GET("/api/advising/students/{id}", {
+        params: {
+          path: { id },
         },
-      );
+      });
 
       if (!data || !response.ok) {
         throw new Error("Could not load advising student details.");

@@ -1,4 +1,3 @@
-
 import { Navigate } from "react-router";
 import { StudentDetailsDrawer } from "../accounts/components/StudentDetailsDrawer";
 import { useEffect, useState } from "react";
@@ -16,17 +15,11 @@ export function AdvisingStudentsPage() {
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
 
   useEffect(() => {
-    const timeout = window.setTimeout(
-      () => setDebouncedSearchTerm(searchTerm.trim()),
-      300,
-    );
+    const timeout = window.setTimeout(() => setDebouncedSearchTerm(searchTerm.trim()), 300);
     return () => window.clearTimeout(timeout);
   }, [searchTerm]);
 
-  const students = useAdvisingStudents(
-    debouncedSearchTerm,
-    canViewAdvisingStudents,
-  );
+  const students = useAdvisingStudents(debouncedSearchTerm, canViewAdvisingStudents);
 
   if (!canViewAdvisingStudents) {
     return <Navigate to="/" replace />;
@@ -61,13 +54,7 @@ export function AdvisingStudentsPage() {
           fill="none"
           viewBox="0 0 24 24"
         >
-          <circle
-            cx="10.8"
-            cy="10.8"
-            r="6.3"
-            stroke="currentColor"
-            strokeWidth="1.7"
-          />
+          <circle cx="10.8" cy="10.8" r="6.3" stroke="currentColor" strokeWidth="1.7" />
           <path
             d="m15.5 15.5 4.2 4.2"
             stroke="currentColor"
@@ -98,14 +85,10 @@ export function AdvisingStudentsPage() {
         )}
       </div>
 
-      {students.isPending && (
-        <p className="w-full">Loading advising students…</p>
-      )}
+      {students.isPending && <p className="w-full">Loading advising students…</p>}
 
       {students.isError && (
-        <div className="w-full rounded-xl bg-red-50 p-4 text-red-700">
-          {students.error.message}
-        </div>
+        <div className="w-full rounded-xl bg-red-50 p-4 text-red-700">{students.error.message}</div>
       )}
 
       {students.data && (
@@ -116,9 +99,7 @@ export function AdvisingStudentsPage() {
             </h2>
 
             <span className="text-xs font-semibold text-[#62666f]">
-              {students.data.length === 1
-                ? "1 student"
-                : `${students.data.length} students`}
+              {students.data.length === 1 ? "1 student" : `${students.data.length} students`}
             </span>
           </div>
 
@@ -156,9 +137,7 @@ export function AdvisingStudentsPage() {
                           {student.fullName}
                         </button>
 
-                        <div className="text-xs text-[#62666f]">
-                          {student.email}
-                        </div>
+                        <div className="text-xs text-[#62666f]">{student.email}</div>
                       </td>
 
                       <td className="px-4 py-4">
@@ -170,17 +149,13 @@ export function AdvisingStudentsPage() {
                       <td className="px-4 py-4">
                         {student.assignedAdvisor ? (
                           <>
-                            <div className="text-ink">
-                              {student.assignedAdvisor.fullName}
-                            </div>
+                            <div className="text-ink">{student.assignedAdvisor.fullName}</div>
                             <div className="text-xs text-[#62666f]">
                               {student.assignedAdvisor.email}
                             </div>
                           </>
                         ) : (
-                          <span className="text-neutral-400 italic">
-                            Unassigned
-                          </span>
+                          <span className="text-neutral-400 italic">Unassigned</span>
                         )}
                       </td>
 
@@ -192,9 +167,7 @@ export function AdvisingStudentsPage() {
 
                       <td className="px-4 py-4 text-ink">
                         {student.schedule.blockingStep || (
-                          <span className="text-neutral-400 italic">
-                            None
-                          </span>
+                          <span className="text-neutral-400 italic">None</span>
                         )}
                       </td>
 

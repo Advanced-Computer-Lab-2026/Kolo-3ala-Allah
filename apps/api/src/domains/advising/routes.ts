@@ -42,29 +42,29 @@ export function advisingRouter(
   });
 
   router.get("/advising/students/:id", requireAuth(auth), async (req, res) => {
-  // Only Advisors can access advising student details
-  if (res.locals.user.role !== "advisor") {
-    res.status(403).json({ message: "Forbidden" });
-    return;
-  }
+    // Only Advisors can access advising student details
+    if (res.locals.user.role !== "advisor") {
+      res.status(403).json({ message: "Forbidden" });
+      return;
+    }
 
-  const id = req.params.id;
+    const id = req.params.id;
 
-  if (typeof id !== "string" || !id.trim()) {
-    res.status(400).json({ message: "Student ID is required" });
-    return;
-  }
+    if (typeof id !== "string" || !id.trim()) {
+      res.status(400).json({ message: "Student ID is required" });
+      return;
+    }
 
-  const student = await resolvedService.getStudentDetails(id);
+    const student = await resolvedService.getStudentDetails(id);
 
-  // Student must exist and must be an advising student
-  if (!student || student.studentType !== "advising-student") {
-    res.status(404).json({ message: "Advising student not found" });
-    return;
-  }
+    // Student must exist and must be an advising student
+    if (!student || student.studentType !== "advising-student") {
+      res.status(404).json({ message: "Advising student not found" });
+      return;
+    }
 
-  res.json(student);
-});
+    res.json(student);
+  });
 
   return router;
 }

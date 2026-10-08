@@ -1,4 +1,3 @@
-
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Server } from "node:http";
 import type { Auth } from "../../infrastructure/auth.js";
@@ -8,9 +7,7 @@ let server: Server | undefined;
 
 afterEach(async () => {
   if (server) {
-    await new Promise<void>((resolve) =>
-      server!.close(() => resolve()),
-    );
+    await new Promise<void>((resolve) => server!.close(() => resolve()));
     server = undefined;
   }
 });
@@ -38,9 +35,7 @@ describe("REQ-53 advising student details", () => {
     const user = {
       id: "advisor-1",
       name: "Dr. Ayman Mostafa",
-      email: role.endsWith("student")
-        ? "user@student.guc.edu.eg"
-        : "user@guc.edu.eg",
+      email: role.endsWith("student") ? "user@student.guc.edu.eg" : "user@guc.edu.eg",
       role,
       active: true,
     };
@@ -52,19 +47,14 @@ describe("REQ-53 advising student details", () => {
     } as unknown as Auth;
   }
 
-  async function startServer(
-    auth: Auth,
-    getStudentDetails: ReturnType<typeof vi.fn>,
-  ) {
+  async function startServer(auth: Auth, getStudentDetails: ReturnType<typeof vi.fn>) {
     server = createApp(auth, {
       advising: {
         getStudentDetails,
       },
     }).listen(0, "127.0.0.1");
 
-    await new Promise<void>((resolve) =>
-      server!.once("listening", resolve),
-    );
+    await new Promise<void>((resolve) => server!.once("listening", resolve));
 
     const address = server.address() as { port: number };
     return `http://127.0.0.1:${address.port}`;
@@ -73,40 +63,28 @@ describe("REQ-53 advising student details", () => {
   it("allows any Advisor to open an advising student's details", async () => {
     const getStudentDetails = vi.fn(async () => mockStudent);
 
-    const baseUrl = await startServer(
-      mockAuth("advisor"),
-      getStudentDetails,
-    );
+    const baseUrl = await startServer(mockAuth("advisor"), getStudentDetails);
 
-    const response = await fetch(
-      `${baseUrl}/api/advising/students/student-1`,
-    );
+    const response = await fetch(`${baseUrl}/api/advising/students/student-1`);
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(mockStudent);
     expect(getStudentDetails).toHaveBeenCalledWith("student-1");
   });
 
-  it.each([
-    "administrator",
-    "coordinator",
-    "normal-student",
-    "advising-student",
-  ])("forbids %s from opening advising student details", async (role) => {
-    const getStudentDetails = vi.fn(async () => mockStudent);
+  it.each(["administrator", "coordinator", "normal-student", "advising-student"])(
+    "forbids %s from opening advising student details",
+    async (role) => {
+      const getStudentDetails = vi.fn(async () => mockStudent);
 
-    const baseUrl = await startServer(
-      mockAuth(role),
-      getStudentDetails,
-    );
+      const baseUrl = await startServer(mockAuth(role), getStudentDetails);
 
-    const response = await fetch(
-      `${baseUrl}/api/advising/students/student-1`,
-    );
+      const response = await fetch(`${baseUrl}/api/advising/students/student-1`);
 
-    expect(response.status).toBe(403);
-    expect(getStudentDetails).not.toHaveBeenCalled();
-  });
+      expect(response.status).toBe(403);
+      expect(getStudentDetails).not.toHaveBeenCalled();
+    },
+  );
 
   it("rejects unauthenticated requests", async () => {
     const auth = {
@@ -119,9 +97,7 @@ describe("REQ-53 advising student details", () => {
 
     const baseUrl = await startServer(auth, getStudentDetails);
 
-    const response = await fetch(
-      `${baseUrl}/api/advising/students/student-1`,
-    );
+    const response = await fetch(`${baseUrl}/api/advising/students/student-1`);
 
     expect(response.status).toBe(401);
     expect(getStudentDetails).not.toHaveBeenCalled();
@@ -135,14 +111,9 @@ describe("REQ-53 advising student details", () => {
 
     const getStudentDetails = vi.fn(async () => normalStudent);
 
-    const baseUrl = await startServer(
-      mockAuth("advisor"),
-      getStudentDetails,
-    );
+    const baseUrl = await startServer(mockAuth("advisor"), getStudentDetails);
 
-    const response = await fetch(
-      `${baseUrl}/api/advising/students/student-1`,
-    );
+    const response = await fetch(`${baseUrl}/api/advising/students/student-1`);
 
     expect(response.status).toBe(404);
   });
@@ -150,14 +121,9 @@ describe("REQ-53 advising student details", () => {
   it("returns 404 when the student does not exist", async () => {
     const getStudentDetails = vi.fn(async () => null);
 
-    const baseUrl = await startServer(
-      mockAuth("advisor"),
-      getStudentDetails,
-    );
+    const baseUrl = await startServer(mockAuth("advisor"), getStudentDetails);
 
-    const response = await fetch(
-      `${baseUrl}/api/advising/students/nonexistent`,
-    );
+    const response = await fetch(`${baseUrl}/api/advising/students/nonexistent`);
 
     expect(response.status).toBe(404);
   });
@@ -165,14 +131,9 @@ describe("REQ-53 advising student details", () => {
   it("allows Advisors to access students assigned to other Advisors", async () => {
     const getStudentDetails = vi.fn(async () => mockStudent);
 
-    const baseUrl = await startServer(
-      mockAuth("advisor"),
-      getStudentDetails,
-    );
+    const baseUrl = await startServer(mockAuth("advisor"), getStudentDetails);
 
-    const response = await fetch(
-      `${baseUrl}/api/advising/students/student-1`,
-    );
+    const response = await fetch(`${baseUrl}/api/advising/students/student-1`);
 
     expect(response.status).toBe(200);
 
