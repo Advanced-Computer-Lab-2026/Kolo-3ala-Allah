@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Server } from "node:http";
 import type { Auth } from "../../infrastructure/auth.js";
 import { createApp } from "../../app.js";
+import type { getStudentDetails as GetStudentDetails } from "../accounts/service.js";
+
+type StudentDetails = NonNullable<Awaited<ReturnType<typeof GetStudentDetails>>>;
 
 let server: Server | undefined;
 
@@ -29,7 +32,7 @@ describe("REQ-53 advising student details", () => {
       fullName: "Dr. Salma Adel",
       email: "salma.adel@guc.edu.eg",
     },
-  };
+  } as unknown as StudentDetails;
 
   function mockAuth(role: string) {
     const user = {
@@ -47,7 +50,7 @@ describe("REQ-53 advising student details", () => {
     } as unknown as Auth;
   }
 
-  async function startServer(auth: Auth, getStudentDetails: ReturnType<typeof vi.fn>) {
+  async function startServer(auth: Auth, getStudentDetails: typeof GetStudentDetails) {
     server = createApp(auth, {
       advising: {
         getStudentDetails,
@@ -104,9 +107,9 @@ describe("REQ-53 advising student details", () => {
   });
 
   it("does not allow Advisors to view normal students", async () => {
-    const normalStudent = {
+    const normalStudent: StudentDetails = {
       ...mockStudent,
-      studentType: "normal-student" as const,
+      studentType: "normal-student",
     };
 
     const getStudentDetails = vi.fn(async () => normalStudent);
@@ -116,6 +119,7 @@ describe("REQ-53 advising student details", () => {
     const response = await fetch(`${baseUrl}/api/advising/students/student-1`);
 
     expect(response.status).toBe(404);
+    expect(getStudentDetails).toHaveBeenCalledWith("student-1");
   });
 
   it("returns 404 when the student does not exist", async () => {
@@ -126,6 +130,7 @@ describe("REQ-53 advising student details", () => {
     const response = await fetch(`${baseUrl}/api/advising/students/nonexistent`);
 
     expect(response.status).toBe(404);
+    expect(getStudentDetails).toHaveBeenCalledWith("nonexistent");
   });
 
   it("allows Advisors to access students assigned to other Advisors", async () => {

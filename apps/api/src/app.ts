@@ -68,6 +68,7 @@ export function createApp(
     advising?: {
       getAdvisingStudents?: typeof getAdvisingStudents;
       searchAdvisingStudentRoster?: typeof searchAdvisingStudentRoster;
+      getStudentDetails?: typeof getStudentDetails;
     };
     finance?: {
       getOwnWallet?: typeof getOwnWallet;
