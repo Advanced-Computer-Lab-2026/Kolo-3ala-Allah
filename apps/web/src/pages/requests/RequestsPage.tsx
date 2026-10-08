@@ -1,7 +1,7 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, type FormEvent } from "react";
 import { Link } from "react-router";
 import { useAccount } from "../accounts/session";
-import { useSwapDestinations } from "../../shared/api/requests";
+import { useSwapDestinations, useSubmitSwapRequest } from "../../shared/api/requests";
 import { useScheduleStudents } from "../../shared/api/schedules";
 import { QueryState } from "../../shared/ui/QueryState";
 import { Icon } from "../../shared/ui/Icon";
@@ -37,7 +37,18 @@ export function RequestsPage() {
   );
 
   const data = swapDestinationsQuery.data;
-  const destinationGroups = data?.destinationGroups ?? [];
+  const destinationGroups = useMemo(() => data?.destinationGroups ?? [], [data?.destinationGroups]);
+  const [selectedGroupNumbers, setSelectedGroupNumbers] = useState<string[]>([]);
+  const [requestNotice, setRequestNotice] = useState("");
+  const [requestSubmitted, setRequestSubmitted] = useState(false);
+  const submitSwapRequest = useSubmitSwapRequest();
+
+  useEffect(() => {
+    const eligibleNumbers = new Set(destinationGroups.map((group) => group.groupNumber));
+    setSelectedGroupNumbers((current) =>
+      current.filter((groupNumber) => eligibleNumbers.has(groupNumber)),
+    );
+  }, [data?.student.id, destinationGroups]);
 
   // Deadline formatting in Africa/Cairo
   const formattedDeadline = useMemo(() => {
@@ -47,8 +58,38 @@ export function RequestsPage() {
 
   const isWindowOpen = useMemo(() => {
     if (!data?.term?.swapDeadline) return true;
-    return new Date() < new Date(data.term.swapDeadline);
+    return new Date() <= new Date(data.term.swapDeadline);
   }, [data?.term?.swapDeadline]);
+
+  function toggleDesiredGroup(groupNumber: string, selected: boolean) {
+    setRequestNotice("");
+    submitSwapRequest.reset();
+    setSelectedGroupNumbers((current) =>
+      selected
+        ? current.includes(groupNumber)
+          ? current
+          : [...current, groupNumber]
+        : current.filter((currentGroup) => currentGroup !== groupNumber),
+    );
+  }
+
+  function submitRequest(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!isNormalStudent || !isWindowOpen || selectedGroupNumbers.length === 0) return;
+
+    setRequestNotice("");
+    submitSwapRequest.mutate(
+      { desiredGroups: selectedGroupNumbers },
+      {
+        onSuccess: (request) => {
+          setRequestSubmitted(true);
+          setRequestNotice(
+            `Swap request submitted for group${request.desiredGroups.length === 1 ? "" : "s"} ${request.desiredGroups.join(", ")}.`,
+          );
+        },
+      },
+    );
+  }
 
   return (
     <div className="mx-auto w-full max-w-[1600px] space-y-6">
@@ -228,46 +269,112 @@ export function RequestsPage() {
                 </div>
               </section>
 
-              {/* Destination Groups List */}
-              <section aria-label="Eligible Destination Groups" className="space-y-4">
-                <div className="flex items-center justify-between px-1">
-                  <div>
-                    <h2 className="text-base font-bold text-ink">Eligible Destination Groups</h2>
-                    <p className="text-xs text-muted">
-                      Showing standard schedule groups for {data.term?.name ?? "this term"} whose
-                      registered subjects match yours exactly.
-                    </p>
-                  </div>
-                  <span className="rounded-full bg-ink px-3 py-1 text-xs font-bold text-white shadow-xs">
-                    {destinationGroups.length} {destinationGroups.length === 1 ? "Group" : "Groups"}{" "}
-                    Available
-                  </span>
-                </div>
-
-                {destinationGroups.length === 0 ? (
-                  <div
-                    className={`${glassPanel} flex flex-col items-center justify-center p-12 text-center`}
-                  >
-                    <div className="grid size-12 place-items-center rounded-2xl bg-black/5 text-muted mb-3">
-                      <Icon name="swap" />
+              <form onSubmit={submitRequest}>
+                {/* Destination Groups List */}
+                <section aria-label="Eligible Destination Groups" className="space-y-4">
+                  <div className="flex items-center justify-between px-1">
+                    <div>
+                      <h2 className="text-base font-bold text-ink">Eligible Destination Groups</h2>
+                      <p className="text-xs text-muted">
+                        Showing standard schedule groups for {data.term?.name ?? "this term"} whose
+                        registered subjects match yours exactly.
+                      </p>
                     </div>
-                    <h3 className="text-sm font-bold text-ink">
-                      No Eligible Destination Groups Found
-                    </h3>
-                    <p className="mt-1 max-w-md text-xs text-muted">
-                      There are currently no other published standard schedule groups in{" "}
-                      {data.term?.name ?? "this term"} with the exact same set of registered courses
-                      ({data.student.registeredCourseCodes.join(", ")}).
-                    </p>
+                    <span className="rounded-full bg-ink px-3 py-1 text-xs font-bold text-white shadow-xs">
+                      {destinationGroups.length}{" "}
+                      {destinationGroups.length === 1 ? "Group" : "Groups"} Available
+                    </span>
                   </div>
-                ) : (
-                  <div className="space-y-6">
-                    {destinationGroups.map((group) => (
-                      <DestinationGroupCard key={group.templateId} group={group} />
-                    ))}
+
+                  {destinationGroups.length === 0 ? (
+                    <div
+                      className={`${glassPanel} flex flex-col items-center justify-center p-12 text-center`}
+                    >
+                      <div className="grid size-12 place-items-center rounded-2xl bg-black/5 text-muted mb-3">
+                        <Icon name="swap" />
+                      </div>
+                      <h3 className="text-sm font-bold text-ink">
+                        No Eligible Destination Groups Found
+                      </h3>
+                      <p className="mt-1 max-w-md text-xs text-muted">
+                        There are currently no other published standard schedule groups in{" "}
+                        {data.term?.name ?? "this term"} with the exact same set of registered
+                        courses ({data.student.registeredCourseCodes.join(", ")}).
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-6">
+                      {destinationGroups.map((group) => (
+                        <DestinationGroupCard
+                          key={group.templateId}
+                          group={group}
+                          selected={selectedGroupNumbers.includes(group.groupNumber)}
+                          {...(isNormalStudent
+                            ? {
+                                onSelectionChange: (selected: boolean) =>
+                                  toggleDesiredGroup(group.groupNumber, selected),
+                              }
+                            : {})}
+                          selectionDisabled={
+                            !isWindowOpen || submitSwapRequest.isPending || requestSubmitted
+                          }
+                        />
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                {isNormalStudent && data.term && (
+                  <div
+                    className={`${glassPanel} mt-5 flex flex-wrap items-center justify-between gap-4 p-5`}
+                  >
+                    <div>
+                      <h2 className="text-sm font-bold text-ink">
+                        Submit a whole-schedule swap request
+                      </h2>
+                      <p className="mt-1 text-xs text-muted">
+                        Select one or more eligible destination groups. Your current group and
+                        processed schedule are attached automatically.
+                      </p>
+                      <p className="mt-2 text-xs font-semibold text-muted">
+                        {selectedGroupNumbers.length} destination group
+                        {selectedGroupNumbers.length === 1 ? "" : "s"} selected
+                      </p>
+                    </div>
+                    <button
+                      className="rounded-xl bg-ink px-5 py-3 text-xs font-semibold text-white shadow-sm hover:bg-[#292b33] disabled:cursor-not-allowed disabled:opacity-50"
+                      disabled={
+                        !isWindowOpen ||
+                        selectedGroupNumbers.length === 0 ||
+                        submitSwapRequest.isPending ||
+                        requestSubmitted
+                      }
+                      type="submit"
+                    >
+                      {submitSwapRequest.isPending
+                        ? "Submitting…"
+                        : requestSubmitted
+                          ? "Request submitted"
+                          : "Submit swap request"}
+                    </button>
+                    {!isWindowOpen && (
+                      <p className="w-full text-sm font-medium text-rose-700" role="status">
+                        The whole-schedule swap deadline has passed.
+                      </p>
+                    )}
+                    {requestNotice && (
+                      <p className="w-full text-sm font-medium text-emerald-700" role="status">
+                        {requestNotice}
+                      </p>
+                    )}
+                    {submitSwapRequest.isError && (
+                      <p className="w-full text-sm font-medium text-rose-700" role="alert">
+                        {submitSwapRequest.error.message}
+                      </p>
+                    )}
                   </div>
                 )}
-              </section>
+              </form>
             </>
           )}
         </>
