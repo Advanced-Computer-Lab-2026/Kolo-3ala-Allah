@@ -1,6 +1,7 @@
 import { Router } from "express";
 import type { Auth } from "../../infrastructure/auth.js";
 import { requireAuth } from "../../infrastructure/auth-middleware.js";
+import { getAcademicHistory } from "./academic-history-service.js";
 import {
   getAdvisingStudents,
   getMandatoryCourseCandidates,
@@ -16,6 +17,7 @@ export function advisingRouter(
     searchAdvisingStudentRoster?: typeof searchAdvisingStudentRoster;
     getMandatoryCourseCandidates?: typeof getMandatoryCourseCandidates;
     getStudentDetails?: typeof getStudentDetails;
+    getAcademicHistory?: typeof getAcademicHistory;
   } = {},
 ) {
   const resolvedService = {
@@ -24,9 +26,34 @@ export function advisingRouter(
     getMandatoryCourseCandidates:
       service.getMandatoryCourseCandidates ?? getMandatoryCourseCandidates,
     getStudentDetails: service.getStudentDetails ?? getStudentDetails,
+    getAcademicHistory: service.getAcademicHistory ?? getAcademicHistory,
   };
 
   const router = Router();
+
+  router.get("/advising/academic-history/:id", requireAuth(auth), async (req, res) => {
+    const actor = res.locals.user;
+    const id = req.params.id;
+    if (typeof id !== "string" || !id.trim()) {
+      res.status(400).json({ message: "Student ID is required" });
+      return;
+    }
+    if (
+      actor.role !== "advisor" &&
+      actor.role !== "coordinator" &&
+      !(actor.role === "advising-student" && actor.id === id)
+    ) {
+      res.status(403).json({ message: "Forbidden" });
+      return;
+    }
+
+    const history = await resolvedService.getAcademicHistory(id);
+    if (!history) {
+      res.status(404).json({ message: "Advising student not found" });
+      return;
+    }
+    res.json(history);
+  });
 
   router.get("/advising/students", requireAuth(auth), async (req, res) => {
     if (res.locals.user.role !== "advisor") {

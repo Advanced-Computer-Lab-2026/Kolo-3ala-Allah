@@ -37,6 +37,20 @@ export function useAdvisingStudentDetails(id: string | null) {
   });
 }
 
+export function useAcademicHistory(id: string | null) {
+  return useQuery({
+    queryKey: ["academic-history", id],
+    enabled: Boolean(id),
+    queryFn: async () => {
+      if (!id) return null;
+      const { data, response } = await apiClient.GET("/api/advising/academic-history/{id}", {
+        params: { path: { id } },
+      });
+      if (!data || !response.ok) throw new Error("Could not load the academic history.");
+      return data;
+    },
+  });
+}
 export function useMandatoryCourseCandidates(id: string | null, enabled = true) {
   return useQuery({
     queryKey: ["mandatory-course-candidates", id],
