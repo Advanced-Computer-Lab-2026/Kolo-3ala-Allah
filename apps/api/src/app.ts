@@ -76,6 +76,7 @@ export function createApp(
       searchAdvisingStudentRoster?: typeof searchAdvisingStudentRoster;
       getMandatoryCourseCandidates?: typeof getMandatoryCourseCandidates;
       getStudentDetails?: typeof getStudentDetails;
+      getAcademicHistory?: typeof getAcademicHistory;
     };
     finance?: {
       getOwnWallet?: typeof getOwnWallet;

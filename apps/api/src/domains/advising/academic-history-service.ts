@@ -18,9 +18,9 @@ export async function getAcademicHistory(studentUserId: string): Promise<Academi
     profile.assignedAdvisorId ? AccountIdentity.findById(profile.assignedAdvisorId).lean() : null,
     profile.currentAcademicTermId
       ? StudentSchedule.findOne({
-          studentUserId,
-          academicTermId: profile.currentAcademicTermId,
-        }).lean()
+        studentUserId,
+        academicTermId: profile.currentAcademicTermId,
+      }).lean()
       : null,
   ]);
 
@@ -35,7 +35,7 @@ export async function getAcademicHistory(studentUserId: string): Promise<Academi
       { code: { $in: [...completedGrades.keys(), ...currentCodes] } },
       { majors: profile.major },
     ],
-  }).lean();
+  } as any).lean();
   const coursesByCode = new Map(courses.map((course) => [course.code, course]));
 
   const courseView = (code: string) => {
@@ -72,15 +72,15 @@ export async function getAcademicHistory(studentUserId: string): Promise<Academi
       advisor: advisorView(
         advisor?.name && advisor.email
           ? {
-              id: advisor._id.toString(),
-              fullName: advisor.name,
-              email: advisor.email,
-              role: advisor.role,
-            }
+            id: advisor._id.toString(),
+            fullName: advisor.name,
+            email: advisor.email,
+            role: advisor.role,
+          }
           : null,
       ),
-      major: profile.major,
-      gpa: profile.gpa,
+      major: profile.major ?? null,
+      gpa: profile.gpa ?? null,
       completedHours: completedCourses.reduce(
         (total, course) => total + (course.creditHours ?? 0),
         0,
