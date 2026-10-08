@@ -36,7 +36,12 @@ describe("REQ-61 mandatory-course candidates", () => {
       ],
       [],
       [
-        { code: "CSEN 301", name: "Data Structures and Algorithms", creditHours: 6, courseType: "core" },
+        {
+          code: "CSEN 301",
+          name: "Data Structures and Algorithms",
+          creditHours: 6,
+          courseType: "core",
+        },
         { code: "MATH 301", name: "Mathematics III", creditHours: 8, courseType: "core" },
       ],
     );
@@ -76,7 +81,14 @@ describe("REQ-61 mandatory-course candidates", () => {
         { courseCode: "MATH 301", status: "unattended" },
       ],
       [{ courseCode: "csen 301" }],
-      [{ code: "CSEN 301", name: "Data Structures and Algorithms", creditHours: 6, courseType: "core" }],
+      [
+        {
+          code: "CSEN 301",
+          name: "Data Structures and Algorithms",
+          creditHours: 6,
+          courseType: "core",
+        },
+      ],
     );
 
     expect(result.candidates).toEqual([

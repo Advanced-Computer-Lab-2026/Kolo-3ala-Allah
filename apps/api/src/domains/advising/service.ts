@@ -100,7 +100,10 @@ export async function getMandatoryCourseCandidates(
   const profile = await StudentProfile.findOne({ userId: studentUserId }).lean();
   if (!profile) return null;
 
-  const [student] = await getAllStudents({ userIds: [studentUserId], studentType: "advising-student" });
+  const [student] = await getAllStudents({
+    userIds: [studentUserId],
+    studentType: "advising-student",
+  });
   if (!student) return null;
 
   const records = await AcademicCourseRecord.find({
@@ -110,7 +113,9 @@ export async function getMandatoryCourseCandidates(
     .sort({ attemptedAt: -1, updatedAt: -1 })
     .lean();
 
-  const courseCodes = Array.from(new Set(records.map((record) => normalizeCourseCode(record.courseCode))));
+  const courseCodes = Array.from(
+    new Set(records.map((record) => normalizeCourseCode(record.courseCode))),
+  );
   const approvedRemovals = await MandatoryCourseRemovalRequest.find({
     studentUserId,
     courseCode: { $in: courseCodes },
@@ -123,10 +128,10 @@ export async function getMandatoryCourseCandidates(
     studentUserId,
     records.map((record) => ({
       courseCode: record.courseCode,
-      courseName: record.courseName,
+      courseName: record.courseName ?? null,
       status: record.status as "failed" | "unattended",
-      grade: record.grade,
-      academicTermLabel: record.academicTermLabel,
+      grade: record.grade ?? null,
+      academicTermLabel: record.academicTermLabel ?? null,
     })),
     approvedRemovals,
     courses,

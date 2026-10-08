@@ -21,7 +21,8 @@ export function advisingRouter(
   const resolvedService = {
     getAdvisingStudents: service.getAdvisingStudents ?? getAdvisingStudents,
     searchAdvisingStudentRoster: service.searchAdvisingStudentRoster ?? searchAdvisingStudentRoster,
-    getMandatoryCourseCandidates: service.getMandatoryCourseCandidates ?? getMandatoryCourseCandidates,
+    getMandatoryCourseCandidates:
+      service.getMandatoryCourseCandidates ?? getMandatoryCourseCandidates,
     getStudentDetails: service.getStudentDetails ?? getStudentDetails,
   };
 
@@ -72,26 +73,30 @@ export function advisingRouter(
     res.json(student);
   });
 
-  router.get("/advising/students/:id/mandatory-course-candidates", requireAuth(auth), async (req, res) => {
-    if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
-      res.status(403).json({ message: "Forbidden" });
-      return;
-    }
+  router.get(
+    "/advising/students/:id/mandatory-course-candidates",
+    requireAuth(auth),
+    async (req, res) => {
+      if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
+        res.status(403).json({ message: "Forbidden" });
+        return;
+      }
 
-    const id = req.params.id;
-    if (typeof id !== "string" || !id.trim()) {
-      res.status(400).json({ message: "Student ID is required" });
-      return;
-    }
+      const id = req.params.id;
+      if (typeof id !== "string" || !id.trim()) {
+        res.status(400).json({ message: "Student ID is required" });
+        return;
+      }
 
-    const result = await resolvedService.getMandatoryCourseCandidates(id);
-    if (!result) {
-      res.status(404).json({ message: "Advising student not found" });
-      return;
-    }
+      const result = await resolvedService.getMandatoryCourseCandidates(id);
+      if (!result) {
+        res.status(404).json({ message: "Advising student not found" });
+        return;
+      }
 
-    res.json(result);
-  });
+      res.json(result);
+    },
+  );
 
   return router;
 }
