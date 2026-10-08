@@ -6,7 +6,17 @@ import { DayList } from "../../schedules/components/DayList";
 import { Icon } from "../../../shared/ui/Icon";
 import { sessionComponentStyles } from "../../../shared/ui/styles";
 
-export function DestinationGroupCard({ group }: { group: DestinationGroupSchedule }) {
+export function DestinationGroupCard({
+  group,
+  selected = false,
+  onSelectionChange,
+  selectionDisabled = false,
+}: {
+  group: DestinationGroupSchedule;
+  selected?: boolean;
+  onSelectionChange?: (selected: boolean) => void;
+  selectionDisabled?: boolean;
+}) {
   const [viewMode, setViewMode] = useState<"components" | "calendar" | "dayList">("components");
 
   const { lectures, tutorials, labs } = useMemo(() => {
@@ -52,24 +62,38 @@ export function DestinationGroupCard({ group }: { group: DestinationGroupSchedul
           </div>
         </div>
 
-        {/* Days off badge */}
-        <div className="flex flex-col items-end gap-1">
-          <span className="text-[10px] font-bold tracking-wider text-muted uppercase">
-            Days Off
-          </span>
-          <div className="flex flex-wrap gap-1">
-            {daysOffNames.length > 0 ? (
-              daysOffNames.map((name) => (
-                <span
-                  key={name}
-                  className="rounded-lg border border-black/10 bg-white/80 px-2 py-0.5 text-xs font-semibold text-ink"
-                >
-                  {name}
-                </span>
-              ))
-            ) : (
-              <span className="text-xs text-muted">No full days off</span>
-            )}
+        <div className="flex flex-wrap items-center justify-end gap-4">
+          {onSelectionChange && (
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-black/10 bg-white/80 px-3 py-2 text-xs font-semibold text-ink">
+              <input
+                checked={selected}
+                disabled={selectionDisabled}
+                onChange={(event) => onSelectionChange(event.target.checked)}
+                type="checkbox"
+              />
+              Request this group
+            </label>
+          )}
+
+          {/* Days off badge */}
+          <div className="flex flex-col items-end gap-1">
+            <span className="text-[10px] font-bold tracking-wider text-muted uppercase">
+              Days Off
+            </span>
+            <div className="flex flex-wrap gap-1">
+              {daysOffNames.length > 0 ? (
+                daysOffNames.map((name) => (
+                  <span
+                    key={name}
+                    className="rounded-lg border border-black/10 bg-white/80 px-2 py-0.5 text-xs font-semibold text-ink"
+                  >
+                    {name}
+                  </span>
+                ))
+              ) : (
+                <span className="text-xs text-muted">No full days off</span>
+              )}
+            </div>
           </div>
         </div>
       </div>

@@ -43,6 +43,38 @@ export const swapDestinationsQuerySchema = z.object({
   studentId: z.string().optional(),
 });
 
+export const createSwapRequestSchema = z
+  .object({
+    desiredGroups: z
+      .array(z.string().trim().min(1))
+      .min(1)
+      .refine((groups) => new Set(groups).size === groups.length, {
+        message: "Desired group numbers must be unique.",
+      }),
+  })
+  .strict();
+
+export const swapRequestScheduleSnapshotSchema = z.object({
+  scheduleId: z.string(),
+  revision: z.number().int().positive(),
+  sessions: z.array(calendarSessionSchema),
+  daysOff: z.array(z.number().int().min(0).max(6)),
+});
+
+export const swapRequestStatusSchema = z.enum(["Open", "Completed", "Withdrawn", "Expired"]);
+
+export const swapRequestSchema = z.object({
+  id: z.string(),
+  academicTermId: z.string(),
+  currentGroup: z.string(),
+  currentSchedule: swapRequestScheduleSnapshotSchema,
+  desiredGroups: z.array(z.string()),
+  status: swapRequestStatusSchema,
+});
+
+export type CreateSwapRequest = z.infer<typeof createSwapRequestSchema>;
+export type SwapRequestView = z.infer<typeof swapRequestSchema>;
+
 export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
   const message = json(z.object({ message: z.string() }));
@@ -69,6 +101,24 @@ export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
       200: {
         description: "Eligible destination group numbers and their complete schedules",
         content: json(swapDestinationsViewSchema),
+      },
+      ...errors,
+    },
+  });
+
+  registry.registerPath({
+    method: "post",
+    path: "/api/requests/swap-requests",
+    summary: "Submit a whole-schedule swap request",
+    request: { body: { content: json(createSwapRequestSchema) } },
+    responses: {
+      201: {
+        description: "Whole-schedule swap request created",
+        content: json(swapRequestSchema),
+      },
+      409: {
+        description: "The student already has an open swap request",
+        content: message,
       },
       ...errors,
     },
