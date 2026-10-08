@@ -94,6 +94,12 @@ export function WorkspaceLayout() {
             <span>Wallet</span>
           </DockLink>
         )}
+        {account.data?.role === "advising-student" && (
+          <DockLink to="/academic-history">
+            <Icon name="book" />
+            <span>History</span>
+          </DockLink>
+        )}
         {account.data &&
           (account.data.role === "administrator" || account.data.role === "coordinator") && (
             <DockLink to="/roster">

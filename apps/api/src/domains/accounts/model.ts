@@ -43,6 +43,18 @@ const studentProfileSchema = new Schema(
       enum: ["probation", "failed-courses", "unattended-courses", "undeclared-major", "transfer"],
       default: [],
     },
+    completedCourses: {
+      type: [
+        new Schema(
+          {
+            courseCode: { type: String, required: true, trim: true },
+            grade: { type: String, required: true, trim: true },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
   },
   { timestamps: true },
 );

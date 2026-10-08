@@ -15,6 +15,7 @@ import { TermsPage } from "../pages/terms/TermsPage";
 import { CoursesPage } from "../pages/courses/CoursesPage";
 import { RequestsPage } from "../pages/requests/RequestsPage";
 import { AdvisingStudentsPage } from "../pages/advising/AdvisingStudentsPage";
+import { AcademicHistoryPage } from "../pages/advising/AcademicHistoryPage";
 import { WalletPage } from "../pages/finance/WalletPage";
 import { StandardScheduleTemplatesPage } from "../pages/schedules/StandardScheduleTemplatesPage";
 
@@ -65,6 +66,7 @@ export function App() {
           <Route path="/requests" element={<RequestsPage />} />
           <Route path="/swaps" element={<RequestsPage />} />
           <Route path="/advising" element={<AdvisingStudentsPage />} />
+          <Route path="/academic-history" element={<AcademicHistoryPage />} />
           <Route path="/wallet" element={<WalletPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
