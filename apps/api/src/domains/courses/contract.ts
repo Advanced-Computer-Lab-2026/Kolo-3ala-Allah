@@ -93,9 +93,83 @@ export const courseViewSchema = z.object({
 });
 export type CourseView = z.infer<typeof courseViewSchema>;
 
+export const courseImportPreviewRequestSchema = z.object({ csv: z.string() });
+export const courseImportRequestSchema = courseImportPreviewRequestSchema.extend({
+  previewToken: z.string().min(1),
+});
+export const courseImportIssueSchema = z.object({
+  row: z.number(),
+  field: z.string(),
+  message: z.string(),
+});
+export const courseImportRowSchema = z.object({
+  row: z.number(),
+  code: z.string(),
+  action: z.enum(["create", "update"]),
+  changes: z.array(z.object({ field: z.string(), before: z.unknown(), after: z.unknown() })),
+});
+export const courseImportPreviewSchema = z.object({
+  valid: z.boolean(),
+  createCount: z.number(),
+  updateCount: z.number(),
+  rows: z.array(courseImportRowSchema),
+  errors: z.array(courseImportIssueSchema),
+  previewToken: z.string().nullable(),
+});
+export const courseImportResultSchema = z.object({ created: z.number(), updated: z.number() });
+
 export function registerCoursesOpenApi(registry: OpenAPIRegistry) {
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
   const message = json(z.object({ message: z.string() }));
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/courses/import/template",
+    summary: "Download the course CSV template (administrator only)",
+    responses: {
+      200: {
+        description: "Header-only UTF-8 CSV template",
+        content: { "text/csv": { schema: z.string() } },
+      },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Administrator role required", content: message },
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/courses/import/preview",
+    summary: "Validate and preview a course CSV without writing data",
+    request: { body: { required: true, content: json(courseImportPreviewRequestSchema) } },
+    responses: {
+      200: {
+        description: "Import actions, differences and row-level errors",
+        content: json(courseImportPreviewSchema),
+      },
+      400: { description: "Invalid request", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Administrator role or trusted origin required", content: message },
+      413: { description: "Request body exceeds the upload limit", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/courses/import",
+    summary: "Atomically create and update courses from an approved CSV preview",
+    request: { body: { required: true, content: json(courseImportRequestSchema) } },
+    responses: {
+      200: { description: "Committed import counts", content: json(courseImportResultSchema) },
+      400: { description: "Invalid CSV or request", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Administrator role or trusted origin required", content: message },
+      409: {
+        description: "Expired or stale preview, concurrent edit or duplicate code",
+        content: message,
+      },
+      413: { description: "Request body exceeds the upload limit", content: message },
+      503: { description: "Transaction or uniqueness index unavailable", content: message },
+    },
+  });
 
   registry.registerPath({
     method: "post",

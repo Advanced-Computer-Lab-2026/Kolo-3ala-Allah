@@ -1,4 +1,6 @@
 import { Course } from "./model.js";
+import type { ClientSession } from "mongoose";
+import { withCourseCatalogueMutation } from "./mutation.js";
 import { isCourseCodeOffered } from "../offerings/service.js";
 import {
   findScheduleCourseCodeReference,
@@ -132,8 +134,17 @@ export function createCourseService(
   findCourseCodeReference: (
     code: string,
   ) => Promise<string | null> = createCourseCodeReferenceLookup(),
+  mutate: <T>(
+    callback: (session: ClientSession | null) => Promise<T>,
+  ) => Promise<T> = repository === Course
+    ? withCourseCatalogueMutation
+    : (callback) => callback(null),
 ) {
-  async function validatePrerequisites(code: string, prerequisites: readonly string[]) {
+  async function validatePrerequisites(
+    code: string,
+    prerequisites: readonly string[],
+    session: ClientSession | null,
+  ) {
     const rawPrereqs = prerequisites.map((p) => p.trim());
     const uniquePrereqs = Array.from(new Set(rawPrereqs.filter(Boolean)));
 
@@ -144,8 +155,11 @@ export function createCourseService(
     }
 
     if (uniquePrereqs.length > 0) {
-      const found = await repository
-        .find({ code: { $in: uniquePrereqs } })
+      const found = await (
+        session
+          ? repository.find({ code: { $in: uniquePrereqs } }, null, { session })
+          : repository.find({ code: { $in: uniquePrereqs } })
+      )
         .select("code")
         .lean();
       const foundCodes = new Set(found.map((c) => c.code));
@@ -161,98 +175,121 @@ export function createCourseService(
 
   return {
     async createCourse(input: CreateCourseInput): Promise<CourseView> {
-      const code = input.code.trim();
-      const existing = await repository
-        .findOne({ code: { $regex: new RegExp(`^${escapeRegex(code)}$`, "i") } })
-        .lean();
-      if (existing) {
-        throw new DuplicateCourseError(code);
-      }
-
-      const uniquePrereqs = await validatePrerequisites(code, input.prerequisites ?? []);
-
-      try {
-        const created = await repository.create({
-          code,
-          name: input.name.trim(),
-          creditHours: input.creditHours,
-          courseType: input.courseType,
-          faculty: input.faculty.trim(),
-          majors: input.majors.map((m) => m.trim()),
-          recommendedSemesters: input.recommendedSemesters,
-          offeringSeasons: input.offeringSeasons,
-          prerequisites: uniquePrereqs,
-          requiredSessions: input.requiredSessions ?? null,
-        });
-        return toView(created);
-      } catch (error: unknown) {
-        if (isDuplicateKey(error)) {
+      return mutate(async (session) => {
+        const code = input.code.trim();
+        const duplicateFilter = { code: { $regex: new RegExp(`^${escapeRegex(code)}$`, "i") } };
+        const existing = await (
+          session
+            ? repository.findOne(duplicateFilter, null, { session })
+            : repository.findOne(duplicateFilter)
+        ).lean();
+        if (existing) {
           throw new DuplicateCourseError(code);
         }
-        throw error;
-      }
+
+        const uniquePrereqs = await validatePrerequisites(code, input.prerequisites ?? [], session);
+
+        try {
+          const document = {
+            code,
+            name: input.name.trim(),
+            creditHours: input.creditHours,
+            courseType: input.courseType,
+            faculty: input.faculty.trim(),
+            majors: input.majors.map((m) => m.trim()),
+            recommendedSemesters: input.recommendedSemesters,
+            offeringSeasons: input.offeringSeasons,
+            prerequisites: uniquePrereqs,
+            requiredSessions: input.requiredSessions ?? null,
+          };
+          const created = session
+            ? (await repository.create([document], { session }))[0]!
+            : await repository.create(document);
+          return toView(created);
+        } catch (error: unknown) {
+          if (isDuplicateKey(error)) {
+            throw new DuplicateCourseError(code);
+          }
+          throw error;
+        }
+      });
     },
 
     async updateCourse(courseId: string, changes: UpdateCourseInput): Promise<CourseView> {
-      const current = (await repository.findById(courseId).lean()) as StoredCourse | null;
-      if (!current) throw new CourseNotFoundError();
+      return mutate(async (session) => {
+        const current = (await (
+          session ? repository.findById(courseId, null, { session }) : repository.findById(courseId)
+        ).lean()) as StoredCourse | null;
+        if (!current) throw new CourseNotFoundError();
 
-      const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...stored } = toView(current);
-      const merged = createCourseSchema.safeParse({ ...stored, ...changes });
-      if (!merged.success) {
-        throw new InvalidCourseError(merged.error.issues[0]?.message ?? "Invalid course data.");
-      }
-      const next = merged.data;
-      const code = next.code;
+        const {
+          id: _id,
+          createdAt: _createdAt,
+          updatedAt: _updatedAt,
+          ...stored
+        } = toView(current);
+        const merged = createCourseSchema.safeParse({ ...stored, ...changes });
+        if (!merged.success) {
+          throw new InvalidCourseError(merged.error.issues[0]?.message ?? "Invalid course data.");
+        }
+        const next = merged.data;
+        const code = next.code;
 
-      if (code !== current.code) {
-        const duplicate = await repository
-          .findOne({
+        if (code !== current.code) {
+          const duplicateFilter = {
             _id: { $ne: courseId },
             code: { $regex: new RegExp(`^${escapeRegex(code)}$`, "i") },
-          })
-          .lean();
-        if (duplicate) throw new DuplicateCourseError(code);
+          };
+          const duplicate = await (
+            session
+              ? repository.findOne(duplicateFilter, null, { session })
+              : repository.findOne(duplicateFilter)
+          ).lean();
+          if (duplicate) throw new DuplicateCourseError(code);
 
-        // Other catalogue courses reference prerequisites by code.
-        const dependent = await repository
-          .findOne({ _id: { $ne: courseId }, prerequisites: current.code })
-          .lean();
-        if (dependent) throw new CourseCodeInUseError(current.code, dependent.code);
+          // Other catalogue courses reference prerequisites by code.
+          const dependentFilter = { _id: { $ne: courseId }, prerequisites: current.code };
+          const dependent = await (
+            session
+              ? repository.findOne(dependentFilter, null, { session })
+              : repository.findOne(dependentFilter)
+          ).lean();
+          if (dependent) throw new CourseCodeInUseError(current.code, dependent.code);
 
-        const reference = await findCourseCodeReference(current.code);
-        if (reference) throw new CourseCodeReferencedError(current.code, reference);
-      }
+          const reference = await findCourseCodeReference(current.code);
+          if (reference) throw new CourseCodeReferencedError(current.code, reference);
+        }
 
-      const uniquePrereqs = await validatePrerequisites(code, next.prerequisites);
+        const uniquePrereqs = await validatePrerequisites(code, next.prerequisites, session);
 
-      try {
-        const updated = (await repository
-          .findOneAndUpdate(
-            { _id: courseId, updatedAt: current.updatedAt ?? null },
-            {
-              $set: {
-                code,
-                name: next.name,
-                creditHours: next.creditHours,
-                courseType: next.courseType,
-                faculty: next.faculty,
-                majors: next.majors,
-                recommendedSemesters: next.recommendedSemesters,
-                offeringSeasons: next.offeringSeasons,
-                prerequisites: uniquePrereqs,
-                requiredSessions: next.requiredSessions ?? null,
+        try {
+          const updated = (await repository
+            .findOneAndUpdate(
+              { _id: courseId, updatedAt: current.updatedAt ?? null },
+              {
+                $set: {
+                  code,
+                  name: next.name,
+                  creditHours: next.creditHours,
+                  courseType: next.courseType,
+                  faculty: next.faculty,
+                  majors: next.majors,
+                  recommendedSemesters: next.recommendedSemesters,
+                  offeringSeasons: next.offeringSeasons,
+                  prerequisites: uniquePrereqs,
+                  requiredSessions: next.requiredSessions ?? null,
+                },
               },
-            },
-            { returnDocument: "after", runValidators: true },
-          )
-          .lean()) as StoredCourse | null;
-        if (!updated) throw new CourseChangedError();
-        return toView(updated);
-      } catch (error: unknown) {
-        if (isDuplicateKey(error)) throw new DuplicateCourseError(code);
-        throw error;
-      }
+              { returnDocument: "after", runValidators: true, ...(session ? { session } : {}) },
+            )
+            .lean()) as StoredCourse | null;
+          if (!updated) throw new CourseChangedError();
+          return toView(updated);
+        } catch (error: unknown) {
+          if (isDuplicateKey(error)) throw new DuplicateCourseError(code);
+          throw error;
+        }
+      });
     },
 
     async listCourses(filter?: {
@@ -280,19 +317,27 @@ export function createCourseService(
     },
 
     async deleteCourse(courseId: string): Promise<CourseView> {
-      const course = (await repository.findById(courseId).lean()) as StoredCourse | null;
-      if (!course) throw new CourseNotFoundError();
+      return mutate(async (session) => {
+        const course = (await (
+          session ? repository.findById(courseId, null, { session }) : repository.findById(courseId)
+        ).lean()) as StoredCourse | null;
+        if (!course) throw new CourseNotFoundError();
 
-      if (course.prerequisites.length === 0) {
-        const dependent = await repository.findOne({ prerequisites: course.code }).lean();
+        const dependent = await (
+          session
+            ? repository.findOne({ prerequisites: course.code }, null, { session })
+            : repository.findOne({ prerequisites: course.code })
+        ).lean();
         if (dependent) {
           throw new CourseInUseError(course.code, dependent.code);
         }
-      }
 
-      const result = await repository.deleteOne({ _id: courseId });
-      if (result.deletedCount !== 1) throw new CourseNotFoundError();
-      return toView(course);
+        const result = session
+          ? await repository.deleteOne({ _id: courseId } as never, { session })
+          : await repository.deleteOne({ _id: courseId } as never);
+        if (result.deletedCount !== 1) throw new CourseNotFoundError();
+        return toView(course);
+      });
     },
 
     async getCoursesByCodes(codes: readonly string[]) {

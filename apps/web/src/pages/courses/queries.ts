@@ -100,3 +100,26 @@ export function useCourses(enabled = true) {
     },
   });
 }
+
+export async function previewCourseCsv(csv: string) {
+  const { data, error, response } = await apiClient.POST("/api/courses/import/preview", {
+    body: { csv },
+  });
+  if (!data || !response.ok)
+    throw new Error(
+      (error as { message?: string } | undefined)?.message ?? "Could not preview this CSV.",
+    );
+  return data;
+}
+
+export async function importCourseCsv(csv: string, previewToken: string) {
+  const { data, error, response } = await apiClient.POST("/api/courses/import", {
+    body: { csv, previewToken },
+  });
+  if (!data || !response.ok) {
+    const message =
+      (error as { message?: string } | undefined)?.message ?? "Could not import this CSV.";
+    throw Object.assign(new Error(message), { status: response.status });
+  }
+  return data;
+}

@@ -28,4 +28,8 @@ const courseSchema = new Schema(
   },
   { timestamps: true },
 );
+courseSchema.index(
+  { code: 1 },
+  { name: "code_ci_unique", unique: true, collation: { locale: "en", strength: 2 } },
+);
 export const Course = mongoose.model("Course", courseSchema);

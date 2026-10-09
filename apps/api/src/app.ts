@@ -109,6 +109,7 @@ export function createApp(
   });
 
   app.all("/api/auth/*splat", toNodeHandler(auth));
+  app.use("/api/courses/import", express.json({ limit: "250kb" }));
   app.use(express.json());
 
   app.use("/api", accountsRouter(auth, services.profiles));
@@ -136,6 +137,15 @@ export function createApp(
 
   app.use(
     (error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "status" in error &&
+        error.status === 413
+      ) {
+        res.status(413).json({ message: "Request is too large." });
+        return;
+      }
       console.error("API request failed", error);
       res.status(500).json({ message: "The service is unavailable. Please try again." });
     },
