@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { offeringDetailSchema } from "../offerings/contract.js";
 
 export const normalScheduleActions = [
   "schedule-assigned",
@@ -101,6 +102,7 @@ export const standardScheduleTemplateSchema = z.object({
   semester: z.number().int().positive(),
   groupNumber: z.string(),
   published: z.boolean(),
+  updatedAt: z.iso.datetime(),
   assignments: z.array(standardScheduleTemplateAssignmentSchema),
 });
 
@@ -109,10 +111,18 @@ export const updateStandardScheduleTemplateSchema = z.object({
   major: z.string().trim().min(1),
   semester: z.number().int().positive(),
   groupNumber: z.string().trim().min(1),
+  expectedUpdatedAt: z.iso.datetime(),
   assignments: z.array(standardScheduleTemplateAssignmentSchema),
 });
 
 export const standardScheduleTemplatesSchema = z.array(standardScheduleTemplateSchema);
+export const standardTemplateOptionsQuerySchema = updateStandardScheduleTemplateSchema
+  .pick({
+    academicTermId: true,
+    major: true,
+  })
+  .extend({ semester: z.coerce.number().int().min(1).max(10) });
+export const standardTemplateOptionsSchema = z.array(offeringDetailSchema);
 
 export type StudentScheduleView = z.infer<typeof studentScheduleViewSchema>;
 
@@ -198,6 +208,23 @@ export function registerSchedulesOpenApi(
       200: {
         description: "Updated standard schedule template",
         content: json(standardScheduleTemplateSchema),
+      },
+      ...errors,
+      409: {
+        description: "Template changed concurrently",
+        content: json(z.object({ message: z.string() })),
+      },
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/schedules/standard-templates/options",
+    summary: "Published offerings eligible for a standard template's major and semester",
+    request: { query: standardTemplateOptionsQuerySchema },
+    responses: {
+      200: {
+        description: "Eligible courses and teaching groups",
+        content: json(standardTemplateOptionsSchema),
       },
       ...errors,
     },

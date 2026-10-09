@@ -7,6 +7,8 @@ export type StandardScheduleTemplate =
 export type StandardScheduleTemplateUpdate = NonNullable<
   paths["/api/schedules/standard-templates"]["put"]["requestBody"]
 >["content"]["application/json"];
+export type StandardTemplateOffering =
+  paths["/api/schedules/standard-templates/options"]["get"]["responses"][200]["content"]["application/json"][number];
 
 export type StudentScheduleView =
   paths["/api/schedules/my-schedule"]["get"]["responses"][200]["content"]["application/json"];
@@ -80,15 +82,39 @@ export function useUpdateStandardScheduleTemplate() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (update: StandardScheduleTemplateUpdate) => {
-      const { data, response } = await apiClient.PUT("/api/schedules/standard-templates", {
+      const { data, response, error } = await apiClient.PUT("/api/schedules/standard-templates", {
         body: update,
       });
       if (!data || !response.ok)
-        throw new Error("Could not update the standard schedule template.");
+        throw new Error(error?.message ?? "Could not update the standard schedule template.");
       return data;
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["standard-schedule-templates"] });
+    },
+  });
+}
+
+export function useStandardTemplateOfferings(template: StandardScheduleTemplate) {
+  return useQuery({
+    queryKey: [
+      "standard-template-offerings",
+      template.academicTermId,
+      template.major,
+      template.semester,
+    ],
+    queryFn: async () => {
+      const { data, response } = await apiClient.GET("/api/schedules/standard-templates/options", {
+        params: {
+          query: {
+            academicTermId: template.academicTermId,
+            major: template.major,
+            semester: template.semester,
+          },
+        },
+      });
+      if (!data || !response.ok) throw new Error("Could not load published course offerings.");
+      return data;
     },
   });
 }

@@ -2,11 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Server } from "node:http";
 import type { Auth } from "../../infrastructure/auth.js";
 import { createApp } from "../../app.js";
-import { StandardScheduleTemplate } from "./model.js";
-import { updateStandardScheduleTemplate } from "./standard-template-service.js";
+import { StandardTemplateError } from "./standard-template-service.js";
 
 let server: Server | undefined;
-
 afterEach(async () => {
   if (server) await new Promise<void>((resolve) => server!.close(() => resolve()));
   server = undefined;
@@ -20,142 +18,129 @@ const template = {
   semester: 6,
   groupNumber: "2",
   published: false,
+  updatedAt: "2026-10-09T10:00:00.000Z",
   assignments: [
     { courseCode: "CSEN 601", offeringRevision: 3, slotIds: ["lecture-1-1", "tutorial-1-1"] },
   ],
 };
-
 const update = {
   academicTermId: template.academicTermId,
   major: template.major,
   semester: template.semester,
   groupNumber: template.groupNumber,
+  expectedUpdatedAt: template.updatedAt,
   assignments: template.assignments,
 };
 
-function coordinatorAuth() {
+function authFor(role: string | null = "coordinator", active = true) {
   const user = {
-    id: "coordinator-1",
-    name: "Coordinator",
-    email: "coordinator@guc.edu.eg",
-    role: "coordinator" as const,
-    active: true,
+    id: "staff-1",
+    name: "Staff",
+    email: role?.endsWith("student") ? "student@student.guc.edu.eg" : "staff@guc.edu.eg",
+    role,
+    active,
   };
-  return { api: { getSession: async () => ({ user }) } } as unknown as Auth;
+  return { api: { getSession: async () => (role ? { user } : null) } } as unknown as Auth;
 }
 
 async function startServer(
   auth: Auth,
-  standardTemplates: { list: () => Promise<unknown>; update: (value: never) => Promise<unknown> },
+  standardTemplates: NonNullable<NonNullable<Parameters<typeof createApp>[1]>["standardTemplates"]>,
 ) {
-  server = createApp(auth, { standardTemplates: standardTemplates as never }).listen(
-    0,
-    "127.0.0.1",
-  );
+  server = createApp(auth, { standardTemplates }).listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server!.once("listening", resolve));
   const address = server.address() as { port: number };
   return `http://127.0.0.1:${address.port}`;
 }
 
-describe("REQ-29 standard schedule template updates", () => {
-  it("updates only the exact term, major, semester, and group and returns the new record", async () => {
-    const lean = vi.fn().mockResolvedValue({
-      _id: { toString: () => template.id },
-      ...template,
-    });
-    const findOneAndUpdate = vi
-      .spyOn(StandardScheduleTemplate, "findOneAndUpdate")
-      .mockReturnValue({
-        lean,
-      } as unknown as ReturnType<typeof StandardScheduleTemplate.findOneAndUpdate>);
-
-    const result = await updateStandardScheduleTemplate(update);
-
-    expect(findOneAndUpdate).toHaveBeenCalledWith(
-      {
-        academicTermId: update.academicTermId,
-        major: update.major,
-        semester: update.semester,
-        groupNumber: update.groupNumber,
-      },
-      { $set: { assignments: update.assignments } },
-      { new: true, runValidators: true },
-    );
-    expect(result).toEqual(template);
+function put(baseUrl: string, body: unknown = update) {
+  return fetch(`${baseUrl}/api/schedules/standard-templates`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
   });
+}
 
-  it("allows a Coordinator to list templates and update a template", async () => {
+const optionsPath = `/api/schedules/standard-templates/options?academicTermId=${template.academicTermId}&major=CS&semester=6`;
+
+describe("REQ-29 standard schedule template routes", () => {
+  it("allows a Coordinator to list and update the exact template", async () => {
     const list = vi.fn(async () => [template]);
     const updateTemplate = vi.fn(async () => template);
-    const baseUrl = await startServer(coordinatorAuth(), { list, update: updateTemplate });
-
+    const baseUrl = await startServer(authFor(), { list, update: updateTemplate });
     const listResponse = await fetch(`${baseUrl}/api/schedules/standard-templates`);
-    const updateResponse = await fetch(`${baseUrl}/api/schedules/standard-templates`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(update),
-    });
-
     expect(listResponse.status).toBe(200);
     expect(await listResponse.json()).toEqual([template]);
-    expect(updateResponse.status).toBe(200);
-    expect(await updateResponse.json()).toEqual(template);
+    const response = await put(baseUrl);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(template);
     expect(updateTemplate).toHaveBeenCalledWith(update);
   });
 
-  it("rejects non-Coordinator roles before listing or updating templates", async () => {
-    const user = {
-      id: "admin-1",
-      name: "Administrator",
-      email: "admin@guc.edu.eg",
-      role: "administrator" as const,
-      active: true,
-    };
-    const auth = { api: { getSession: async () => ({ user }) } } as unknown as Auth;
-    const list = vi.fn(async () => [template]);
+  it.each(["administrator", "advisor", "normal-student", "advising-student"])(
+    "rejects %s before reading or changing templates",
+    async (role) => {
+      const list = vi.fn(async () => [template]);
+      const updateTemplate = vi.fn(async () => template);
+      const options = vi.fn(async () => []);
+      const baseUrl = await startServer(authFor(role), { list, update: updateTemplate, options });
+      expect((await fetch(`${baseUrl}/api/schedules/standard-templates`)).status).toBe(403);
+      expect((await put(baseUrl)).status).toBe(403);
+      expect((await fetch(`${baseUrl}${optionsPath}`)).status).toBe(403);
+      expect(list).not.toHaveBeenCalled();
+      expect(updateTemplate).not.toHaveBeenCalled();
+      expect(options).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [null, true],
+    ["coordinator", false],
+  ] as const)("rejects unauthenticated/inactive accounts", async (role, active) => {
     const updateTemplate = vi.fn(async () => template);
-    const baseUrl = await startServer(auth, { list, update: updateTemplate });
-
-    const listResponse = await fetch(`${baseUrl}/api/schedules/standard-templates`);
-    const updateResponse = await fetch(`${baseUrl}/api/schedules/standard-templates`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(update),
-    });
-
-    expect(listResponse.status).toBe(403);
-    expect(updateResponse.status).toBe(403);
-    expect(list).not.toHaveBeenCalled();
+    const baseUrl = await startServer(authFor(role, active), { update: updateTemplate });
+    expect((await put(baseUrl)).status).toBe(401);
     expect(updateTemplate).not.toHaveBeenCalled();
   });
 
-  it("validates schedule assignment values before calling the update service", async () => {
-    const list = vi.fn(async () => [template]);
+  it.each([
+    { ...update, expectedUpdatedAt: undefined },
+    { ...update, assignments: [{ courseCode: "", offeringRevision: 0 }] },
+    { ...update, semester: 0 },
+    { ...update, groupNumber: " " },
+  ])("validates input before calling the update service", async (body) => {
     const updateTemplate = vi.fn(async () => template);
-    const baseUrl = await startServer(coordinatorAuth(), { list, update: updateTemplate });
-
-    const response = await fetch(`${baseUrl}/api/schedules/standard-templates`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...update, assignments: [{ courseCode: "", offeringRevision: 0 }] }),
-    });
-
-    expect(response.status).toBe(400);
+    const baseUrl = await startServer(authFor(), { update: updateTemplate });
+    expect((await put(baseUrl, body)).status).toBe(400);
     expect(updateTemplate).not.toHaveBeenCalled();
   });
 
-  it("returns 404 when the selected compound-key template does not exist", async () => {
-    const list = vi.fn(async () => [template]);
-    const updateTemplate = vi.fn(async () => null);
-    const baseUrl = await startServer(coordinatorAuth(), { list, update: updateTemplate });
-
-    const response = await fetch(`${baseUrl}/api/schedules/standard-templates`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(update),
-    });
-
+  it("returns 404 without creating a missing compound-key template", async () => {
+    const baseUrl = await startServer(authFor(), { update: vi.fn(async () => null) });
+    const response = await put(baseUrl);
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({ message: "Standard schedule template not found." });
+  });
+
+  it.each([400, 409] as const)("maps academic/concurrent update errors to %s", async (status) => {
+    const baseUrl = await startServer(authFor(), {
+      update: async () => {
+        throw new StandardTemplateError("Update rejected", status);
+      },
+    });
+    const response = await put(baseUrl);
+    expect(response.status).toBe(status);
+    expect(await response.json()).toEqual({ message: "Update rejected" });
+  });
+
+  it("loads only the selected term, major and semester's offering choices", async () => {
+    const options = vi.fn(async () => []);
+    const baseUrl = await startServer(authFor(), { options });
+    expect((await fetch(`${baseUrl}${optionsPath}`)).status).toBe(200);
+    expect(options).toHaveBeenCalledWith(template.academicTermId, "CS", 6);
+    expect(
+      (await fetch(`${baseUrl}${optionsPath.replace("semester=6", "semester=invalid")}`)).status,
+    ).toBe(400);
+    expect(options).toHaveBeenCalledTimes(1);
   });
 });

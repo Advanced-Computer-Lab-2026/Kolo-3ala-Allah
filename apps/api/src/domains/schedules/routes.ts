@@ -23,8 +23,13 @@ import {
 import {
   listStandardScheduleTemplates,
   updateStandardScheduleTemplate,
+  StandardTemplateError,
 } from "./standard-template-service.js";
-import { updateStandardScheduleTemplateSchema } from "./contract.js";
+import {
+  updateStandardScheduleTemplateSchema,
+  standardTemplateOptionsQuerySchema,
+} from "./contract.js";
+import { getPublishedScheduleOfferings } from "../offerings/service.js";
 
 export function schedulesRouter(
   auth: Auth,
@@ -34,6 +39,7 @@ export function schedulesRouter(
   templates: {
     list?: typeof listStandardScheduleTemplates;
     update?: typeof updateStandardScheduleTemplate;
+    options?: typeof getPublishedScheduleOfferings;
   } = {},
   scheduleHelpers: {
     getStudentSchedule?: typeof getStudentSchedule;
@@ -43,6 +49,7 @@ export function schedulesRouter(
   const resolvedTemplates = {
     list: templates.list ?? listStandardScheduleTemplates,
     update: templates.update ?? updateStandardScheduleTemplate,
+    options: templates.options ?? getPublishedScheduleOfferings,
   };
   const resolvedSchedule = {
     getStudentSchedule: scheduleHelpers.getStudentSchedule ?? getStudentSchedule,
@@ -174,6 +181,20 @@ export function schedulesRouter(
     res.json(updated);
   });
 
+  router.get("/schedules/standard-templates/options", async (req, res) => {
+    if (res.locals.user.role !== "coordinator") {
+      res.status(403).json({ message: "Coordinator access required." });
+      return;
+    }
+    const parsed = standardTemplateOptionsQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid template offering query." });
+      return;
+    }
+    const { academicTermId, major, semester } = parsed.data;
+    res.json(await resolvedTemplates.options(academicTermId, major, semester));
+  });
+
   router.use(
     (
       error: unknown,
@@ -181,7 +202,11 @@ export function schedulesRouter(
       res: import("express").Response,
       next: import("express").NextFunction,
     ) => {
-      if (error instanceof ScheduleAccessError || error instanceof ScheduleAssignmentError) {
+      if (
+        error instanceof ScheduleAccessError ||
+        error instanceof ScheduleAssignmentError ||
+        error instanceof StandardTemplateError
+      ) {
         res.status(error.status).json({ message: error.message });
         return;
       }

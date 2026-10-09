@@ -18,6 +18,7 @@ import { notificationsRouter } from "./domains/notifications/routes.js";
 import { createNotificationService } from "./domains/notifications/service.js";
 import { offeringsRouter } from "./domains/offerings/routes.js";
 import type { createOfferingService } from "./domains/offerings/service.js";
+import type { getPublishedScheduleOfferings } from "./domains/offerings/service.js";
 import { schedulesRouter } from "./domains/schedules/routes.js";
 import type { createCalendarService } from "./domains/schedules/calendar-service.js";
 import {
@@ -69,6 +70,7 @@ export function createApp(
     standardTemplates?: {
       list?: typeof listStandardScheduleTemplates;
       update?: typeof updateStandardScheduleTemplate;
+      options?: typeof getPublishedScheduleOfferings;
     };
     terms?: ReturnType<typeof createTermService>;
     courses?: ReturnType<typeof createCourseService>;
