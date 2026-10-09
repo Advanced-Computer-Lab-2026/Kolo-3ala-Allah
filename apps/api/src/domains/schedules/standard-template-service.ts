@@ -8,7 +8,7 @@ import type {
 export type StandardScheduleTemplateView = z.infer<typeof standardScheduleTemplateSchema>;
 export type StandardScheduleTemplateUpdate = z.infer<typeof updateStandardScheduleTemplateSchema>;
 
-function templateView(template: {
+export function templateView(template: {
   _id: { toString(): string };
   academicTermId: string;
   major: string;

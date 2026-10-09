@@ -21,6 +21,7 @@ import {
   isCourseCodeOffered,
   listOfferingsForTerm,
   getOfferingById,
+  getPublishedScheduleOfferings,
   setOfferingPublication,
   updateOffering,
 } from "./service.js";
@@ -138,6 +139,27 @@ describe("course-code references (REQ-20)", () => {
 });
 
 describe("offering views (REQ-23)", () => {
+  it("returns only published choices for the selected template term and eligible major/semester (REQ-28)", async () => {
+    const current = persistedOffering();
+    mockOfferingDependencies();
+    const sort = vi.fn(() => query([current]));
+    const find = vi.spyOn(CourseOffering, "find").mockReturnValue({ sort } as never);
+    const choices = await getPublishedScheduleOfferings(persistedTermId, "CS", 5);
+    expect(find).toHaveBeenCalledWith({
+      academicTermId: persistedTermId,
+      published: true,
+      eligibleGroups: { $elemMatch: { major: "CS", semester: 5 } },
+    });
+    expect(sort).toHaveBeenCalledWith({ courseCode: 1 });
+    expect(choices[0]).toMatchObject({
+      course: { code: "CSEN 501", name: "Computer Networks" },
+      published: true,
+      revision: 2,
+      eligibleGroups: [{ major: "CS", semester: 5 }],
+    });
+    expect(choices[0]?.slots).toHaveLength(2);
+  });
+
   it("returns complete term details and calculated slot capacities", async () => {
     const current = persistedOffering();
     vi.spyOn(CourseOffering, "findById").mockReturnValue(query(current) as never);

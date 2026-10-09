@@ -3,6 +3,7 @@ import { Navigate } from "react-router";
 import { QueryState } from "../../shared/ui/QueryState";
 import { glassPanel, pageIntro, pageSubtitle, pageTitle } from "../../shared/ui/styles";
 import { useAccount } from "../accounts/session";
+import { CreateStandardTemplateForm } from "./components/CreateStandardTemplateForm";
 import {
   useStandardScheduleTemplates,
   useUpdateStandardScheduleTemplate,
@@ -19,8 +20,17 @@ export function StandardScheduleTemplatesPage() {
   const [selectedId, setSelectedId] = useState("");
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [notice, setNotice] = useState("");
+  const [isCreating, setIsCreating] = useState(false);
   const selectedTemplate = templates.data?.find((template) => template.id === selectedId);
 
+  if (account.isPending || account.isError)
+    return (
+      <QueryState
+        pending={account.isPending}
+        error={account.isError}
+        retry={() => account.refetch()}
+      />
+    );
   if (!isCoordinator) return <Navigate to="/" replace />;
 
   function selectTemplate(id: string) {
@@ -65,47 +75,73 @@ export function StandardScheduleTemplatesPage() {
           </p>
           <h1 className={pageTitle}>Standard schedule templates</h1>
           <p className={pageSubtitle}>
-            Edit course and slot assignments for a major, semester, and study group.
+            Create and manage standard schedules for a major, semester, and study group.
           </p>
         </div>
+        {!isCreating && (
+          <button
+            className="rounded-xl bg-ink px-5 py-3 text-xs font-semibold text-white hover:bg-[#292b33]"
+            type="button"
+            onClick={() => {
+              setIsCreating(true);
+              setNotice("");
+            }}
+          >
+            Create template
+          </button>
+        )}
       </header>
 
-      <section className={`${glassPanel} p-5`} aria-labelledby="template-selection-title">
-        <h2 id="template-selection-title" className="text-sm font-semibold text-ink">
-          Select a template
-        </h2>
-        <p className="mt-1 text-xs text-muted">
-          Templates are identified by academic term, major, semester, and study group.
-        </p>
-        <label className="mt-4 block text-xs font-semibold text-ink" htmlFor="standard-template">
-          Schedule template
-        </label>
-        <select
-          className="mt-2 w-full max-w-2xl rounded-xl border border-white bg-white/75 px-4 py-3 text-sm text-ink focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/20"
-          disabled={templates.isPending || templates.isError || !templates.data?.length}
-          id="standard-template"
-          onChange={(event) => selectTemplate(event.target.value)}
-          value={selectedId}
-        >
-          <option value="">Choose a schedule template</option>
-          {templates.data?.map((template) => (
-            <option key={template.id} value={template.id}>
-              {template.academicTermId} · {template.major} · Semester {template.semester} · Group{" "}
-              {template.groupNumber}
-            </option>
-          ))}
-        </select>
-        <QueryState
-          pending={templates.isPending}
-          error={templates.isError}
-          retry={() => templates.refetch()}
+      {isCreating && (
+        <CreateStandardTemplateForm
+          onCancel={() => setIsCreating(false)}
+          onCreated={(created) => {
+            setSelectedId(created.id);
+            setAssignments(created.assignments);
+            setNotice("Standard schedule template created. Ready for group assignment.");
+            setIsCreating(false);
+          }}
         />
-        {templates.data?.length === 0 && (
-          <p className="mt-3 text-sm text-muted">No standard schedule templates are available.</p>
-        )}
-      </section>
+      )}
 
-      {selectedTemplate && (
+      {!isCreating && (
+        <section className={`${glassPanel} p-5`} aria-labelledby="template-selection-title">
+          <h2 id="template-selection-title" className="text-sm font-semibold text-ink">
+            Select a template
+          </h2>
+          <p className="mt-1 text-xs text-muted">
+            Templates are identified by academic term, major, semester, and study group.
+          </p>
+          <label className="mt-4 block text-xs font-semibold text-ink" htmlFor="standard-template">
+            Schedule template
+          </label>
+          <select
+            className="mt-2 w-full max-w-2xl rounded-xl border border-white bg-white/75 px-4 py-3 text-sm text-ink focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/20"
+            disabled={templates.isPending || templates.isError || !templates.data?.length}
+            id="standard-template"
+            onChange={(event) => selectTemplate(event.target.value)}
+            value={selectedId}
+          >
+            <option value="">Choose a schedule template</option>
+            {templates.data?.map((template) => (
+              <option key={template.id} value={template.id}>
+                {template.academicTermId} · {template.major} · Semester {template.semester} · Group{" "}
+                {template.groupNumber}
+              </option>
+            ))}
+          </select>
+          <QueryState
+            pending={templates.isPending}
+            error={templates.isError}
+            retry={() => templates.refetch()}
+          />
+          {templates.data?.length === 0 && (
+            <p className="mt-3 text-sm text-muted">No standard schedule templates are available.</p>
+          )}
+        </section>
+      )}
+
+      {!isCreating && selectedTemplate && (
         <form className={`${glassPanel} mt-6 p-5`} onSubmit={submit}>
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/80 pb-4">
             <div>
