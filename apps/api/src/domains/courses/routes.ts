@@ -1,8 +1,20 @@
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
 import type { Auth } from "../../infrastructure/auth.js";
 import { requireAuth } from "../../infrastructure/auth-middleware.js";
 import { isTrustedRequestOrigin } from "../../infrastructure/request-origin.js";
-import { courseParameterSchema, createCourseSchema, updateCourseSchema } from "./contract.js";
+import {
+  courseImportPreviewRequestSchema,
+  courseImportRequestSchema,
+  courseParameterSchema,
+  createCourseSchema,
+  updateCourseSchema,
+} from "./contract.js";
+import {
+  commitCourseImport,
+  courseCsvTemplate,
+  ImportRequestError,
+  previewCourseImport,
+} from "./import-service.js";
 import {
   CourseChangedError,
   CourseCodeInUseError,
@@ -22,6 +34,87 @@ export function coursesRouter(
   const router = Router();
 
   router.use("/courses", requireAuth(auth));
+
+  const allowImport = (req: Request, res: Response) => {
+    if (res.locals.user.role !== "administrator") {
+      res.status(403).json({ message: "Only administrators can import courses." });
+      return false;
+    }
+    if (req.method !== "GET" && !isTrustedRequestOrigin(req.get("origin"))) {
+      res.status(403).json({ message: "Untrusted request origin." });
+      return false;
+    }
+    return true;
+  };
+
+  router.get("/courses/import/template", (req, res) => {
+    if (!allowImport(req, res)) return;
+    res.set("Content-Disposition", 'attachment; filename="course-import-template.csv"');
+    res.type("text/csv").send(courseCsvTemplate);
+  });
+
+  router.post("/courses/import/preview", async (req, res) => {
+    if (!allowImport(req, res)) return;
+    const parsed = courseImportPreviewRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Provide CSV text." });
+      return;
+    }
+    try {
+      res.json(await previewCourseImport(parsed.data.csv, res.locals.user.id));
+    } catch (error) {
+      if (error instanceof ImportRequestError) {
+        res.status(error.status).json({ message: error.message });
+        return;
+      }
+      throw error;
+    }
+  });
+
+  router.post("/courses/import", async (req, res) => {
+    if (!allowImport(req, res)) return;
+    const parsed = courseImportRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Provide CSV text and a valid preview token." });
+      return;
+    }
+    try {
+      res.json(
+        await commitCourseImport(parsed.data.csv, parsed.data.previewToken, res.locals.user.id),
+      );
+    } catch (error) {
+      if (error instanceof ImportRequestError) {
+        res.status(error.status).json({ message: error.message });
+        return;
+      }
+      if (typeof error === "object" && error !== null && "code" in error && error.code === 11000) {
+        res
+          .status(409)
+          .json({ message: "A course code was added concurrently. Preview the file again." });
+        return;
+      }
+      if (typeof error === "object" && error !== null && "code" in error && error.code === 20) {
+        res.status(503).json({
+          message:
+            "Transactional imports are unavailable on this MongoDB deployment; no courses were imported.",
+        });
+        return;
+      }
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "hasErrorLabel" in error &&
+        typeof error.hasErrorLabel === "function" &&
+        error.hasErrorLabel("TransientTransactionError")
+      ) {
+        res
+          .status(409)
+          .json({ message: "The catalogue changed during import. Preview the file again." });
+        return;
+      }
+      throw error;
+    }
+  });
 
   router.post("/courses", async (req, res) => {
     if (res.locals.user.role !== "administrator") {

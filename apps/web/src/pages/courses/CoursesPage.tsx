@@ -12,6 +12,7 @@ import {
   pageTitle,
 } from "../../shared/ui/styles";
 import { useCourses, useCreateCourse, useDeleteCourse, useUpdateCourse } from "./queries";
+import { CourseImportPanel } from "./CourseImportPanel";
 import {
   availableCourseTypes,
   availableSeasons,
@@ -43,6 +44,7 @@ export function CoursesPage() {
   const updateMutation = useUpdateCourse();
 
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [isImportOpen, setIsImportOpen] = useState(false);
   const [editingCourse, setEditingCourse] = useState<CourseCatalogueEntry | null>(null);
   const [formValues, setFormValues] = useState<CourseFormValues>(emptyCourseForm);
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>("all");
@@ -211,17 +213,37 @@ export function CoursesPage() {
           </p>
         </div>
         {isAdministrator && (
-          <button
-            type="button"
-            id="create-course-btn"
-            onClick={handleOpenForm}
-            className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-ink px-4 py-2.5 text-xs font-semibold text-white shadow-[0_4px_16px_rgba(9,10,15,0.15)] transition-all hover:bg-ink/85 hover:-translate-y-0.5 active:translate-y-0"
-          >
-            <Icon name="expand" />
-            <span>Create Course</span>
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setIsImportOpen((open) => !open)}
+              className="rounded-lg border border-black/15 bg-white px-4 py-2 text-xs font-semibold text-ink"
+            >
+              Import Courses from CSV
+            </button>
+            <a
+              href="/api/courses/import/template"
+              download="course-import-template.csv"
+              className="rounded-lg border border-black/15 bg-white px-4 py-2 text-xs font-semibold text-ink"
+            >
+              Download CSV Template
+            </a>
+            <button
+              type="button"
+              id="create-course-btn"
+              onClick={handleOpenForm}
+              className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-ink px-4 py-2.5 text-xs font-semibold text-white shadow-[0_4px_16px_rgba(9,10,15,0.15)] transition-all hover:bg-ink/85 hover:-translate-y-0.5 active:translate-y-0"
+            >
+              <Icon name="expand" />
+              <span>Create Course</span>
+            </button>
+          </div>
         )}
       </div>
+
+      {isAdministrator && isImportOpen && (
+        <CourseImportPanel onClose={() => setIsImportOpen(false)} />
+      )}
 
       {/* Top Metrics Cards */}
       <section
