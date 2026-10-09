@@ -54,6 +54,28 @@ export type RegisteredCourse =
   paths["/api/schedules/my-schedule/courses/{courseCode}"]["get"]["responses"][200]["content"]["application/json"];
 export type ScheduleSlot = NonNullable<RegisteredCourse["lecture"]>;
 
+export async function fetchProcessedSchedule() {
+  const { data, response } = await apiClient.GET("/api/schedules/me/export", { cache: "no-store" });
+  if (!data || !response.ok)
+    throw new Error(
+      response.status === 409
+        ? "Your schedule must be validated and processed before you can download or print it."
+        : response.status === 403
+          ? "Only students may export their own processed schedule."
+          : "Could not load your processed schedule. Please try again.",
+    );
+  return data;
+}
+
+export function useProcessedSchedule() {
+  return useQuery({
+    queryKey: ["processed-schedule-export"],
+    queryFn: fetchProcessedSchedule,
+    retry: false,
+    gcTime: 0,
+  });
+}
+
 export function useMySchedule(academicTermId?: string) {
   return useQuery({
     queryKey: ["my-schedule", academicTermId],

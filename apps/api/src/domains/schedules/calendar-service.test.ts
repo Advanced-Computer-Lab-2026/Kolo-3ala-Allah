@@ -6,6 +6,7 @@ import { Course } from "../courses/model.js";
 import { CourseOffering } from "../offerings/model.js";
 import type { CurrentAccount, ScheduleStudent } from "../accounts/service.js";
 import { weeklyScheduleSchema } from "./calendar-contract.js";
+import { getProcessedScheduleExport } from "./export-service.js";
 
 const caller: CurrentAccount = {
   id: "student",
@@ -110,6 +111,67 @@ function setup() {
 }
 
 describe("weekly schedule reads", () => {
+  it("exports a processed advising revision through current academic validation", async () => {
+    const { service, workflow } = setup();
+    workflow.actions[0]!.action = "processed";
+    const result = await getProcessedScheduleExport(caller, service.getWeeklySchedule);
+    expect(result.schedule.sessions).toHaveLength(3);
+    expect(result.schedule.stage).toBe("processed");
+  });
+  it("exports a normal student's validated published group assignment", async () => {
+    const { service, record, student, workflow, template } = setup();
+    student.studentType = "normal-student";
+    record.kind = "standard";
+    record.standardTemplateId = template._id.toString();
+    record.groupNumber = "1";
+    workflow.actions[0]!.action = "schedule-assigned";
+    const result = await getProcessedScheduleExport(
+      { ...caller, role: "normal-student" },
+      service.getWeeklySchedule,
+    );
+    expect(result.schedule.groupNumber).toBe("1");
+    template.published = false;
+    await expect(
+      getProcessedScheduleExport({ ...caller, role: "normal-student" }, service.getWeeklySchedule),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+  it.each([
+    "review-ready",
+    "reopened",
+    "stale-release",
+    "stale-validation",
+    "changed-offering",
+    "blocking-issue",
+    "missing-slot",
+    "unpublished",
+  ])(
+    "denies export after %s even when the student previously saw a processed schedule",
+    async (problem) => {
+      const { service, workflow, record, offering } = setup();
+      workflow.actions[0]!.action = "processed";
+      await getProcessedScheduleExport(caller, service.getWeeklySchedule);
+      if (problem === "review-ready") workflow.actions[0]!.action = "ready-for-student-review";
+      if (problem === "reopened")
+        workflow.actions.push({ ...workflow.actions[0]!, action: "reopened" });
+      if (problem === "stale-release") record.revision = 2;
+      if (problem === "stale-validation") record.validation!.revision = 0;
+      if (problem === "changed-offering") offering.revision = 2;
+      if (problem === "blocking-issue") record.validation!.blockingIssues.push("Academic hold.");
+      if (problem === "missing-slot") record.assignments[0]!.slotIds.pop();
+      if (problem === "unpublished") offering.published = false;
+      await expect(
+        getProcessedScheduleExport(caller, service.getWeeklySchedule),
+      ).rejects.toMatchObject({ status: 409 });
+    },
+  );
+  it("denies export without a current term instead of exporting an old schedule", async () => {
+    const { service, student, deps } = setup();
+    student.currentAcademicTermId = null;
+    await expect(
+      getProcessedScheduleExport(caller, service.getWeeklySchedule),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(deps.getSchedule).not.toHaveBeenCalled();
+  });
   it("returns a completed review-ready calendar from only the student's current term", async () => {
     const { service, deps, student } = setup();
     const result = await service.getWeeklySchedule(caller, caller.id);

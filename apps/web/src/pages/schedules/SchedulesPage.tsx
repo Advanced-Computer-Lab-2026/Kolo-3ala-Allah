@@ -18,6 +18,7 @@ import {
 } from "../../shared/api/schedules";
 import { ScheduleSummaryCard } from "./components/ScheduleSummaryCard";
 import { WeeklyCalendar } from "./components/WeeklyCalendar";
+import { ScheduleExportActions } from "./components/ScheduleExportActions";
 
 export function SchedulesPage() {
   const account = useAccount();
@@ -110,9 +111,11 @@ export function SchedulesPage() {
           )}
           {schedule && (
             <>
+              {own && schedule.stage === "processed" && <ScheduleExportActions />}
               {schedule.stage === "review-ready" && (
                 <p className="mb-4 text-xs text-muted">
                   This completed schedule is ready for student review and is not yet final.
+                  {own && " Download and printing become available after processing."}
                 </p>
               )}
               {staff && schedule.blockingIssues.length > 0 && (

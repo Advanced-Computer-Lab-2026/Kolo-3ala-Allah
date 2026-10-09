@@ -7,6 +7,7 @@ import {
   type createCalendarService,
 } from "./calendar-service.js";
 import { studentParameterSchema } from "./calendar-contract.js";
+import { getProcessedScheduleExport, ScheduleExportError } from "./export-service.js";
 import {
   requestsService,
   SwapDestinationError,
@@ -114,6 +115,11 @@ export function schedulesRouter(
 
   router.get("/schedules/me", async (_req, res) => {
     res.json(await service.getWeeklySchedule(res.locals.user, res.locals.user.id));
+  });
+
+  router.get("/schedules/me/export", async (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    res.json(await getProcessedScheduleExport(res.locals.user, service.getWeeklySchedule));
   });
 
   router.get("/schedules/students", async (_req, res) => {
@@ -229,6 +235,7 @@ export function schedulesRouter(
       if (
         error instanceof ScheduleAccessError ||
         error instanceof ScheduleAssignmentError ||
+        error instanceof ScheduleExportError ||
         error instanceof StandardTemplateCreationError
       ) {
         res.status(error.status).json({ message: error.message });
