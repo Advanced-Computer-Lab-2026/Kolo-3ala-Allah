@@ -169,7 +169,8 @@ export function accountsRouter(
     const filter: RosterFilter = {};
 
     if (search) filter.search = search;
-    if (parsed.data.studentType) filter.studentType = parsed.data.studentType;
+    if (res.locals.user.role === "advisor") filter.studentType = "advising-student";
+    else if (parsed.data.studentType) filter.studentType = parsed.data.studentType;
     if (parsed.data.assignedAdvisor) filter.assignedAdvisor = parsed.data.assignedAdvisor;
     if (parsed.data.major) filter.major = parsed.data.major;
 
@@ -184,7 +185,12 @@ export function accountsRouter(
 
     const hasFilters = Object.keys(filter).length > 0;
 
-    res.json(await resolvedProfiles.getAllStudents(hasFilters ? filter : undefined));
+    const students = await resolvedProfiles.getAllStudents(hasFilters ? filter : undefined);
+    res.json(
+      res.locals.user.role === "advisor"
+        ? students.filter((student) => student.studentType === "advising-student")
+        : students,
+    );
   });
 
   router.get("/accounts/students/:id", async (req, res) => {
@@ -199,6 +205,11 @@ export function accountsRouter(
 
     if (!student) {
       res.status(404).json({ message: "Student not found" });
+      return;
+    }
+
+    if (res.locals.user.role === "advisor" && student.studentType !== "advising-student") {
+      res.status(403).json({ message: "Forbidden" });
       return;
     }
 

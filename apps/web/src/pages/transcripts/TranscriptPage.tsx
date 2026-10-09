@@ -1,0 +1,171 @@
+import { Navigate, useSearchParams } from "react-router";
+import { useAccount } from "../accounts/session";
+import { useScheduleStudents } from "../../shared/api/schedules";
+import { useAttendedYears, useTranscript } from "../../shared/api/transcripts";
+import { QueryState } from "../../shared/ui/QueryState";
+import { glassPanel, pageTitle } from "../../shared/ui/styles";
+
+const seasons = ["winter", "spring", "summer"] as const;
+
+export function TranscriptPage() {
+  const account = useAccount();
+  const role = account.data?.role;
+  const own = role === "advising-student";
+  const staff = role === "advisor" || role === "coordinator";
+  const [params, setParams] = useSearchParams();
+  const studentId = staff ? params.get("student") : null;
+  const students = useScheduleStudents(staff);
+  const years = useAttendedYears(studentId, own);
+  const requestedYear = params.get("year");
+  const selectedYear = years.data?.includes(requestedYear ?? "")
+    ? requestedYear
+    : (years.data?.[0] ?? null);
+  const transcript = useTranscript(studentId, own, selectedYear);
+
+  if (!own && !staff) return <Navigate to="/" replace />;
+
+  const update = (student: string | null, year: string | null) => {
+    const next = new URLSearchParams();
+    if (student) next.set("student", student);
+    if (year) next.set("year", year);
+    setParams(next);
+  };
+
+  return (
+    <div className="mx-auto w-full max-w-[1200px] space-y-6">
+      <h1 className={pageTitle}>Academic transcript</h1>
+      <div className="flex flex-wrap gap-4">
+        {staff && (
+          <div className="min-w-[220px] flex-1">
+            <label htmlFor="transcript-student" className="mb-2 block text-sm font-semibold">
+              Student
+            </label>
+            <select
+              id="transcript-student"
+              className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
+              value={studentId ?? ""}
+              onChange={(event) => update(event.target.value || null, null)}
+            >
+              <option value="">Select a student</option>
+              {students.data?.map((student) => (
+                <option key={student.id} value={student.id}>
+                  {student.fullName} · {student.studentId ?? "ID not recorded"}
+                </option>
+              ))}
+            </select>
+            <QueryState
+              pending={students.isPending}
+              error={students.isError}
+              retry={() => students.refetch()}
+            />
+          </div>
+        )}
+        {(own || studentId) && (
+          <div className="min-w-[180px]">
+            <label htmlFor="transcript-year" className="mb-2 block text-sm font-semibold">
+              Academic year
+            </label>
+            <select
+              id="transcript-year"
+              className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
+              value={selectedYear ?? ""}
+              disabled={!years.data?.length}
+              onChange={(event) => update(studentId, event.target.value)}
+            >
+              {!selectedYear && <option value="">No attended years recorded</option>}
+              {years.data?.map((year) => (
+                <option key={year} value={year}>
+                  {year}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
+      {staff && !studentId && <p>Select a student to view their transcript.</p>}
+      {(own || studentId) && (
+        <QueryState pending={years.isPending} error={years.isError} retry={() => years.refetch()} />
+      )}
+      {years.data?.length === 0 && (
+        <p role="status" className={`${glassPanel} p-5 text-sm`}>
+          No attended academic years have been recorded for this student.
+        </p>
+      )}
+      {selectedYear && (
+        <QueryState
+          pending={transcript.isPending}
+          error={transcript.isError}
+          retry={() => transcript.refetch()}
+        />
+      )}
+      {transcript.isError && <p role="alert">{transcript.error.message}</p>}
+      {transcript.data && (
+        <div className="space-y-6">
+          <p className="text-sm text-neutral-600">
+            {transcript.data.student.fullName} ·{" "}
+            {transcript.data.student.studentId ?? "ID not recorded"}
+          </p>
+          <p className="text-xs text-neutral-600">
+            Results are shown as recorded. No final course grade is calculated from makeup results.
+          </p>
+          {transcript.data.courses.length === 0 ? (
+            <p role="status" className={`${glassPanel} p-5 text-sm`}>
+              No academic results have been recorded for {transcript.data.academicYear}.
+            </p>
+          ) : (
+            seasons.map((season) => {
+              const courses = transcript.data.courses.filter(
+                (course) => course.term.season === season,
+              );
+              if (courses.length === 0) return null;
+              return (
+                <section key={season} aria-label={`${season} results`} className="space-y-3">
+                  <h2 className="text-lg font-semibold capitalize">{season}</h2>
+                  <div className="space-y-3">
+                    {courses.map((course) => (
+                      <article key={course.id} className={`${glassPanel} p-4`}>
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <h3 className="text-sm font-semibold">
+                            {course.courseCode} · {course.courseName}
+                          </h3>
+                          <span className="text-xs text-neutral-600">
+                            {course.term.name}
+                            {course.creditHours == null
+                              ? ""
+                              : ` · ${course.creditHours} credit hours`}
+                          </span>
+                        </div>
+                        <dl className="mt-3 grid gap-2 text-sm">
+                          <div className="flex flex-wrap justify-between gap-2 border-t border-neutral-200 pt-2">
+                            <dt>Original course-attempt result</dt>
+                            <dd>{course.result ?? "Not recorded"}</dd>
+                          </div>
+                          {course.makeups.map((makeup) => (
+                            <div
+                              key={makeup.attempt}
+                              className="flex flex-wrap justify-between gap-2 border-t border-neutral-200 pt-2"
+                            >
+                              <dt>
+                                <span className="capitalize">{makeup.attempt} makeup result</span>
+                                {" · Exam "}
+                                {new Intl.DateTimeFormat("en-GB", {
+                                  timeZone: "Africa/Cairo",
+                                  dateStyle: "medium",
+                                }).format(new Date(makeup.examinationDate))}
+                              </dt>
+                              <dd>{makeup.result}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </article>
+                    ))}
+                  </div>
+                </section>
+              );
+            })
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

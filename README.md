@@ -64,8 +64,15 @@ both apps. Local OTP emails are captured by Mailpit at `http://localhost:8025`.
 `pnpm demo:init` initializes all five roles with 18 tagged accounts: one Normal
 Student, ten Advising Students, five Advisors, one Coordinator and one
 Administrator. It also supplies academic profiles, advisor references, welcome
-notifications, 65 distinct workbook courses, ten demo electives, a Winter 2026
-term, seven published offerings, and weekly schedules. The normal login shows a
+notifications, 65 distinct workbook courses, ten demo electives, a Winter 2026 term,
+seven published offerings, and weekly schedules.
+Ten advising accounts also receive tagged sample transcripts: attended 2024/2025 has
+no results, while 2025/2026 includes Winter and Spring results for all ten students,
+first- and second-makeup results where applicable, and Summer retakes for three students.
+Two tagged Summer 2026 offerings use catalog courses MATH 501 and CSEN 501 without
+changing their normal offering seasons. These Summer offerings and results are fictional
+development fixtures, not actual university offerings or academic records.
+These illustrative records are not university academic records. The normal login shows a
 processed group timetable; the primary advising login shows a completed schedule
 Ready for Student Review. Other advising logins illustrate processed, incomplete,
 private, reopened and stale schedule states. See [weekly schedules](docs/schedules.md)

@@ -73,6 +73,14 @@ export function StudentDetailsDrawer({
           <Link className={glassButton} to={`/timetable?student=${encodeURIComponent(student.id)}`}>
             View weekly timetable
           </Link>
+          {(account.data?.role === "advisor" || account.data?.role === "coordinator") && (
+            <Link
+              className={glassButton}
+              to={`/transcript?student=${encodeURIComponent(student.id)}`}
+            >
+              View transcript
+            </Link>
+          )}
           {canManageStatus && (
             <div className="flex flex-col gap-3 rounded-2xl border border-white/80 bg-white/55 p-3.5 shadow-inner">
               <div className="flex items-center justify-between gap-3">

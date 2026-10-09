@@ -104,7 +104,7 @@ describe("profile authorization boundary", () => {
       },
     );
 
-    it.each(["normal-student", "advising-student", "advisor"] as const)(
+    it.each(["normal-student", "advising-student"] as const)(
       "forbids %s from accessing the student roster",
       async (role) => {
         const user = {
@@ -131,6 +131,33 @@ describe("profile authorization boundary", () => {
         expect(getAllStudents).not.toHaveBeenCalled();
       },
     );
+
+    it("limits advisor roster results to advising students even when a different type is requested", async () => {
+      const user = {
+        id: "advisor",
+        name: "Advisor",
+        email: "advisor@guc.edu.eg",
+        role: "advisor",
+        active: true,
+      };
+      const auth = { api: { getSession: async () => ({ user }) } } as unknown as Auth;
+      const getAllStudents = vi.fn(async () => [
+        { id: "one", studentType: "advising-student" as const },
+        { id: "two", studentType: "normal-student" as const },
+      ]);
+      server = createApp(auth, { profiles: { getAllStudents: getAllStudents as never } }).listen(
+        0,
+        "127.0.0.1",
+      );
+      await new Promise<void>((resolve) => server!.once("listening", resolve));
+      const address = server.address() as { port: number };
+      const response = await fetch(
+        `http://127.0.0.1:${address.port}/api/accounts/students?studentType=normal-student`,
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual([{ id: "one", studentType: "advising-student" }]);
+      expect(getAllStudents).toHaveBeenCalledWith({ studentType: "advising-student" });
+    });
 
     it("rejects unauthenticated requests to the student roster", async () => {
       const auth = { api: { getSession: async () => null } } as unknown as Auth;
@@ -355,6 +382,29 @@ describe("profile authorization boundary", () => {
       },
     };
 
+    it("lets any advisor open advising details but rejects a normal student's details", async () => {
+      const user = {
+        id: "advisor",
+        name: "Advisor",
+        email: "advisor@guc.edu.eg",
+        role: "advisor",
+        active: true,
+      };
+      const auth = { api: { getSession: async () => ({ user }) } } as unknown as Auth;
+      const getStudentDetails = vi.fn(async (id: string) =>
+        id === "normal" ? { ...mockStudent, studentType: "normal-student" as const } : mockStudent,
+      );
+      server = createApp(auth, { profiles: { getStudentDetails } }).listen(0, "127.0.0.1");
+      await new Promise<void>((resolve) => server!.once("listening", resolve));
+      const address = server.address() as { port: number };
+      expect(
+        (await fetch(`http://127.0.0.1:${address.port}/api/accounts/students/advising`)).status,
+      ).toBe(200);
+      expect(
+        (await fetch(`http://127.0.0.1:${address.port}/api/accounts/students/normal`)).status,
+      ).toBe(403);
+    });
+
     it.each(["administrator", "coordinator"] as const)(
       "allows %s to access student details",
       async (role) => {
@@ -421,7 +471,7 @@ describe("profile authorization boundary", () => {
       expect(await response.json()).toEqual({ message: "Student not found" });
     });
 
-    it.each(["normal-student", "advising-student", "advisor"] as const)(
+    it.each(["normal-student", "advising-student"] as const)(
       "forbids %s from accessing student details",
       async (role) => {
         const user = {

@@ -22,6 +22,8 @@ import { termsRouter } from "./domains/terms/routes.js";
 import type { createTermService } from "./domains/terms/service.js";
 import { coursesRouter } from "./domains/courses/routes.js";
 import type { createCourseService } from "./domains/courses/service.js";
+import { transcriptsRouter } from "./domains/transcripts/routes.js";
+import type { createTranscriptService } from "./domains/transcripts/service.js";
 
 export function createApp(
   auth: Auth,
@@ -40,6 +42,7 @@ export function createApp(
     schedules?: ReturnType<typeof createCalendarService>;
     terms?: ReturnType<typeof createTermService>;
     courses?: ReturnType<typeof createCourseService>;
+    transcripts?: ReturnType<typeof createTranscriptService>;
   } = {},
 ) {
   const app = express();
@@ -64,6 +67,7 @@ export function createApp(
   app.use("/api", schedulesRouter(auth, services.schedules));
   app.use("/api", termsRouter(auth, services.terms));
   app.use("/api", coursesRouter(auth, services.courses));
+  app.use("/api", transcriptsRouter(auth, services.transcripts));
 
   app.use("/api", systemRouter);
   app.use(

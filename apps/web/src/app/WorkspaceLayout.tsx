@@ -71,12 +71,20 @@ export function WorkspaceLayout() {
           <span>Timetable</span>
         </DockLink>
         {account.data &&
-          (account.data.role === "administrator" || account.data.role === "coordinator") && (
+          (account.data.role === "administrator" ||
+            account.data.role === "coordinator" ||
+            account.data.role === "advisor") && (
             <DockLink to="/roster">
               <Icon name="users" />
               <span>Students</span>
             </DockLink>
           )}
+        {account.data?.role === "advising-student" && (
+          <DockLink to="/transcript">
+            <Icon name="book" />
+            <span>Transcript</span>
+          </DockLink>
+        )}
         {account.data?.role === "administrator" && (
           <>
             <DockLink to="/offerings">

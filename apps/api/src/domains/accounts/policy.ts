@@ -7,7 +7,7 @@ export const roles = [
 ] as const;
 
 export function canViewStudentRoster(role: unknown) {
-  return role === "administrator" || role === "coordinator";
+  return role === "administrator" || role === "coordinator" || role === "advisor";
 }
 
 export function canManageAdvisors(role: unknown) {
