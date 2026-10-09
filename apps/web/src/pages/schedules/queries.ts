@@ -7,6 +7,46 @@ export type StandardScheduleTemplate =
 export type StandardScheduleTemplateUpdate = NonNullable<
   paths["/api/schedules/standard-templates"]["put"]["requestBody"]
 >["content"]["application/json"];
+export type StandardTemplateCreation = NonNullable<
+  paths["/api/schedules/standard-templates"]["post"]["requestBody"]
+>["content"]["application/json"];
+export type TemplateCreationOptions =
+  paths["/api/schedules/standard-templates/creation-options"]["get"]["responses"][200]["content"]["application/json"];
+export type TemplateCreationScope = Pick<
+  StandardTemplateCreation,
+  "academicTermId" | "major" | "semester"
+>;
+
+export function useTemplateCreationOptions(scope?: TemplateCreationScope) {
+  return useQuery({
+    queryKey: ["template-creation-options", scope?.academicTermId, scope?.major, scope?.semester],
+    queryFn: async () => {
+      const { data, error, response } = await apiClient.GET(
+        "/api/schedules/standard-templates/creation-options",
+        { params: { query: scope ?? {} } },
+      );
+      if (!data || !response.ok)
+        throw new Error(error?.message ?? "Could not load template creation choices.");
+      return data;
+    },
+  });
+}
+export function useCreateStandardScheduleTemplate() {
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: StandardTemplateCreation) => {
+      const { data, error, response } = await apiClient.POST("/api/schedules/standard-templates", {
+        body,
+      });
+      if (!data || !response.ok)
+        throw new Error(error?.message ?? "Could not create this schedule template.");
+      return data;
+    },
+    onSuccess: async () => {
+      await cache.invalidateQueries({ queryKey: ["standard-schedule-templates"] });
+    },
+  });
+}
 
 export type StudentScheduleView =
   paths["/api/schedules/my-schedule"]["get"]["responses"][200]["content"]["application/json"];

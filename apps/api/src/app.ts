@@ -1,4 +1,6 @@
 import express from "express";
+import { schedulingPreferencesRouter } from "./domains/advising/preferences-routes.js";
+import type { createSchedulingPreferencesService } from "./domains/advising/preferences-service.js";
 import { systemRouter } from "./domains/system/routes.js";
 import { toNodeHandler } from "better-auth/node";
 import type { Auth } from "./infrastructure/auth.js";
@@ -46,6 +48,10 @@ import type {
   listStandardScheduleTemplates,
   updateStandardScheduleTemplate,
 } from "./domains/schedules/standard-template-service.js";
+import type {
+  createStandardScheduleTemplate,
+  getTemplateCreationOptions,
+} from "./domains/schedules/standard-template-creation.js";
 
 export function createApp(
   auth: Auth,
@@ -69,6 +75,8 @@ export function createApp(
     standardTemplates?: {
       list?: typeof listStandardScheduleTemplates;
       update?: typeof updateStandardScheduleTemplate;
+      create?: typeof createStandardScheduleTemplate;
+      creationOptions?: typeof getTemplateCreationOptions;
     };
     terms?: ReturnType<typeof createTermService>;
     courses?: ReturnType<typeof createCourseService>;
@@ -81,6 +89,7 @@ export function createApp(
       getStudentDetails?: typeof getStudentDetails;
       getAcademicHistory?: typeof getAcademicHistory;
     };
+    schedulingPreferences?: ReturnType<typeof createSchedulingPreferencesService>;
     finance?: {
       getOwnWallet?: typeof getOwnWallet;
     };
@@ -131,6 +140,7 @@ export function createApp(
   app.use("/api", transcriptsRouter(auth, services.transcripts));
   app.use("/api", requestsRouter(auth, services.requests));
   app.use("/api", advisingRouter(auth, services.advising));
+  app.use("/api", schedulingPreferencesRouter(auth, services.schedulingPreferences));
   app.use("/api", financeRouter(auth, services.finance));
 
   app.use("/api", systemRouter);

@@ -1,3 +1,4 @@
+import { SchedulingPreferencesPage } from "../pages/advising/SchedulingPreferencesPage";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router";
 import { HomePage } from "../pages/home/HomePage";
 import { AuthPage } from "../pages/accounts/AuthPage";
@@ -70,6 +71,7 @@ export function App() {
           <Route path="/requests" element={<RequestsPage />} />
           <Route path="/swaps" element={<RequestsPage />} />
           <Route path="/advising" element={<AdvisingStudentsPage />} />
+          <Route path="/scheduling-preferences" element={<SchedulingPreferencesPage />} />
           <Route path="/academic-history" element={<AcademicHistoryPage />} />
           <Route path="/wallet" element={<WalletPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

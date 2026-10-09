@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { offeringDetailSchema } from "../offerings/contract.js";
+import { academicTermSchema } from "../terms/contract.js";
 
 export const normalScheduleActions = [
   "schedule-assigned",
@@ -114,6 +116,33 @@ export const updateStandardScheduleTemplateSchema = z.object({
 
 export const standardScheduleTemplatesSchema = z.array(standardScheduleTemplateSchema);
 
+export const createStandardScheduleTemplateSchema = z.strictObject({
+  academicTermId: z.string().regex(/^[a-f\d]{24}$/i, "Select a valid academic term."),
+  major: z.enum(["CS", "DMET"]),
+  semester: z.number().int().min(1).max(10),
+  groupNumber: z.string().trim().min(1, "Study group is required.").max(80),
+  assignments: z.array(standardScheduleTemplateAssignmentSchema).min(1, "Add at least one course."),
+});
+export const templateCreationOptionsQuerySchema = createStandardScheduleTemplateSchema
+  .pick({
+    academicTermId: true,
+    major: true,
+  })
+  .extend({ semester: z.coerce.number().int().min(1).max(10) })
+  .partial()
+  .refine(
+    (query) =>
+      Object.keys(query).length === 0 ||
+      (query.academicTermId !== undefined &&
+        query.major !== undefined &&
+        query.semester !== undefined),
+    "Select an academic term, major and semester together.",
+  );
+export const templateCreationOptionsSchema = z.object({
+  terms: z.array(academicTermSchema),
+  offerings: z.array(offeringDetailSchema),
+});
+
 export type StudentScheduleView = z.infer<typeof studentScheduleViewSchema>;
 
 export function registerSchedulesOpenApi(
@@ -198,6 +227,38 @@ export function registerSchedulesOpenApi(
       200: {
         description: "Updated standard schedule template",
         content: json(standardScheduleTemplateSchema),
+      },
+      ...errors,
+    },
+  });
+
+  registry.registerPath({
+    method: "post",
+    path: "/api/schedules/standard-templates",
+    summary: "Create a valid published standard schedule template for normal students",
+    request: { body: { required: true, content: json(createStandardScheduleTemplateSchema) } },
+    responses: {
+      201: {
+        description: "Created published standard template",
+        content: json(standardScheduleTemplateSchema),
+      },
+      409: {
+        description: "This term, major, semester and study group already has a template",
+        content: json(z.object({ message: z.string() })),
+      },
+      ...errors,
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/schedules/standard-templates/creation-options",
+    summary:
+      "Academic terms and published eligible course/teaching group choices for template creation",
+    request: { query: templateCreationOptionsQuerySchema },
+    responses: {
+      200: {
+        description: "Template creation choices",
+        content: json(templateCreationOptionsSchema),
       },
       ...errors,
     },
