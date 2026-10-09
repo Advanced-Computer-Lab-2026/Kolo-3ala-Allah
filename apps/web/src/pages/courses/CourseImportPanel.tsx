@@ -41,9 +41,7 @@ export function CourseImportPanel({ onClose }: { onClose: () => void }) {
   const [fileName, setFileName] = useState("");
   const [csv, setCsv] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [busy, setBusy] = useState<"reading" | "preview" | "import" | null>(
-    null,
-  );
+  const [busy, setBusy] = useState<"reading" | "preview" | "import" | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
@@ -81,9 +79,7 @@ export function CourseImportPanel({ onClose }: { onClose: () => void }) {
       setPreview(await previewCourseCsv(csv));
     } catch (cause) {
       setPreview(null);
-      setError(
-        cause instanceof Error ? cause.message : "Could not preview this CSV.",
-      );
+      setError(cause instanceof Error ? cause.message : "Could not preview this CSV.");
     } finally {
       setBusy(null);
     }
@@ -95,9 +91,7 @@ export function CourseImportPanel({ onClose }: { onClose: () => void }) {
     setError("");
     try {
       const result = await importCourseCsv(csv, preview.previewToken);
-      setSuccess(
-        `Imported ${result.created} new and ${result.updated} updated courses.`,
-      );
+      setSuccess(`Imported ${result.created} new and ${result.updated} updated courses.`);
       setPreview(null);
       notify.success("Course catalogue import completed.");
       await cache.invalidateQueries({ queryKey: ["courses"] });
@@ -117,10 +111,7 @@ export function CourseImportPanel({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <section
-      className="mb-8 border-y border-black/10 py-6"
-      aria-label="Import courses from CSV"
-    >
+    <section className="mb-8 border-y border-black/10 py-6" aria-label="Import courses from CSV">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-bold text-ink">Import Courses from CSV</h2>
         <button
@@ -145,15 +136,13 @@ export function CourseImportPanel({ onClose }: { onClose: () => void }) {
           CSV Format Guide
         </summary>
         <p className="mt-2 text-sm text-muted">
-          UTF-8 comma-delimited CSV with all nine headers in any order. Every
-          column except prerequisites needs a value. Use standard double quotes
-          around a value containing a comma; double a quote within quoted text.
-          New codes create courses; existing codes update them. A single invalid
-          row prevents the entire import. Headers, course types, seasons and
-          course code references are not case-sensitive. Extra spaces around
-          values are ignored, and repeated spaces inside course codes are
-          treated as one space. Compact codes such as csen301 are corrected to
-          CSEN 301.
+          UTF-8 comma-delimited CSV with all nine headers in any order. Every column except
+          prerequisites needs a value. Use standard double quotes around a value containing a comma;
+          double a quote within quoted text. New codes create courses; existing codes update them. A
+          single invalid row prevents the entire import. Headers, course types, seasons and course
+          code references are not case-sensitive. Extra spaces around values are ignored, and
+          repeated spaces inside course codes are treated as one space. Compact codes such as
+          csen301 are corrected to CSEN 301.
         </p>
         <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
           {columns.map(([name, description]) => (
@@ -167,10 +156,7 @@ export function CourseImportPanel({ onClose }: { onClose: () => void }) {
           ))}
         </dl>
       </details>
-      <label
-        className="block text-sm font-semibold text-ink"
-        htmlFor="course-import-file"
-      >
+      <label className="block text-sm font-semibold text-ink" htmlFor="course-import-file">
         CSV file
       </label>
       <input
@@ -208,14 +194,11 @@ export function CourseImportPanel({ onClose }: { onClose: () => void }) {
           </h3>
           {preview.errors.length > 0 && (
             <div role="alert" className="mt-3">
-              <p className="font-semibold text-red-700">
-                Fix these errors, then preview again:
-              </p>
+              <p className="font-semibold text-red-700">Fix these errors, then preview again:</p>
               <ul className="mt-2 list-disc pl-5 text-sm text-red-700">
                 {preview.errors.map((issue, index) => (
                   <li key={`${issue.row}-${issue.field}-${index}`}>
-                    Row {issue.row}, {fieldLabels[issue.field] ?? issue.field}:{" "}
-                    {issue.message}
+                    Row {issue.row}, {fieldLabels[issue.field] ?? issue.field}: {issue.message}
                   </li>
                 ))}
               </ul>
@@ -234,10 +217,7 @@ export function CourseImportPanel({ onClose }: { onClose: () => void }) {
                 </thead>
                 <tbody>
                   {preview.rows.map((row) => (
-                    <tr
-                      key={row.row}
-                      className="border-t border-black/10 align-top"
-                    >
+                    <tr key={row.row} className="border-t border-black/10 align-top">
                       <td className="p-2">{row.row}</td>
                       <td className="p-2 font-semibold">{row.code}</td>
                       <td className="p-2 capitalize">{row.action}</td>
