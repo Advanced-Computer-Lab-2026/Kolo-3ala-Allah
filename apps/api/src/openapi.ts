@@ -12,6 +12,8 @@ import { registerRequestsOpenApi } from "./domains/requests/contract.js";
 import { registerAdvisingOpenApi } from "./domains/advising/contract.js";
 import { registerFinanceOpenApi } from "./domains/finance/contract.js";
 
+import { registerSchedulingPreferencesOpenApi } from "./domains/advising/preferences-contract.js";
+
 const registry = new OpenAPIRegistry();
 registerSystemOpenApi(registry);
 registerAccountsOpenApi(registry);
@@ -24,6 +26,7 @@ registerCoursesOpenApi(registry);
 registerTranscriptsOpenApi(registry);
 registerRequestsOpenApi(registry);
 registerAdvisingOpenApi(registry);
+registerSchedulingPreferencesOpenApi(registry);
 registerFinanceOpenApi(registry);
 
 export function generateOpenApiDocument() {

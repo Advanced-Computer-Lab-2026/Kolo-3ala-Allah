@@ -145,6 +145,12 @@ export function WorkspaceLayout() {
             <span>Templates</span>
           </DockLink>
         )}
+        {account.data?.role === "advising-student" && (
+          <DockLink to="/scheduling-preferences">
+            <Icon name="list" />
+            <span>Preferences</span>
+          </DockLink>
+        )}
       </nav>
     </div>
   );

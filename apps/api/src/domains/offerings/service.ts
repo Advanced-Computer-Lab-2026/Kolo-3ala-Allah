@@ -700,3 +700,36 @@ export function createOfferingService() {
 }
 
 export const offeringService = createOfferingService();
+
+// Public offering lookup for advisory preferences. Full groups remain selectable:
+// preferences do not reserve capacity or guarantee a scheduling assignment.
+export async function getPublishedPreferenceGroups(
+  academicTermId: string,
+  major: string | null,
+  semester: number | null,
+) {
+  if (!major || !semester) return [];
+  const offerings = await CourseOffering.find({
+    academicTermId,
+    published: true,
+    eligibleGroups: { $elemMatch: { major, semester } },
+  })
+    .sort({ courseCode: 1 })
+    .lean();
+  return offerings.flatMap((offering) => {
+    const seen = new Set<string>();
+    return offering.slots.flatMap((slot) => {
+      const key = `${slot.component}:${slot.groupNumber}`;
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [
+        {
+          offeringId: offering._id.toString(),
+          courseCode: offering.courseCode,
+          component: slot.component as SlotComponent,
+          groupNumber: slot.groupNumber,
+        },
+      ];
+    });
+  });
+}
