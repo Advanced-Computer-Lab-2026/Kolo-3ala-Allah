@@ -29,6 +29,8 @@ import { termsRouter } from "./domains/terms/routes.js";
 import type { createTermService } from "./domains/terms/service.js";
 import { coursesRouter } from "./domains/courses/routes.js";
 import type { createCourseService } from "./domains/courses/service.js";
+import { transcriptsRouter } from "./domains/transcripts/routes.js";
+import type { createTranscriptService } from "./domains/transcripts/service.js";
 import { requestsRouter } from "./domains/requests/routes.js";
 import type { createRequestsService } from "./domains/requests/service.js";
 import { advisingRouter } from "./domains/advising/routes.js";
@@ -70,6 +72,7 @@ export function createApp(
     };
     terms?: ReturnType<typeof createTermService>;
     courses?: ReturnType<typeof createCourseService>;
+    transcripts?: ReturnType<typeof createTranscriptService>;
     requests?: ReturnType<typeof createRequestsService>;
     advising?: {
       getAdvisingStudents?: typeof getAdvisingStudents;
@@ -124,6 +127,7 @@ export function createApp(
   );
   app.use("/api", termsRouter(auth, services.terms));
   app.use("/api", coursesRouter(auth, services.courses));
+  app.use("/api", transcriptsRouter(auth, services.transcripts));
   app.use("/api", requestsRouter(auth, services.requests));
   app.use("/api", advisingRouter(auth, services.advising));
   app.use("/api", financeRouter(auth, services.finance));

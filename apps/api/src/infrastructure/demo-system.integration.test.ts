@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
+import type { Server } from "node:http";
 import mongoose from "mongoose";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAuth, type Auth } from "./auth.js";
-import { findTaggedDemoUser } from "./demo-users.js";
+import { findTaggedDemoUser, getTaggedDemoUsers } from "./demo-users.js";
 import { provisionDemoSystem } from "./demo-system.js";
 import { StudentProfile } from "../domains/accounts/model.js";
 import { getOwnProfile, getAllStudents } from "../domains/accounts/service.js";
@@ -20,6 +21,8 @@ import { AcademicTerm } from "../domains/terms/model.js";
 import { Course } from "../domains/courses/model.js";
 import { CourseOffering } from "../domains/offerings/model.js";
 import { weeklyScheduleSchema } from "../domains/schedules/calendar-contract.js";
+import { CourseAttemptResult, StudentTermAttendance } from "../domains/transcripts/model.js";
+import { createApp } from "../app.js";
 
 describe.skipIf(!process.env.MONGODB_TEST_URI)(
   "complete demo initialization",
@@ -91,8 +94,395 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       ).toBe(5);
       expect(await Course.countDocuments({ courseType: "elective" })).toBe(10);
       expect(await Course.countDocuments()).toBe(75);
-      expect(await AcademicTerm.countDocuments()).toBe(1);
+      expect(await AcademicTerm.countDocuments()).toBe(5);
       expect(await StudentSchedule.countDocuments()).toBe(10);
+      expect(await StudentTermAttendance.countDocuments({ seedTag: demoSeedTag })).toBe(33);
+      expect(await CourseAttemptResult.countDocuments({ seedTag: demoSeedTag })).toBe(30);
+      const emptyYear = await AcademicTerm.findOne({ academicYear: "2024/2025", season: "winter" });
+      const summer = await AcademicTerm.findOne({ academicYear: "2025/2026", season: "summer" });
+      expect(emptyYear).not.toBeNull();
+      expect(summer).not.toBeNull();
+      expect(await CourseAttemptResult.countDocuments({ academicTermId: emptyYear!.id })).toBe(0);
+      expect(await StudentTermAttendance.countDocuments({ academicTermId: summer!.id })).toBe(3);
+      expect(await CourseAttemptResult.countDocuments({ academicTermId: summer!.id })).toBe(3);
+      const summerOfferings = await CourseOffering.find({ academicTermId: summer!.id }).lean();
+      expect(summerOfferings.map((offering) => offering.courseCode).sort()).toEqual([
+        "CSEN 501",
+        "MATH 501",
+      ]);
+      expect(
+        summerOfferings.every(
+          (offering) =>
+            offering.seedTag === demoSeedTag && offering.published && offering.slots.length > 0,
+        ),
+      ).toBe(true);
+      expect(await CourseAttemptResult.countDocuments({ courseCode: "DEMO-SUMMER 101" })).toBe(0);
+      expect(await CourseAttemptResult.countDocuments({ courseCode: "DEMO-CSEN 299" })).toBe(0);
+      const results = await CourseAttemptResult.find({ seedTag: demoSeedTag }).lean();
+      const courseCodes = [...new Set(results.map((result) => result.courseCode))];
+      expect(await Course.countDocuments({ code: { $in: courseCodes } })).toBe(courseCodes.length);
+      const students = (await getTaggedDemoUsers(auth)).filter(
+        ({ fixture }) => fixture.role === "advising-student",
+      );
+      const summerResults = await CourseAttemptResult.find({ academicTermId: summer!.id }).lean();
+      expect(
+        summerResults
+          .map((result) => ({
+            student: students.find(({ user }) => user.id === result.studentUserId)?.fixture.key,
+            courseCode: result.courseCode,
+            result: result.result,
+            makeups: result.makeups,
+          }))
+          .sort((a, b) => a.student!.localeCompare(b.student!)),
+      ).toEqual([
+        { student: "advising-student-2", courseCode: "CSEN 501", result: "B", makeups: [] },
+        { student: "advising-student-5", courseCode: "MATH 501", result: "B", makeups: [] },
+        { student: "advising-student-6", courseCode: "MATH 501", result: "A", makeups: [] },
+      ]);
+      const winter = await AcademicTerm.findOne({ academicYear: "2025/2026", season: "winter" });
+      for (const summerResult of summerResults) {
+        const original = results.find(
+          (result) =>
+            result.studentUserId === summerResult.studentUserId &&
+            result.academicTermId === winter!.id &&
+            result.courseCode === summerResult.courseCode,
+        );
+        expect(original).toMatchObject({ result: "F", makeups: [] });
+        expect(original!._id.toString()).not.toBe(summerResult._id.toString());
+      }
+      const signatures = students.map(({ user }) =>
+        results
+          .filter((result) => result.studentUserId === user.id)
+          .map(
+            (result) =>
+              `${result.courseCode}:${result.result}:${result.makeups.map((makeup) => `${makeup.attempt}-${makeup.result}`).join(",")}`,
+          )
+          .sort()
+          .join("|"),
+      );
+      expect(new Set(signatures).size).toBe(10);
+    });
+
+    it("serves selectable years and original-term makeup results to students and any advisor", async () => {
+      await provisionDemoSystem(auth, "create", "DemoPassword123!");
+      const student = (await findTaggedDemoUser(auth, "advising-student"))!;
+      const summerStudent = (await findTaggedDemoUser(auth, "advising-student-2"))!;
+      const advisor = (await findTaggedDemoUser(auth, "advisor-5"))!;
+      const normal = (await findTaggedDemoUser(auth, "normal-student"))!;
+      const server: Server = createApp(auth).listen(0, "127.0.0.1");
+      try {
+        await new Promise<void>((resolve) => server.once("listening", resolve));
+        const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+        const signIn = async (email: string) => {
+          const response = await fetch(`${base}/api/auth/sign-in/email`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: "http://localhost:5173" },
+            body: JSON.stringify({ email, password: "DemoPassword123!" }),
+          });
+          expect(response.status).toBe(200);
+          return response.headers
+            .getSetCookie()
+            .map((cookie) => cookie.split(";")[0])
+            .join("; ");
+        };
+        const studentCookie = await signIn(student.email);
+        const advisorCookie = await signIn(advisor.email);
+        const read = (path: string, cookie: string) =>
+          fetch(`${base}${path}`, { headers: { Cookie: cookie } });
+
+        const ownYears = await read("/api/transcripts/me/academic-years", studentCookie);
+        expect(ownYears.status).toBe(200);
+        expect(await ownYears.json()).toEqual(["2025/2026", "2024/2025"]);
+        const empty = await read("/api/transcripts/me?academicYear=2024%2F2025", studentCookie);
+        expect(empty.status).toBe(200);
+        expect((await empty.json()).courses).toEqual([]);
+
+        const own = await read("/api/transcripts/me?academicYear=2025%2F2026", studentCookie);
+        expect(own.status).toBe(200);
+        const transcript = await own.json();
+        expect(
+          transcript.courses.map((course: { term: { season: string } }) => course.term.season),
+        ).toEqual(["winter", "spring"]);
+        expect(transcript.courses[0]).toMatchObject({
+          courseCode: "MATH 501",
+          courseName: "Mathematics V (Discrete Math)",
+          creditHours: 4,
+          result: "F",
+          makeups: [
+            { attempt: "first", result: "F" },
+            { attempt: "second", examinationDate: "2026-09-10T09:00:00.000Z", result: "C" },
+          ],
+        });
+        expect(transcript.courses[1]).toMatchObject({
+          courseCode: "CSEN 601",
+          courseName: "Computer System Architecture",
+          creditHours: 6,
+        });
+
+        const advisorYears = await read(
+          `/api/transcripts/students/${student.id}/academic-years`,
+          advisorCookie,
+        );
+        expect(advisorYears.status).toBe(200);
+        expect(await advisorYears.json()).toEqual(["2025/2026", "2024/2025"]);
+        const advisorView = await read(
+          `/api/transcripts/students/${student.id}?academicYear=2025%2F2026`,
+          advisorCookie,
+        );
+        expect(advisorView.status).toBe(200);
+        expect((await advisorView.json()).courses).toEqual(transcript.courses);
+        const summerView = await read(
+          `/api/transcripts/students/${summerStudent.id}?academicYear=2025%2F2026`,
+          advisorCookie,
+        );
+        expect(summerView.status).toBe(200);
+        const summerCourses = (await summerView.json()).courses;
+        const databaseAttempts = summerCourses.filter(
+          (course: { courseCode: string }) => course.courseCode === "CSEN 501",
+        );
+        expect(databaseAttempts).toMatchObject([
+          { term: { season: "winter" }, result: "F", makeups: [] },
+          {
+            term: { season: "summer" },
+            result: "B",
+            makeups: [],
+            courseName: "Data Base I",
+            creditHours: 6,
+          },
+        ]);
+        expect(databaseAttempts[0].id).not.toBe(databaseAttempts[1].id);
+        expect(
+          (await read(`/api/transcripts/students/${normal.id}/academic-years`, advisorCookie))
+            .status,
+        ).toBe(403);
+        expect(
+          (await read(`/api/transcripts/students/${normal.id}/academic-years`, studentCookie))
+            .status,
+        ).toBe(403);
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    });
+
+    it("preserves existing transcript records on rerun and removes only tagged records on cleanup", async () => {
+      await provisionDemoSystem(auth, "create", "DemoPassword123!");
+      const summer = (await AcademicTerm.findOne({ academicYear: "2025/2026", season: "summer" }))!;
+      const winter = (await AcademicTerm.findOne({ academicYear: "2025/2026", season: "winter" }))!;
+      const outside = await StudentTermAttendance.create({
+        studentUserId: "outside-student",
+        academicTermId: summer.id,
+      });
+      const outsideResult = await CourseAttemptResult.create({
+        studentUserId: "outside-student",
+        academicTermId: winter.id,
+        courseCode: "MATH 501",
+        result: "Recorded elsewhere",
+      });
+      const beforeAttendance = await StudentTermAttendance.find({ seedTag: demoSeedTag })
+        .sort({ _id: 1 })
+        .lean();
+      const beforeResults = await CourseAttemptResult.find({ seedTag: demoSeedTag })
+        .sort({ _id: 1 })
+        .lean();
+      const beforeSummerOfferings = await CourseOffering.find({
+        academicTermId: summer.id,
+        seedTag: demoSeedTag,
+      })
+        .sort({ _id: 1 })
+        .lean();
+      await provisionDemoSystem(auth, "create", "DifferentPassword123!");
+      expect(
+        await StudentTermAttendance.find({ seedTag: demoSeedTag }).sort({ _id: 1 }).lean(),
+      ).toEqual(beforeAttendance);
+      expect(
+        await CourseAttemptResult.find({ seedTag: demoSeedTag }).sort({ _id: 1 }).lean(),
+      ).toEqual(beforeResults);
+      expect(
+        await CourseOffering.find({ academicTermId: summer.id, seedTag: demoSeedTag })
+          .sort({ _id: 1 })
+          .lean(),
+      ).toEqual(beforeSummerOfferings);
+
+      await provisionDemoSystem(auth, "delete");
+      await provisionDemoSystem(auth, "delete");
+      expect(await StudentTermAttendance.countDocuments({ seedTag: demoSeedTag })).toBe(0);
+      expect(await CourseAttemptResult.countDocuments({ seedTag: demoSeedTag })).toBe(0);
+      expect(
+        await CourseOffering.countDocuments({ academicTermId: summer.id, seedTag: demoSeedTag }),
+      ).toBe(0);
+      expect(await StudentTermAttendance.findById(outside.id)).not.toBeNull();
+      expect(await CourseAttemptResult.findById(outsideResult.id)).not.toBeNull();
+      expect(await AcademicTerm.findById(summer.id)).not.toBeNull();
+      expect(await Course.findOne({ code: "MATH 501" })).not.toBeNull();
+      expect(await AcademicTerm.countDocuments({ seedTag: demoSeedTag })).toBe(2);
+    });
+
+    it("migrates only the prior demo passing results that conflict with Summer retakes", async () => {
+      await provisionDemoSystem(auth, "create", "DemoPassword123!");
+      const winter = (await AcademicTerm.findOne({ academicYear: "2025/2026", season: "winter" }))!;
+      for (const [key, courseCode, oldResult] of [
+        ["advising-student-2", "CSEN 501", "C"],
+        ["advising-student-5", "MATH 501", "C"],
+        ["advising-student-6", "MATH 501", "D"],
+      ] as const) {
+        const student = (await findTaggedDemoUser(auth, key))!;
+        await CourseAttemptResult.updateOne(
+          { studentUserId: student.id, academicTermId: winter.id, courseCode },
+          { $set: { result: oldResult } },
+        );
+      }
+      await provisionDemoSystem(auth, "create", "DifferentPassword123!");
+      for (const [key, courseCode] of [
+        ["advising-student-2", "CSEN 501"],
+        ["advising-student-5", "MATH 501"],
+        ["advising-student-6", "MATH 501"],
+      ] as const) {
+        const student = (await findTaggedDemoUser(auth, key))!;
+        expect(
+          await CourseAttemptResult.findOne({
+            studentUserId: student.id,
+            academicTermId: winter.id,
+            courseCode,
+          }).lean(),
+        ).toMatchObject({ result: "F", makeups: [] });
+      }
+    });
+
+    it("retains a demo Summer offering needed by an untagged historical result", async () => {
+      await provisionDemoSystem(auth, "create", "DemoPassword123!");
+      const summer = (await AcademicTerm.findOne({ academicYear: "2025/2026", season: "summer" }))!;
+      const outsideResult = await CourseAttemptResult.create({
+        studentUserId: "outside-student",
+        academicTermId: summer.id,
+        courseCode: "MATH 501",
+        result: "Recorded elsewhere",
+      });
+
+      await provisionDemoSystem(auth, "delete");
+      expect(await CourseAttemptResult.findById(outsideResult.id)).not.toBeNull();
+      expect(
+        await CourseOffering.findOne({ academicTermId: summer.id, courseCode: "MATH 501" }),
+      ).not.toBeNull();
+      expect(
+        await CourseOffering.findOne({ academicTermId: summer.id, courseCode: "CSEN 501" }),
+      ).toBeNull();
+      expect(await AcademicTerm.findById(summer.id)).not.toBeNull();
+    });
+
+    it("upgrades old uniform demo results without overwriting edited results", async () => {
+      await provisionDemoSystem(auth, "create", "DemoPassword123!");
+      const second = (await findTaggedDemoUser(auth, "advising-student-2"))!;
+      const third = (await findTaggedDemoUser(auth, "advising-student-3"))!;
+      const fourth = (await findTaggedDemoUser(auth, "advising-student-4"))!;
+      const summer = (await AcademicTerm.findOne({ academicYear: "2025/2026", season: "summer" }))!;
+      const oldWinter = await CourseAttemptResult.findOne({
+        studentUserId: second.id,
+        courseCode: "MATH 501",
+      });
+      const editedSpring = await CourseAttemptResult.findOne({
+        studentUserId: third.id,
+        courseCode: "CSEN 601",
+      });
+      expect(oldWinter).not.toBeNull();
+      expect(editedSpring).not.toBeNull();
+      await CourseAttemptResult.updateOne(
+        { _id: oldWinter!._id },
+        {
+          $set: {
+            result: "F",
+            makeups: [
+              { attempt: "first", examinationDate: new Date("2026-02-15T09:00:00Z"), result: "F" },
+              { attempt: "second", examinationDate: new Date("2026-09-10T09:00:00Z"), result: "C" },
+            ],
+          },
+        },
+      );
+      await CourseAttemptResult.updateOne(
+        { _id: editedSpring!._id },
+        { $set: { result: "Recorded correction" } },
+      );
+      await Course.create({
+        code: "DEMO-SUMMER 101",
+        name: "Demo Summer Study",
+        creditHours: 4,
+        courseType: "elective",
+        faculty: "MET",
+        majors: ["CS", "DMET"],
+        recommendedSemesters: [5],
+        offeringSeasons: ["summer"],
+        seedTag: demoSeedTag,
+      });
+      await Course.create({
+        code: "DEMO-CSEN 299",
+        name: "Summer Software Project (Demo)",
+        creditHours: 4,
+        courseType: "elective",
+        faculty: "MET",
+        majors: ["CS", "DMET"],
+        recommendedSemesters: [5],
+        offeringSeasons: ["summer"],
+        seedTag: demoSeedTag,
+      });
+      await StudentTermAttendance.create({
+        studentUserId: third.id,
+        academicTermId: summer.id,
+        seedTag: demoSeedTag,
+      });
+      await StudentTermAttendance.create({
+        studentUserId: fourth.id,
+        academicTermId: summer.id,
+        seedTag: demoSeedTag,
+      });
+      await CourseAttemptResult.create({
+        studentUserId: third.id,
+        academicTermId: summer.id,
+        courseCode: "DEMO-SUMMER 101",
+        result: "Pass",
+        seedTag: demoSeedTag,
+      });
+      await CourseAttemptResult.create({
+        studentUserId: fourth.id,
+        academicTermId: summer.id,
+        courseCode: "DEMO-CSEN 299",
+        result: "B",
+        seedTag: demoSeedTag,
+      });
+
+      await provisionDemoSystem(auth, "create", "DifferentPassword123!");
+      expect(await CourseAttemptResult.findById(oldWinter!._id)).toMatchObject({
+        result: "B",
+        makeups: [],
+      });
+      expect(await CourseAttemptResult.findById(editedSpring!._id)).toMatchObject({
+        result: "Recorded correction",
+      });
+      expect(
+        await CourseAttemptResult.findOne({
+          studentUserId: third.id,
+          courseCode: "DEMO-SUMMER 101",
+        }),
+      ).toBeNull();
+      expect(
+        await StudentTermAttendance.findOne({
+          studentUserId: third.id,
+          academicTermId: summer.id,
+        }),
+      ).toBeNull();
+      expect(await Course.findOne({ code: "DEMO-SUMMER 101" })).toBeNull();
+      expect(await Course.findOne({ code: "DEMO-CSEN 299" })).toBeNull();
+      expect(
+        await StudentTermAttendance.findOne({
+          studentUserId: fourth.id,
+          academicTermId: summer.id,
+        }),
+      ).toBeNull();
+      expect(
+        await StudentTermAttendance.findOne({
+          studentUserId: second.id,
+          academicTermId: summer.id,
+        }),
+      ).not.toBeNull();
+      expect(await CourseAttemptResult.countDocuments({ seedTag: demoSeedTag })).toBe(30);
     });
 
     it("searches GUC students in the provisioned roster by ID, name, or email", async () => {
@@ -229,6 +619,9 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       expect((await StudentProfile.findOne({ userId: realStudent.id }))?.currentSemester).toBe(7);
       expect(await Notification.countDocuments()).toBe(1);
       expect((await Notification.findOne())?.eventId).toBe("unrelated-event");
+      expect(await StudentTermAttendance.countDocuments()).toBe(0);
+      expect(await CourseAttemptResult.countDocuments()).toBe(0);
+      expect(await AcademicTerm.countDocuments()).toBe(0);
     });
 
     it("exposes real weekly assignments and hides private, incomplete, reopened and stale drafts", async () => {

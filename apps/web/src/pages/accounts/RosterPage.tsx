@@ -29,12 +29,18 @@ export function RosterPage() {
 
   const deferredSearch = useDeferredValue(search);
   const canViewRoster =
-    account.data?.role === "administrator" || account.data?.role === "coordinator";
+    account.data?.role === "administrator" ||
+    account.data?.role === "coordinator" ||
+    account.data?.role === "advisor";
 
   const filters: RosterFilterParams = {
     search: deferredSearch || undefined,
     studentType:
-      studentType !== "all" ? (studentType as "normal-student" | "advising-student") : undefined,
+      account.data?.role === "advisor"
+        ? "advising-student"
+        : studentType !== "all"
+          ? (studentType as "normal-student" | "advising-student")
+          : undefined,
     assignedAdvisor: assignedAdvisor !== "all" ? assignedAdvisor : undefined,
     major: major !== "all" ? major : undefined,
     currentSemester: currentSemester !== "all" ? Number(currentSemester) : undefined,
@@ -152,22 +158,24 @@ export function RosterPage() {
         {/* REQ-8 Dropdowns Matrix */}
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-4 xl:grid-cols-8 gap-3 pt-4 border-t border-black/5">
           {/* 1. Student Type */}
-          <div className="flex flex-col gap-1">
-            <label htmlFor="filterStudentType" className={labelStyle}>
-              Student Type
-            </label>
-            <select
-              id="filterStudentType"
-              aria-label="Filter by student type"
-              value={studentType}
-              onChange={(e) => setStudentType(e.target.value)}
-              className={selectStyle}
-            >
-              <option value="all">All Types</option>
-              <option value="normal-student">Normal Student</option>
-              <option value="advising-student">Advising Student</option>
-            </select>
-          </div>
+          {account.data?.role !== "advisor" && (
+            <div className="flex flex-col gap-1">
+              <label htmlFor="filterStudentType" className={labelStyle}>
+                Student Type
+              </label>
+              <select
+                id="filterStudentType"
+                aria-label="Filter by student type"
+                value={studentType}
+                onChange={(e) => setStudentType(e.target.value)}
+                className={selectStyle}
+              >
+                <option value="all">All Types</option>
+                <option value="normal-student">Normal Student</option>
+                <option value="advising-student">Advising Student</option>
+              </select>
+            </div>
+          )}
 
           {/* 2. Assigned Advisor */}
           <div className="flex flex-col gap-1">
@@ -265,13 +273,15 @@ export function RosterPage() {
               className={selectStyle}
             >
               <option value="all">All Stages</option>
-              <optgroup label="Normal Student">
-                <option value="schedule-assigned">Schedule Assigned</option>
-                <option value="swap-request-open">Swap Request Open</option>
-                <option value="swap-completed">Swap Completed</option>
-                <option value="swap-withdrawn">Swap Withdrawn</option>
-                <option value="swap-expired">Swap Expired</option>
-              </optgroup>
+              {account.data?.role !== "advisor" && (
+                <optgroup label="Normal Student">
+                  <option value="schedule-assigned">Schedule Assigned</option>
+                  <option value="swap-request-open">Swap Request Open</option>
+                  <option value="swap-completed">Swap Completed</option>
+                  <option value="swap-withdrawn">Swap Withdrawn</option>
+                  <option value="swap-expired">Swap Expired</option>
+                </optgroup>
+              )}
               <optgroup label="Advising Student">
                 <option value="not-started">Not Started</option>
                 <option value="draft">Draft</option>

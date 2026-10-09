@@ -14,6 +14,12 @@ import {
   provisionDemoSchedules,
   getProtectedDemoReferences,
 } from "../domains/schedules/demo-schedules.js";
+import {
+  provisionDemoTranscripts,
+  deleteDemoTranscriptRecords,
+  deleteDemoTranscriptTerms,
+  getRetainedTranscriptReferences,
+} from "../domains/transcripts/demo-transcripts.js";
 import { provisionDemoWallets } from "../domains/finance/demo-wallet.js";
 
 export async function provisionDemoSystem(
@@ -27,6 +33,7 @@ export async function provisionDemoSystem(
   // Create identities first so profiles can reference the demo advisor.
   // Cleanup needs those same identities to locate only our tagged fixtures.
   if (mode === "create") await provisionDemoUsers(auth, mode, password);
+  else await deleteDemoTranscriptRecords();
   await provisionDemoProfiles(auth, mode);
   await provisionDemoNotifications(auth, mode);
   await provisionDemoWallets(auth, mode);
@@ -35,18 +42,26 @@ export async function provisionDemoSystem(
     await provisionDemoCourses(mode);
     const offerings = await provisionDemoOfferings(mode, term?._id.toString());
     await provisionDemoSchedules(auth, mode, term?._id.toString(), offerings);
+    await provisionDemoTranscripts(auth);
   } else {
     await provisionDemoSchedules(auth, mode);
     const protectedReferences = await getProtectedDemoReferences();
+    const transcriptReferences = await getRetainedTranscriptReferences();
     const termIds = [
       ...protectedReferences.termIds,
+      ...transcriptReferences.termIds,
       ...(await getReferencedAcademicTermIds()),
       ...(await getRetainedOfferingTermIds()),
     ];
     const offeringCodes = await getRetainedOfferingCourseCodes(termIds);
     await provisionDemoOfferings(mode, undefined, termIds);
+    await deleteDemoTranscriptTerms(termIds);
     await provisionDemoTerm(mode, termIds);
-    await provisionDemoCourses(mode, [...protectedReferences.courseCodes, ...offeringCodes]);
+    await provisionDemoCourses(mode, [
+      ...protectedReferences.courseCodes,
+      ...transcriptReferences.courseCodes,
+      ...offeringCodes,
+    ]);
   }
   if (mode === "delete") await provisionDemoUsers(auth, mode);
 }

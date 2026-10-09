@@ -116,6 +116,15 @@ export function StudentDetailsDrawer({
             (account.data?.role === "advisor" || account.data?.role === "coordinator") && (
               <Link
                 className={glassButton}
+                to={`/transcript?student=${encodeURIComponent(student.id)}`}
+              >
+                View transcript
+              </Link>
+            )}
+          {student.studentType === "advising-student" &&
+            (account.data?.role === "advisor" || account.data?.role === "coordinator") && (
+              <Link
+                className={glassButton}
                 to={`/academic-history?student=${encodeURIComponent(student.id)}`}
               >
                 View academic history

@@ -133,7 +133,7 @@ export function registerAccountsOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "get",
     path: "/api/accounts/students",
-    summary: "List of all students and their workflow status (Admin/Coordinator only)",
+    summary: "List students and workflow status (Advisors: advising students only)",
     request: { query: rosterQuerySchema },
     responses: {
       200: { description: "List of students", content: json(rosterSchema) },
@@ -143,7 +143,7 @@ export function registerAccountsOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "get",
     path: "/api/accounts/students/{id}",
-    summary: "Detailed student record for Coordinator and Administrator",
+    summary: "Detailed student record (Advisors: advising students only)",
     request: { params: z.object({ id: z.string() }) },
     responses: {
       200: { description: "Student details", content: json(studentDetailsSchema) },

@@ -12,7 +12,7 @@ export async function manageUsers(mode: "create" | "delete") {
     await provisionDemoSystem(auth, mode, process.env.SEED_USER_PASSWORD);
     console.log(
       mode === "create"
-        ? "Demo initialization complete: accounts, profiles, notifications, curriculum, offerings and weekly schedules. Existing records were preserved."
+        ? "Demo initialization complete: accounts, profiles, notifications, curriculum, offerings, weekly schedules and sample transcripts. Existing records were preserved."
         : "Demo cleanup complete: tagged demo fixtures removed; unrelated records preserved.",
     );
   } finally {

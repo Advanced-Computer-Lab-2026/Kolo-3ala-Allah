@@ -13,6 +13,7 @@ import { OfferingsPage } from "../pages/offerings/OfferingsPage";
 import { SchedulesPage } from "../pages/schedules/SchedulesPage";
 import { TermsPage } from "../pages/terms/TermsPage";
 import { CoursesPage } from "../pages/courses/CoursesPage";
+import { TranscriptPage } from "../pages/transcripts/TranscriptPage";
 import { RequestsPage } from "../pages/requests/RequestsPage";
 import { AdvisingStudentsPage } from "../pages/advising/AdvisingStudentsPage";
 import { AcademicHistoryPage } from "../pages/advising/AcademicHistoryPage";
@@ -59,6 +60,7 @@ export function App() {
           <Route path="/roster" element={<RosterPage />} />
           <Route path="/schedule" element={<SchedulePage />} />
           <Route path="/timetable" element={<SchedulesPage />} />
+          <Route path="/transcript" element={<TranscriptPage />} />
           <Route path="/schedule-templates" element={<StandardScheduleTemplatesPage />} />
           <Route path="/offerings" element={<OfferingsPage />} />
           <Route path="/terms" element={<TermsPage />} />

@@ -7,6 +7,7 @@ import { registerSchedulesOpenApi as registerCalendarSchedulesOpenApi } from "./
 import { registerSchedulesOpenApi } from "./domains/schedules/contract.js";
 import { registerTermsOpenApi } from "./domains/terms/contract.js";
 import { registerCoursesOpenApi } from "./domains/courses/contract.js";
+import { registerTranscriptsOpenApi } from "./domains/transcripts/contract.js";
 import { registerRequestsOpenApi } from "./domains/requests/contract.js";
 import { registerAdvisingOpenApi } from "./domains/advising/contract.js";
 import { registerFinanceOpenApi } from "./domains/finance/contract.js";
@@ -20,6 +21,7 @@ registerCalendarSchedulesOpenApi(registry);
 registerSchedulesOpenApi(registry);
 registerTermsOpenApi(registry);
 registerCoursesOpenApi(registry);
+registerTranscriptsOpenApi(registry);
 registerRequestsOpenApi(registry);
 registerAdvisingOpenApi(registry);
 registerFinanceOpenApi(registry);
