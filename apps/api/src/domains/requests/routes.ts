@@ -1,0 +1,66 @@
+import { Router } from "express";
+import type { Auth } from "../../infrastructure/auth.js";
+import { requireAuth } from "../../infrastructure/auth-middleware.js";
+import {
+  requestsService,
+  SwapDestinationError,
+  SwapRequestError,
+  type createRequestsService,
+} from "./service.js";
+import { createSwapRequestSchema } from "./contract.js";
+
+export function requestsRouter(
+  auth: Auth,
+  service: ReturnType<typeof createRequestsService> = requestsService,
+) {
+  const router = Router();
+  router.use("/requests", requireAuth(auth));
+
+  router.get("/requests/swap-destinations", async (req, res) => {
+    const studentId = typeof req.query.studentId === "string" ? req.query.studentId : undefined;
+    res.json(await service.getSwapDestinations(res.locals.user, studentId));
+  });
+
+  router.get("/requests/eligible-groups", async (req, res) => {
+    const studentId = typeof req.query.studentId === "string" ? req.query.studentId : undefined;
+    res.json(await service.getSwapDestinations(res.locals.user, studentId));
+  });
+
+  router.post("/requests/swap-requests", async (req, res) => {
+    if (res.locals.user.role !== "normal-student") {
+      res
+        .status(403)
+        .json({ message: "Only normal students may submit whole-schedule swap requests." });
+      return;
+    }
+
+    const parsed = createSwapRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid swap request." });
+      return;
+    }
+
+    const request = await service.createSwapRequest(res.locals.user, parsed.data);
+    res.status(201).json(request);
+  });
+
+  router.use(
+    (
+      error: unknown,
+      _req: import("express").Request,
+      res: import("express").Response,
+      next: import("express").NextFunction,
+    ) => {
+      if (error instanceof SwapDestinationError) {
+        res.status(error.status).json({ message: error.message });
+        return;
+      }
+      if (error instanceof SwapRequestError) {
+        res.status(error.status).json({ message: error.message });
+        return;
+      }
+      next(error);
+    },
+  );
+  return router;
+}

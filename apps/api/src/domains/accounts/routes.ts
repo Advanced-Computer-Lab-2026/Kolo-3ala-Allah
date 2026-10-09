@@ -10,8 +10,16 @@ import {
   setAccountStatus,
   type RosterFilter,
   removeAdvisor,
+  AdvisorAssignmentError,
+  assignAdvisorToAdvisingStudent,
+  listActiveAdvisors,
 } from "./service.js";
-import { accountStatusUpdateSchema, rosterQuerySchema, advisorEmailSchema } from "./contract.js";
+import {
+  accountStatusUpdateSchema,
+  advisorAssignmentRequestSchema,
+  rosterQuerySchema,
+  advisorEmailSchema,
+} from "./contract.js";
 import { canManageAccountStatus, canViewStudentRoster, canManageAdvisors } from "./policy.js";
 
 export function accountsRouter(
@@ -24,6 +32,8 @@ export function accountsRouter(
     addAdvisor?: typeof addAdvisor;
     setAccountStatus?: typeof setAccountStatus;
     removeAdvisor?: typeof removeAdvisor;
+    listActiveAdvisors?: typeof listActiveAdvisors;
+    assignAdvisorToAdvisingStudent?: typeof assignAdvisorToAdvisingStudent;
   } = {},
 ) {
   const resolvedProfiles = {
@@ -34,6 +44,9 @@ export function accountsRouter(
     addAdvisor: profiles.addAdvisor ?? addAdvisor,
     setAccountStatus: profiles.setAccountStatus ?? setAccountStatus,
     removeAdvisor: profiles.removeAdvisor ?? removeAdvisor,
+    listActiveAdvisors: profiles.listActiveAdvisors ?? listActiveAdvisors,
+    assignAdvisorToAdvisingStudent:
+      profiles.assignAdvisorToAdvisingStudent ?? assignAdvisorToAdvisingStudent,
   };
 
   const router = Router();
@@ -73,6 +86,10 @@ export function accountsRouter(
         message: error instanceof Error ? error.message : "Unable to find advisor",
       });
     }
+  });
+
+  router.get("/accounts/advisors/options", async (_req, res) => {
+    res.json(await resolvedProfiles.listActiveAdvisors());
   });
 
   router.post("/accounts/advisors", async (req, res) => {
@@ -214,6 +231,37 @@ export function accountsRouter(
     }
 
     res.json(student);
+  });
+
+  router.patch("/accounts/students/:id/advisor", async (req, res) => {
+    if (!canManageAdvisors(res.locals.user.role)) {
+      res.status(403).json({ message: "Forbidden" });
+      return;
+    }
+
+    const studentId = req.params.id;
+    if (typeof studentId !== "string" || !studentId.trim()) {
+      res.status(400).json({ message: "Student ID parameter is required" });
+      return;
+    }
+
+    const parsed = advisorAssignmentRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        message: parsed.error.issues[0]?.message ?? "Invalid advisor assignment",
+      });
+      return;
+    }
+
+    try {
+      res.json(
+        await resolvedProfiles.assignAdvisorToAdvisingStudent(studentId, parsed.data.advisorId),
+      );
+    } catch (error) {
+      res.status(error instanceof AdvisorAssignmentError ? error.statusCode : 400).json({
+        message: error instanceof Error ? error.message : "Unable to assign advisor",
+      });
+    }
   });
 
   return router;

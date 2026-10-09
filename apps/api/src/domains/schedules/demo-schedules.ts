@@ -93,7 +93,12 @@ export async function provisionDemoSchedules(
           const completeAssignments = selected.map((o) => ({
             courseCode: o!.courseCode,
             offeringRevision: o!.revision,
-            slotIds: o!.slots.map((s) => s.id),
+            slotIds: o!.slots.filter((s) => s.groupNumber === "1").map((s) => s.id),
+          }));
+          const alternateGroupAssignments = selected.map((o) => ({
+            courseCode: o!.courseCode,
+            offeringRevision: o!.revision,
+            slotIds: o!.slots.filter((s) => s.groupNumber === "2").map((s) => s.id),
           }));
           const assignments = structuredClone(completeAssignments);
           if (scenario === "incomplete") assignments.at(-1)!.slotIds.pop();
@@ -121,6 +126,26 @@ export async function provisionDemoSchedules(
             );
             if (template?.seedTag !== demoSeedTag) continue;
             standardTemplateId = template.id;
+            await StandardScheduleTemplate.updateOne(
+              {
+                academicTermId: termId,
+                major: profile.major,
+                semester: profile.currentSemester,
+                groupNumber: "2",
+              },
+              {
+                $setOnInsert: {
+                  academicTermId: termId,
+                  major: profile.major,
+                  semester: profile.currentSemester,
+                  groupNumber: "2",
+                  published: true,
+                  assignments: alternateGroupAssignments,
+                  seedTag: demoSeedTag,
+                },
+              },
+              { upsert: true, session, runValidators: true },
+            );
           }
           const now = new Date();
           const inspected = inspectAssignments(

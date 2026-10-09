@@ -178,6 +178,11 @@ export const updateOfferingSchema = updateOfferingFieldsSchema
   });
 export type UpdateOfferingInput = z.infer<typeof updateOfferingSchema>;
 
+export const offeringPublicationSchema = z.object({
+  published: z.boolean({ error: "Choose whether the offering is published." }),
+});
+export type OfferingPublicationInput = z.infer<typeof offeringPublicationSchema>;
+
 export function registerOfferingsOpenApi(registry: OpenAPIRegistry) {
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
   const message = json(z.object({ message: z.string() }));
@@ -247,6 +252,31 @@ export function registerOfferingsOpenApi(registry: OpenAPIRegistry) {
       404: { description: "Course offering not found", content: message },
       409: {
         description: "The offering changed concurrently or the update would invalidate schedules",
+        content: message,
+      },
+      500: { description: "Service unavailable" },
+    },
+  });
+  registry.registerPath({
+    method: "patch",
+    path: "/api/offerings/{offeringId}/publication",
+    summary: "Publish or unpublish a course offering",
+    request: {
+      params: offeringParameterSchema,
+      body: { required: true, content: json(offeringPublicationSchema) },
+    },
+    responses: {
+      200: {
+        description: "Course offering with its publication state",
+        content: json(offeringDetailSchema),
+      },
+      400: { description: "Invalid offering identifier or publication state", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Administrator role or trusted origin required", content: message },
+      404: { description: "Course offering not found", content: message },
+      409: {
+        description:
+          "The offering changed concurrently, or unpublishing would invalidate an active or processed schedule",
         content: message,
       },
       500: { description: "Service unavailable" },

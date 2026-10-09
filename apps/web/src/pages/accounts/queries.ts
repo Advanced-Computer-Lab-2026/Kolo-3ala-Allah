@@ -59,3 +59,36 @@ export function useSetAccountStatus() {
     },
   });
 }
+
+export function useAdvisorOptions(enabled = true) {
+  return useQuery({
+    queryKey: ["advisor-options"],
+    enabled,
+    queryFn: async () => {
+      const { data, response } = await apiClient.GET("/api/accounts/advisors/options");
+      if (!data || !response.ok) throw new Error("Could not load active advisors.");
+      return data;
+    },
+  });
+}
+
+export function useAssignAdvisor() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ studentId, advisorId }: { studentId: string; advisorId: string }) => {
+      const { data, response } = await apiClient.PATCH("/api/accounts/students/{id}/advisor", {
+        params: { path: { id: studentId } },
+        body: { advisorId },
+      });
+      if (!data || !response.ok) throw new Error("Could not update the student's advisor.");
+      return data;
+    },
+    onSuccess: async (_data, variables) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["roster"] }),
+        queryClient.invalidateQueries({ queryKey: ["student-details", variables.studentId] }),
+      ]);
+    },
+  });
+}

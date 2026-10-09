@@ -1,0 +1,60 @@
+import mongoose, { Schema } from "mongoose";
+
+const scheduleSessionSnapshotSchema = new Schema(
+  {
+    id: { type: String, required: true },
+    courseCode: { type: String, required: true },
+    courseName: { type: String, required: true },
+    component: { type: String, enum: ["lecture", "tutorial", "lab"], required: true },
+    groupNumber: { type: String, required: true },
+    sessionNumber: { type: Number, required: true, min: 1, validate: Number.isInteger },
+    day: { type: Number, required: true, min: 0, max: 6, validate: Number.isInteger },
+    startTime: { type: String, required: true },
+    endTime: { type: String, required: true },
+    room: { type: String, required: true },
+    instructor: { type: String, default: null },
+  },
+  { _id: false },
+);
+
+const currentScheduleSnapshotSchema = new Schema(
+  {
+    scheduleId: { type: String, required: true },
+    revision: { type: Number, required: true, min: 1, validate: Number.isInteger },
+    sessions: { type: [scheduleSessionSnapshotSchema], required: true },
+    daysOff: { type: [Number], required: true },
+  },
+  { _id: false },
+);
+
+const swapRequestSchema = new Schema(
+  {
+    requester: {
+      type: Schema.Types.ObjectId,
+      ref: "StudentProfile",
+      required: true,
+      immutable: true,
+    },
+    academicTermId: { type: String, required: true, immutable: true },
+    currentGroup: { type: String, required: true, immutable: true },
+    currentSchedule: { type: currentScheduleSnapshotSchema, required: true, immutable: true },
+    desiredGroups: {
+      type: [String],
+      required: true,
+      validate: (groups: string[]) => groups.length > 0,
+    },
+    status: {
+      type: String,
+      enum: ["Open", "Completed", "Withdrawn", "Expired"],
+      default: "Open",
+    },
+  },
+  { timestamps: true },
+);
+
+swapRequestSchema.index(
+  { requester: 1 },
+  { unique: true, partialFilterExpression: { status: "Open" } },
+);
+
+export const SwapRequest = mongoose.model("SwapRequest", swapRequestSchema);

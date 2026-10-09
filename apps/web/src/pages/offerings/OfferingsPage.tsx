@@ -18,11 +18,13 @@ import {
 import { CreateOfferingForm } from "./components/CreateOfferingForm";
 import { offeringFormToBody, offeringToForm, type SlotForm } from "./offering-edit";
 import { dayNames, eligibleMajors, eligibleSemesters } from "./offering-form";
+import { publicationAction, publicationStatusLabel } from "./offering-publication";
 import {
   useDeleteOffering,
   useDeleteOfferingSlot,
   useOfferingDetail,
   useOfferings,
+  useSetOfferingPublication,
   useUpdateOffering,
   type OfferingDetail,
   type UpdateOfferingBody,
@@ -77,21 +79,26 @@ function OfferingDetailView({
   offering,
   saving,
   deleting,
+  publishing,
   feedback,
   onFeedback,
   onSave,
   onDeleteOffering,
   onDeleteSlot,
+  onChangePublication,
 }: {
   offering: OfferingDetail;
   saving: boolean;
   deleting: boolean;
+  publishing: boolean;
   feedback: OfferingFeedback | null;
   onFeedback: (feedback: OfferingFeedback | null) => void;
   onSave: (body: UpdateOfferingBody, afterSave: (updated: OfferingDetail) => void) => void;
   onDeleteOffering: () => void;
   onDeleteSlot: (slotId: string) => void;
+  onChangePublication: (published: boolean) => void;
 }) {
+  const publication = publicationAction(offering.published);
   const [values, setValues] = useState(() => offeringToForm(offering));
   const [isEditing, setIsEditing] = useState(false);
   const [editBaseline, setEditBaseline] = useState(offering);
@@ -163,14 +170,24 @@ function OfferingDetailView({
         </div>
         <div className="flex items-center gap-2">
           <span className="rounded-full border border-white bg-white/70 px-3 py-1.5 text-[11px] font-semibold">
-            {offering.published ? "Published" : "Draft"}
+            {publicationStatusLabel(offering.published)}
           </span>
           {!isEditing && (
             <>
               <button
                 type="button"
                 className={glassButton}
-                disabled={deleting}
+                disabled={publishing || deleting}
+                aria-busy={publishing}
+                aria-label={`${publication.label} ${offering.course.code}`}
+                onClick={() => onChangePublication(publication.nextPublished)}
+              >
+                {publishing ? publication.pendingLabel : publication.label}
+              </button>
+              <button
+                type="button"
+                className={glassButton}
+                disabled={deleting || publishing}
                 onClick={() => {
                   onFeedback(null);
                   setEditBaseline(offering);
@@ -183,7 +200,7 @@ function OfferingDetailView({
               <button
                 type="button"
                 className={glassButton}
-                disabled={deleting}
+                disabled={deleting || publishing}
                 title={
                   offering.assignedStudentCount > 0
                     ? "Move or remove student assignments before deleting this offering."
@@ -585,6 +602,9 @@ export function OfferingsPage() {
   const update = useUpdateOffering(selectedTermId || null);
   const removeOffering = useDeleteOffering();
   const removeSlot = useDeleteOfferingSlot(selectedTermId || null);
+  const publication = useSetOfferingPublication(selectedTermId || null);
+  const mutating =
+    update.isPending || removeOffering.isPending || removeSlot.isPending || publication.isPending;
   const [operationMessage, setOperationMessage] = useState<{
     offeringId: string;
     feedback: OfferingFeedback;
@@ -632,7 +652,7 @@ export function OfferingsPage() {
             id="offerings-term"
             className="w-full max-w-[420px] rounded-xl border border-white bg-white/75 px-4 py-3 text-sm text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-black/10"
             value={selectedTermId}
-            disabled={update.isPending || removeOffering.isPending || removeSlot.isPending}
+            disabled={mutating}
             onChange={(event) => {
               setSelectedTermId(event.target.value);
               setSelectedOfferingId(null);
@@ -668,9 +688,7 @@ export function OfferingsPage() {
                   <li key={offering.id}>
                     <button
                       type="button"
-                      disabled={
-                        update.isPending || removeOffering.isPending || removeSlot.isPending
-                      }
+                      disabled={mutating}
                       className={`w-full rounded-2xl border px-4 py-3 text-left transition ${
                         selected
                           ? "border-white bg-white/95 shadow-[0_3px_10px_#090a0f0a]"
@@ -718,6 +736,22 @@ export function OfferingsPage() {
               offering={selectedDetail}
               saving={update.isPending}
               deleting={removeOffering.isPending || removeSlot.isPending}
+              publishing={publication.isPending}
+              onChangePublication={(published) => {
+                if (publication.isPending) return;
+                const offeringId = selectedDetail.id;
+                setOperationMessage(null);
+                publication.mutate(
+                  { offeringId, published },
+                  {
+                    onError: (error) =>
+                      setOperationMessage({
+                        offeringId,
+                        feedback: { kind: "error", text: error.message },
+                      }),
+                  },
+                );
+              }}
               feedback={
                 operationMessage?.offeringId === selectedDetail.id
                   ? operationMessage.feedback

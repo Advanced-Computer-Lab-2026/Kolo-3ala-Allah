@@ -1,0 +1,139 @@
+import type { RosterStudent } from "../accounts/roster-service.js";
+import { getAllStudents, searchAdvisingStudents as searchStudents } from "../accounts/service.js";
+import { StudentProfile } from "../accounts/model.js";
+import { Course } from "../courses/model.js";
+import { AcademicCourseRecord, MandatoryCourseRemovalRequest } from "./model.js";
+import type { z } from "zod";
+
+export type AdvisingStudent = RosterStudent;
+export type MandatoryCourseCandidates = z.infer<
+  typeof import("./contract.js").mandatoryCourseCandidatesSchema
+>;
+
+export async function getAdvisingStudents(): Promise<AdvisingStudent[]> {
+  return getAllStudents({ studentType: "advising-student" });
+}
+
+export async function searchAdvisingStudentRoster(query: string): Promise<AdvisingStudent[]> {
+  return searchStudents(query);
+}
+
+function normalizeCourseCode(courseCode: string) {
+  return courseCode.trim().toUpperCase().replace(/\s+/g, " ");
+}
+
+type CandidateCourseRecord = {
+  code: string;
+  name?: string | null;
+  creditHours?: number | null;
+  courseType?: "core" | "elective" | "huma" | null;
+};
+
+type CandidateAcademicRecord = {
+  courseCode: string;
+  courseName?: string | null;
+  status: "failed" | "unattended";
+  grade?: string | null;
+  academicTermLabel?: string | null;
+};
+
+export function buildMandatoryCourseCandidates(
+  studentUserId: string,
+  records: CandidateAcademicRecord[],
+  approvedRemovals: { courseCode: string }[],
+  courses: CandidateCourseRecord[],
+): MandatoryCourseCandidates {
+  const removedCodes = new Set(
+    approvedRemovals.map((removal) => normalizeCourseCode(removal.courseCode)),
+  );
+  const courseMap = new Map(courses.map((course) => [normalizeCourseCode(course.code), course]));
+  const candidateMap = new Map<
+    string,
+    {
+      sourceStatuses: Set<"failed" | "unattended">;
+      latestAcademicTermLabel: string | null;
+      latestGrade: string | null;
+      courseName: string | null;
+    }
+  >();
+
+  for (const record of records) {
+    const courseCode = normalizeCourseCode(record.courseCode);
+    if (removedCodes.has(courseCode)) continue;
+
+    const current = candidateMap.get(courseCode) ?? {
+      sourceStatuses: new Set<"failed" | "unattended">(),
+      latestAcademicTermLabel: null,
+      latestGrade: null,
+      courseName: null,
+    };
+    current.sourceStatuses.add(record.status);
+    current.latestAcademicTermLabel ??= record.academicTermLabel ?? null;
+    current.latestGrade ??= record.grade ?? null;
+    current.courseName ??= record.courseName ?? null;
+    candidateMap.set(courseCode, current);
+  }
+
+  return {
+    studentId: studentUserId,
+    candidates: Array.from(candidateMap.entries())
+      .map(([courseCode, candidate]) => {
+        const course = courseMap.get(courseCode);
+        return {
+          courseCode,
+          courseName: course?.name ?? candidate.courseName,
+          creditHours: course?.creditHours ?? null,
+          courseType: course?.courseType ?? null,
+          sourceStatuses: Array.from(candidate.sourceStatuses).sort(),
+          latestAcademicTermLabel: candidate.latestAcademicTermLabel,
+          latestGrade: candidate.latestGrade,
+          mandatory: true as const,
+        };
+      })
+      .sort((a, b) => a.courseCode.localeCompare(b.courseCode)),
+  };
+}
+
+export async function getMandatoryCourseCandidates(
+  studentUserId: string,
+): Promise<MandatoryCourseCandidates | null> {
+  const profile = await StudentProfile.findOne({ userId: studentUserId }).lean();
+  if (!profile) return null;
+
+  const [student] = await getAllStudents({
+    userIds: [studentUserId],
+    studentType: "advising-student",
+  });
+  if (!student) return null;
+
+  const records = await AcademicCourseRecord.find({
+    studentUserId,
+    status: { $in: ["failed", "unattended"] },
+  })
+    .sort({ attemptedAt: -1, updatedAt: -1 })
+    .lean();
+
+  const courseCodes = Array.from(
+    new Set(records.map((record) => normalizeCourseCode(record.courseCode))),
+  );
+  const approvedRemovals = await MandatoryCourseRemovalRequest.find({
+    studentUserId,
+    courseCode: { $in: courseCodes },
+    status: "approved",
+  })
+    .select("courseCode")
+    .lean();
+  const courses = await Course.find({ code: { $in: courseCodes } }).lean();
+  return buildMandatoryCourseCandidates(
+    studentUserId,
+    records.map((record) => ({
+      courseCode: record.courseCode,
+      courseName: record.courseName ?? null,
+      status: record.status as "failed" | "unattended",
+      grade: record.grade ?? null,
+      academicTermLabel: record.academicTermLabel ?? null,
+    })),
+    approvedRemovals,
+    courses,
+  );
+}

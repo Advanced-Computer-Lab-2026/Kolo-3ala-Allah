@@ -16,6 +16,7 @@ const identityFields = { id: z.string(), fullName: z.string(), email: z.email() 
 const studentTypeSchema = z.enum(["normal-student", "advising-student"]);
 const academicStandingSchema = z.enum(["good-academic-standing", "probation"]).nullable();
 const advisorSchema = z.object(identityFields).nullable();
+const profileAdvisorSchema = z.object({ fullName: z.string(), email: z.email() }).nullable();
 const academicFields = {
   studentId: z.string().nullable(),
   major: z.string().nullable(),
@@ -38,7 +39,13 @@ const creditHourAllowanceSchema = z
 export const profileSchema = z.object({
   ...identityFields,
   role: z.enum(roles),
-  student: z.object({ ...studentFields, faculty: z.string().nullable() }).nullable(),
+  student: z
+    .object({
+      ...studentFields,
+      assignedAdvisor: profileAdvisorSchema,
+      faculty: z.string().nullable(),
+    })
+    .nullable(),
 });
 export const rosterStudentSchema = z.object({
   ...identityFields,
@@ -77,6 +84,23 @@ export const addedAdvisorSchema = z.object({
 });
 export const advisorCandidateSchema = z.object({
   fullName: z.string(),
+});
+export const advisorAssignmentRequestSchema = z.object({
+  advisorId: z
+    .string()
+    .trim()
+    .min(1)
+    .refine((advisorId) => /^[a-f\d]{24}$/i.test(advisorId), "Select a valid advisor."),
+});
+export const advisorHistoryEntrySchema = z.object({
+  advisorId: z.string(),
+  changedAt: z.iso.datetime(),
+});
+export const advisorOptionsSchema = z.array(z.object(identityFields));
+export const advisorAssignmentResponseSchema = z.object({
+  studentId: z.string(),
+  assignedAdvisor: z.object(identityFields),
+  advisorHistory: z.array(advisorHistoryEntrySchema),
 });
 export const studentDetailsSchema = z.object({
   ...identityFields,
@@ -144,6 +168,17 @@ export function registerAccountsOpenApi(registry: OpenAPIRegistry) {
   registerAuthOpenApi(registry);
 
   registry.registerPath({
+    method: "get",
+    path: "/api/accounts/advisors/options",
+    tags: ["Accounts"],
+    summary: "List active advisors for coordinator assignment",
+    responses: {
+      200: { description: "Active advisors", content: json(advisorOptionsSchema) },
+      ...errors,
+    },
+  });
+
+  registry.registerPath({
     method: "post",
     path: "/api/accounts/advisors",
     tags: ["Accounts"],
@@ -158,6 +193,26 @@ export function registerAccountsOpenApi(registry: OpenAPIRegistry) {
         description: "Advisor added successfully",
         content: json(addedAdvisorSchema),
       },
+      ...errors,
+    },
+  });
+
+  registry.registerPath({
+    method: "patch",
+    path: "/api/accounts/students/{id}/advisor",
+    tags: ["Accounts"],
+    summary: "Assign or reassign the advisor for an advising student",
+    request: {
+      params: z.object({ id: z.string() }),
+      body: { content: json(advisorAssignmentRequestSchema) },
+    },
+    responses: {
+      200: {
+        description: "Advisor assignment updated",
+        content: json(advisorAssignmentResponseSchema),
+      },
+      404: { description: "Student or active advisor not found" },
+      409: { description: "Advisor assignment changed concurrently" },
       ...errors,
     },
   });

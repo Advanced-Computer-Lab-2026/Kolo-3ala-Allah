@@ -7,27 +7,173 @@ import {
   type createCalendarService,
 } from "./calendar-service.js";
 import { studentParameterSchema } from "./calendar-contract.js";
+import {
+  requestsService,
+  SwapDestinationError,
+  type createRequestsService,
+} from "../requests/service.js";
+import { assignStandardScheduleGroupSchema } from "./contract.js";
+import {
+  assignStandardScheduleGroup,
+  ScheduleAssignmentError,
+  getStudentSchedule,
+  getRegisteredCourseDetails,
+  DraftNotReadyError,
+} from "./service.js";
+import {
+  listStandardScheduleTemplates,
+  updateStandardScheduleTemplate,
+} from "./standard-template-service.js";
+import { updateStandardScheduleTemplateSchema } from "./contract.js";
 
 export function schedulesRouter(
   auth: Auth,
   service: ReturnType<typeof createCalendarService> = calendarService,
+  reqService: ReturnType<typeof createRequestsService> = requestsService,
+  assignGroup = assignStandardScheduleGroup,
+  templates: {
+    list?: typeof listStandardScheduleTemplates;
+    update?: typeof updateStandardScheduleTemplate;
+  } = {},
+  scheduleHelpers: {
+    getStudentSchedule?: typeof getStudentSchedule;
+    getRegisteredCourseDetails?: typeof getRegisteredCourseDetails;
+  } = {},
 ) {
+  const resolvedTemplates = {
+    list: templates.list ?? listStandardScheduleTemplates,
+    update: templates.update ?? updateStandardScheduleTemplate,
+  };
+  const resolvedSchedule = {
+    getStudentSchedule: scheduleHelpers.getStudentSchedule ?? getStudentSchedule,
+    getRegisteredCourseDetails:
+      scheduleHelpers.getRegisteredCourseDetails ?? getRegisteredCourseDetails,
+  };
   const router = Router();
   router.use("/schedules", requireAuth(auth));
+
+  router.get("/schedules/my-schedule", async (_req, res) => {
+    if (res.locals.user.role !== "normal-student" && res.locals.user.role !== "advising-student") {
+      res.status(403).json({ message: "Only students have access to their registered schedule." });
+      return;
+    }
+    try {
+      const schedule = await resolvedSchedule.getStudentSchedule(res.locals.user);
+      res.json(schedule);
+    } catch (error: any) {
+      if (error instanceof DraftNotReadyError) {
+        res.status(403).json({ message: error.message, code: error.code });
+        return;
+      }
+      throw error;
+    }
+  });
+
+  router.get("/schedules/my-schedule/courses/:courseCode", async (req, res) => {
+    if (res.locals.user.role !== "normal-student" && res.locals.user.role !== "advising-student") {
+      res.status(403).json({ message: "Only students have access to their registered schedule." });
+      return;
+    }
+    const { courseCode } = req.params;
+    if (!courseCode) {
+      res.status(400).json({ message: "Course code is required." });
+      return;
+    }
+    try {
+      const details = await resolvedSchedule.getRegisteredCourseDetails(
+        res.locals.user,
+        courseCode,
+      );
+      if (!details) {
+        res.status(404).json({ message: `Registered course "${courseCode}" not found.` });
+        return;
+      }
+      res.json(details);
+    } catch (error: any) {
+      if (error instanceof DraftNotReadyError) {
+        res.status(403).json({ message: error.message, code: error.code });
+        return;
+      }
+      throw error;
+    }
+  });
+
   router.get("/schedules/me", async (_req, res) => {
     res.json(await service.getWeeklySchedule(res.locals.user, res.locals.user.id));
   });
+
   router.get("/schedules/students", async (_req, res) => {
     res.json(await service.listStudents(res.locals.user));
   });
+
   router.get("/schedules/students/:studentId", async (req, res) => {
     const parsed = studentParameterSchema.safeParse(req.params);
+
     if (!parsed.success) {
       res.status(400).json({ message: "Invalid student identifier." });
       return;
     }
+
     res.json(await service.getWeeklySchedule(res.locals.user, parsed.data.studentId));
   });
+  router.get("/schedules/swap-destinations", async (req, res) => {
+    const studentId = typeof req.query.studentId === "string" ? req.query.studentId : undefined;
+    res.json(await reqService.getSwapDestinations(res.locals.user, studentId));
+  });
+
+  router.put("/schedules/standard-group", async (req, res) => {
+    if (res.locals.user.role !== "coordinator") {
+      res.status(403).json({ message: "Coordinator access required." });
+      return;
+    }
+
+    const parsed = assignStandardScheduleGroupSchema.safeParse(req.body);
+
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid schedule group assignment." });
+      return;
+    }
+
+    const schedule = await assignGroup(
+      parsed.data.studentUserId,
+      parsed.data.academicTermId,
+      parsed.data.groupNumber,
+      res.locals.user.id,
+    );
+
+    res.status(200).json(schedule);
+  });
+
+  router.get("/schedules/standard-templates", async (_req, res) => {
+    if (res.locals.user.role !== "coordinator") {
+      res.status(403).json({ message: "Coordinator access required." });
+      return;
+    }
+
+    res.json(await resolvedTemplates.list());
+  });
+
+  router.put("/schedules/standard-templates", async (req, res) => {
+    if (res.locals.user.role !== "coordinator") {
+      res.status(403).json({ message: "Coordinator access required." });
+      return;
+    }
+
+    const parsed = updateStandardScheduleTemplateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid standard schedule template." });
+      return;
+    }
+
+    const updated = await resolvedTemplates.update(parsed.data);
+    if (!updated) {
+      res.status(404).json({ message: "Standard schedule template not found." });
+      return;
+    }
+
+    res.json(updated);
+  });
+
   router.use(
     (
       error: unknown,
@@ -35,12 +181,18 @@ export function schedulesRouter(
       res: import("express").Response,
       next: import("express").NextFunction,
     ) => {
-      if (error instanceof ScheduleAccessError) {
+      if (error instanceof ScheduleAccessError || error instanceof ScheduleAssignmentError) {
         res.status(error.status).json({ message: error.message });
         return;
       }
+      if (error instanceof SwapDestinationError) {
+        res.status(error.status).json({ message: error.message });
+        return;
+      }
+
       next(error);
     },
   );
+
   return router;
 }

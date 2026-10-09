@@ -67,6 +67,17 @@ export async function provisionDemoOfferings(
         };
       }),
     );
+    // The normal-student demo needs a real alternate standard group for the
+    // whole-schedule swap screen. Keep its component/session structure equal
+    // to Group 1, while shifting its weekly days so it is a distinct timetable.
+    const alternateGroupSlots = slots.map((slot) => ({
+      ...slot,
+      id: slot.id.replace(`-${slot.groupNumber}-`, "-2-"),
+      groupNumber: "2",
+      day: (slot.day + 2) % 7,
+      room: `${slot.room} (G2)`,
+    }));
+    const firstAlternateSlotId = alternateGroupSlots[0]!.id;
     await CourseOffering.updateOne(
       { academicTermId, courseCode: code },
       {
@@ -77,11 +88,18 @@ export async function provisionDemoOfferings(
           published: true,
           instructors: [`Demo instructor — ${code}`],
           eligibleGroups: course.majors.map((major) => ({ major, semester: 5 })),
-          slots,
+          slots: [...slots, ...alternateGroupSlots],
           seedTag: demoSeedTag,
         },
       },
       { upsert: true, runValidators: true },
+    );
+    // Existing demo installations predate Group 2. Add its missing slots on
+    // rerun without replacing administrator-managed offering data.
+    await CourseOffering.updateOne(
+      { academicTermId, courseCode: code, "slots.id": { $ne: firstAlternateSlotId } },
+      { $push: { slots: { $each: alternateGroupSlots } } },
+      { runValidators: true },
     );
   }
   return CourseOffering.find({ academicTermId, seedTag: demoSeedTag }).lean();

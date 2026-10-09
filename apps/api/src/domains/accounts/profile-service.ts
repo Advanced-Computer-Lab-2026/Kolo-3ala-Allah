@@ -1,8 +1,7 @@
 import type { z } from "zod";
-import { StudentProfile } from "./model.js";
+import { AccountIdentity, StudentProfile } from "./model.js";
 import { getScheduleSummary } from "../schedules/service.js";
-import { getAccountIdentity } from "./identity-service.js";
-import { studentAcademicFields, advisorView } from "./student-mappers.js";
+import { studentAcademicFields } from "./student-mappers.js";
 import type { profileSchema } from "./contract.js";
 import type { roles } from "./policy.js";
 
@@ -18,10 +17,31 @@ export async function getOwnProfile(user: CurrentAccount): Promise<Profile> {
   const base = { id: user.id, fullName: user.name, email: user.email, role: user.role };
   if (user.role !== "normal-student" && user.role !== "advising-student")
     return { ...base, student: null };
-  const record = await StudentProfile.findOne({ userId: user.id }).lean();
+  const profileQuery = StudentProfile.findOne({ userId: user.id });
+  const profileWithAdvisor =
+    user.role === "advising-student" && typeof profileQuery.populate === "function"
+      ? profileQuery.populate({
+          path: "assignedAdvisorId",
+          model: AccountIdentity,
+          match: { role: "advisor" },
+          select: "name email -_id",
+        })
+      : profileQuery;
+  const record = await profileWithAdvisor.lean();
+  const advisorReference = record?.assignedAdvisorId as
+    | { name?: string | null; email?: string | null }
+    | string
+    | null
+    | undefined;
+  const advisorRecord =
+    advisorReference && typeof advisorReference === "object"
+      ? advisorReference
+      : user.role === "advising-student" && typeof advisorReference === "string"
+        ? await AccountIdentity.findById(advisorReference).select("name email -_id").lean()
+        : null;
   const advisor =
-    user.role === "advising-student" && record?.assignedAdvisorId
-      ? await getAccountIdentity(record.assignedAdvisorId)
+    advisorRecord?.name && advisorRecord.email
+      ? { fullName: advisorRecord.name, email: advisorRecord.email }
       : null;
   return {
     ...base,
@@ -29,8 +49,12 @@ export async function getOwnProfile(user: CurrentAccount): Promise<Profile> {
       studentType: user.role,
       ...studentAcademicFields(record),
       faculty: record?.faculty ?? null,
-      assignedAdvisor: advisorView(advisor),
+      assignedAdvisor: advisor,
       schedule: await getScheduleSummary(user.id, user.role, record?.currentAcademicTermId ?? null),
     },
   };
+}
+
+export async function getStudentProfile(userId: string) {
+  return StudentProfile.findOne({ userId }).lean();
 }

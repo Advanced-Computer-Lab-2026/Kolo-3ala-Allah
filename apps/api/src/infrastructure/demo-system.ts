@@ -20,6 +20,7 @@ import {
   deleteDemoTranscriptTerms,
   getRetainedTranscriptReferences,
 } from "../domains/transcripts/demo-transcripts.js";
+import { provisionDemoWallets } from "../domains/finance/demo-wallet.js";
 
 export async function provisionDemoSystem(
   auth: Auth,
@@ -35,6 +36,7 @@ export async function provisionDemoSystem(
   else await deleteDemoTranscriptRecords();
   await provisionDemoProfiles(auth, mode);
   await provisionDemoNotifications(auth, mode);
+  await provisionDemoWallets(auth, mode);
   if (mode === "create") {
     const term = await provisionDemoTerm(mode);
     await provisionDemoCourses(mode);
