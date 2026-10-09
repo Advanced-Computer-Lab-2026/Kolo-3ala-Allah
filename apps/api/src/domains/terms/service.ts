@@ -1,4 +1,4 @@
-import { Types } from "mongoose";
+import { Types, type ClientSession } from "mongoose";
 import { AcademicTerm } from "./model.js";
 import {
   createTermSchema,
@@ -7,8 +7,10 @@ import {
   type UpdateTermInput,
 } from "./contract.js";
 
-export async function getAcademicTerm(id: string) {
-  return Types.ObjectId.isValid(id) ? AcademicTerm.findById(id).lean() : null;
+export async function getAcademicTerm(id: string, session: ClientSession | null = null) {
+  if (!Types.ObjectId.isValid(id)) return null;
+  const query = AcademicTerm.findById(id);
+  return (session ? query.session(session) : query).lean();
 }
 
 export class DuplicateTermError extends Error {

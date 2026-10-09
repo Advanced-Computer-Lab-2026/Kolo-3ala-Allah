@@ -25,6 +25,16 @@ import {
   updateStandardScheduleTemplate,
 } from "./standard-template-service.js";
 import { updateStandardScheduleTemplateSchema } from "./contract.js";
+import {
+  createStandardScheduleTemplateSchema,
+  templateCreationOptionsQuerySchema,
+} from "./contract.js";
+import {
+  createStandardScheduleTemplate,
+  getTemplateCreationOptions,
+  StandardTemplateCreationError,
+} from "./standard-template-creation.js";
+import { isTrustedRequestOrigin } from "../../infrastructure/request-origin.js";
 
 export function schedulesRouter(
   auth: Auth,
@@ -34,6 +44,8 @@ export function schedulesRouter(
   templates: {
     list?: typeof listStandardScheduleTemplates;
     update?: typeof updateStandardScheduleTemplate;
+    create?: typeof createStandardScheduleTemplate;
+    creationOptions?: typeof getTemplateCreationOptions;
   } = {},
   scheduleHelpers: {
     getStudentSchedule?: typeof getStudentSchedule;
@@ -43,6 +55,8 @@ export function schedulesRouter(
   const resolvedTemplates = {
     list: templates.list ?? listStandardScheduleTemplates,
     update: templates.update ?? updateStandardScheduleTemplate,
+    create: templates.create ?? createStandardScheduleTemplate,
+    creationOptions: templates.creationOptions ?? getTemplateCreationOptions,
   };
   const resolvedSchedule = {
     getStudentSchedule: scheduleHelpers.getStudentSchedule ?? getStudentSchedule,
@@ -174,6 +188,37 @@ export function schedulesRouter(
     res.json(updated);
   });
 
+  router.post("/schedules/standard-templates", async (req, res) => {
+    if (res.locals.user.role !== "coordinator") {
+      res.status(403).json({ message: "Coordinator access required." });
+      return;
+    }
+    if (!isTrustedRequestOrigin(req.get("origin"))) {
+      res.status(403).json({ message: "Untrusted request origin." });
+      return;
+    }
+    const parsed = createStandardScheduleTemplateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res
+        .status(400)
+        .json({ message: parsed.error.issues[0]?.message ?? "Invalid standard template data." });
+      return;
+    }
+    res.status(201).json(await resolvedTemplates.create(parsed.data));
+  });
+  router.get("/schedules/standard-templates/creation-options", async (req, res) => {
+    if (res.locals.user.role !== "coordinator") {
+      res.status(403).json({ message: "Coordinator access required." });
+      return;
+    }
+    const parsed = templateCreationOptionsQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Select a valid academic term, major and semester." });
+      return;
+    }
+    res.json(await resolvedTemplates.creationOptions(parsed.data));
+  });
+
   router.use(
     (
       error: unknown,
@@ -181,7 +226,11 @@ export function schedulesRouter(
       res: import("express").Response,
       next: import("express").NextFunction,
     ) => {
-      if (error instanceof ScheduleAccessError || error instanceof ScheduleAssignmentError) {
+      if (
+        error instanceof ScheduleAccessError ||
+        error instanceof ScheduleAssignmentError ||
+        error instanceof StandardTemplateCreationError
+      ) {
         res.status(error.status).json({ message: error.message });
         return;
       }

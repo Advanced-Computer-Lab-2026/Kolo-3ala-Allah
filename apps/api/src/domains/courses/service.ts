@@ -340,14 +340,18 @@ export function createCourseService(
       });
     },
 
-    async getCoursesByCodes(codes: readonly string[]) {
-      return repository.find({ code: { $in: codes } }).lean();
+    async getCoursesByCodes(codes: readonly string[], session: ClientSession | null = null) {
+      const query = repository.find({ code: { $in: codes } });
+      return (session ? query.session(session) : query).lean();
     },
   };
 }
 
 export const courseService = createCourseService();
 
-export async function getCoursesByCodes(codes: readonly string[]) {
-  return courseService.getCoursesByCodes(codes);
+export async function getCoursesByCodes(
+  codes: readonly string[],
+  session: ClientSession | null = null,
+) {
+  return courseService.getCoursesByCodes(codes, session);
 }

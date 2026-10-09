@@ -46,6 +46,10 @@ import type {
   listStandardScheduleTemplates,
   updateStandardScheduleTemplate,
 } from "./domains/schedules/standard-template-service.js";
+import type {
+  createStandardScheduleTemplate,
+  getTemplateCreationOptions,
+} from "./domains/schedules/standard-template-creation.js";
 
 export function createApp(
   auth: Auth,
@@ -69,6 +73,8 @@ export function createApp(
     standardTemplates?: {
       list?: typeof listStandardScheduleTemplates;
       update?: typeof updateStandardScheduleTemplate;
+      create?: typeof createStandardScheduleTemplate;
+      creationOptions?: typeof getTemplateCreationOptions;
     };
     terms?: ReturnType<typeof createTermService>;
     courses?: ReturnType<typeof createCourseService>;

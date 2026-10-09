@@ -19,6 +19,7 @@ import type {
 import { updateOfferingSchema } from "./contract.js";
 import { Types, type ClientSession } from "mongoose";
 import { withOfferingMutation } from "./mutation.js";
+export { withOfferingMutation } from "./mutation.js";
 
 export class OfferingReferenceError extends Error {}
 
@@ -55,6 +56,22 @@ export async function getTermOfferings(
   return CourseOffering.find({ academicTermId, courseCode: { $in: codes } })
     .session(session)
     .lean();
+}
+
+export async function getPublishedScheduleOfferings(
+  academicTermId: string,
+  major: string,
+  semester: number,
+): Promise<OfferingDetailView[]> {
+  const offerings = await CourseOffering.find({
+    academicTermId,
+    published: true,
+    eligibleGroups: { $elemMatch: { major, semester } },
+  })
+    .sort({ courseCode: 1 })
+    .lean();
+  const [courses, terms] = await Promise.all([courseMapFor(offerings), termMapFor(offerings)]);
+  return offerings.map((offering) => detailView(offering, courses, terms));
 }
 
 export async function isCourseCodeOffered(courseCode: string): Promise<boolean> {
