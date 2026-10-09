@@ -19,6 +19,7 @@ import { AdvisingStudentsPage } from "../pages/advising/AdvisingStudentsPage";
 import { AcademicHistoryPage } from "../pages/advising/AcademicHistoryPage";
 import { WalletPage } from "../pages/finance/WalletPage";
 import { StandardScheduleTemplatesPage } from "../pages/schedules/StandardScheduleTemplatesPage";
+import { PrintSchedulePage } from "../pages/schedules/PrintSchedulePage";
 
 function RequireAccount() {
   const account = useAccount();
@@ -53,6 +54,7 @@ export function App() {
       <Route path="/login" element={<AuthPage key="login" />} />
       <Route path="/reset-password" element={<AuthPage key="reset" reset />} />
       <Route element={<RequireAccount />}>
+        <Route path="/timetable/print" element={<PrintSchedulePage />} />
         <Route element={<WorkspaceLayout />}>
           <Route path="/" element={<HomePage />} />
           <Route path="/profile" element={<ProfilePage />} />

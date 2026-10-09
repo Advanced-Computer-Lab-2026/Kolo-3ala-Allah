@@ -1,4 +1,6 @@
 const paths = {
+  download: "M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5",
+  print: "M6 9V3h12v6M6 17H3v-7h18v7h-3M6 14h12v7H6zM17 11h.01",
   home: "m3 10 9-7 9 7M5 9v11h5v-6h4v6h5V9",
   person: "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-3a8 8 0 0 1 16 0v3",
   bell: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4",

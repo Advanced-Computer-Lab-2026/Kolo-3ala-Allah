@@ -50,6 +50,11 @@ export const weeklyScheduleSchema = z.object({
     .nullable(),
 });
 export type WeeklySchedule = z.infer<typeof weeklyScheduleSchema>;
+export const processedScheduleSchema = weeklyScheduleSchema.extend({
+  availability: z.literal("available"),
+  schedule: weeklyScheduleSchema.shape.schedule.unwrap().extend({ stage: z.literal("processed") }),
+});
+export type ProcessedSchedule = z.infer<typeof processedScheduleSchema>;
 export const studentParameterSchema = z.object({ studentId: z.string().regex(/^[a-f\d]{24}$/i) });
 
 export function registerSchedulesOpenApi(registry: OpenAPIRegistry) {
@@ -71,6 +76,19 @@ export function registerSchedulesOpenApi(registry: OpenAPIRegistry) {
         content: json(weeklyScheduleSchema),
       },
       ...errors,
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/schedules/me/export",
+    summary: "Download or print own validated processed schedule",
+    responses: {
+      200: { description: "Current processed schedule", content: json(processedScheduleSchema) },
+      401: { description: "Authentication required" },
+      403: { description: "Student access required" },
+      404: { description: "Student not found" },
+      409: { description: "No validated processed schedule is available" },
+      500: { description: "Service unavailable" },
     },
   });
   registry.registerPath({
