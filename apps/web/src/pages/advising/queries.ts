@@ -1,15 +1,38 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "../../shared/api/client";
+import { advisingStudentsQuery, type AdvisingStudentFilters } from "./advising-student-filters";
 
-export function useAdvisingStudents(search = "", enabled = true) {
+export function advisingStudentsQueryKey(search: string, filters: AdvisingStudentFilters) {
+  return ["advising-students", advisingStudentsQuery(search, filters)] as const;
+}
+
+export async function fetchAdvisingStudents(search: string, filters: AdvisingStudentFilters) {
+  const { data, response } = await apiClient.GET("/api/advising/students", {
+    params: { query: advisingStudentsQuery(search, filters) },
+  });
+  if (!data || !response.ok) throw new Error("Could not load advising students.");
+  return data;
+}
+
+export function useAdvisingStudents(
+  search = "",
+  filters: AdvisingStudentFilters = {},
+  enabled = true,
+) {
   return useQuery({
-    queryKey: ["advising-students", search],
+    queryKey: advisingStudentsQueryKey(search, filters),
+    enabled,
+    queryFn: () => fetchAdvisingStudents(search, filters),
+  });
+}
+
+export function useAdvisingStudentFilterOptions(enabled = true) {
+  return useQuery({
+    queryKey: ["advising-student-filter-options"],
     enabled,
     queryFn: async () => {
-      const { data, response } = await apiClient.GET("/api/advising/students", {
-        params: { query: search ? { q: search } : {} },
-      });
-      if (!data || !response.ok) throw new Error("Could not load advising students.");
+      const { data, response } = await apiClient.GET("/api/advising/student-filter-options");
+      if (!data || !response.ok) throw new Error("Could not load advising student filters.");
       return data;
     },
   });

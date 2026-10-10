@@ -3,6 +3,8 @@ import type { Auth } from "../../infrastructure/auth.js";
 import { requireAuth } from "../../infrastructure/auth-middleware.js";
 import { getAcademicHistory } from "./academic-history-service.js";
 import {
+  filterAdvisingStudents,
+  getAdvisingStudentFilterOptions,
   getAdvisingStudents,
   getMandatoryCourseCandidates,
   searchAdvisingStudentRoster,
@@ -15,6 +17,8 @@ export function advisingRouter(
   service: {
     getAdvisingStudents?: typeof getAdvisingStudents;
     searchAdvisingStudentRoster?: typeof searchAdvisingStudentRoster;
+    filterAdvisingStudents?: typeof filterAdvisingStudents;
+    getAdvisingStudentFilterOptions?: typeof getAdvisingStudentFilterOptions;
     getMandatoryCourseCandidates?: typeof getMandatoryCourseCandidates;
     getStudentDetails?: typeof getStudentDetails;
     getAcademicHistory?: typeof getAcademicHistory;
@@ -23,6 +27,9 @@ export function advisingRouter(
   const resolvedService = {
     getAdvisingStudents: service.getAdvisingStudents ?? getAdvisingStudents,
     searchAdvisingStudentRoster: service.searchAdvisingStudentRoster ?? searchAdvisingStudentRoster,
+    filterAdvisingStudents: service.filterAdvisingStudents ?? filterAdvisingStudents,
+    getAdvisingStudentFilterOptions:
+      service.getAdvisingStudentFilterOptions ?? getAdvisingStudentFilterOptions,
     getMandatoryCourseCandidates:
       service.getMandatoryCourseCandidates ?? getMandatoryCourseCandidates,
     getStudentDetails: service.getStudentDetails ?? getStudentDetails,
@@ -63,16 +70,33 @@ export function advisingRouter(
 
     const parsed = advisingStudentsQuerySchema.safeParse(req.query);
     if (!parsed.success) {
-      res.status(400).json({ message: "Invalid advising student search." });
+      res.status(400).json({
+        message: parsed.error.issues[0]?.message ?? "Invalid advising student search.",
+      });
       return;
     }
 
-    const query = parsed.data.q?.trim();
+    const { q, ...filters } = parsed.data;
+    const query = q?.trim();
+    const filtered = Object.values(filters).some((value) => value !== undefined);
     res.json(
-      query
-        ? await resolvedService.searchAdvisingStudentRoster(query)
-        : await resolvedService.getAdvisingStudents(),
+      filtered
+        ? await resolvedService.filterAdvisingStudents({
+            ...filters,
+            ...(query ? { q: query } : {}),
+          })
+        : query
+          ? await resolvedService.searchAdvisingStudentRoster(query)
+          : await resolvedService.getAdvisingStudents(),
     );
+  });
+
+  router.get("/advising/student-filter-options", requireAuth(auth), async (_req, res) => {
+    if (res.locals.user.role !== "advisor") {
+      res.status(403).json({ message: "Forbidden" });
+      return;
+    }
+    res.json(await resolvedService.getAdvisingStudentFilterOptions());
   });
 
   router.get("/advising/students/:id", requireAuth(auth), async (req, res) => {

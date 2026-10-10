@@ -12,6 +12,14 @@ export { emailSchema, loginSchema, resetSchema } from "./auth-contract.js";
 export const sessionSchema = z.object({
   user: z.object({ id: z.string(), name: z.string(), email: z.email(), role: z.enum(roles) }),
 });
+export const advisingReasons = [
+  "probation",
+  "failed-courses",
+  "unattended-courses",
+  "undeclared-major",
+  "transfer",
+] as const;
+export type AdvisingReason = (typeof advisingReasons)[number];
 const identityFields = { id: z.string(), fullName: z.string(), email: z.email() };
 const studentTypeSchema = z.enum(["normal-student", "advising-student"]);
 const academicStandingSchema = z.enum(["good-academic-standing", "probation"]).nullable();

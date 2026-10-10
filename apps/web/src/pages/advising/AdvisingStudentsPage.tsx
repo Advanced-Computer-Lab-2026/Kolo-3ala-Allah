@@ -2,9 +2,18 @@ import { Navigate } from "react-router";
 import { StudentDetailsDrawer } from "../accounts/components/StudentDetailsDrawer";
 import { useEffect, useState } from "react";
 import { useAccount } from "../accounts/session";
-import { useAdvisingStudents } from "./queries";
+import { useAdvisingStudentFilterOptions, useAdvisingStudents } from "./queries";
+import {
+  advisorFilterChoices,
+  hasAdvisingStudentFilters,
+  type AdvisingStudentFilters,
+} from "./advising-student-filters";
 import { humanize, formatInstant } from "../../shared/ui/labels";
 import { glassPanel, pageSubtitle, pageTitle } from "../../shared/ui/styles";
+
+const filterSelect =
+  "w-full cursor-pointer rounded-xl border border-white/80 bg-white/70 px-3 py-2 text-xs font-semibold text-ink outline-none transition focus:ring-2 focus:ring-[#0071e3]/20";
+const filterLabel = "text-[11px] font-bold tracking-wider text-neutral-500 uppercase";
 
 export function AdvisingStudentsPage() {
   const account = useAccount();
@@ -13,13 +22,20 @@ export function AdvisingStudentsPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
+  const [filters, setFilters] = useState<AdvisingStudentFilters>({});
 
   useEffect(() => {
     const timeout = window.setTimeout(() => setDebouncedSearchTerm(searchTerm.trim()), 300);
     return () => window.clearTimeout(timeout);
   }, [searchTerm]);
 
-  const students = useAdvisingStudents(debouncedSearchTerm, canViewAdvisingStudents);
+  const students = useAdvisingStudents(debouncedSearchTerm, filters, canViewAdvisingStudents);
+  const filterOptions = useAdvisingStudentFilterOptions(canViewAdvisingStudents);
+  const filtered = hasAdvisingStudentFilters(filters);
+  const setFilter = <K extends keyof AdvisingStudentFilters>(
+    key: K,
+    value: AdvisingStudentFilters[K] | "",
+  ) => setFilters((current) => ({ ...current, [key]: value || undefined }));
 
   if (!canViewAdvisingStudents) {
     return <Navigate to="/" replace />;
@@ -85,6 +101,142 @@ export function AdvisingStudentsPage() {
         )}
       </div>
 
+      {/* Filters */}
+      <section aria-label="Filter advising students" className={`${glassPanel} space-y-3 p-4`}>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="flex flex-col gap-1">
+            <label className={filterLabel} htmlFor="advising-filter-advisor">
+              Advisor
+            </label>
+            <select
+              className={filterSelect}
+              id="advising-filter-advisor"
+              onChange={(event) => setFilter("assignedAdvisorId", event.target.value)}
+              value={filters.assignedAdvisorId ?? ""}
+            >
+              <option value="">All Advisors</option>
+              {advisorFilterChoices(filterOptions.data?.advisors ?? [], account.data?.id).map(
+                (advisor) => (
+                  <option key={advisor.value} value={advisor.value}>
+                    {advisor.label}
+                  </option>
+                ),
+              )}
+            </select>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label className={filterLabel} htmlFor="advising-filter-major">
+              Major
+            </label>
+            <select
+              className={filterSelect}
+              id="advising-filter-major"
+              onChange={(event) => setFilter("major", event.target.value)}
+              value={filters.major ?? ""}
+            >
+              <option value="">All Majors</option>
+              {filterOptions.data?.majors.map((major) => (
+                <option key={major} value={major}>
+                  {major}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label className={filterLabel} htmlFor="advising-filter-reason">
+              Advising Reason
+            </label>
+            <select
+              className={filterSelect}
+              id="advising-filter-reason"
+              onChange={(event) =>
+                setFilter(
+                  "advisingReason",
+                  event.target.value as AdvisingStudentFilters["advisingReason"],
+                )
+              }
+              value={filters.advisingReason ?? ""}
+            >
+              <option value="">All Reasons</option>
+              {filterOptions.data?.advisingReasons.map((reason) => (
+                <option key={reason} value={reason}>
+                  {humanize(reason)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label className={filterLabel} htmlFor="advising-filter-status">
+              Schedule Status
+            </label>
+            <select
+              className={filterSelect}
+              id="advising-filter-status"
+              onChange={(event) =>
+                setFilter(
+                  "scheduleStatus",
+                  event.target.value as AdvisingStudentFilters["scheduleStatus"],
+                )
+              }
+              value={filters.scheduleStatus ?? ""}
+            >
+              <option value="">All Statuses</option>
+              {filterOptions.data?.scheduleStatuses.map((status) => (
+                <option key={status} value={status}>
+                  {humanize(status)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label className={filterLabel} htmlFor="advising-filter-request">
+              Pending Request Type
+            </label>
+            <select
+              className={filterSelect}
+              id="advising-filter-request"
+              onChange={(event) =>
+                setFilter(
+                  "pendingRequestType",
+                  event.target.value as AdvisingStudentFilters["pendingRequestType"],
+                )
+              }
+              value={filters.pendingRequestType ?? ""}
+            >
+              <option value="">All Students</option>
+              {filterOptions.data?.pendingRequestTypes.map((type) => (
+                <option key={type} value={type}>
+                  {humanize(type)}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {filterOptions.isError && (
+          <p className="text-xs text-red-700" role="alert">
+            {filterOptions.error.message}
+          </p>
+        )}
+
+        {filtered && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/5 pt-3 text-xs text-[#62666f]">
+            <span className="font-medium">Filters applied</span>
+            <button
+              className="cursor-pointer rounded-lg px-3 py-2 text-xs font-semibold text-ink hover:bg-white/70"
+              onClick={() => setFilters({})}
+              type="button"
+            >
+              Clear filters
+            </button>
+          </div>
+        )}
+      </section>
+
       {students.isPending && <p className="w-full">Loading advising students…</p>}
 
       {students.isError && (
@@ -95,7 +247,11 @@ export function AdvisingStudentsPage() {
         <section className={`${glassPanel} overflow-hidden`}>
           <div className="flex items-center justify-between gap-4 border-b border-white/80 px-5 py-4">
             <h2 className="text-sm font-semibold text-ink">
-              {debouncedSearchTerm ? "Search results" : "All advising students"}
+              {debouncedSearchTerm
+                ? "Search results"
+                : filtered
+                  ? "Filtered advising students"
+                  : "All advising students"}
             </h2>
 
             <span className="text-xs font-semibold text-[#62666f]">
@@ -105,9 +261,13 @@ export function AdvisingStudentsPage() {
 
           {students.data.length === 0 ? (
             <p className="px-5 py-12 text-center text-sm text-[#62666f]">
-              {debouncedSearchTerm
-                ? "No advising students match your search."
-                : "No advising students are available."}
+              {debouncedSearchTerm && filtered
+                ? "No advising students match your search and the selected filters."
+                : debouncedSearchTerm
+                  ? "No advising students match your search."
+                  : filtered
+                    ? "No advising students match the selected filters."
+                    : "No advising students are available."}
             </p>
           ) : (
             <div className="overflow-x-auto">

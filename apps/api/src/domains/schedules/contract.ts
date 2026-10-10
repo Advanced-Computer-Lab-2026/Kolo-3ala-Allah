@@ -26,6 +26,7 @@ export const scheduleStatuses = [
   ...normalScheduleActions,
   ...advisingScheduleActions,
 ] as const;
+export const advisingScheduleStatuses = ["not-started", ...advisingScheduleActions] as const;
 export type StudentType = "normal-student" | "advising-student";
 export type ScheduleAction =
   | (typeof normalScheduleActions)[number]

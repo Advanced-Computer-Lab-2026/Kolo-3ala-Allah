@@ -38,6 +38,8 @@ import type { createRequestsService } from "./domains/requests/service.js";
 import { advisingRouter } from "./domains/advising/routes.js";
 import { getAcademicHistory } from "./domains/advising/academic-history-service.js";
 import {
+  filterAdvisingStudents,
+  getAdvisingStudentFilterOptions,
   getAdvisingStudents,
   getMandatoryCourseCandidates,
   searchAdvisingStudentRoster,
@@ -85,6 +87,8 @@ export function createApp(
     advising?: {
       getAdvisingStudents?: typeof getAdvisingStudents;
       searchAdvisingStudentRoster?: typeof searchAdvisingStudentRoster;
+      filterAdvisingStudents?: typeof filterAdvisingStudents;
+      getAdvisingStudentFilterOptions?: typeof getAdvisingStudentFilterOptions;
       getMandatoryCourseCandidates?: typeof getMandatoryCourseCandidates;
       getStudentDetails?: typeof getStudentDetails;
       getAcademicHistory?: typeof getAcademicHistory;

@@ -5,6 +5,7 @@ import { getAccountIdentity } from "./identity-service.js";
 import { studentAcademicFields, advisorView } from "./student-mappers.js";
 import { Types } from "mongoose";
 import { calculateCreditHourAllowance } from "./academic-policy.js";
+import type { AdvisingReason } from "./contract.js";
 
 export type RosterStudent = z.infer<typeof import("./contract.js").rosterStudentSchema>;
 
@@ -182,6 +183,32 @@ export async function searchAdvisingStudents(query: string): Promise<RosterStude
     studentType: "advising-student",
     userIds: users.map((user) => user._id.toString()),
   });
+}
+
+export type StudentProfileFilter = {
+  assignedAdvisorId?: string | undefined;
+  major?: string | undefined;
+  advisingReason?: AdvisingReason | undefined;
+};
+
+/** User ids of student profiles matching every given profile field; callers restrict by role. */
+export async function findStudentUserIdsByProfile(filter: StudentProfileFilter): Promise<string[]> {
+  const query: Record<string, unknown> = {};
+  if (filter.assignedAdvisorId) query.assignedAdvisorId = filter.assignedAdvisorId;
+  if (filter.major) query.major = new RegExp(`^${escapeRegex(filter.major.trim())}$`, "i");
+  if (filter.advisingReason) query.advisingReasons = filter.advisingReason;
+  const profiles = await StudentProfile.find(query).select("userId").lean();
+  return profiles.map((profile) => profile.userId);
+}
+
+export async function listAdvisingStudentMajors(): Promise<string[]> {
+  const users = await AccountIdentity.find({ role: "advising-student" }).select("_id").lean();
+  const majors: (string | null)[] = await StudentProfile.distinct("major", {
+    userId: { $in: users.map((user) => user._id.toString()) },
+  });
+  return Array.from(new Set(majors.filter((major): major is string => Boolean(major)))).sort(
+    (a, b) => a.localeCompare(b),
+  );
 }
 
 export type StudentDetails = z.infer<typeof import("./contract.js").studentDetailsSchema>;

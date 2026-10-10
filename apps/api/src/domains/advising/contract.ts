@@ -1,6 +1,12 @@
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
-import { rosterSchema, studentDetailsSchema } from "../accounts/contract.js";
+import {
+  advisingReasons,
+  advisorOptionsSchema,
+  rosterSchema,
+  studentDetailsSchema,
+} from "../accounts/contract.js";
+import { advisingScheduleStatuses } from "../schedules/contract.js";
 import { json, accountErrorResponses as errors } from "../accounts/contract-responses.js";
 
 const academicCourseSchema = z.object({
@@ -30,7 +36,40 @@ export const academicHistorySchema = z.object({
 export type AcademicHistory = z.infer<typeof academicHistorySchema>;
 
 export const advisingStudentsSchema = rosterSchema;
-export const advisingStudentsQuerySchema = z.object({ q: z.string().trim().max(100).optional() });
+/** Request types an advising student can currently have pending; extend as request workflows are built. */
+export const pendingRequestTypes = ["mandatory-course-removal"] as const;
+export type PendingRequestType = (typeof pendingRequestTypes)[number];
+export const advisingStudentsQuerySchema = z.object({
+  q: z
+    .string("Invalid advising student search.")
+    .trim()
+    .max(100, "Invalid advising student search.")
+    .optional(),
+  assignedAdvisorId: z
+    .string("Select a valid advisor.")
+    .regex(/^[a-f\d]{24}$/i, "Select a valid advisor.")
+    .optional(),
+  major: z
+    .string("Select a valid major.")
+    .trim()
+    .min(1, "Select a valid major.")
+    .max(100, "Select a valid major.")
+    .optional(),
+  advisingReason: z.enum(advisingReasons, "Select a valid advising reason.").optional(),
+  scheduleStatus: z.enum(advisingScheduleStatuses, "Select a valid schedule status.").optional(),
+  pendingRequestType: z
+    .enum(pendingRequestTypes, "Select a valid pending-request type.")
+    .optional(),
+});
+export type AdvisingStudentsQuery = z.infer<typeof advisingStudentsQuerySchema>;
+export const advisingStudentFilterOptionsSchema = z.object({
+  advisors: advisorOptionsSchema,
+  majors: z.array(z.string()),
+  advisingReasons: z.array(z.enum(advisingReasons)),
+  scheduleStatuses: z.array(z.enum(advisingScheduleStatuses)),
+  pendingRequestTypes: z.array(z.enum(pendingRequestTypes)),
+});
+export type AdvisingStudentFilterOptions = z.infer<typeof advisingStudentFilterOptionsSchema>;
 export const mandatoryCourseCandidateSchema = z.object({
   courseCode: z.string(),
   courseName: z.string().nullable(),
@@ -102,12 +141,28 @@ export function registerAdvisingOpenApi(registry: OpenAPIRegistry) {
     method: "get",
     path: "/api/advising/students",
     tags: ["Advising"],
-    summary: "List all advising students for Advisors",
+    summary: "List, search and filter all advising students for Advisors",
+    description:
+      "Selected filters are combined; a student must match every one. Omitted filters match all advising students.",
     request: { query: advisingStudentsQuerySchema },
     responses: {
       200: {
-        description: "All advising students with advisors and workflow status",
+        description: "Advising students with advisors and workflow status",
         content: json(advisingStudentsSchema),
+      },
+      ...errors,
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/advising/student-filter-options",
+    tags: ["Advising"],
+    summary: "Values Advisors can use to filter advising students",
+    responses: {
+      200: {
+        description:
+          "Advisors, majors, advising reasons, schedule statuses and pending-request types",
+        content: json(advisingStudentFilterOptionsSchema),
       },
       ...errors,
     },
