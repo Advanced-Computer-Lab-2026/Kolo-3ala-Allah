@@ -180,6 +180,15 @@ describe("transcript academic rules and authorization", () => {
     const operation = service.listAcademicYears(caller(role, id), target);
     if (allowed) await expect(operation).resolves.toBeDefined();
     else await expect(operation).rejects.toBeInstanceOf(TranscriptAccessError);
+
+    const pdfOp = service.getTranscriptPdf(caller(role, id), target, "2026/2027");
+    if (allowed) {
+      const pdf = await pdfOp;
+      expect(Buffer.isBuffer(pdf)).toBe(true);
+      expect(pdf.toString("utf-8").startsWith("%PDF-1.4")).toBe(true);
+    } else {
+      await expect(pdfOp).rejects.toBeInstanceOf(TranscriptAccessError);
+    }
   });
 
   it("rejects duplicate makeup attempt labels", async () => {

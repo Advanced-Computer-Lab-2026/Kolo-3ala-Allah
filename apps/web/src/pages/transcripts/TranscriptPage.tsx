@@ -1,7 +1,12 @@
 import { Navigate, useSearchParams } from "react-router";
 import { useAccount } from "../accounts/session";
 import { useScheduleStudents } from "../../shared/api/schedules";
-import { useAttendedYears, useTranscript } from "../../shared/api/transcripts";
+import { Icon } from "../../shared/ui/Icon";
+import {
+  useAttendedYears,
+  useDownloadTranscriptPdf,
+  useTranscript,
+} from "../../shared/api/transcripts";
 import { QueryState } from "../../shared/ui/QueryState";
 import { glassPanel, pageTitle } from "../../shared/ui/styles";
 
@@ -21,6 +26,7 @@ export function TranscriptPage() {
     ? requestedYear
     : (years.data?.[0] ?? null);
   const transcript = useTranscript(studentId, own, selectedYear);
+  const download = useDownloadTranscriptPdf();
 
   if (!own && !staff) return <Navigate to="/" replace />;
 
@@ -34,54 +40,77 @@ export function TranscriptPage() {
   return (
     <div className="mx-auto w-full max-w-[1200px] space-y-6">
       <h1 className={pageTitle}>Academic transcript</h1>
-      <div className="flex flex-wrap gap-4">
-        {staff && (
-          <div className="min-w-[220px] flex-1">
-            <label htmlFor="transcript-student" className="mb-2 block text-sm font-semibold">
-              Student
-            </label>
-            <select
-              id="transcript-student"
-              className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
-              value={studentId ?? ""}
-              onChange={(event) => update(event.target.value || null, null)}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-wrap items-end gap-4">
+          {staff && (
+            <div className="min-w-[220px]">
+              <label htmlFor="transcript-student" className="mb-2 block text-sm font-semibold">
+                Student
+              </label>
+              <select
+                id="transcript-student"
+                className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
+                value={studentId ?? ""}
+                onChange={(event) => update(event.target.value || null, null)}
+              >
+                <option value="">Select a student</option>
+                {students.data?.map((student) => (
+                  <option key={student.id} value={student.id}>
+                    {student.fullName} · {student.studentId ?? "ID not recorded"}
+                  </option>
+                ))}
+              </select>
+              <QueryState
+                pending={students.isPending}
+                error={students.isError}
+                retry={() => students.refetch()}
+              />
+            </div>
+          )}
+          {(own || studentId) && (
+            <div className="min-w-[180px]">
+              <label htmlFor="transcript-year" className="mb-2 block text-sm font-semibold">
+                Academic year
+              </label>
+              <select
+                id="transcript-year"
+                className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
+                value={selectedYear ?? ""}
+                disabled={!years.data?.length}
+                onChange={(event) => update(studentId, event.target.value)}
+              >
+                {!selectedYear && <option value="">No attended years recorded</option>}
+                {years.data?.map((year) => (
+                  <option key={year} value={year}>
+                    {year}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+        {(own || studentId) && selectedYear && transcript.data && (
+          <div>
+            <button
+              type="button"
+              className="flex items-center gap-2 rounded-2xl bg-black px-4 py-2.5 text-xs font-semibold text-white shadow-md hover:bg-neutral-800 transition-all duration-200 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={download.isPending}
+              onClick={() => download.mutate({ studentId, own, academicYear: selectedYear })}
             >
-              <option value="">Select a student</option>
-              {students.data?.map((student) => (
-                <option key={student.id} value={student.id}>
-                  {student.fullName} · {student.studentId ?? "ID not recorded"}
-                </option>
-              ))}
-            </select>
-            <QueryState
-              pending={students.isPending}
-              error={students.isError}
-              retry={() => students.refetch()}
-            />
-          </div>
-        )}
-        {(own || studentId) && (
-          <div className="min-w-[180px]">
-            <label htmlFor="transcript-year" className="mb-2 block text-sm font-semibold">
-              Academic year
-            </label>
-            <select
-              id="transcript-year"
-              className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
-              value={selectedYear ?? ""}
-              disabled={!years.data?.length}
-              onChange={(event) => update(studentId, event.target.value)}
-            >
-              {!selectedYear && <option value="">No attended years recorded</option>}
-              {years.data?.map((year) => (
-                <option key={year} value={year}>
-                  {year}
-                </option>
-              ))}
-            </select>
+              <Icon name="download" />
+              <span>
+                {download.isPending ? "Downloading PDF…" : "Download Official Transcript PDF"}
+              </span>
+            </button>
           </div>
         )}
       </div>
+      {download.isError && (
+        <p role="alert" className="text-xs text-red-700">
+          {download.error.message}
+        </p>
+      )}
+
       {staff && !studentId && <p>Select a student to view their transcript.</p>}
       {(own || studentId) && (
         <QueryState pending={years.isPending} error={years.isError} retry={() => years.refetch()} />

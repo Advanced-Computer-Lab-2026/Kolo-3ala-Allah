@@ -4,6 +4,7 @@ import { getCoursesByCodes } from "../courses/service.js";
 import { AcademicTerm } from "../terms/model.js";
 import { CourseAttemptResult, StudentTermAttendance } from "./model.js";
 import type { Transcript } from "./contract.js";
+import { generateTranscriptPdf } from "./pdf.js";
 
 export class TranscriptAccessError extends Error {
   constructor(
@@ -44,7 +45,7 @@ export function createTranscriptService(
     return deps.getTerms(attendance.map((record) => record.academicTermId));
   }
 
-  return {
+  const service = {
     async listAcademicYears(caller: CurrentAccount, studentId: string) {
       const student = await authorizedStudent(caller, studentId);
       const terms = await attendedTerms(student.id);
@@ -106,7 +107,16 @@ export function createTranscriptService(
         courses: rows,
       };
     },
+    async getTranscriptPdf(
+      caller: CurrentAccount,
+      studentId: string,
+      academicYear: string,
+    ): Promise<Buffer> {
+      const transcript = await service.getTranscript(caller, studentId, academicYear);
+      return generateTranscriptPdf(transcript);
+    },
   };
+  return service;
 }
 
 export const transcriptService = createTranscriptService();

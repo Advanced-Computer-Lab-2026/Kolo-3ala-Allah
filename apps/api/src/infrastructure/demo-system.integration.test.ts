@@ -259,6 +259,30 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
           (await read(`/api/transcripts/students/${normal.id}/academic-years`, studentCookie))
             .status,
         ).toBe(403);
+
+        // Requirement 56: download displayed transcript as PDF; advising student only downloads own
+        const ownPdf = await read(
+          "/api/transcripts/me/pdf?academicYear=2025%2F2026",
+          studentCookie,
+        );
+        expect(ownPdf.status).toBe(200);
+        expect(ownPdf.headers.get("content-type")).toContain("application/pdf");
+        const ownPdfBytes = Buffer.from(await ownPdf.arrayBuffer());
+        expect(ownPdfBytes.toString("utf-8").startsWith("%PDF-1.4")).toBe(true);
+
+        const advisorPdf = await read(
+          `/api/transcripts/students/${student.id}/pdf?academicYear=2025%2F2026`,
+          advisorCookie,
+        );
+        expect(advisorPdf.status).toBe(200);
+        expect(advisorPdf.headers.get("content-type")).toContain("application/pdf");
+
+        // Advising student cannot download another student's transcript
+        const forbiddenPdf = await read(
+          `/api/transcripts/students/${summerStudent.id}/pdf?academicYear=2025%2F2026`,
+          studentCookie,
+        );
+        expect(forbiddenPdf.status).toBe(403);
       } finally {
         await new Promise<void>((resolve) => server.close(() => resolve()));
       }

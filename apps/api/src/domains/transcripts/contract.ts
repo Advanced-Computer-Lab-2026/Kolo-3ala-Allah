@@ -69,5 +69,19 @@ export function registerTranscriptsOpenApi(registry: OpenAPIRegistry) {
         ...errors,
       },
     });
+    registry.registerPath({
+      method: "get",
+      path: `${path}/pdf`,
+      summary:
+        "Download recorded course and makeup results for one attended academic year as a PDF",
+      request: { ...request, query: yearQuerySchema },
+      responses: {
+        200: {
+          description: "Official transcript PDF for one academic year",
+          content: { "application/pdf": { schema: z.string() } },
+        },
+        ...errors,
+      },
+    });
   }
 }
