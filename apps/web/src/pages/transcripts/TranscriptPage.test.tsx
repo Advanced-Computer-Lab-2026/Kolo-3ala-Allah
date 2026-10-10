@@ -1,13 +1,27 @@
-import { describe, expect, it, vi } from "vitest";
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TranscriptPage } from "./TranscriptPage";
 
+const mocks = vi.hoisted(() => ({
+  role: "advising-student",
+  mutate: vi.fn(),
+  isPending: false,
+  isError: false,
+  errorMessage: null as string | null,
+}));
+
 vi.mock("../accounts/session", () => ({
-  useAccount: () => ({ data: { role: "advising-student" } }),
+  useAccount: () => ({ data: { role: mocks.role } }),
 }));
 vi.mock("../../shared/api/schedules", () => ({
-  useScheduleStudents: () => ({ data: [], isPending: false, isError: false }),
+  useScheduleStudents: () => ({
+    data: [{ id: "student-1", fullName: "Other Student", studentId: "64-20002" }],
+    isPending: false,
+    isError: false,
+  }),
 }));
 vi.mock("../../shared/api/transcripts", () => ({
   useAttendedYears: () => ({ data: ["2026/2027"], isPending: false, isError: false }),
@@ -42,9 +56,27 @@ vi.mock("../../shared/api/transcripts", () => ({
     isPending: false,
     isError: false,
   }),
+  useDownloadTranscriptPdf: () => ({
+    mutate: mocks.mutate,
+    isPending: mocks.isPending,
+    isError: mocks.isError,
+    error: mocks.errorMessage ? new Error(mocks.errorMessage) : null,
+  }),
 }));
 
 describe("transcript page", () => {
+  beforeEach(() => {
+    mocks.role = "advising-student";
+    mocks.mutate.mockClear();
+    mocks.isPending = false;
+    mocks.isError = false;
+    mocks.errorMessage = null;
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
   it("shows the original and each makeup result under the original term", () => {
     const html = renderToStaticMarkup(
       <MemoryRouter initialEntries={["/transcript"]}>
@@ -63,5 +95,59 @@ describe("transcript page", () => {
     expect(html).toContain('aria-label="summer results"');
     expect(html).toContain("Summer 2027");
     expect(html).toContain("MATH 501 · Mathematics V (Discrete Math)");
+    expect(html).toContain("Download Official Transcript PDF");
+  });
+
+  it("allows advising students to download their own transcript as PDF", () => {
+    mocks.role = "advising-student";
+    render(
+      <MemoryRouter initialEntries={["/transcript"]}>
+        <TranscriptPage />
+      </MemoryRouter>,
+    );
+
+    const button = screen.getByRole("button", { name: /Download Official Transcript PDF/i });
+    expect(button).toBeDefined();
+    fireEvent.click(button);
+
+    expect(mocks.mutate).toHaveBeenCalledWith({
+      studentId: null,
+      own: true,
+      academicYear: "2026/2027",
+    });
+  });
+
+  it("allows advisors and coordinators to download advisee transcript as PDF", () => {
+    mocks.role = "advisor";
+    render(
+      <MemoryRouter initialEntries={["/transcript?student=student-1"]}>
+        <TranscriptPage />
+      </MemoryRouter>,
+    );
+
+    const button = screen.getByRole("button", { name: /Download Official Transcript PDF/i });
+    expect(button).toBeDefined();
+    fireEvent.click(button);
+
+    expect(mocks.mutate).toHaveBeenCalledWith({
+      studentId: "student-1",
+      own: false,
+      academicYear: "2026/2027",
+    });
+  });
+
+  it("displays download errors when the PDF request fails", () => {
+    mocks.isError = true;
+    mocks.errorMessage = "You do not have access to download this transcript.";
+
+    render(
+      <MemoryRouter initialEntries={["/transcript"]}>
+        <TranscriptPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("alert").textContent).toBe(
+      "You do not have access to download this transcript.",
+    );
   });
 });
