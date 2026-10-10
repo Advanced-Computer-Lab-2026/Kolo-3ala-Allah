@@ -41,7 +41,7 @@ export function StudentPreferencesCard({ studentId, className = "" }: StudentPre
               {data.academicTerm.name}
             </span>
             <span className="rounded-full bg-black/5 px-2.5 py-1 text-[11px] font-medium text-muted">
-              {data.updatedAt ? `Updated ${formatInstant(data.updatedAt)}` : "No submissions"}
+              {data.updatedAt ? `Last updated ${formatInstant(data.updatedAt)}` : "No submissions"}
             </span>
           </div>
         )}
@@ -57,9 +57,10 @@ export function StudentPreferencesCard({ studentId, className = "" }: StudentPre
         <div className="mt-4 space-y-4">
           {/* Advisory Notice */}
           <div className="rounded-xl border border-amber-200/70 bg-amber-50/70 p-3 text-xs text-amber-950">
-            <span className="font-semibold">Academic Policy Notice:</span> Preferences are advisory
-            and not guaranteed. They may be accommodated when feasible, but mandatory courses,
-            prerequisites, room capacity, and timetable-clash rules strictly take precedence.
+            <span className="font-semibold">Academic Policy Notice:</span> The Advisor or
+            Coordinator may satisfy submitted preferences when feasible but must preserve all
+            academic and scheduling rules (including mandatory courses, prerequisites, capacity
+            limits, and timetable clashes).
           </div>
 
           {/* Empty State vs. Ranked List */}
@@ -74,7 +75,8 @@ export function StudentPreferencesCard({ studentId, className = "" }: StudentPre
               <h3 className="text-xs font-bold text-ink">No scheduling preferences submitted</h3>
               <p className="mt-1 text-xs text-muted max-w-md mx-auto">
                 This student has not submitted any scheduling preferences for this term. Preferences
-                are optional and their absence does not block schedule creation or updates.
+                are optional and their absence does not block schedule creation or updates. A
+                student who submitted no preferences may still receive a schedule.
               </p>
             </div>
           ) : (

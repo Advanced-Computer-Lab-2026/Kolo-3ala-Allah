@@ -100,8 +100,11 @@ describe("REQ-58 StudentPreferencesCard", () => {
     expect(screen.getByTestId("preferences-empty-state")).toBeDefined();
     expect(screen.getByText("No scheduling preferences submitted")).toBeDefined();
     expect(
+      screen.getByText(/A student who submitted no preferences may still receive a schedule/i),
+    ).toBeDefined();
+    expect(
       screen.getByText(
-        /preferences are optional and their absence does not block schedule creation/i,
+        /The Advisor or Coordinator may satisfy submitted preferences when feasible but must preserve all academic and scheduling rules/i,
       ),
     ).toBeDefined();
   });
