@@ -1,5 +1,6 @@
 import mongoose, { Schema } from "mongoose";
 import { roles } from "./policy.js";
+import { advisingReasons } from "./contract.js";
 
 // A read-only view of Better Auth's user collection. Authentication owns writes.
 const identitySchema = new Schema(
@@ -40,7 +41,7 @@ const studentProfileSchema = new Schema(
     currentAcademicTermId: { type: String, default: null },
     advisingReasons: {
       type: [String],
-      enum: ["probation", "failed-courses", "unattended-courses", "undeclared-major", "transfer"],
+      enum: advisingReasons,
       default: [],
     },
     completedCourses: {

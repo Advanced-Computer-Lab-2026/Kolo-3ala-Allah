@@ -1,5 +1,19 @@
 import type { RosterStudent } from "../accounts/roster-service.js";
-import { getAllStudents, searchAdvisingStudents as searchStudents } from "../accounts/service.js";
+import {
+  findStudentUserIdsByProfile,
+  getAllStudents,
+  listActiveAdvisors,
+  listAdvisingStudentMajors,
+  searchAdvisingStudents as searchStudents,
+} from "../accounts/service.js";
+import { advisingReasons } from "../accounts/contract.js";
+import { advisingScheduleStatuses } from "../schedules/contract.js";
+import {
+  pendingRequestTypes,
+  type AdvisingStudentFilterOptions,
+  type AdvisingStudentsQuery,
+  type PendingRequestType,
+} from "./contract.js";
 import { StudentProfile } from "../accounts/model.js";
 import { Course } from "../courses/model.js";
 import { AcademicCourseRecord, MandatoryCourseRemovalRequest } from "./model.js";
@@ -16,6 +30,60 @@ export async function getAdvisingStudents(): Promise<AdvisingStudent[]> {
 
 export async function searchAdvisingStudentRoster(query: string): Promise<AdvisingStudent[]> {
   return searchStudents(query);
+}
+
+const pendingRequestStudentFinders: Record<PendingRequestType, () => Promise<string[]>> = {
+  "mandatory-course-removal": () =>
+    MandatoryCourseRemovalRequest.distinct("studentUserId", { status: "pending" }),
+};
+
+/** Advising students matching the optional search and every selected filter. */
+export async function filterAdvisingStudents(
+  filters: AdvisingStudentsQuery,
+): Promise<AdvisingStudent[]> {
+  const { q, assignedAdvisorId, major, advisingReason, scheduleStatus, pendingRequestType } =
+    filters;
+  const candidateIdSets: Set<string>[] = [];
+  if (assignedAdvisorId || major || advisingReason) {
+    candidateIdSets.push(
+      new Set(await findStudentUserIdsByProfile({ assignedAdvisorId, major, advisingReason })),
+    );
+  }
+  if (pendingRequestType) {
+    candidateIdSets.push(new Set(await pendingRequestStudentFinders[pendingRequestType]()));
+  }
+  const candidateIds = candidateIdSets.length
+    ? [...candidateIdSets[0]!].filter((id) => candidateIdSets.every((ids) => ids.has(id)))
+    : undefined;
+
+  const search = q?.trim();
+  let students: AdvisingStudent[];
+  if (search) {
+    const allowed = candidateIds && new Set(candidateIds);
+    students = (await searchStudents(search)).filter(
+      (student) => !allowed || allowed.has(student.id),
+    );
+  } else if (candidateIds) {
+    students = candidateIds.length
+      ? await getAllStudents({ studentType: "advising-student", userIds: candidateIds })
+      : [];
+  } else {
+    students = await getAdvisingStudents();
+  }
+  return scheduleStatus
+    ? students.filter((student) => student.schedule.status === scheduleStatus)
+    : students;
+}
+
+export async function getAdvisingStudentFilterOptions(): Promise<AdvisingStudentFilterOptions> {
+  const [advisors, majors] = await Promise.all([listActiveAdvisors(), listAdvisingStudentMajors()]);
+  return {
+    advisors,
+    majors,
+    advisingReasons: [...advisingReasons],
+    scheduleStatuses: [...advisingScheduleStatuses],
+    pendingRequestTypes: [...pendingRequestTypes],
+  };
 }
 
 function normalizeCourseCode(courseCode: string) {

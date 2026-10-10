@@ -16,9 +16,12 @@ export {
   getAllStudents,
   getStudentDetails,
   searchAdvisingStudents,
+  findStudentUserIdsByProfile,
+  listAdvisingStudentMajors,
   type RosterStudent,
   type RosterFilter,
   type StudentDetails,
+  type StudentProfileFilter,
 } from "./roster-service.js";
 export { getAdvisorCandidate, addAdvisor, removeAdvisor } from "./advisor-service.js";
 export {
