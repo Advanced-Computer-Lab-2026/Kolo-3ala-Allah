@@ -19,6 +19,7 @@ import {
 import { ScheduleSummaryCard } from "./components/ScheduleSummaryCard";
 import { WeeklyCalendar } from "./components/WeeklyCalendar";
 import { ScheduleExportActions } from "./components/ScheduleExportActions";
+import { StudentPreferencesCard } from "../advising/components/StudentPreferencesCard";
 
 export function SchedulesPage() {
   const account = useAccount();
@@ -30,6 +31,11 @@ export function SchedulesPage() {
   const weekly = useWeeklySchedule(studentId, own);
   const result = weekly.data;
   const schedule = result?.schedule;
+  const selectedStudent =
+    staff && studentId ? students.data?.find((s) => s.id === studentId) : null;
+  const isAdvisingStudent =
+    selectedStudent?.studentType === "advising-student" ||
+    result?.student.studentType === "advising-student";
   return (
     <div className="mx-auto w-full max-w-[1600px]">
       <div className={pageIntro}>
@@ -104,6 +110,9 @@ export function SchedulesPage() {
             </p>
           )}
           {result && <ScheduleSummaryCard result={result} />}
+          {staff && studentId && isAdvisingStudent && (
+            <StudentPreferencesCard studentId={studentId} className="mb-6" />
+          )}
           {result && result.availability !== "available" && (
             <div role="status" className={`${glassPanel} p-6 text-sm text-muted`}>
               {scheduleUnavailableMessages[result.availability]}

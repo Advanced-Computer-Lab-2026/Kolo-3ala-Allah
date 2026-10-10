@@ -8,6 +8,7 @@ import {
   type SchedulingPreferencesInput,
 } from "./preferences-contract.js";
 import { SchedulingPreferences } from "./preferences-model.js";
+import type { ScheduleStudent } from "../accounts/schedule-context.js";
 
 const termId = "111111111111111111111111";
 const offeringId = "222222222222222222222222";
@@ -53,7 +54,7 @@ function fixture(now = new Date(deadline)) {
       return stored;
     },
   );
-  const getStudent = vi.fn(async () => ({
+  const getStudent = vi.fn(async (): Promise<ScheduleStudent | null> => ({
     id: "student",
     fullName: "Student",
     studentId: "64-10001",
@@ -224,5 +225,103 @@ describe("scheduling preference contract", () => {
     expect(schedulingPreferencesInputSchema.safeParse({ ...input, ...invalid }).success).toBe(
       false,
     );
+  });
+});
+
+describe("REQ-58 staff view student scheduling preferences", () => {
+  it("allows an advisor to view a student's submitted preferences and priority ranking", async () => {
+    const { service } = fixture();
+    await service.save(actor, input);
+
+    const advisor = { id: "advisor-1", role: "advisor" };
+    const result = await service.getForStudent(advisor, "student");
+
+    expect(result).toMatchObject({
+      revision: 1,
+      preferences: input.preferences,
+      note: "Prefer compact days.",
+      updatedAt: deadline.toISOString(),
+      academicTerm: { id: termId, name: "Winter 2026" },
+    });
+    expect(result.groups).toHaveLength(1);
+  });
+
+  it("allows a coordinator to view a student's submitted preferences", async () => {
+    const { service } = fixture();
+    await service.save(actor, input);
+
+    const coordinator = { id: "coord-1", role: "coordinator" };
+    const result = await service.getForStudent(coordinator, "student");
+
+    expect(result.preferences).toHaveLength(input.preferences.length);
+    expect(result.note).toBe("Prefer compact days.");
+  });
+
+  it("returns empty preferences when student has submitted none, not blocking draft creation", async () => {
+    const { service } = fixture();
+    const advisor = { id: "advisor-1", role: "advisor" };
+    const result = await service.getForStudent(advisor, "student");
+
+    expect(result).toMatchObject({
+      revision: 0,
+      preferences: [],
+      note: "",
+      updatedAt: null,
+      academicTerm: { id: termId, name: "Winter 2026" },
+    });
+  });
+
+  it.each(["advising-student", "normal-student", "administrator"])(
+    "forbids %s role from accessing another student's preferences",
+    async (role) => {
+      const { service } = fixture();
+      await expect(service.getForStudent({ id: "user-1", role }, "student")).rejects.toThrow(
+        SchedulingPreferencesError,
+      );
+    },
+  );
+
+  it("throws 404 when target student is not found or not an advising student", async () => {
+    const { service, getStudent } = fixture();
+    const advisor = { id: "advisor-1", role: "advisor" };
+
+    getStudent.mockResolvedValueOnce(null);
+    await expect(service.getForStudent(advisor, "non-existent")).rejects.toMatchObject({
+      status: 404,
+      message: "Advising student not found.",
+    });
+
+    getStudent.mockResolvedValueOnce({
+      id: "norm",
+      fullName: "Normal",
+      studentId: "64-20002",
+      studentType: "normal-student" as const,
+      major: "CS",
+      currentSemester: 3,
+      currentAcademicTermId: termId,
+    });
+    await expect(service.getForStudent(advisor, "norm")).rejects.toMatchObject({
+      status: 404,
+      message: "Advising student not found.",
+    });
+  });
+
+  it("throws 404 when target student current academic term is unavailable", async () => {
+    const { service, getStudent } = fixture();
+    const advisor = { id: "advisor-1", role: "advisor" };
+
+    getStudent.mockResolvedValueOnce({
+      id: "student",
+      fullName: "Student",
+      studentId: "64-10001",
+      studentType: "advising-student" as const,
+      major: "CS",
+      currentSemester: 5,
+      currentAcademicTermId: null,
+    });
+    await expect(service.getForStudent(advisor, "student")).rejects.toMatchObject({
+      status: 404,
+      message: "Student current academic term is unavailable.",
+    });
   });
 });

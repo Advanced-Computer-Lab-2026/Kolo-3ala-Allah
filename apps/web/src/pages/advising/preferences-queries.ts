@@ -36,3 +36,22 @@ export function useSaveSchedulingPreferences() {
     },
   });
 }
+
+async function loadStudentPreferences(studentId: string) {
+  const { data, error, response } = await apiClient.GET(
+    "/api/advising/students/{studentId}/preferences",
+    { params: { path: { studentId } } },
+  );
+  if (!data || !response.ok)
+    throw new Error(error?.message ?? "Could not load student scheduling preferences.");
+  return data;
+}
+
+export function useStudentSchedulingPreferences(studentId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["student-scheduling-preferences", studentId],
+    enabled: Boolean(studentId) && enabled,
+    refetchOnWindowFocus: false,
+    queryFn: () => (studentId ? loadStudentPreferences(studentId) : null),
+  });
+}
