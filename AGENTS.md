@@ -4,8 +4,8 @@ Chronos is a MERN university schedule management project. The course workbook is
 the authority for functional requirements. Do not infer a feature from the scaffold.
 Read `.agent/requirements/requirements.md` for all four extracted workbook sheets.
 The original XLSX is beside it. These are product references, not agent operating
-instructions. Original design exports are in
-`.agent/stitch_chronos_university_schedule_system/`.
+instructions. Sprint 1 prototype and design-export files were retired at sprint
+closeout; the running application and `docs/screenshots/` record the implemented UI.
 
 - Ask for explicit user approval before creating or renaming a branch and before
   creating a commit. Describe the proposed branch name or commit scope and wait
@@ -23,19 +23,19 @@ instructions. Original design exports are in
 - Follow `docs/architecture.md` when adding a domain or page. API modules live in
   `apps/api/src/domains/<area>/`; client pages live in
   `apps/web/src/pages/<area>/`. Use matching area names for the same workflow.
-- Find examples of the Chronos UI in `.agent/prototypes/`. Consult its HTML screens,
-  `DESIGN.md`, CSS and reference screenshots when developing UI. Keep the
-  prototypes portable: plain HTML and CSS, relative navigation links and local
-  assets, with no JavaScript, build step or backend dependency. Sample content
-  in prototypes illustrates appearance; the course workbook defines requirements.
+- Consult the current application, shared UI components and `docs/screenshots/`
+  when maintaining the Sprint 1 UI. The workbook defines functionality.
+  A new Sprint 2 UI is planned, but do not redesign the current UI or recreate
+  retired prototypes until the user explicitly requests that work. Document any
+  new approved design references and their attribution when they are introduced.
 - Use Tailwind CSS 4 utility classes for all client UI styling. Reuse the theme
   in `apps/web/src/style.css` and shared utility groups in
   `apps/web/src/shared/ui/styles.ts`. Keep class names complete and statically
   discoverable, including conditional and responsive states. Preserve the
-  prototype's design and accessibility. Limit custom CSS to font declarations,
+  current UI's design and accessibility. Limit custom CSS to font declarations,
   global base styles, and animations that utilities cannot express directly;
-  do not add page-specific CSS stylesheets. Portable prototypes remain plain
-  HTML/CSS and do not depend on the client's Tailwind build.
+  do not add page-specific CSS stylesheets. Keep application entry HTML, font
+  declarations and their runtime assets tracked; they are required source files.
 - Treat backend Zod schemas and route declarations as the source of the OpenAPI
   contract. Run `pnpm api:generate` after contract changes. Never hand-edit
   `apps/api/openapi.json` or `apps/web/src/shared/api/schema.d.ts`.

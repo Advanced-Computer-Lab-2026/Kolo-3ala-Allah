@@ -88,7 +88,9 @@ used across page areas live in `shared/ui/styles.ts`. Keep class names complete
 and statically discoverable, including conditional states, so the compiler can
 generate them.
 
-Preserve the prototype's colors, fonts, glass effects and responsive behavior.
+Preserve the current application's colors, fonts, glass effects and responsive behavior
+until the Sprint 2 UI redesign is explicitly requested. Sprint 1 prototype and
+design-export files have been retired; current screenshots are in `docs/screenshots/`.
 Custom CSS is limited to font declarations, base styles and animations that
-utilities cannot express directly. Prototype HTML/CSS remains portable and does
-not depend on the client's Tailwind build.
+utilities cannot express directly. Application entry HTML, CSS and font assets
+remain required source files.

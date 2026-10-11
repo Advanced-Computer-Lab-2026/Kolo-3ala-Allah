@@ -30,6 +30,8 @@ Known issues, incomplete work and verification limits:
 
 The [deslopification implementation report](docs/deslopification/11-implementation.md) records repaired defects and earlier evidence. Its 1,040-test count predates the additional demo coverage above. Deferred requirements are listed individually in [test scenarios](docs/test-scenarios.md#other-requirements--deferred-workflows).
 
+Sprint 1 closeout removes the obsolete portable prototypes, Stitch HTML/design exports and empty Postman workspace scaffold. The workbook, running application, automated tests, application screenshots, attribution and review evidence remain. Historical reports describe the files present at their recorded baseline; retired design files are recoverable from Git history. The Sprint 2 UI redesign has not started. A fresh closeout `pnpm check` on 11 October 2026, Node 24.13.0 and an isolated MongoDB 8.3 replica set, also passed all **1,079 tests with no skips** and both builds. README validation checked all 14 template sections, eight screenshots, five current function snippets, 180 local links and 121 unique scenario IDs.
+
 ## Code Style
 
 Chronos uses TypeScript and ES modules. Functions, variables and hooks use `camelCase` (`getOwnWallet`, `useAccount`); React components, classes, models and types use `PascalCase` (`TranscriptPage`, `StudentProfile`). Page/component filenames use `PascalCase.tsx`, while domain/service/helper filenames generally use `kebab-case.ts` (`academic-history-service.ts`). Named constants follow the surrounding module's convention; do not rename public contract values just to change their casing. Tests live beside their feature as `*.test.ts`, `*.test.tsx` or `*.integration.test.ts`.
@@ -37,9 +39,11 @@ Chronos uses TypeScript and ES modules. Functions, variables and hooks use `came
 Formatting is enforced by **Oxfmt** and lint by **Oxlint**. The current formatter produces two-space indentation, double-quoted TypeScript strings and semicolons; use `pnpm format` rather than formatting by hand. TypeScript checks both applications and root scripts.
 
 - API domains live under `apps/api/src/domains/<area>/`; web pages use matching areas under `apps/web/src/pages/<area>/`. Share behavior through public domain services and typed page-local components. See [architecture](docs/architecture.md).
-- Client styling uses **Tailwind CSS 4**, complete static utility names, the theme in `apps/web/src/style.css`, and shared groups in `apps/web/src/shared/ui/styles.ts`. Custom CSS is limited to fonts, global base rules and necessary animations. Portable HTML/CSS prototypes remain separate.
+- Client styling uses **Tailwind CSS 4**, complete static utility names, the theme in `apps/web/src/style.css`, and shared groups in `apps/web/src/shared/ui/styles.ts`. Custom CSS is limited to fonts, global base rules and necessary animations. Required application entry HTML, CSS and font assets remain tracked.
 - Backend Zod schemas and routes define the OpenAPI contract. Run `pnpm api:generate`; do not hand-edit the generated OpenAPI or client declaration files.
 - Keep permission checks and academic rules on the backend. Use transactions and conditional writes for multi-record changes. Store timestamps as UTC instants and interpret deadlines/weekly slots in `Africa/Cairo`.
+
+`.gitignore` excludes dependencies, builds, generated API contracts, test reports, disposable verification databases/caches, local environment files, Postman workspace metadata and editor/OS backups. Keep setup examples, the lockfile, requirement references, real API test collections, source HTML/CSS and required font/image assets tracked.
 
 ## Screenshots
 
@@ -93,7 +97,7 @@ Captured 11 October 2026 after submitting fictional student preferences through 
 
 ![Advisor viewing ranked student preferences, the update time, optional note and weekly timetable](docs/screenshots/08-staff-scheduling-preferences.jpg)
 
-Original design references are in [.agent/prototypes](.agent/prototypes/README.md) and the [Stitch exports](.agent/stitch_chronos_university_schedule_system/). They illustrate design intent, including screens for workflows that may still be deferred.
+Sprint 1 portable prototypes and Stitch exports were retired at sprint closeout. These screenshots record the implemented UI. A new UI is planned for Sprint 2; the current application remains in use until that redesign is separately requested.
 
 ## Tech/Framework Used
 
@@ -285,13 +289,13 @@ Stop development with Ctrl+C; `docker compose stop` stops the local infrastructu
 
 ### Workspace and commands
 
-| Location                                   | Purpose                                                                                |
-| ------------------------------------------ | -------------------------------------------------------------------------------------- |
-| `apps/api`                                 | Express API, backend domains, generated OpenAPI and transcript assets.                 |
-| `apps/web`                                 | Vite/React application, domain pages and shared UI/API types.                          |
-| `scripts`                                  | Demo creation/deletion entry points.                                                   |
-| `docs`                                     | Architecture, feature documentation, screenshots and requirement-based test scenarios. |
-| `.agent/requirements`, `.agent/prototypes` | Authoritative extracted workbook and portable design references.                       |
+| Location              | Purpose                                                                                |
+| --------------------- | -------------------------------------------------------------------------------------- |
+| `apps/api`            | Express API, backend domains, generated OpenAPI and transcript assets.                 |
+| `apps/web`            | Vite/React application, domain pages and shared UI/API types.                          |
+| `scripts`             | Demo creation/deletion entry points.                                                   |
+| `docs`                | Architecture, feature documentation, screenshots and requirement-based test scenarios. |
+| `.agent/requirements` | Authoritative extracted workbook and original course workbook.                         |
 
 | Command                               | Purpose                                                      |
 | ------------------------------------- | ------------------------------------------------------------ |
@@ -405,7 +409,7 @@ Add meaningful tests for academic rules, permissions and atomic state changes. R
 ## Credits
 
 - **Specification:** the GUC CSEN 704 / DMET 706 course workbook and project evaluation guidance; the [extracted workbook](.agent/requirements/requirements.md) records its source and hash.
-- **Contributors:** the Kolo-3ala-Allah project team and contributors recorded in the [repository history](https://github.com/Advanced-Computer-Lab-2026/Kolo-3ala-Allah/commits/main/). Design exports and the portable Chronos prototypes are retained as [local design references](.agent/prototypes/README.md).
+- **Contributors:** the Kolo-3ala-Allah project team and contributors recorded in the [repository history](https://github.com/Advanced-Computer-Lab-2026/Kolo-3ala-Allah/commits/main/). The current UI was developed from the team's Chronos prototypes and Stitch design exports. Those retired Sprint 1 references remain recoverable from Git history; current application screenshots are retained above.
 - **README structure:** Great Learning Editorial Team, [README File — Everything You Need to Know](https://www.mygreatlearning.com/blog/readme-file/), the template supplied with the marking rubric.
 - **Fonts:** [Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans), [Google Material Symbols](https://github.com/google/material-design-icons), and [DejaVu Fonts](https://dejavu-fonts.github.io/). The app's CSS aliases the first two as Chronos Jakarta/Chronos Symbols; the fonts remain third-party assets.
 - **Libraries and reference documentation:** [React](https://react.dev/), [Express](https://expressjs.com/), [MongoDB](https://www.mongodb.com/docs/manual/), [Mongoose](https://mongoosejs.com/docs/), [Better Auth](https://www.better-auth.com/docs), [Tailwind CSS](https://tailwindcss.com/docs), [Vite](https://vite.dev/guide/), [TanStack Query](https://tanstack.com/query/latest/docs/framework/react/overview), [Zod](https://zod.dev/), [Vitest](https://vitest.dev/guide/), [PDFKit](https://pdfkit.org/), [Nodemailer](https://nodemailer.com/) and [Mailpit](https://mailpit.axllent.org/). Exact dependencies are in the manifests/lockfile.
