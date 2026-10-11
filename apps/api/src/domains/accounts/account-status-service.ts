@@ -14,7 +14,7 @@ export async function setAccountStatus(
   const user = await AccountIdentity.findByIdAndUpdate(
     userId,
     { $set: { active: update.active } },
-    { new: true, runValidators: true },
+    { returnDocument: "after", runValidators: true },
   )
     .select("name email role active")
     .lean();

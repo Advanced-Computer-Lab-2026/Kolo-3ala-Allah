@@ -29,7 +29,7 @@ describe("setAccountStatus", () => {
     expect(findByIdAndUpdate).toHaveBeenCalledWith(
       userId,
       { $set: { active: false } },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     );
     expect(studentUpdate).not.toHaveBeenCalled();
     expect(result).toEqual({

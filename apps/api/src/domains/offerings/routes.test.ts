@@ -431,6 +431,18 @@ describe("course offering creation HTTP boundary (REQ-22)", () => {
       message: "This course already has an offering in the selected academic term.",
     });
   });
+
+  it("returns conflict when a new offering overlaps an assigned resource", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    offerings.createOffering.mockRejectedValueOnce(
+      new OfferingScheduleConflictError("The selected room is already in use."),
+    );
+    const response = await post(url, validBody());
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      message: "The selected room is already in use.",
+    });
+  });
 });
 
 describe("course offering update (REQ-25)", () => {

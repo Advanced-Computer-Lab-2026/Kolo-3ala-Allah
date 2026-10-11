@@ -1,482 +1,298 @@
+import PDFDocument from "pdfkit";
+import { fileURLToPath } from "node:url";
 import type { Transcript } from "./contract.js";
 
-function escapePdfText(text: string): string {
-  // Replace smart quotes/dashes with ASCII and escape backslashes and parentheses
-  const sanitized = text
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[\u201C\u201D]/g, '"')
-    .replace(/[\u2013\u2014]/g, "-")
-    .replace(/[^\x20-\x7E]/g, "?");
-  return sanitized.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
-}
+const transcriptFont = fileURLToPath(
+  new URL("../../../assets/fonts/DejaVuSans.ttf", import.meta.url),
+);
 
-interface TextOp {
-  kind: "text";
-  font: "F1" | "F2" | "F3";
+const colors = {
+  ink: "#17212b",
+  muted: "#586575",
+  rule: "#d5dbe1",
+  pale: "#f3f6f8",
+  navy: "#23394d",
+  white: "#ffffff",
+};
+
+type TextOptions = {
+  width: number;
   size: number;
-  x: number;
-  y: number;
-  text: string;
-  color?: [number, number, number] | undefined;
-}
+  color?: string;
+  lineGap?: number;
+};
 
-interface RectOp {
-  kind: "rect";
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  fill?: [number, number, number] | undefined;
-  stroke?: [number, number, number] | undefined;
-  lineWidth?: number | undefined;
-}
+/** Builds an embedded-font PDF while preserving the transcript's recorded text. */
+export function generateTranscriptPdf(transcript: Transcript): Promise<Buffer> {
+  const doc = new PDFDocument({
+    size: "A4",
+    pdfVersion: "1.4",
+    margins: { top: 68, right: 48, bottom: 62, left: 48 },
+    bufferPages: true,
+    info: {
+      Title: `Academic transcript - ${transcript.academicYear}`,
+      Author: "Chronos Academic System",
+      Subject: "Recorded academic results",
+    },
+  });
+  const chunks: Buffer[] = [];
+  doc.on("data", (chunk: Buffer) => chunks.push(chunk));
 
-interface LineOp {
-  kind: "line";
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  color: [number, number, number];
-  lineWidth?: number | undefined;
-}
+  const pageWidth = doc.page.width;
+  const pageHeight = doc.page.height;
+  const left = 48;
+  const right = pageWidth - 48;
+  const contentWidth = right - left;
+  const contentBottom = pageHeight - 96;
+  const contentTop = 68;
+  let y = contentTop;
 
-type DrawOp = TextOp | RectOp | LineOp;
+  doc.registerFont("Chronos", transcriptFont);
+  doc.font("Chronos");
 
-class PageBuilder {
-  public ops: DrawOp[] = [];
-
-  drawText(
-    text: string,
-    x: number,
-    y: number,
-    size = 10,
-    font: "F1" | "F2" | "F3" = "F1",
-    color?: [number, number, number],
-  ) {
-    this.ops.push({ kind: "text", font, size, x, y, text, color });
+  function drawRunningHeader() {
+    doc.save();
+    doc.font("Chronos").fontSize(8).fillColor(colors.muted);
+    doc.text("GERMAN UNIVERSITY IN CAIRO  |  ACADEMIC TRANSCRIPT", left, 25, {
+      width: contentWidth,
+      lineBreak: false,
+    });
+    doc.moveTo(left, 43).lineTo(right, 43).lineWidth(0.8).strokeColor(colors.rule).stroke();
+    doc.restore();
   }
 
-  drawRect(
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    fill?: [number, number, number],
-    stroke?: [number, number, number],
-    lineWidth?: number,
-  ) {
-    this.ops.push({ kind: "rect", x, y, w, h, fill, stroke, lineWidth });
+  doc.on("pageAdded", drawRunningHeader);
+  drawRunningHeader();
+
+  function measure(text: string, options: TextOptions): number {
+    doc.font("Chronos").fontSize(options.size);
+    return doc.heightOfString(text || " ", {
+      width: options.width,
+      lineGap: options.lineGap ?? 2,
+    });
   }
 
-  drawLine(
-    x1: number,
-    y1: number,
-    x2: number,
-    y2: number,
-    color: [number, number, number] = [0.8, 0.8, 0.8],
-    lineWidth = 1,
-  ) {
-    this.ops.push({ kind: "line", x1, y1, x2, y2, color, lineWidth });
+  function ensureSpace(height: number) {
+    if (y + height <= contentBottom) return;
+    doc.addPage();
+    y = contentTop;
   }
 
-  toStream(): Buffer {
-    const lines: string[] = [];
-    for (const op of this.ops) {
-      if (op.kind === "text") {
-        lines.push("BT");
-        if (op.color) {
-          lines.push(`${op.color[0]} ${op.color[1]} ${op.color[2]} rg`);
-        } else {
-          lines.push("0 0 0 rg");
-        }
-        lines.push(`/${op.font} ${op.size} Tf`);
-        lines.push(`${op.x.toFixed(2)} ${op.y.toFixed(2)} Td`);
-        lines.push(`(${escapePdfText(op.text)}) Tj`);
-        lines.push("ET");
-      } else if (op.kind === "rect") {
-        if (op.fill && op.stroke) {
-          lines.push(`${op.lineWidth ?? 1} w`);
-          lines.push(`${op.stroke[0]} ${op.stroke[1]} ${op.stroke[2]} RG`);
-          lines.push(`${op.fill[0]} ${op.fill[1]} ${op.fill[2]} rg`);
-          lines.push(
-            `${op.x.toFixed(2)} ${op.y.toFixed(2)} ${op.w.toFixed(2)} ${op.h.toFixed(2)} re B`,
-          );
-        } else if (op.fill) {
-          lines.push(`${op.fill[0]} ${op.fill[1]} ${op.fill[2]} rg`);
-          lines.push(
-            `${op.x.toFixed(2)} ${op.y.toFixed(2)} ${op.w.toFixed(2)} ${op.h.toFixed(2)} re f`,
-          );
-        } else if (op.stroke) {
-          lines.push(`${op.lineWidth ?? 1} w`);
-          lines.push(`${op.stroke[0]} ${op.stroke[1]} ${op.stroke[2]} RG`);
-          lines.push(
-            `${op.x.toFixed(2)} ${op.y.toFixed(2)} ${op.w.toFixed(2)} ${op.h.toFixed(2)} re S`,
-          );
-        }
-      } else if (op.kind === "line") {
-        lines.push(`${op.lineWidth ?? 1} w`);
-        lines.push(`${op.color[0]} ${op.color[1]} ${op.color[2]} RG`);
-        lines.push(
-          `${op.x1.toFixed(2)} ${op.y1.toFixed(2)} m ${op.x2.toFixed(2)} ${op.y2.toFixed(2)} l S`,
-        );
-      }
-    }
-    return Buffer.from(lines.join("\n"), "utf-8");
-  }
-}
-
-export function generateTranscriptPdf(transcript: Transcript): Buffer {
-  const pages: PageBuilder[] = [];
-  let currentPage = new PageBuilder();
-  pages.push(currentPage);
-
-  const leftMargin = 50;
-  const rightMargin = 545;
-  const contentWidth = rightMargin - leftMargin;
-  const bottomMargin = 75;
-
-  let y = 780;
-
-  function checkPageBreak(requiredHeight: number) {
-    if (y - requiredHeight < bottomMargin) {
-      currentPage = new PageBuilder();
-      pages.push(currentPage);
-      y = 780;
-      drawRunningHeader(currentPage);
-    }
+  function drawText(text: string, x: number, top: number, options: TextOptions) {
+    doc
+      .font("Chronos")
+      .fontSize(options.size)
+      .fillColor(options.color ?? colors.ink);
+    const height = measure(text, options);
+    doc.text(text, x, top, {
+      width: options.width,
+      lineGap: options.lineGap ?? 2,
+      paragraphGap: 0,
+    });
+    return height;
   }
 
-  function drawRunningHeader(page: PageBuilder) {
-    page.drawLine(leftMargin, 810, rightMargin, 810, [0.1, 0.1, 0.1], 1.5);
-    page.drawText(
-      "CHRONOS UNIVERSITY SYSTEM · ACADEMIC TRANSCRIPT",
-      leftMargin,
-      815,
-      8,
-      "F2",
-      [0.3, 0.3, 0.3],
-    );
-    page.drawText(
-      `${transcript.student.fullName} (${transcript.student.studentId ?? "ID not recorded"}) · ${transcript.academicYear}`,
-      rightMargin - 250,
-      815,
-      8,
-      "F1",
-      [0.4, 0.4, 0.4],
-    );
-  }
+  // The first page carries the full report title and student details. Names and
+  // identifiers use measured, wrapping text rather than fixed single-line slots.
+  doc.font("Chronos").fontSize(16).fillColor(colors.ink);
+  doc.text("GERMAN UNIVERSITY IN CAIRO", left, y, { width: contentWidth });
+  y += measure("GERMAN UNIVERSITY IN CAIRO", { width: contentWidth, size: 16 }) + 2;
+  drawText("Official Academic Transcript", left, y, {
+    width: contentWidth,
+    size: 11,
+    color: colors.muted,
+  });
+  y += 23;
+  doc.moveTo(left, y).lineTo(right, y).lineWidth(1).strokeColor(colors.rule).stroke();
+  y += 14;
 
-  // Cover / Header on Page 1
-  currentPage.drawRect(leftMargin, y - 2, contentWidth, 3, [0.05, 0.05, 0.05]);
-  y -= 25;
-  currentPage.drawText("GERMAN UNIVERSITY IN CAIRO", leftMargin, y, 16, "F2", [0.05, 0.05, 0.05]);
-  y -= 18;
-  currentPage.drawText("Official Academic Transcript", leftMargin, y, 13, "F2", [0.2, 0.2, 0.2]);
-  currentPage.drawText(
-    "Chronos Advising & Records",
-    rightMargin - 150,
-    y,
-    9,
-    "F1",
-    [0.4, 0.4, 0.4],
-  );
-  y -= 15;
-  currentPage.drawLine(leftMargin, y, rightMargin, y, [0.85, 0.85, 0.85], 1);
-  y -= 20;
-
-  // Student Info Card
-  const infoCardHeight = 54;
-  currentPage.drawRect(
-    leftMargin,
-    y - infoCardHeight + 12,
-    contentWidth,
-    infoCardHeight,
-    [0.96, 0.97, 0.98],
-    [0.88, 0.9, 0.92],
-    1,
-  );
-
-  currentPage.drawText("STUDENT NAME", leftMargin + 14, y - 4, 7.5, "F2", [0.4, 0.4, 0.4]);
-  currentPage.drawText(
-    transcript.student.fullName,
-    leftMargin + 14,
-    y - 18,
-    11,
-    "F2",
-    [0.1, 0.1, 0.1],
-  );
-
-  currentPage.drawText("STUDENT GUC ID", leftMargin + 200, y - 4, 7.5, "F2", [0.4, 0.4, 0.4]);
-  currentPage.drawText(
-    transcript.student.studentId ?? "Not recorded",
-    leftMargin + 200,
-    y - 18,
-    10,
-    "F1",
-    [0.1, 0.1, 0.1],
-  );
-
-  currentPage.drawText("ACADEMIC YEAR", leftMargin + 350, y - 4, 7.5, "F2", [0.4, 0.4, 0.4]);
-  currentPage.drawText(
-    transcript.academicYear,
-    leftMargin + 350,
-    y - 18,
-    10,
-    "F2",
-    [0.1, 0.1, 0.1],
-  );
-
-  y -= infoCardHeight + 15;
+  const nameLabelHeight = measure("STUDENT NAME", {
+    width: contentWidth - 24,
+    size: 7.5,
+  });
+  const nameHeight = measure(transcript.student.fullName, {
+    width: contentWidth - 24,
+    size: 11,
+    lineGap: 2,
+  });
+  const idYearTop = y + 10 + nameLabelHeight + 3 + nameHeight + 9;
+  const infoGap = 18;
+  const infoColumnWidth = (contentWidth - 24 - infoGap) / 2;
+  const idLabelHeight = measure("STUDENT GUC ID", {
+    width: infoColumnWidth,
+    size: 7.5,
+  });
+  const yearX = left + 12 + infoColumnWidth + infoGap;
+  const yearLabelHeight = measure("ACADEMIC YEAR", {
+    width: infoColumnWidth,
+    size: 7.5,
+  });
+  const valueTop = idYearTop + Math.max(idLabelHeight, yearLabelHeight) + 3;
+  const idHeight = measure(transcript.student.studentId ?? "Not recorded", {
+    width: infoColumnWidth,
+    size: 9.5,
+  });
+  const yearHeight = measure(transcript.academicYear, { width: infoColumnWidth, size: 9.5 });
+  const studentInfoHeight = valueTop - y + Math.max(idHeight, yearHeight) + 12;
+  ensureSpace(studentInfoHeight + 8);
+  const cardTop = y;
+  doc
+    .roundedRect(left, cardTop, contentWidth, studentInfoHeight, 5)
+    .fillAndStroke(colors.pale, colors.rule);
+  const cardNameTop = cardTop + 10 + nameLabelHeight + 3;
+  drawText("STUDENT NAME", left + 12, cardTop + 10, {
+    width: contentWidth - 24,
+    size: 7.5,
+    color: colors.muted,
+  });
+  drawText(transcript.student.fullName, left + 12, cardNameTop, {
+    width: contentWidth - 24,
+    size: 11,
+  });
+  const cardIdTop = cardNameTop + nameHeight + 9;
+  drawText("STUDENT GUC ID", left + 12, cardIdTop, {
+    width: infoColumnWidth,
+    size: 7.5,
+    color: colors.muted,
+  });
+  drawText("ACADEMIC YEAR", yearX, cardIdTop, {
+    width: infoColumnWidth,
+    size: 7.5,
+    color: colors.muted,
+  });
+  const cardValuesTop = cardIdTop + idLabelHeight + 3;
+  drawText(transcript.student.studentId ?? "Not recorded", left + 12, cardValuesTop, {
+    width: infoColumnWidth,
+    size: 9.5,
+  });
+  drawText(transcript.academicYear, yearX, cardValuesTop, {
+    width: infoColumnWidth,
+    size: 9.5,
+  });
+  y += studentInfoHeight + 16;
 
   const seasons = ["winter", "spring", "summer"] as const;
-  const hasAnyCourses = transcript.courses.length > 0;
-
-  if (!hasAnyCourses) {
-    currentPage.drawRect(
-      leftMargin,
-      y - 40,
-      contentWidth,
-      40,
-      [0.98, 0.98, 0.98],
-      [0.85, 0.85, 0.85],
-      1,
-    );
-    currentPage.drawText(
-      `No academic results have been recorded for ${transcript.academicYear}.`,
-      leftMargin + 16,
-      y - 24,
-      10,
-      "F1",
-      [0.4, 0.4, 0.4],
-    );
-    y -= 55;
+  if (transcript.courses.length === 0) {
+    const emptyMessage = `No academic results have been recorded for ${transcript.academicYear}.`;
+    const messageHeight = measure(emptyMessage, { width: contentWidth - 28, size: 10 });
+    ensureSpace(messageHeight + 28);
+    doc
+      .roundedRect(left, y, contentWidth, messageHeight + 22, 4)
+      .fillAndStroke(colors.pale, colors.rule);
+    drawText(emptyMessage, left + 14, y + 11, {
+      width: contentWidth - 28,
+      size: 10,
+      color: colors.muted,
+    });
+    y += messageHeight + 34;
   } else {
     for (const season of seasons) {
       const seasonCourses = transcript.courses.filter((course) => course.term.season === season);
       if (seasonCourses.length === 0) continue;
 
-      checkPageBreak(70);
-
-      // Season Header Banner
-      const seasonTitle = `${season.toUpperCase()} TERM RESULTS`;
-      currentPage.drawRect(leftMargin, y - 22, contentWidth, 24, [0.12, 0.15, 0.18]);
-      currentPage.drawText(seasonTitle, leftMargin + 12, y - 15, 10.5, "F2", [1, 1, 1]);
       const termName = seasonCourses[0]?.term.name ?? "";
-      if (termName) {
-        currentPage.drawText(termName, rightMargin - 120, y - 15, 9, "F1", [0.9, 0.9, 0.9]);
-      }
-      y -= 30;
+      const seasonTitle = `${season.toUpperCase()} TERM RESULTS${termName ? ` - ${termName}` : ""}`;
+      const titleHeight = measure(seasonTitle, { width: contentWidth - 24, size: 9.5, lineGap: 1 });
+      const bannerHeight = titleHeight + 14;
+      ensureSpace(bannerHeight + 42);
+      doc.roundedRect(left, y, contentWidth, bannerHeight, 3).fill(colors.navy);
+      drawText(seasonTitle, left + 12, y + 7, {
+        width: contentWidth - 24,
+        size: 9.5,
+        color: colors.white,
+        lineGap: 1,
+      });
+      y += bannerHeight + 8;
 
-      // Table Header
-      currentPage.drawRect(leftMargin, y - 16, contentWidth, 18, [0.92, 0.93, 0.95]);
-      currentPage.drawText("COURSE", leftMargin + 10, y - 12, 8, "F2", [0.2, 0.2, 0.2]);
-      currentPage.drawText("CREDIT HOURS", leftMargin + 260, y - 12, 8, "F2", [0.2, 0.2, 0.2]);
-      currentPage.drawText("ORIGINAL RESULT", leftMargin + 360, y - 12, 8, "F2", [0.2, 0.2, 0.2]);
-      y -= 22;
+      const courseX = left + 10;
+      const codeWidth = 78;
+      const nameX = courseX + codeWidth + 8;
+      const hoursWidth = 76;
+      const resultWidth = 94;
+      const hoursX = right - hoursWidth - resultWidth - 4;
+      const resultX = right - resultWidth;
+      const nameWidth = hoursX - nameX - 10;
+      const tableHeadHeight = 18;
+      doc.rect(left, y, contentWidth, tableHeadHeight).fill(colors.pale);
+      drawText("COURSE CODE", courseX, y + 5, { width: codeWidth, size: 6.8, color: colors.muted });
+      drawText("COURSE NAME", nameX, y + 5, { width: nameWidth, size: 6.8, color: colors.muted });
+      drawText("HOURS", hoursX, y + 5, { width: hoursWidth, size: 6.8, color: colors.muted });
+      drawText("RESULT", resultX, y + 5, { width: resultWidth, size: 6.8, color: colors.muted });
+      y += tableHeadHeight + 7;
 
-      // Course Rows
       for (const course of seasonCourses) {
-        const makeupCount = course.makeups.length;
-        const rowHeight = 24 + makeupCount * 16;
-        checkPageBreak(rowHeight + 10);
-
-        currentPage.drawLine(leftMargin, y + 4, rightMargin, y + 4, [0.88, 0.88, 0.88], 0.75);
-
-        // Course code & name
-        currentPage.drawText(course.courseCode, leftMargin + 10, y - 7, 9, "F2", [0.1, 0.1, 0.1]);
-        const courseName = course.courseName ? ` · ${course.courseName}` : "";
-        currentPage.drawText(courseName, leftMargin + 70, y - 7, 8.5, "F1", [0.3, 0.3, 0.3]);
-
-        // Credit hours
-        currentPage.drawText(
-          course.creditHours != null ? `${course.creditHours} hrs` : "—",
-          leftMargin + 260,
-          y - 7,
-          8.5,
-          "F1",
-          [0.2, 0.2, 0.2],
-        );
-
-        // Result
-        currentPage.drawText(
-          course.result ?? "Not recorded",
-          leftMargin + 360,
-          y - 7,
-          9,
-          "F2",
-          [0.1, 0.1, 0.1],
-        );
-
-        let subY = y - 7;
-        // Makeups
-        for (const makeup of course.makeups) {
-          subY -= 15;
+        const codeHeight = measure(course.courseCode, { width: codeWidth, size: 8.2 });
+        const courseName = course.courseName || "Not recorded";
+        const nameHeight = measure(courseName, { width: nameWidth, size: 8.2 });
+        const hoursText = course.creditHours != null ? `${course.creditHours} hrs` : "Not recorded";
+        const hoursHeight = measure(hoursText, { width: hoursWidth, size: 8.2 });
+        const resultText = course.result ?? "Not recorded";
+        const resultHeight = measure(resultText, { width: resultWidth, size: 8.2 });
+        const makeupLines = course.makeups.map((makeup) => {
           const examDate = new Intl.DateTimeFormat("en-GB", {
             timeZone: "Africa/Cairo",
             dateStyle: "medium",
           }).format(new Date(makeup.examinationDate));
-          const attemptLabel = `${makeup.attempt.charAt(0).toUpperCase() + makeup.attempt.slice(1)} makeup:`;
-          currentPage.drawText(
-            `↳  ${attemptLabel}`,
-            leftMargin + 24,
-            subY,
-            8,
-            "F3",
-            [0.35, 0.35, 0.35],
-          );
-          currentPage.drawText(
-            `Exam ${examDate}`,
-            leftMargin + 120,
-            subY,
-            8,
-            "F1",
-            [0.45, 0.45, 0.45],
-          );
-          currentPage.drawText(
-            `Result: ${makeup.result}`,
-            leftMargin + 360,
-            subY,
-            8.5,
-            "F2",
-            [0.1, 0.1, 0.1],
-          );
+          const attempt = `${makeup.attempt.charAt(0).toUpperCase()}${makeup.attempt.slice(1)} makeup`;
+          return `${attempt} - Exam ${examDate} - Result: ${makeup.result}`;
+        });
+        const makeupHeight = makeupLines.reduce(
+          (total, line) => total + measure(line, { width: contentWidth - 36, size: 7.8 }) + 4,
+          0,
+        );
+        const rowHeight =
+          Math.max(codeHeight, nameHeight, hoursHeight, resultHeight) + makeupHeight + 13;
+        ensureSpace(rowHeight + 4);
+        doc.moveTo(left, y).lineTo(right, y).lineWidth(0.6).strokeColor(colors.rule).stroke();
+        drawText(course.courseCode, courseX, y + 6, { width: codeWidth, size: 8.2 });
+        drawText(courseName, nameX, y + 6, { width: nameWidth, size: 8.2 });
+        drawText(hoursText, hoursX, y + 6, { width: hoursWidth, size: 8.2 });
+        drawText(resultText, resultX, y + 6, { width: resultWidth, size: 8.2 });
+        let makeupY = y + 6 + Math.max(codeHeight, nameHeight, hoursHeight, resultHeight) + 3;
+        for (const line of makeupLines) {
+          const lineHeight = drawText(line, left + 24, makeupY, {
+            width: contentWidth - 36,
+            size: 7.8,
+            color: colors.muted,
+          });
+          makeupY += lineHeight + 4;
         }
-
-        y -= rowHeight;
+        y += rowHeight;
       }
-
-      y -= 15;
+      y += 14;
     }
   }
 
-  // Draw Footers on every page
-  const totalPages = pages.length;
-  for (let i = 0; i < totalPages; i++) {
-    const page = pages[i]!;
-    page.drawLine(leftMargin, 55, rightMargin, 55, [0.85, 0.85, 0.85], 0.8);
-    page.drawText(
+  const range = doc.bufferedPageRange();
+  for (let pageIndex = range.start; pageIndex < range.start + range.count; pageIndex++) {
+    doc.switchToPage(pageIndex);
+    const pageNumber = pageIndex - range.start + 1;
+    doc.save();
+    doc
+      .moveTo(left, pageHeight - 88)
+      .lineTo(right, pageHeight - 88)
+      .lineWidth(0.7)
+      .strokeColor(colors.rule)
+      .stroke();
+    doc.font("Chronos").fontSize(7).fillColor(colors.muted);
+    doc.text(
       "Results are shown as recorded. No final course grade is calculated from makeup results.",
-      leftMargin,
-      42,
-      7.5,
-      "F3",
-      [0.45, 0.45, 0.45],
+      left,
+      pageHeight - 77,
+      { width: contentWidth - 90, lineBreak: false },
     );
-    page.drawText(
-      `Official transcript issued by Chronos Academic System · Page ${i + 1} of ${totalPages}`,
-      rightMargin - 260,
-      42,
-      7.5,
-      "F1",
-      [0.45, 0.45, 0.45],
-    );
+    doc.text(`Page ${pageNumber} of ${range.count}`, right - 86, pageHeight - 77, {
+      width: 86,
+      align: "right",
+      lineBreak: false,
+    });
+    doc.restore();
   }
 
-  // Assemble PDF document
-  const chunks: Buffer[] = [];
-  const offsets: number[] = [];
-  let currentOffset = 0;
-
-  function addChunk(data: Buffer | string): Buffer {
-    const buf = Buffer.isBuffer(data) ? data : Buffer.from(data, "utf-8");
-    chunks.push(buf);
-    currentOffset += buf.length;
-    return buf;
-  }
-
-  addChunk("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n");
-
-  function startObj(id: number) {
-    offsets[id] = currentOffset;
-    addChunk(`${id} 0 obj\n`);
-  }
-
-  function endObj() {
-    addChunk("endobj\n");
-  }
-
-  // Object mapping:
-  // 1: Catalog
-  // 2: Pages tree
-  // 3: Font F1 (Helvetica)
-  // 4: Font F2 (Helvetica-Bold)
-  // 5: Font F3 (Helvetica-Oblique)
-  // For each page i (0 to totalPages - 1):
-  //   pageObjId = 6 + i * 2
-  //   contentObjId = 7 + i * 2
-
-  const fontF1Id = 3;
-  const fontF2Id = 4;
-  const fontF3Id = 5;
-
-  const pageObjIds: number[] = [];
-  for (let i = 0; i < totalPages; i++) {
-    pageObjIds.push(6 + i * 2);
-  }
-
-  // 1: Catalog
-  startObj(1);
-  addChunk("<< /Type /Catalog /Pages 2 0 R >>\n");
-  endObj();
-
-  // 2: Pages tree
-  startObj(2);
-  const kidsStr = pageObjIds.map((id) => `${id} 0 R`).join(" ");
-  addChunk(`<< /Type /Pages /Kids [${kidsStr}] /Count ${totalPages} >>\n`);
-  endObj();
-
-  // 3: Font F1
-  startObj(fontF1Id);
-  addChunk("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\n");
-  endObj();
-
-  // 4: Font F2
-  startObj(fontF2Id);
-  addChunk(
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\n",
-  );
-  endObj();
-
-  // 5: Font F3
-  startObj(fontF3Id);
-  addChunk(
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>\n",
-  );
-  endObj();
-
-  // Pages & Content Streams
-  for (let i = 0; i < totalPages; i++) {
-    const pageObjId = pageObjIds[i]!;
-    const contentObjId = pageObjId + 1;
-    const streamBuf = pages[i]!.toStream();
-
-    // Page Object
-    startObj(pageObjId);
-    addChunk(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 ${fontF1Id} 0 R /F2 ${fontF2Id} 0 R /F3 ${fontF3Id} 0 R >> >> /Contents ${contentObjId} 0 R >>\n`,
-    );
-    endObj();
-
-    // Content Stream
-    startObj(contentObjId);
-    addChunk(`<< /Length ${streamBuf.length} >>\nstream\n`);
-    addChunk(streamBuf);
-    addChunk("\nendstream\n");
-    endObj();
-  }
-
-  const totalObjects = 6 + totalPages * 2;
-  const xrefOffset = currentOffset;
-
-  addChunk(`xref\n0 ${totalObjects}\n`);
-  addChunk("0000000000 65535 f \n");
-  for (let i = 1; i < totalObjects; i++) {
-    const offStr = String(offsets[i] ?? 0).padStart(10, "0");
-    addChunk(`${offStr} 00000 n \n`);
-  }
-
-  addChunk(`trailer\n<< /Size ${totalObjects} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`);
-
-  return Buffer.concat(chunks);
+  const completed = new Promise<Buffer>((resolve, reject) => {
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.on("error", reject);
+  });
+  doc.end();
+  return completed;
 }

@@ -89,6 +89,15 @@ describe("GUC authentication and password recovery", () => {
     const mismatch = await seed("normal-student", true, "student@guc.edu.eg");
     expect((await login(mismatch.email)).status).toBe(401);
   });
+  it("permits legacy advisor membership but rejects explicitly removed membership", async () => {
+    const user = await seed("advisor");
+    const record = db.user!.find((item) => item.id === user.id)!;
+    delete record.advisorMembershipActive;
+    expect((await login(user.email)).status).toBe(200);
+    record.advisorMembershipActive = false;
+    expect((await login(user.email)).status).toBe(401);
+    expect(record.active).toBe(true);
+  });
   it("blocks public signup and unused OTP endpoints", async () => {
     expect((await post("/sign-up/email", {})).status).toBe(404);
     expect((await post("/sign-in/email-otp", {})).status).toBe(404);

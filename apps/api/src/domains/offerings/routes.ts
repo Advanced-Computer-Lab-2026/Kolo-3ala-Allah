@@ -58,8 +58,16 @@ export function offeringsRouter(
     try {
       res.status(201).json(await service.createOffering(parsed.data));
     } catch (error) {
+      if (error instanceof InvalidOfferingError) {
+        res.status(400).json({ message: error.message });
+        return;
+      }
       if (error instanceof OfferingReferenceError) {
         res.status(400).json({ message: error.message });
+        return;
+      }
+      if (error instanceof OfferingScheduleConflictError) {
+        res.status(409).json({ message: error.message });
         return;
       }
       if (error instanceof DuplicateOfferingError) {

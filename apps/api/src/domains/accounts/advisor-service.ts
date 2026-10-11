@@ -3,7 +3,7 @@ import {
   createAdvisorSystemChangeMailer,
   type AdvisorSystemChange,
 } from "../../infrastructure/mail.js";
-import { AccountIdentity } from "./model.js";
+import { AccountIdentity, AdvisorNotificationOutbox } from "./model.js";
 
 type AdvisorSystemChangeMailer = (
   email: string,
@@ -11,100 +11,220 @@ type AdvisorSystemChangeMailer = (
   change: AdvisorSystemChange,
 ) => Promise<void>;
 
-async function notifyAdvisor(
-  email: string,
-  fullName: string,
-  change: AdvisorSystemChange,
-  sendEmail: AdvisorSystemChangeMailer,
-) {
-  try {
-    await sendEmail(email, fullName, change);
-  } catch (error) {
-    console.error(`Unable to send advisor ${change} notification to ${email}`, error);
+export class AdvisorServiceError extends Error {
+  constructor(
+    message: string,
+    readonly statusCode: 400 | 404 | 409,
+  ) {
+    super(message);
+    this.name = "AdvisorServiceError";
   }
 }
 
-// Helper method: normalizes and validates advisor email (avoids redundancy)
 function normalizeAdvisorEmail(email: string) {
   const normalizedEmail = email.trim().toLowerCase();
-
-  if (!normalizedEmail.endsWith("@guc.edu.eg")) {
-    throw new Error("Invalid advisor GUC email");
+  if (!/^[^\s@]+@guc\.edu\.eg$/i.test(normalizedEmail)) {
+    throw new AdvisorServiceError("Invalid advisor GUC email", 400);
   }
-
   return normalizedEmail;
 }
 
-//find a person elgible 4 advisor (does checks)
 export async function getAdvisorCandidate(email: string) {
   const normalizedEmail = normalizeAdvisorEmail(email);
-  const user = await AccountIdentity.findOne({ email: normalizedEmail });
-
-  if (!user) {
-    throw new Error("No account with entered GUC email");
-  }
-
-  return {
-    fullName: user.name,
-  };
+  const user = await AccountIdentity.findOne({ email: normalizedEmail }).select("name").lean();
+  if (!user) throw new AdvisorServiceError("No account with entered GUC email", 404);
+  return { fullName: user.name ?? "" };
 }
 
-// Makes an existing user an advisor
-export async function addAdvisor(
-  auth: Auth,
-  email: string,
+async function deliverPendingAdvisorNotifications(
+  sendEmail: AdvisorSystemChangeMailer,
+  limit = 20,
+) {
+  const now = new Date();
+  const pending = await AdvisorNotificationOutbox.find({
+    status: "pending",
+    nextAttemptAt: { $lte: now },
+  })
+    .sort({ createdAt: 1 })
+    .limit(limit)
+    .lean();
+
+  for (const notification of pending) {
+    const claimed = await AdvisorNotificationOutbox.findOneAndUpdate(
+      { _id: notification._id, status: "pending", nextAttemptAt: { $lte: now } },
+      { $inc: { attempts: 1 }, $set: { nextAttemptAt: new Date(now.getTime() + 30_000) } },
+      { returnDocument: "after" },
+    ).lean();
+    if (!claimed) continue;
+    try {
+      await sendEmail(claimed.recipientEmail, claimed.fullName, claimed.change);
+      await AdvisorNotificationOutbox.updateOne(
+        { _id: claimed._id, status: "pending" },
+        { $set: { status: "sent", sentAt: new Date(), lastError: null } },
+      );
+    } catch (error) {
+      const backoffMs = Math.min(60 * 60_000, 30_000 * 2 ** Math.min(claimed.attempts, 7));
+      await AdvisorNotificationOutbox.updateOne(
+        { _id: claimed._id, status: "pending" },
+        {
+          $set: {
+            nextAttemptAt: new Date(Date.now() + backoffMs),
+            lastError:
+              error instanceof Error ? error.message.slice(0, 500) : "Email delivery failed",
+          },
+        },
+      );
+    }
+  }
+}
+
+export async function retryAdvisorNotifications(
   sendEmail: AdvisorSystemChangeMailer = createAdvisorSystemChangeMailer(),
 ) {
-  const normalizedEmail = normalizeAdvisorEmail(email);
-  const context = await auth.$context;
-  const existing = await context.internalAdapter.findUserByEmail(normalizedEmail);
+  await deliverPendingAdvisorNotifications(sendEmail);
+}
 
-  if (!existing) {
-    throw new Error("User does not exist");
-  }
-
-  if ((existing.user as { role?: string }).role === "advisor") {
-    throw new Error("User is already an advisor");
-  }
-
-  const updatedUser = await context.internalAdapter.updateUser(existing.user.id, {
-    role: "advisor",
+/** Starts the durable advisor email retry loop after the database is connected. */
+export function startAdvisorNotificationWorker() {
+  const sendEmail = createAdvisorSystemChangeMailer();
+  const timer = setInterval(() => {
+    void retryAdvisorNotifications(sendEmail).catch((error) => {
+      console.error("Unable to process advisor notification outbox", error);
+    });
+  }, 15_000);
+  timer.unref();
+  void retryAdvisorNotifications(sendEmail).catch((error) => {
+    console.error("Unable to process advisor notification outbox", error);
   });
-
-  await notifyAdvisor(updatedUser.email, updatedUser.name, "added", sendEmail);
-
-  return {
-    id: updatedUser.id,
-    fullName: updatedUser.name,
-    email: updatedUser.email,
-  };
+  return () => clearInterval(timer);
 }
 
-//Remove existing advisor (w/o deleting account)
-export async function removeAdvisor(
-  auth: Auth,
+export async function addAdvisor(
+  _auth: Auth,
   email: string,
   sendEmail: AdvisorSystemChangeMailer = createAdvisorSystemChangeMailer(),
 ) {
   const normalizedEmail = normalizeAdvisorEmail(email);
-  const context = await auth.$context;
-  const existing = await context.internalAdapter.findUserByEmail(normalizedEmail);
-
-  if (!existing) {
-    throw new Error("User does not exist");
-  }
-
-  if ((existing.user as { role?: string }).role !== "advisor") {
-    throw new Error("User is not an advisor");
-  }
-
-  const updatedUser = await context.internalAdapter.updateUser(existing.user.id, { active: false });
-
-  await notifyAdvisor(updatedUser.email, updatedUser.name, "removed", sendEmail);
-
-  return {
-    id: updatedUser.id,
-    fullName: updatedUser.name,
-    email: updatedUser.email,
+  const session = await AccountIdentity.db.startSession();
+  const outcome: { user: { id: string; email: string; name: string } | undefined } = {
+    user: undefined,
   };
+  try {
+    await session.withTransaction(async () => {
+      // withTransaction may rerun this callback after a transient transaction error.
+      // Never let a previous attempt's result escape if the retry takes another path.
+      outcome.user = undefined;
+      const existing = await AccountIdentity.findOne({ email: normalizedEmail })
+        .session(session)
+        .lean();
+      if (!existing) throw new AdvisorServiceError("User does not exist", 404);
+      const user = existing as unknown as {
+        _id: { toString(): string };
+        email: string;
+        name: string;
+        role?: string;
+        active?: boolean;
+        advisorMembershipActive?: boolean;
+        roleBeforeAdvisor?: string | null;
+      };
+      if (user.role === "advisor" && user.advisorMembershipActive !== false) {
+        throw new AdvisorServiceError("User is already an advisor", 409);
+      }
+      if (user.active !== true) {
+        throw new AdvisorServiceError(
+          "Account is inactive; an administrator must activate it",
+          409,
+        );
+      }
+
+      const filter: Record<string, unknown> = { _id: user._id, active: true, role: user.role };
+      if (user.role === "advisor") filter.advisorMembershipActive = false;
+      const changed = await AccountIdentity.findOneAndUpdate(
+        filter,
+        {
+          $set: {
+            role: "advisor",
+            advisorMembershipActive: true,
+            roleBeforeAdvisor:
+              user.role === "advisor" ? (user.roleBeforeAdvisor ?? null) : user.role,
+          },
+          $inc: { advisorEligibilityVersion: 1 },
+        },
+        { returnDocument: "after", runValidators: true, session },
+      ).lean();
+      if (!changed)
+        throw new AdvisorServiceError("Account changed while adding advisor access", 409);
+      outcome.user = { id: changed._id.toString(), email: changed.email!, name: changed.name! };
+      await AdvisorNotificationOutbox.create(
+        [{ recipientEmail: outcome.user.email, fullName: outcome.user.name, change: "added" }],
+        { session },
+      );
+    });
+  } finally {
+    await session.endSession();
+  }
+  if (!outcome.user) throw new Error("Advisor membership transaction did not return an account");
+  await deliverPendingAdvisorNotifications(sendEmail, 20);
+  return { ...outcome.user, fullName: outcome.user.name };
+}
+
+export async function removeAdvisor(
+  _auth: Auth,
+  email: string,
+  sendEmail: AdvisorSystemChangeMailer = createAdvisorSystemChangeMailer(),
+) {
+  const normalizedEmail = normalizeAdvisorEmail(email);
+  const session = await AccountIdentity.db.startSession();
+  const outcome: { user: { id: string; email: string; name: string } | undefined } = {
+    user: undefined,
+  };
+  try {
+    await session.withTransaction(async () => {
+      outcome.user = undefined;
+      const existing = await AccountIdentity.findOne({ email: normalizedEmail })
+        .session(session)
+        .lean();
+      if (!existing) throw new AdvisorServiceError("User does not exist", 404);
+      const user = existing as unknown as {
+        _id: { toString(): string };
+        email: string;
+        name: string;
+        role?: string;
+        advisorMembershipActive?: boolean;
+        roleBeforeAdvisor?: string | null;
+      };
+      if (user.role !== "advisor" || user.advisorMembershipActive === false) {
+        throw new AdvisorServiceError("User is not an active advisor", 409);
+      }
+
+      const changed = await AccountIdentity.findOneAndUpdate(
+        {
+          _id: user._id,
+          role: "advisor",
+          advisorMembershipActive: { $ne: false },
+        },
+        {
+          $set: {
+            role: user.roleBeforeAdvisor ?? "advisor",
+            advisorMembershipActive: false,
+            roleBeforeAdvisor: null,
+          },
+          $inc: { advisorEligibilityVersion: 1 },
+        },
+        { returnDocument: "after", runValidators: true, session },
+      ).lean();
+      if (!changed)
+        throw new AdvisorServiceError("Account changed while removing advisor access", 409);
+      outcome.user = { id: changed._id.toString(), email: changed.email!, name: changed.name! };
+      await AdvisorNotificationOutbox.create(
+        [{ recipientEmail: outcome.user.email, fullName: outcome.user.name, change: "removed" }],
+        { session },
+      );
+    });
+  } finally {
+    await session.endSession();
+  }
+  if (!outcome.user) throw new Error("Advisor membership transaction did not return an account");
+  await deliverPendingAdvisorNotifications(sendEmail, 20);
+  return { ...outcome.user, fullName: outcome.user.name };
 }

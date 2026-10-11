@@ -21,7 +21,7 @@ apps/
     main.tsx                  Browser bootstrap and app-wide providers
     app/                      Router and app-level composition
     pages/
-      home/                   Current placeholder page
+      home/                   Role-aware dashboard
       <area>/
         <Area>Page.tsx        Route-level screen
         components/           Components used by this page area
@@ -43,6 +43,10 @@ the code they verify.
   and transactions. Persistence stays behind the owning domain.
 - A domain may call another domain's exported service or public contract. It
   should not reach into another domain's Mongoose models or private helpers.
+  Public coordination modules may accept a `ClientSession` so reference checks,
+  identity eligibility, and seat changes share the caller's transaction. Acquire
+  the catalogue mutation lock before an offering term lock; keep persistence
+  queries inside the domain that owns the records.
 - `src/openapi.ts` registers each domain contract. `pnpm api:generate` derives
   the OpenAPI document and client types. Client pages use the typed client in
   `shared/api`; they do not define duplicate request or response types.

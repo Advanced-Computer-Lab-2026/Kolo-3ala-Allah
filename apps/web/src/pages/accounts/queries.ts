@@ -72,6 +72,53 @@ export function useAdvisorOptions(enabled = true) {
   });
 }
 
+export function useAdvisorCandidate(email: string, enabled = false) {
+  const normalizedEmail = email.trim().toLowerCase();
+  return useQuery({
+    queryKey: ["advisor-candidate", normalizedEmail],
+    enabled: enabled && Boolean(normalizedEmail),
+    queryFn: async () => {
+      const { data, response } = await apiClient.GET("/api/accounts/advisors/lookup", {
+        params: { query: { email: normalizedEmail } },
+      });
+      if (!data || !response.ok) throw new Error("Could not find an account with that GUC email.");
+      return data;
+    },
+  });
+}
+
+export function useAddAdvisor() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (email: string) => {
+      const { data, response } = await apiClient.POST("/api/accounts/advisors", {
+        body: { email: email.trim().toLowerCase() },
+      });
+      if (!data || !response.ok) throw new Error("Could not add this advisor.");
+      return data;
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["advisor-options"] });
+    },
+  });
+}
+
+export function useRemoveAdvisor() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (email: string) => {
+      const { data, response } = await apiClient.DELETE("/api/accounts/advisors", {
+        body: { email: email.trim().toLowerCase() },
+      });
+      if (!data || !response.ok) throw new Error("Could not remove this advisor.");
+      return data;
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["advisor-options"] });
+    },
+  });
+}
+
 export function useAssignAdvisor() {
   const queryClient = useQueryClient();
 

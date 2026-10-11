@@ -236,7 +236,8 @@ export function registerCoursesOpenApi(registry: OpenAPIRegistry) {
       403: { description: "Administrator role or trusted origin required", content: message },
       404: { description: "Course catalogue entry not found", content: message },
       409: {
-        description: "Course is a prerequisite of another catalogue course",
+        description:
+          "Course has a prerequisite dependency or is referenced by an offering or schedule",
         content: message,
       },
       500: { description: "Service unavailable" },

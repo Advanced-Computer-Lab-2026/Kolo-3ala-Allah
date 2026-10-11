@@ -2,9 +2,13 @@ import { createApp } from "./app.js";
 import { connectDatabase } from "./infrastructure/database.js";
 import { createAuth } from "./infrastructure/auth.js";
 import { Course } from "./domains/courses/model.js";
+import { startAdvisorNotificationWorker } from "./domains/accounts/advisor-service.js";
+import { initializeScheduleSeatAccounting } from "./domains/offerings/initialize-seat-accounting.js";
 
 const connection = await connectDatabase();
 await Course.init();
+await initializeScheduleSeatAccounting();
+startAdvisorNotificationWorker();
 
 const port = Number(process.env.PORT ?? 4000);
 

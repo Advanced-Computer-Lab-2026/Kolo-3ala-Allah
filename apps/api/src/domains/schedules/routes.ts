@@ -23,6 +23,7 @@ import {
 } from "./service.js";
 import {
   listStandardScheduleTemplates,
+  StandardTemplateUpdateError,
   updateStandardScheduleTemplate,
 } from "./standard-template-service.js";
 import { updateStandardScheduleTemplateSchema } from "./contract.js";
@@ -75,7 +76,7 @@ export function schedulesRouter(
     try {
       const schedule = await resolvedSchedule.getStudentSchedule(res.locals.user);
       res.json(schedule);
-    } catch (error: any) {
+    } catch (error: unknown) {
       if (error instanceof DraftNotReadyError) {
         res.status(403).json({ message: error.message, code: error.code });
         return;
@@ -104,7 +105,7 @@ export function schedulesRouter(
         return;
       }
       res.json(details);
-    } catch (error: any) {
+    } catch (error: unknown) {
       if (error instanceof DraftNotReadyError) {
         res.status(403).json({ message: error.message, code: error.code });
         return;
@@ -235,6 +236,7 @@ export function schedulesRouter(
       if (
         error instanceof ScheduleAccessError ||
         error instanceof ScheduleAssignmentError ||
+        error instanceof StandardTemplateUpdateError ||
         error instanceof ScheduleExportError ||
         error instanceof StandardTemplateCreationError
       ) {

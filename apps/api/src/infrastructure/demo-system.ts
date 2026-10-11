@@ -21,6 +21,10 @@ import {
   getRetainedTranscriptReferences,
 } from "../domains/transcripts/demo-transcripts.js";
 import { provisionDemoWallets } from "../domains/finance/demo-wallet.js";
+import {
+  getRetainedAdvisingCourseCodes,
+  provisionDemoAdvisingRecords,
+} from "../domains/advising/demo-records.js";
 
 export async function provisionDemoSystem(
   auth: Auth,
@@ -34,6 +38,7 @@ export async function provisionDemoSystem(
   // Cleanup needs those same identities to locate only our tagged fixtures.
   if (mode === "create") await provisionDemoUsers(auth, mode, password);
   else await deleteDemoTranscriptRecords();
+  await provisionDemoAdvisingRecords(auth, mode);
   await provisionDemoProfiles(auth, mode);
   await provisionDemoNotifications(auth, mode);
   await provisionDemoWallets(auth, mode);
@@ -61,6 +66,7 @@ export async function provisionDemoSystem(
       ...protectedReferences.courseCodes,
       ...transcriptReferences.courseCodes,
       ...offeringCodes,
+      ...(await getRetainedAdvisingCourseCodes()),
     ]);
   }
   if (mode === "delete") await provisionDemoUsers(auth, mode);

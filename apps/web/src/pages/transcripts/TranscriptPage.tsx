@@ -177,10 +177,9 @@ export function TranscriptPage() {
                               <dt>
                                 <span className="capitalize">{makeup.attempt} makeup result</span>
                                 {" · Exam "}
-                                {new Intl.DateTimeFormat("en-GB", {
-                                  timeZone: "Africa/Cairo",
+                                {formatCairoDate(makeup.examinationDate, {
                                   dateStyle: "medium",
-                                }).format(new Date(makeup.examinationDate))}
+                                })}
                               </dt>
                               <dd>{makeup.result}</dd>
                             </div>
@@ -198,3 +197,4 @@ export function TranscriptPage() {
     </div>
   );
 }
+import { formatCairoDate } from "../../shared/ui/labels";

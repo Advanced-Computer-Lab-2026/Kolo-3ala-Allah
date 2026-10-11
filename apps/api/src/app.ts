@@ -5,102 +5,33 @@ import { systemRouter } from "./domains/system/routes.js";
 import { toNodeHandler } from "better-auth/node";
 import type { Auth } from "./infrastructure/auth.js";
 import { accountsRouter } from "./domains/accounts/routes.js";
-import {
-  getOwnProfile,
-  getAllStudents,
-  getStudentDetails,
-  getAdvisorCandidate,
-  addAdvisor,
-  setAccountStatus,
-  removeAdvisor,
-  assignAdvisorToAdvisingStudent,
-  listActiveAdvisors,
-} from "./domains/accounts/service.js";
 import { notificationsRouter } from "./domains/notifications/routes.js";
-import { createNotificationService } from "./domains/notifications/service.js";
 import { offeringsRouter } from "./domains/offerings/routes.js";
-import type { createOfferingService } from "./domains/offerings/service.js";
 import { schedulesRouter } from "./domains/schedules/routes.js";
-import type { createCalendarService } from "./domains/schedules/calendar-service.js";
-import {
-  assignStandardScheduleGroup,
-  getStudentSchedule,
-  getRegisteredCourseDetails,
-} from "./domains/schedules/service.js";
 import { termsRouter } from "./domains/terms/routes.js";
-import type { createTermService } from "./domains/terms/service.js";
 import { coursesRouter } from "./domains/courses/routes.js";
-import type { createCourseService } from "./domains/courses/service.js";
 import { transcriptsRouter } from "./domains/transcripts/routes.js";
-import type { createTranscriptService } from "./domains/transcripts/service.js";
 import { requestsRouter } from "./domains/requests/routes.js";
-import type { createRequestsService } from "./domains/requests/service.js";
 import { advisingRouter } from "./domains/advising/routes.js";
-import { getAcademicHistory } from "./domains/advising/academic-history-service.js";
-import {
-  filterAdvisingStudents,
-  getAdvisingStudentFilterOptions,
-  getAdvisingStudents,
-  getMandatoryCourseCandidates,
-  searchAdvisingStudentRoster,
-} from "./domains/advising/service.js";
 import { financeRouter } from "./domains/finance/routes.js";
-import { getOwnWallet } from "./domains/finance/service.js";
-import type {
-  listStandardScheduleTemplates,
-  updateStandardScheduleTemplate,
-} from "./domains/schedules/standard-template-service.js";
-import type {
-  createStandardScheduleTemplate,
-  getTemplateCreationOptions,
-} from "./domains/schedules/standard-template-creation.js";
 
 export function createApp(
   auth: Auth,
   services: {
-    profiles?: {
-      getOwnProfile?: typeof getOwnProfile;
-      getAllStudents?: typeof getAllStudents;
-      getStudentDetails?: typeof getStudentDetails;
-      getAcademicHistory?: typeof getAcademicHistory;
-      getAdvisorCandidate?: typeof getAdvisorCandidate;
-      addAdvisor?: typeof addAdvisor;
-      setAccountStatus?: typeof setAccountStatus;
-      removeAdvisor?: typeof removeAdvisor;
-      listActiveAdvisors?: typeof listActiveAdvisors;
-      assignAdvisorToAdvisingStudent?: typeof assignAdvisorToAdvisingStudent;
-    };
-    notifications?: ReturnType<typeof createNotificationService>;
-    offerings?: ReturnType<typeof createOfferingService>;
-    schedules?: ReturnType<typeof createCalendarService>;
-    assignStandardScheduleGroup?: typeof assignStandardScheduleGroup;
-    standardTemplates?: {
-      list?: typeof listStandardScheduleTemplates;
-      update?: typeof updateStandardScheduleTemplate;
-      create?: typeof createStandardScheduleTemplate;
-      creationOptions?: typeof getTemplateCreationOptions;
-    };
-    terms?: ReturnType<typeof createTermService>;
-    courses?: ReturnType<typeof createCourseService>;
-    transcripts?: ReturnType<typeof createTranscriptService>;
-    requests?: ReturnType<typeof createRequestsService>;
-    advising?: {
-      getAdvisingStudents?: typeof getAdvisingStudents;
-      searchAdvisingStudentRoster?: typeof searchAdvisingStudentRoster;
-      filterAdvisingStudents?: typeof filterAdvisingStudents;
-      getAdvisingStudentFilterOptions?: typeof getAdvisingStudentFilterOptions;
-      getMandatoryCourseCandidates?: typeof getMandatoryCourseCandidates;
-      getStudentDetails?: typeof getStudentDetails;
-      getAcademicHistory?: typeof getAcademicHistory;
-    };
+    profiles?: Parameters<typeof accountsRouter>[1];
+    notifications?: Parameters<typeof notificationsRouter>[1];
+    offerings?: Parameters<typeof offeringsRouter>[1];
+    schedules?: Parameters<typeof schedulesRouter>[1];
+    assignStandardScheduleGroup?: Parameters<typeof schedulesRouter>[3];
+    standardTemplates?: Parameters<typeof schedulesRouter>[4];
+    terms?: Parameters<typeof termsRouter>[1];
+    courses?: Parameters<typeof coursesRouter>[1];
+    transcripts?: Parameters<typeof transcriptsRouter>[1];
+    requests?: Parameters<typeof requestsRouter>[1];
+    advising?: Parameters<typeof advisingRouter>[1];
     schedulingPreferences?: ReturnType<typeof createSchedulingPreferencesService>;
-    finance?: {
-      getOwnWallet?: typeof getOwnWallet;
-    };
-    scheduleHelpers?: {
-      getStudentSchedule?: typeof getStudentSchedule;
-      getRegisteredCourseDetails?: typeof getRegisteredCourseDetails;
-    };
+    finance?: Parameters<typeof financeRouter>[1];
+    scheduleHelpers?: Parameters<typeof schedulesRouter>[5];
   } = {},
 ) {
   const app = express();
@@ -151,6 +82,15 @@ export function createApp(
 
   app.use(
     (error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "type" in error &&
+        error.type === "entity.parse.failed"
+      ) {
+        res.status(400).json({ message: "Request body must be valid JSON." });
+        return;
+      }
       if (
         typeof error === "object" &&
         error !== null &&

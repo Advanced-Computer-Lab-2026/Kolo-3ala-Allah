@@ -20,6 +20,7 @@ import {
   CourseCodeInUseError,
   CourseCodeReferencedError,
   CourseInUseError,
+  CourseReferencedError,
   CourseNotFoundError,
   DuplicateCourseError,
   InvalidCourseError,
@@ -231,6 +232,10 @@ export function coursesRouter(
         return;
       }
       if (error instanceof CourseInUseError) {
+        res.status(409).json({ message: error.message });
+        return;
+      }
+      if (error instanceof CourseReferencedError) {
         res.status(409).json({ message: error.message });
         return;
       }

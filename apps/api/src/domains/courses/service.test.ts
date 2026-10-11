@@ -6,6 +6,7 @@ import {
   CourseCodeReferencedError,
   CourseInUseError,
   CourseNotFoundError,
+  CourseReferencedError,
   createCourseCodeReferenceLookup,
   createCourseService,
   DuplicateCourseError,
@@ -258,6 +259,44 @@ describe("updateCourse (REQ-20)", () => {
     expect(ctx.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
+  it("protects completed-course profile history from course deletion", async () => {
+    const course = new Course(validCoreCourse);
+    const findById = vi.fn().mockReturnValue({ lean: async () => course });
+    const findOne = vi.fn().mockReturnValue({ lean: async () => null });
+    const deleteOne = vi.fn();
+    const lookup = createCourseCodeReferenceLookup({
+      isCourseCodeOffered: async () => false,
+      findScheduleCourseCodeReference: async () => null,
+      hasCompletedCourseReference: async (code) => code === course.code,
+      isCourseCodeRecorded: async () => false,
+    });
+    const service = createCourseService({ findById, findOne, deleteOne } as never, lookup);
+
+    await expect(service.deleteCourse(course.id)).rejects.toThrow(
+      "referenced by a student's completed course history",
+    );
+    expect(deleteOne).not.toHaveBeenCalled();
+  });
+
+  it("protects recorded transcript course attempts from deletion", async () => {
+    const course = new Course(validCoreCourse);
+    const findById = vi.fn().mockReturnValue({ lean: async () => course });
+    const findOne = vi.fn().mockReturnValue({ lean: async () => null });
+    const deleteOne = vi.fn();
+    const lookup = createCourseCodeReferenceLookup({
+      isCourseCodeOffered: async () => false,
+      findScheduleCourseCodeReference: async () => null,
+      hasCompletedCourseReference: async () => false,
+      isCourseCodeRecorded: async (code) => code === course.code,
+    });
+    const service = createCourseService({ findById, findOne, deleteOne } as never, lookup);
+
+    await expect(service.deleteCourse(course.id)).rejects.toThrow(
+      "referenced by an existing transcript course attempt",
+    );
+    expect(deleteOne).not.toHaveBeenCalled();
+  });
+
   it("still updates other fields while offerings and schedules reference the code", async () => {
     const ctx = setup(validCoreCourse, {
       referencedBy: [
@@ -280,7 +319,10 @@ describe("updateCourse (REQ-20)", () => {
       ctx.service.updateCourse(ctx.current!.id, { code: "CSEN 103" }),
     ).resolves.toMatchObject({ code: "CSEN 103" });
     expect(ctx.referenceQueries.isCourseCodeOffered).toHaveBeenCalledWith("CSEN 102");
-    expect(ctx.referenceQueries.findScheduleCourseCodeReference).toHaveBeenCalledWith("CSEN 102");
+    expect(ctx.referenceQueries.findScheduleCourseCodeReference).toHaveBeenCalledWith(
+      "CSEN 102",
+      null,
+    );
   });
 
   it("updates every course catalogue field in place on the existing course", async () => {
@@ -429,6 +471,22 @@ describe("updateCourse (REQ-20)", () => {
     expect(result.prerequisites).toEqual(["MATH 103"]);
   });
 
+  it("rejects a prerequisite update that closes a catalogue cycle", async () => {
+    const ctx = setup();
+    ctx.find
+      .mockReturnValueOnce({
+        select: () => ({ lean: async () => [{ code: "MATH 103" }] }),
+      } as never)
+      .mockReturnValueOnce({
+        select: () => ({ lean: async () => [{ code: "MATH 103", prerequisites: ["CSEN 102"] }] }),
+      } as never);
+
+    await expect(
+      ctx.service.updateCourse(ctx.current!.id, { prerequisites: ["MATH 103"] }),
+    ).rejects.toThrow("Prerequisite relationships cannot contain a cycle.");
+    expect(ctx.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
   it("validates the merged final course with the creation rules", async () => {
     const ctx = setup({ ...validCoreCourse, creditHours: null as unknown as number });
     await expect(ctx.service.updateCourse(ctx.current!.id, { name: "Renamed" })).rejects.toThrow(
@@ -453,7 +511,8 @@ describe("deleteCourse", () => {
     const findById = vi.fn().mockReturnValue({ lean: async () => course });
     const findOne = vi.fn().mockReturnValue({ lean: async () => null });
     const deleteOne = vi.fn(async () => ({ deletedCount: 1 }));
-    const service = createCourseService({ findById, findOne, deleteOne } as never);
+    const lookup = vi.fn(async () => null);
+    const service = createCourseService({ findById, findOne, deleteOne } as never, lookup);
 
     const deleted = await service.deleteCourse(course.id);
 
@@ -501,6 +560,23 @@ describe("deleteCourse", () => {
     const service = createCourseService({ findById, findOne, deleteOne } as never);
 
     await expect(service.deleteCourse(course.id)).rejects.toThrow(CourseInUseError);
+    expect(deleteOne).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "an existing course offering",
+    "an existing standard schedule template",
+    "an existing student schedule's assignments",
+  ])("prevents deleting a course referenced by %s", async (reference) => {
+    const course = new Course(validCoreCourse);
+    const findById = vi.fn().mockReturnValue({ lean: async () => course });
+    const findOne = vi.fn().mockReturnValue({ lean: async () => null });
+    const deleteOne = vi.fn();
+    const lookup = vi.fn(async () => reference);
+    const service = createCourseService({ findById, findOne, deleteOne } as never, lookup);
+
+    await expect(service.deleteCourse(course.id)).rejects.toBeInstanceOf(CourseReferencedError);
+    expect(lookup).toHaveBeenCalledWith(course.code);
     expect(deleteOne).not.toHaveBeenCalled();
   });
 });

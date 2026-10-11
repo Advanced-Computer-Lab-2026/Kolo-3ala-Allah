@@ -1,0 +1,83 @@
+// @vitest-environment happy-dom
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup } from "@testing-library/react";
+import { AdvisorManagementPage } from "./AdvisorManagementPage";
+
+const hooks = vi.hoisted(() => ({
+  useAccount: vi.fn(),
+  useAdvisorCandidate: vi.fn(),
+  useAdvisorOptions: vi.fn(),
+  useAddAdvisor: vi.fn(),
+  useRemoveAdvisor: vi.fn(),
+}));
+
+vi.mock("./session", () => ({ useAccount: hooks.useAccount }));
+vi.mock("./queries", () => ({
+  useAdvisorCandidate: hooks.useAdvisorCandidate,
+  useAdvisorOptions: hooks.useAdvisorOptions,
+  useAddAdvisor: hooks.useAddAdvisor,
+  useRemoveAdvisor: hooks.useRemoveAdvisor,
+}));
+
+function renderPage() {
+  return render(
+    <MemoryRouter>
+      <AdvisorManagementPage />
+    </MemoryRouter>,
+  );
+}
+
+describe("advisor management workflow", () => {
+  const add = vi.fn();
+  const remove = vi.fn();
+  const refetch = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    hooks.useAccount.mockReturnValue({ data: { role: "coordinator" }, isPending: false });
+    hooks.useAdvisorCandidate.mockReturnValue({
+      data: { fullName: "Salma Adel" },
+      isError: false,
+      isFetching: false,
+      refetch,
+    });
+    hooks.useAdvisorOptions.mockReturnValue({
+      data: [{ id: "advisor-1", fullName: "Salma Adel", email: "salma@guc.edu.eg" }],
+      isPending: false,
+      isError: false,
+    });
+    hooks.useAddAdvisor.mockReturnValue({ mutateAsync: add, isPending: false });
+    hooks.useRemoveAdvisor.mockReturnValue({ mutateAsync: remove, isPending: false });
+  });
+
+  afterEach(cleanup);
+
+  it("looks up a GUC email, confirms the name, and adds the advisor", async () => {
+    add.mockResolvedValue({ fullName: "Salma Adel" });
+    renderPage();
+
+    fireEvent.change(screen.getByLabelText("GUC email"), {
+      target: { value: "salma@guc.edu.eg" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Look up account" }));
+
+    expect(await screen.findByText("Account found")).toBeTruthy();
+    expect(screen.getAllByText("Salma Adel")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Add advisor" }));
+
+    await waitFor(() => expect(add).toHaveBeenCalledWith("salma@guc.edu.eg"));
+    expect((await screen.findByRole("status")).textContent).toContain("was added");
+  });
+
+  it("removes an active advisor by their email", async () => {
+    remove.mockResolvedValue({});
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("salma@guc.edu.eg"));
+    expect((await screen.findByRole("status")).textContent).toContain("was removed");
+  });
+});

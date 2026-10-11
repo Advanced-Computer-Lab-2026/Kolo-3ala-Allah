@@ -14,7 +14,7 @@ describe("REQ-15 assigned advisor contact", () => {
   };
   const advisorId = "507f1f77bcf86cd799439011";
 
-  function mockStudentProfile(assignedAdvisorId: string | null) {
+  function mockStudentProfile(assignedAdvisorId: string | null, advisorAvailable = true) {
     const profileQuery = {
       populate: vi.fn().mockReturnThis(),
       lean: async () => ({
@@ -24,9 +24,10 @@ describe("REQ-15 assigned advisor contact", () => {
         major: "CS",
         currentSemester: 5,
         academicStanding: "probation",
-        assignedAdvisorId: assignedAdvisorId
-          ? { name: "Dr. Salma Adel", email: "salma.adel@guc.edu.eg" }
-          : null,
+        assignedAdvisorId:
+          assignedAdvisorId && advisorAvailable
+            ? { name: "Dr. Salma Adel", email: "salma.adel@guc.edu.eg" }
+            : null,
         currentAcademicTermId: "term-1",
       }),
     };
@@ -50,7 +51,11 @@ describe("REQ-15 assigned advisor contact", () => {
     expect(populate).toHaveBeenCalledWith({
       path: "assignedAdvisorId",
       model: AccountIdentity,
-      match: { role: "advisor" },
+      match: {
+        role: "advisor",
+        active: true,
+        advisorMembershipActive: { $ne: false },
+      },
       select: "name email -_id",
     });
     expect(findAdvisor).not.toHaveBeenCalled();
@@ -68,6 +73,24 @@ describe("REQ-15 assigned advisor contact", () => {
 
     expect(profile.student?.assignedAdvisor).toBeNull();
     expect(findAdvisor).not.toHaveBeenCalled();
+  });
+
+  it("hides a removed advisor from the assigned advisor contact", async () => {
+    const populate = mockStudentProfile(advisorId, false);
+
+    const profile = await getOwnProfile(student);
+
+    expect(populate).toHaveBeenCalledWith({
+      path: "assignedAdvisorId",
+      model: AccountIdentity,
+      match: {
+        role: "advisor",
+        active: true,
+        advisorMembershipActive: { $ne: false },
+      },
+      select: "name email -_id",
+    });
+    expect(profile.student?.assignedAdvisor).toBeNull();
   });
 
   it("does not read or expose an advisor for other account roles", async () => {

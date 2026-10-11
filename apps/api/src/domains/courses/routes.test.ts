@@ -9,6 +9,7 @@ import {
   CourseCodeReferencedError,
   CourseInUseError,
   CourseNotFoundError,
+  CourseReferencedError,
   DuplicateCourseError,
   InvalidCourseError,
 } from "./service.js";
@@ -382,5 +383,15 @@ describe("DELETE /api/courses/:courseId", () => {
     const res = await api.remove(created.id);
     expect(res.status).toBe(409);
     expect((await res.json()).message).toContain("prerequisite");
+  });
+
+  it("returns 409 when an offering or schedule references the course", async () => {
+    const api = await start(user("administrator"));
+    api.courses.deleteCourse.mockRejectedValueOnce(
+      new CourseReferencedError("CSEN 102", "an existing course offering"),
+    );
+    const res = await api.remove(created.id);
+    expect(res.status).toBe(409);
+    expect((await res.json()).message).toContain("referenced");
   });
 });

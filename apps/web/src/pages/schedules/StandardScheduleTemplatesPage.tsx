@@ -5,6 +5,8 @@ import { glassPanel, pageIntro, pageSubtitle, pageTitle } from "../../shared/ui/
 import { useAccount } from "../accounts/session";
 import { CreateStandardTemplateForm } from "./components/CreateStandardTemplateForm";
 import {
+  useAssignStandardScheduleGroup,
+  useScheduleStudents,
   useStandardScheduleTemplates,
   useUpdateStandardScheduleTemplate,
   type StandardScheduleTemplate,
@@ -16,8 +18,11 @@ export function StandardScheduleTemplatesPage() {
   const account = useAccount();
   const isCoordinator = account.data?.role === "coordinator";
   const templates = useStandardScheduleTemplates(isCoordinator);
+  const students = useScheduleStudents(isCoordinator);
   const updateTemplate = useUpdateStandardScheduleTemplate();
+  const assignGroup = useAssignStandardScheduleGroup();
   const [selectedId, setSelectedId] = useState("");
+  const [assignmentStudentId, setAssignmentStudentId] = useState("");
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [notice, setNotice] = useState("");
   const [isCreating, setIsCreating] = useState(false);
@@ -63,6 +68,20 @@ export function StandardScheduleTemplatesPage() {
       {
         onSuccess: () => setNotice("Standard schedule template updated."),
       },
+    );
+  }
+
+  function submitGroupAssignment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedTemplate || !assignmentStudentId) return;
+    setNotice("");
+    assignGroup.mutate(
+      {
+        studentUserId: assignmentStudentId,
+        academicTermId: selectedTemplate.academicTermId,
+        groupNumber: selectedTemplate.groupNumber,
+      },
+      { onSuccess: () => setNotice("Student schedule group assigned successfully.") },
     );
   }
 
@@ -137,6 +156,67 @@ export function StandardScheduleTemplatesPage() {
           />
           {templates.data?.length === 0 && (
             <p className="mt-3 text-sm text-muted">No standard schedule templates are available.</p>
+          )}
+        </section>
+      )}
+
+      {!isCreating && selectedTemplate && (
+        <section className={`${glassPanel} mt-6 p-5`} aria-labelledby="group-assignment-title">
+          <h2 id="group-assignment-title" className="text-sm font-semibold text-ink">
+            Assign a normal student to this group
+          </h2>
+          <p className="mt-1 text-xs text-muted">
+            {selectedTemplate.major} · Semester {selectedTemplate.semester} · Group{" "}
+            {selectedTemplate.groupNumber} · {selectedTemplate.academicTermId}
+          </p>
+          <QueryState
+            pending={students.isPending}
+            error={students.isError}
+            retry={() => students.refetch()}
+          />
+          <form className="mt-4 flex flex-wrap items-end gap-3" onSubmit={submitGroupAssignment}>
+            <label
+              className="block min-w-64 flex-1 text-xs font-semibold text-ink"
+              htmlFor="schedule-assignment-student"
+            >
+              Normal student
+              <select
+                className="mt-2 w-full rounded-xl border border-white bg-white/75 px-4 py-3 text-sm text-ink focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/20"
+                disabled={
+                  students.isPending ||
+                  students.isError ||
+                  !students.data?.some((student) => student.studentType === "normal-student")
+                }
+                id="schedule-assignment-student"
+                onChange={(event) => setAssignmentStudentId(event.target.value)}
+                required
+                value={assignmentStudentId}
+              >
+                <option value="">Choose a normal student</option>
+                {students.data
+                  ?.filter((student) => student.studentType === "normal-student")
+                  .map((student) => (
+                    <option key={student.id} value={student.id}>
+                      {student.fullName} · {student.studentId ?? student.id}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <button
+              className="rounded-xl bg-ink px-5 py-3 text-xs font-semibold text-white hover:bg-[#292b33] disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={assignGroup.isPending || !assignmentStudentId}
+              type="submit"
+            >
+              {assignGroup.isPending ? "Assigning…" : "Assign group"}
+            </button>
+          </form>
+          {students.data?.length === 0 && (
+            <p className="mt-3 text-sm text-muted">No students are available for assignment.</p>
+          )}
+          {assignGroup.isError && (
+            <p className="mt-3 text-sm text-red-700" role="alert">
+              {assignGroup.error.message}
+            </p>
           )}
         </section>
       )}

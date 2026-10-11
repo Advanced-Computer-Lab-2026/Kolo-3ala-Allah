@@ -47,3 +47,63 @@ instructions. Original design exports are in
   recurring weekly slots in `Africa/Cairo`.
 - Keep workflows small and task-specific. Read the relevant instructions in
   `.agent/skills/` when syncing API types, testing, pushing, or resolving conflicts.
+
+## README maintenance through Sprint 2
+
+Update the root `README.md` in the same change whenever a feature, route,
+permission, setup command, environment variable, dependency, test, known issue,
+visual workflow or attribution changes. Keep it a substantial Markdown project
+guide for the course's section 6.3.3 evaluation. Follow the supplied
+[Great Learning template](https://www.mygreatlearning.com/blog/readme-file/):
+project title and introduction, Motivation, Build Status, Code Style,
+Screenshots, Tech/Framework Used, Features, Code Examples, Installation,
+API References, Tests, How to Use, Contribute, Credits and License.
+
+- Describe verified current behavior from the workbook and source code. Update
+  the feature/role/requirement mapping as Sprint 2 workflows become available.
+  Keep partial implementations, pending merges and unavailable workflows under
+  Build Status; never infer a complete feature from models, prototypes or seed
+  data. Preserve explicit user deferrals until the user changes that scope.
+- Build Status must include all known unresolved defects, incomplete workflows
+  and material verification limits. Date local test evidence, state the command,
+  environment, result and skipped checks, and distinguish it from remote CI.
+  Do not claim a perfect project or an unverified green build. Update counts only
+  from observed output; keep historical reports labeled as historical.
+- Keep at least **five screenshots of the running application** in
+  `docs/screenshots/`, embedded with relative paths, useful alt text and captions
+  identifying route, role, requirement and capture date. Refresh affected views
+  after UI changes. Use isolated fictional demo data and exclude credentials,
+  tokens and real student information. Label prototypes separately; never use
+  them as evidence of implemented behavior.
+- Keep at least **five real function snippets**, each linked to its source and
+  explained briefly. Update snippets when the implementation changes; identify
+  excerpts and do not present pseudocode as current code.
+- Keep at least **five actual API routes** with methods, access roles, relevant
+  input/output/error behavior and links to the generated contract. Regenerate
+  contracts through `pnpm api:generate`; do not hand-edit generated files.
+- Keep at least **five existing executable test examples**, with source links,
+  behavior and expected outcome. Explain how to run the suite, including the
+  replica-set URI and skipped integration-test behavior. Maintain
+  `docs/test-scenarios.md` with separate requirement sections, stable case IDs,
+  setup/actors, steps, expected results and honest Pending/Passed/Failed/Deferred
+  status. Screenshots alone do not establish a test pass.
+- Keep installation and usage reproducible from a clean checkout: required
+  versions, dependency install, environment setup, database initialization,
+  demo accounts, app/email URLs, run/build/test commands and cleanup. Never
+  include secrets or a reusable real password. Preserve referenced headings
+  and check links when reorganizing the guide.
+- Code Style must explain actual naming/file conventions, formatting/lint tools,
+  architecture, Tailwind rules and backend permission/transaction conventions.
+  Contribute must retain this repository's branch/commit approval and safe Git
+  integration rules.
+- Credits must record every external source actually used, including tutorial
+  or YouTube URLs, authors, adapted code and design/font/image sources. Append
+  attribution when introducing a source; do not fabricate historical credits.
+  License must distinguish the project's own license from dependencies/assets,
+  list actual applicable licenses and preserve required notices. Do not choose
+  a project license or claim one exists without the contributors' decision.
+- Before delivery, verify the template sections and minimum counts, local links,
+  screenshot files, snippets/routes/test references, and repository formatting.
+  For implementation changes run `pnpm check` as required above. For a purely
+  documentation update, validate the document without relabeling an older full
+  test run as a new one. State any rubric item still awaiting a team decision.

@@ -13,6 +13,10 @@ import { useAccount } from "../session";
 import { useEffect, useState } from "react";
 import { notify } from "../../../shared/ui/messages";
 
+export function enrollmentStatusLabel(status: "active" | "inactive" | null) {
+  return status ?? "Not recorded";
+}
+
 export function StudentDetailsDrawer({
   studentId,
   onClose,
@@ -382,7 +386,7 @@ export function StudentDetailsDrawer({
             <div className="flex items-center justify-between p-2.5 rounded-xl bg-white/40">
               <span className="text-[#62666f] font-medium">Enrollment Status:</span>
               <span className="font-bold uppercase text-ink">
-                {student.enrollmentStatus || "Active"}
+                {enrollmentStatusLabel(student.enrollmentStatus)}
               </span>
             </div>
 

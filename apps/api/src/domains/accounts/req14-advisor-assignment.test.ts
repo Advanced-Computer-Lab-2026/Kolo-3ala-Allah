@@ -9,13 +9,23 @@ import { assignAdvisorToAdvisingStudent } from "./advisor-assignment-service.js"
 
 const models = vi.hoisted(() => ({
   findIdentity: vi.fn(),
+  lockAdvisor: vi.fn(),
   findProfiles: vi.fn(),
   findProfile: vi.fn(),
   updateProfile: vi.fn(),
+  session: {
+    withTransaction: vi.fn(async (callback: () => Promise<void>) => callback()),
+    endSession: vi.fn(async () => {}),
+  },
 }));
 
 vi.mock("./model.js", () => ({
-  AccountIdentity: { findOne: models.findIdentity, find: models.findProfiles },
+  AccountIdentity: {
+    findOne: models.findIdentity,
+    findOneAndUpdate: models.lockAdvisor,
+    find: models.findProfiles,
+    db: { startSession: vi.fn(async () => models.session) },
+  },
   StudentProfile: { findOne: models.findProfile, findOneAndUpdate: models.updateProfile },
 }));
 
@@ -30,10 +40,12 @@ function query<T>(value: T) {
   const result = {
     select: vi.fn(),
     sort: vi.fn(),
+    session: vi.fn(),
     lean: vi.fn().mockResolvedValue(value),
   };
   result.select.mockReturnValue(result);
   result.sort.mockReturnValue(result);
+  result.session.mockReturnValue(result);
   return result;
 }
 
@@ -64,6 +76,7 @@ function arrangeAssignment({
   models.findIdentity.mockImplementation((filter: { role: string }) =>
     query(filter.role === "advising-student" ? student : advisor),
   );
+  models.lockAdvisor.mockReturnValue(query(advisor));
   models.findProfile.mockReturnValue(
     query({
       userId: STUDENT_ID,
@@ -91,7 +104,17 @@ describe("REQ-14 advisor assignment", () => {
     expect(models.updateProfile).toHaveBeenCalledWith(
       { userId: STUDENT_ID, assignedAdvisorId: null },
       { $set: { assignedAdvisorId: NEXT_ADVISOR_ID } },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true, session: models.session },
+    );
+    expect(models.lockAdvisor).toHaveBeenCalledWith(
+      {
+        _id: NEXT_ADVISOR_ID,
+        role: "advisor",
+        active: true,
+        advisorMembershipActive: { $ne: false },
+      },
+      { $inc: { advisorEligibilityVersion: 1 } },
+      { returnDocument: "after", session: models.session },
     );
     expect(result.assignedAdvisor).toEqual({
       id: NEXT_ADVISOR_ID,
@@ -125,6 +148,7 @@ describe("REQ-14 advisor assignment", () => {
       advisorId: CURRENT_ADVISOR_ID,
       changedAt: expect.any(Date),
     });
+    expect(models.updateProfile.mock.calls[0]?.[2]).toMatchObject({ session: models.session });
     expect(result.advisorHistory).toEqual(
       expect.arrayContaining([
         { advisorId: EARLIER_ADVISOR_ID, changedAt: earlierAssignment.changedAt.toISOString() },
@@ -155,12 +179,26 @@ describe("REQ-14 advisor assignment", () => {
     models.findIdentity.mockImplementation((filter: { role: string }) =>
       query(filter.role === "advising-student" ? student : null),
     );
+    models.lockAdvisor.mockReturnValue(query(null));
 
     await expect(assignAdvisorToAdvisingStudent(STUDENT_ID, NEXT_ADVISOR_ID)).rejects.toMatchObject(
       { statusCode: 404 },
     );
     expect(models.findProfile).not.toHaveBeenCalled();
     expect(models.updateProfile).not.toHaveBeenCalled();
+  });
+
+  it("does not write a student assignment when removal or deactivation wins the eligibility race", async () => {
+    arrangeAssignment();
+    models.lockAdvisor.mockReturnValue(query(null));
+
+    await expect(assignAdvisorToAdvisingStudent(STUDENT_ID, NEXT_ADVISOR_ID)).rejects.toMatchObject(
+      {
+        statusCode: 404,
+      },
+    );
+    expect(models.updateProfile).not.toHaveBeenCalled();
+    expect(models.session.withTransaction).toHaveBeenCalled();
   });
 
   it("rejects stale concurrent writes instead of losing advisor history", async () => {

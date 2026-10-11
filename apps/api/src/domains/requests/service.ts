@@ -1,11 +1,10 @@
 import { Types } from "mongoose";
 import { getScheduleStudent, getStudentProfile, type CurrentAccount } from "../accounts/service.js";
 import { calendarService } from "../schedules/calendar-service.js";
-import { getEligibleDestinationGroups } from "../schedules/service.js";
+import { getEligibleDestinationGroups, getStoredStudentSchedule } from "../schedules/service.js";
 import { getAcademicTerm, isBeforeTermDeadline } from "../terms/service.js";
 import { SwapRequest } from "./model.js";
 import type { CreateSwapRequest, SwapRequestView } from "./contract.js";
-import { StudentSchedule } from "../schedules/model.js";
 
 export class SwapDestinationError extends Error {
   constructor(
@@ -38,8 +37,7 @@ const defaultDependencies = {
   getStudent: getScheduleStudent,
   getStudentProfile,
   getTerm: getAcademicTerm,
-  getStudentSchedule: async (studentUserId: string, academicTermId: string) =>
-    StudentSchedule.findOne({ studentUserId, academicTermId }).lean(),
+  getStudentSchedule: getStoredStudentSchedule,
   getWeeklySchedule: (caller: CurrentAccount) =>
     calendarService.getWeeklySchedule(caller, caller.id),
   getEligibleDestinationGroups,

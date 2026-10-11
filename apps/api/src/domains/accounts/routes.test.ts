@@ -3,7 +3,7 @@ import type { Server } from "node:http";
 import type { Auth } from "../../infrastructure/auth.js";
 import { createApp } from "../../app.js";
 import { roles } from "./policy.js";
-import type { CurrentAccount } from "./service.js";
+import { AdvisorServiceError, type CurrentAccount } from "./service.js";
 
 let server: Server | undefined;
 
@@ -530,6 +530,28 @@ describe("profile authorization boundary", () => {
   });
 
   describe("advisor management", () => {
+    it("maps expected advisor lookup errors to client status and unexpected failures to 500", async () => {
+      const user = {
+        id: "coordinator-1",
+        name: "Coordinator",
+        email: "coordinator@guc.edu.eg",
+        role: "coordinator" as const,
+        active: true,
+      };
+      const auth = { api: { getSession: async () => ({ user }) } } as unknown as Auth;
+      const getAdvisorCandidate = vi
+        .fn()
+        .mockRejectedValueOnce(new AdvisorServiceError("No account with entered GUC email", 404))
+        .mockRejectedValueOnce(new Error("database unavailable"));
+      server = createApp(auth, { profiles: { getAdvisorCandidate } }).listen(0, "127.0.0.1");
+      await new Promise<void>((resolve) => server!.once("listening", resolve));
+      const address = server.address() as { port: number };
+      const url = `http://127.0.0.1:${address.port}/api/accounts/advisors/lookup?email=missing@guc.edu.eg`;
+
+      expect((await fetch(url)).status).toBe(404);
+      expect((await fetch(url)).status).toBe(500);
+    });
+
     it("allows a coordinator to look up an advisor candidate by GUC email", async () => {
       const user = {
         id: "coordinator-1",
@@ -581,7 +603,7 @@ describe("profile authorization boundary", () => {
         api: { getSession: async () => ({ user }) },
       } as unknown as Auth;
 
-      const addAdvisor = vi.fn(async () => ({
+      const addAdvisor = vi.fn(async (_auth: Auth, _email: string) => ({
         id: "advisor-1",
         fullName: "Salma Adel",
         email: "salma@guc.edu.eg",
@@ -589,7 +611,7 @@ describe("profile authorization boundary", () => {
 
       server = createApp(auth, {
         profiles: {
-          addAdvisor,
+          addAdvisor: addAdvisor as never,
         },
       }).listen(0, "127.0.0.1");
 
@@ -630,7 +652,7 @@ describe("profile authorization boundary", () => {
         api: { getSession: async () => ({ user }) },
       } as unknown as Auth;
 
-      const removeAdvisor = vi.fn(async () => ({
+      const removeAdvisor = vi.fn(async (_auth: Auth, _email: string) => ({
         id: "advisor-1",
         fullName: "Salma Adel",
         email: "salma@guc.edu.eg",
@@ -638,7 +660,7 @@ describe("profile authorization boundary", () => {
 
       server = createApp(auth, {
         profiles: {
-          removeAdvisor,
+          removeAdvisor: removeAdvisor as never,
         },
       }).listen(0, "127.0.0.1");
 

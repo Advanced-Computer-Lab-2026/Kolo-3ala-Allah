@@ -53,6 +53,7 @@ export const slotTypes = ["lecture", "tutorial", "lab"] as const;
 export const scheduleSlotSchema = z.object({
   type: z.enum(slotTypes),
   groupNumber: z.string(),
+  sessionNumber: z.number().int().positive(),
   day: z.enum(scheduleDays),
   startTime: z.string(),
   endTime: z.string(),
@@ -95,6 +96,32 @@ export const standardScheduleTemplateAssignmentSchema = z.object({
   courseCode: z.string().trim().min(1),
   offeringRevision: z.number().int().positive(),
   slotIds: z.array(z.string().trim().min(1)),
+});
+
+export const assignedStandardScheduleSchema = z.object({
+  _id: z.string(),
+  studentUserId: z.string(),
+  academicTermId: z.string(),
+  kind: z.literal("standard"),
+  revision: z.number().int().positive(),
+  standardTemplateId: z.string().nullable(),
+  groupNumber: z.string().nullable(),
+  requiredCourseCodes: z.array(z.string()),
+  assignments: z.array(
+    z.object({
+      courseCode: z.string(),
+      offeringRevision: z.number().int().positive(),
+      slotIds: z.array(z.string()),
+    }),
+  ),
+  validation: z.object({
+    revision: z.number().int().positive().nullable(),
+    checkedAt: z.iso.datetime().nullable(),
+    checkedBy: z.string().nullable(),
+    blockingIssues: z.array(z.string()),
+  }),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
 });
 
 export const standardScheduleTemplateSchema = z.object({
@@ -171,11 +198,6 @@ export function registerSchedulesOpenApi(
     method: "get",
     path: "/api/schedules/my-schedule",
     summary: "Current student's registered courses and schedule details",
-    request: {
-      query: z.object({
-        academicTermId: z.string().optional(),
-      }),
-    },
     responses: {
       200: {
         description: "Student's registered courses and timetable details",
@@ -193,9 +215,6 @@ export function registerSchedulesOpenApi(
       params: z.object({
         courseCode: z.string(),
       }),
-      query: z.object({
-        academicTermId: z.string().optional(),
-      }),
     },
     responses: {
       200: {
@@ -203,6 +222,36 @@ export function registerSchedulesOpenApi(
         content: json(registeredCourseSchema),
       },
       ...errors,
+    },
+  });
+
+  registry.registerPath({
+    method: "put",
+    path: "/api/schedules/standard-group",
+    summary: "Assign or reassign a normal student to a published standard schedule group",
+    request: {
+      body: { required: true, content: json(assignStandardScheduleGroupSchema) },
+    },
+    responses: {
+      200: {
+        description: "Assigned standard student schedule",
+        content: json(assignedStandardScheduleSchema),
+      },
+      400: {
+        description: "Student or published group assignment is invalid",
+        content: json(z.object({ message: z.string() })),
+      },
+      401: { description: "Authentication required" },
+      403: { description: "Coordinator access required" },
+      404: {
+        description: "Student or published standard schedule group not found",
+        content: json(z.object({ message: z.string() })),
+      },
+      409: {
+        description: "No seat is available in one or more assigned group slots",
+        content: json(z.object({ message: z.string() })),
+      },
+      500: { description: "Service unavailable" },
     },
   });
 
@@ -228,6 +277,10 @@ export function registerSchedulesOpenApi(
       200: {
         description: "Updated standard schedule template",
         content: json(standardScheduleTemplateSchema),
+      },
+      409: {
+        description: "The template is assigned to students and must be reassigned before editing",
+        content: json(z.object({ message: z.string() })),
       },
       ...errors,
     },

@@ -1,13 +1,13 @@
 import { CourseOffering } from "./model.js";
 import { getCoursesByCodes } from "../courses/service.js";
-import { StudentSchedule, StandardScheduleTemplate } from "../schedules/model.js";
+import {
+  findOfferingScheduleReferences,
+  findStudentScheduleReferencesForOffering,
+  type OfferingScheduleReference,
+} from "../schedules/offering-references.js";
 import { getAcademicTerm } from "../terms/service.js";
 import { findReleasedScheduleStageForCourse } from "../schedules/service.js";
-import {
-  inspectAssignments,
-  type Assignment,
-  type CalendarOffering,
-} from "../schedules/validation.js";
+import { inspectAssignments, type CalendarOffering } from "../schedules/validation.js";
 import type {
   CreateOfferingInput,
   CreateOfferingSlotInput,
@@ -47,6 +47,7 @@ export class OfferingSlotNotFoundError extends Error {
 }
 export class OfferingHasAssignmentsError extends Error {}
 export class OfferingPublicationBlockedError extends Error {}
+export class OfferingScheduleCapacityError extends Error {}
 
 export async function getTermOfferings(
   academicTermId: string,
@@ -74,18 +75,106 @@ export async function getPublishedScheduleOfferings(
   return offerings.map((offering) => detailView(offering, courses, terms));
 }
 
-export async function isCourseCodeOffered(courseCode: string): Promise<boolean> {
-  return (await CourseOffering.exists({ courseCode })) !== null;
+export async function isCourseCodeOffered(
+  courseCode: string,
+  session: ClientSession | null = null,
+): Promise<boolean> {
+  const query = CourseOffering.exists({ courseCode });
+  return (await (session ? query.session(session) : query)) !== null;
+}
+
+export type ScheduleSeatAssignment = {
+  courseCode: string;
+  slotIds: readonly string[];
+};
+
+/** Move one student's selected session seats inside the caller's transaction. */
+export async function moveScheduleGroupSeats({
+  academicTermId,
+  from,
+  to,
+  session,
+}: {
+  academicTermId: string;
+  from: readonly ScheduleSeatAssignment[];
+  to: readonly ScheduleSeatAssignment[];
+  session: ClientSession;
+}): Promise<void> {
+  const references = (assignments: readonly ScheduleSeatAssignment[]) => {
+    const result = new Map<string, Set<string>>();
+    for (const assignment of assignments) {
+      const slots = result.get(assignment.courseCode) ?? new Set<string>();
+      assignment.slotIds.forEach((slotId) => slots.add(slotId));
+      result.set(assignment.courseCode, slots);
+    }
+    return result;
+  };
+  const oldSeats = references(from);
+  const newSeats = references(to);
+  const changes: { courseCode: string; slotId: string; direction: -1 | 1 }[] = [];
+  for (const [courseCode, slotIds] of oldSeats)
+    for (const slotId of slotIds)
+      if (!newSeats.get(courseCode)?.has(slotId))
+        changes.push({ courseCode, slotId, direction: -1 });
+  for (const [courseCode, slotIds] of newSeats)
+    for (const slotId of slotIds)
+      if (!oldSeats.get(courseCode)?.has(slotId))
+        changes.push({ courseCode, slotId, direction: 1 });
+
+  for (const { courseCode, slotId, direction } of changes) {
+    const query =
+      direction < 0
+        ? CourseOffering.updateOne(
+            {
+              academicTermId,
+              courseCode,
+              slots: { $elemMatch: { id: slotId, assignedStudentCount: { $gt: 0 } } },
+            },
+            { $inc: { "slots.$.assignedStudentCount": -1 } },
+            { session },
+          )
+        : CourseOffering.updateOne(
+            {
+              academicTermId,
+              courseCode,
+              "slots.id": slotId,
+              $expr: {
+                $gt: [
+                  {
+                    $size: {
+                      $filter: {
+                        input: "$slots",
+                        as: "slot",
+                        cond: {
+                          $and: [
+                            { $eq: ["$$slot.id", slotId] },
+                            { $lt: ["$$slot.assignedStudentCount", "$$slot.maximumCapacity"] },
+                          ],
+                        },
+                      },
+                    },
+                  },
+                  0,
+                ],
+              },
+            },
+            { $inc: { "slots.$.assignedStudentCount": 1 } },
+            { session },
+          );
+    const result = await query;
+    if (result.matchedCount !== 1)
+      throw new OfferingScheduleCapacityError(
+        direction > 0
+          ? `No seat is available for ${courseCode} session ${slotId}.`
+          : `The assigned seat for ${courseCode} session ${slotId} no longer exists.`,
+      );
+  }
 }
 
 type CourseRecord = Awaited<ReturnType<typeof getCoursesByCodes>>[number];
 type OfferingRecord = Awaited<ReturnType<typeof getTermOfferings>>[number];
 type SlotRecord = OfferingRecord["slots"][number];
 type TermRecord = NonNullable<Awaited<ReturnType<typeof getAcademicTerm>>>;
-type ScheduleRecord = {
-  requiredCourseCodes?: readonly string[];
-  assignments: readonly Assignment[];
-};
 
 function capacityFor(slots: readonly SlotRecord[]) {
   const maximumCapacity = slots.reduce((total, slot) => total + slot.maximumCapacity, 0);
@@ -261,6 +350,47 @@ async function validateOfferingState(offering: OfferingRecord) {
   }
 }
 
+function assertCompleteOffering(offering: OfferingRecord, course: CourseRecord | undefined) {
+  const required = course?.requiredSessions;
+  if (!required) {
+    throw new InvalidOfferingError(
+      "Configure the course's required lecture, tutorial and lab sessions before publishing an offering.",
+    );
+  }
+  for (const component of ["lecture", "tutorial", "lab"] as const) {
+    const expectedSessions = required[component];
+    const groups = new Map<string, number[]>();
+    for (const slot of offering.slots) {
+      if (slot.component !== component) continue;
+      const sessions = groups.get(slot.groupNumber) ?? [];
+      sessions.push(slot.sessionNumber);
+      groups.set(slot.groupNumber, sessions);
+    }
+    if (expectedSessions === 0) {
+      if (groups.size > 0)
+        throw new InvalidOfferingError(
+          `This course does not require ${component} sessions, so remove its ${component} groups.`,
+        );
+      continue;
+    }
+    if (groups.size === 0)
+      throw new InvalidOfferingError(
+        `Add at least one ${component} group with ${expectedSessions} session${expectedSessions === 1 ? "" : "s"} before publishing.`,
+      );
+    for (const [groupNumber, sessions] of groups) {
+      const ordered = [...sessions].sort((a, b) => a - b);
+      if (
+        ordered.length !== expectedSessions ||
+        ordered.some((sessionNumber, index) => sessionNumber !== index + 1)
+      ) {
+        throw new InvalidOfferingError(
+          `${component} group ${groupNumber} must contain exactly ${expectedSessions} numbered session${expectedSessions === 1 ? "" : "s"}.`,
+        );
+      }
+    }
+  }
+}
+
 function overlaps(
   a: { day: number; startTime: string; endTime: string },
   b: { day: number; startTime: string; endTime: string },
@@ -288,30 +418,43 @@ function scheduleClashes(sessions: ReturnType<typeof inspectAssignments>["sessio
 }
 
 async function assertNoResourceConflicts(
-  current: OfferingRecord,
+  current: Pick<OfferingRecord, "_id" | "courseCode" | "instructors"> & {
+    slots: readonly SlotRecord[];
+  },
   candidate: OfferingRecord,
   session: ClientSession,
 ) {
   const others = await CourseOffering.find({ academicTermId: candidate.academicTermId })
     .session(session)
     .lean();
-  function conflicts(offering: OfferingRecord) {
+  function conflicts(
+    offering: Pick<OfferingRecord, "_id" | "courseCode" | "instructors"> & {
+      slots: readonly SlotRecord[];
+    },
+  ) {
     const found = new Map<string, string>();
     const all = [
       offering,
       ...others.filter((other) => other._id.toString() !== offering._id.toString()),
     ];
     const slots = all.flatMap((item) =>
-      item.slots.map((slot) => ({ slot, course: item.courseCode })),
+      item.slots.map((slot) => ({ slot, course: item.courseCode, instructors: item.instructors })),
     );
     for (const a of offering.slots) {
       for (const b of slots) {
         if (b.course === offering.courseCode && b.slot.id === a.id) continue;
         if (!overlaps(a, b.slot)) continue;
         const room = a.room.trim().toLowerCase() === b.slot.room.trim().toLowerCase();
-        const instructor =
-          a.instructor?.trim() &&
-          a.instructor.trim().toLowerCase() === b.slot.instructor?.trim().toLowerCase();
+        const candidateInstructors = new Set(
+          [...offering.instructors, ...(a.instructor ? [a.instructor] : [])].map((name) =>
+            name.trim().toLowerCase(),
+          ),
+        );
+        const otherInstructors = [
+          ...b.instructors,
+          ...(b.slot.instructor ? [b.slot.instructor] : []),
+        ].map((name) => name.trim().toLowerCase());
+        const instructor = otherInstructors.find((name) => candidateInstructors.has(name));
         const group =
           b.course === offering.courseCode &&
           a.component === b.slot.component &&
@@ -322,7 +465,11 @@ async function assertNoResourceConflicts(
         );
         found.set(
           key,
-          `${offering.courseCode} ${a.component} group ${a.groupNumber}: ${room ? `room ${a.room}` : instructor ? `instructor ${a.instructor}` : "another session in this group"} is already scheduled at this time (${b.course}, ${b.slot.startTime}-${b.slot.endTime}). Choose a different time${room ? " or room" : ""}.`,
+          room
+            ? `${offering.courseCode} ${a.component} group ${a.groupNumber}: room ${a.room} is already scheduled at this time (${b.course}, ${b.slot.startTime}-${b.slot.endTime}). Choose a different time or room.`
+            : instructor
+              ? `${offering.courseCode} has instructor ${instructor} already scheduled at this time (${b.course}, ${b.slot.startTime}-${b.slot.endTime}). Choose a different time.`
+              : `${offering.courseCode} ${a.component} group ${a.groupNumber}: another session in this group is already scheduled at this time (${b.course}, ${b.slot.startTime}-${b.slot.endTime}). Choose a different time.`,
         );
       }
     }
@@ -333,7 +480,14 @@ async function assertNoResourceConflicts(
     if (!baseline.has(key)) throw new OfferingScheduleConflictError(message);
 }
 
-function isScheduleRelevant(record: ScheduleRecord, courseCode: string) {
+async function assertNewOfferingHasNoResourceConflicts(
+  candidate: OfferingRecord,
+  session: ClientSession,
+) {
+  await assertNoResourceConflicts({ ...candidate, slots: [] }, candidate, session);
+}
+
+function isScheduleRelevant(record: OfferingScheduleReference, courseCode: string) {
   return record.assignments.some((assignment) => assignment.courseCode === courseCode);
 }
 
@@ -356,15 +510,12 @@ async function assertNoCurrentScheduleConflicts(
   candidate: OfferingRecord,
   session: ClientSession,
 ) {
-  const filter = {
-    academicTermId: candidate.academicTermId,
-    assignments: {
-      $elemMatch: { courseCode: candidate.courseCode },
-    },
-  };
-  const studentSchedules = await StudentSchedule.find(filter).session(session).lean();
-  const templates = await StandardScheduleTemplate.find(filter).session(session).lean();
-  const records: ScheduleRecord[] = [...studentSchedules, ...templates];
+  const { studentSchedules, standardTemplates } = await findOfferingScheduleReferences(
+    candidate.academicTermId,
+    candidate.courseCode,
+    session,
+  );
+  const records: OfferingScheduleReference[] = [...studentSchedules, ...standardTemplates];
   if (!records.length) return;
 
   const allCodes = [
@@ -407,25 +558,22 @@ async function assertNoCurrentScheduleConflicts(
   }
 }
 
-function offeringScheduleFilter(offering: OfferingRecord) {
-  return {
-    academicTermId: offering.academicTermId,
-    assignments: {
-      $elemMatch: { courseCode: offering.courseCode },
-    },
-  };
-}
-
 async function getStudentScheduleRecords(
   offering: OfferingRecord,
   session: ClientSession | null = null,
 ) {
-  return StudentSchedule.find(offeringScheduleFilter(offering)).session(session).lean() as Promise<
-    ScheduleRecord[]
-  >;
+  return findStudentScheduleReferencesForOffering(
+    offering.academicTermId,
+    offering.courseCode,
+    session,
+  );
 }
 
-function scheduleReferencesSlot(record: ScheduleRecord, courseCode: string, slotId: string) {
+function scheduleReferencesSlot(
+  record: OfferingScheduleReference,
+  courseCode: string,
+  slotId: string,
+) {
   return record.assignments.some(
     (assignment) => assignment.courseCode === courseCode && assignment.slotIds.includes(slotId),
   );
@@ -523,7 +671,12 @@ async function updateOfferingInSession(
     if (!candidate.slots.some((item) => item.id === slot.id))
       await assertSlotCanBeDeleted(current, slot, session);
   }
-  if (changes.slots) await assertNoResourceConflicts(current, candidate, session);
+  if (candidate.published) {
+    const [course] = await getCoursesByCodes([candidate.courseCode], session);
+    assertCompleteOffering(candidate, course);
+  }
+  if (changes.slots || changes.instructors)
+    await assertNoResourceConflicts(current, candidate, session);
   await assertNoCurrentScheduleConflicts(current, candidate, session);
   const updated = await CourseOffering.findOneAndUpdate(
     { _id: offeringId, revision: current.revision, slots: current.slots },
@@ -658,29 +811,46 @@ function isDuplicateKeyError(error: unknown) {
 }
 
 export async function createOffering(input: CreateOfferingInput): Promise<OfferingDetailView> {
-  const term = await getAcademicTerm(input.academicTermId);
-  if (!term) throw new OfferingReferenceError("The selected academic term does not exist.");
-  const [course] = await getCoursesByCodes([input.courseCode]);
-  if (!course)
-    throw new OfferingReferenceError("The selected course does not exist in the course catalogue.");
-  const academicTermId = term._id.toString();
-  if (await CourseOffering.exists({ academicTermId, courseCode: course.code }))
-    throw new DuplicateOfferingError();
   try {
-    const created = await CourseOffering.create({
-      academicTermId,
-      courseCode: course.code,
-      revision: 1,
-      published: input.published,
-      instructors: [...new Set(input.instructors)],
-      eligibleGroups: uniqueEligibleGroups(input.eligibleGroups),
-      slots: buildOfferingSlots(input.slots),
+    return await withOfferingMutation(input.academicTermId, async (session) => {
+      const term = session
+        ? await getAcademicTerm(input.academicTermId, session)
+        : await getAcademicTerm(input.academicTermId);
+      if (!term) throw new OfferingReferenceError("The selected academic term does not exist.");
+      const courses = session
+        ? await getCoursesByCodes([input.courseCode], session)
+        : await getCoursesByCodes([input.courseCode]);
+      const [course] = courses;
+      if (!course)
+        throw new OfferingReferenceError(
+          "The selected course does not exist in the course catalogue.",
+        );
+      const academicTermId = term._id.toString();
+      const duplicateQuery = CourseOffering.exists({ academicTermId, courseCode: course.code });
+      const duplicate = session ? await duplicateQuery.session(session) : await duplicateQuery;
+      if (duplicate) throw new DuplicateOfferingError();
+      const document = {
+        academicTermId,
+        courseCode: course.code,
+        revision: 1,
+        published: input.published,
+        instructors: [...new Set(input.instructors)],
+        eligibleGroups: uniqueEligibleGroups(input.eligibleGroups),
+        slots: buildOfferingSlots(input.slots),
+      };
+      const candidate = new CourseOffering(document).toObject() as OfferingRecord;
+      await validateOfferingState(candidate);
+      if (candidate.published) assertCompleteOffering(candidate, course);
+      await assertNewOfferingHasNoResourceConflicts(candidate, session as ClientSession);
+      const created = session
+        ? (await CourseOffering.create([document], { session }))[0]!
+        : await CourseOffering.create(document);
+      return detailView(
+        created.toObject(),
+        new Map([[course.code, course]]),
+        new Map([[academicTermId, term]]),
+      );
     });
-    return detailView(
-      created.toObject(),
-      new Map([[course.code, course]]),
-      new Map([[academicTermId, term]]),
-    );
   } catch (error) {
     if (isDuplicateKeyError(error)) throw new DuplicateOfferingError();
     throw error;

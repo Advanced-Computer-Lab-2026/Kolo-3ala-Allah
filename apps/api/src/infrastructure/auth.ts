@@ -42,6 +42,9 @@ export function configureAuth(
       additionalFields: {
         role: { type: "string", required: true, input: false },
         active: { type: "boolean", defaultValue: false, input: false },
+        advisorMembershipActive: { type: "boolean", required: false, input: false },
+        roleBeforeAdvisor: { type: "string", required: false, input: false },
+        advisorEligibilityVersion: { type: "number", defaultValue: 0, input: false },
         seedTag: { type: "string", required: false, input: false },
       },
     },

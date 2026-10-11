@@ -1,10 +1,15 @@
-import mongoose, { type ClientSession } from "mongoose";
+import type { ClientSession } from "mongoose";
 import { ScheduleWorkflow, StandardScheduleTemplate, StudentSchedule } from "./model.js";
 import { scheduleStage } from "./visibility.js";
 import { deriveScheduleStatus } from "./workflow.js";
 import type { StudentType, ScheduleSummary } from "./contract.js";
 import { getCoursesByCodes } from "../courses/service.js";
-import { getTermOfferings } from "../offerings/service.js";
+import {
+  OfferingScheduleCapacityError,
+  getTermOfferings,
+  moveScheduleGroupSeats,
+  withOfferingMutation,
+} from "../offerings/service.js";
 import { inspectAssignments } from "./validation.js";
 import type { CalendarSession } from "./calendar-contract.js";
 import { getScheduleStudent } from "../accounts/service.js";
@@ -19,7 +24,7 @@ import {
 export class ScheduleAssignmentError extends Error {
   constructor(
     message: string,
-    public readonly status: 400 | 404,
+    public readonly status: 400 | 404 | 409,
   ) {
     super(message);
     this.name = "ScheduleAssignmentError";
@@ -123,15 +128,22 @@ export type ScheduleCourseCodeReference =
   | "student-schedule-required-courses"
   | "student-schedule-assignments";
 
+/** Internal domain lookup; the calling workflow owns authorization and visibility. */
+export async function getStoredStudentSchedule(studentUserId: string, academicTermId: string) {
+  return StudentSchedule.findOne({ studentUserId, academicTermId }).lean();
+}
+
 export async function findScheduleCourseCodeReference(
   courseCode: string,
+  session: ClientSession | null = null,
 ): Promise<ScheduleCourseCodeReference | null> {
-  if (await StandardScheduleTemplate.exists({ "assignments.courseCode": courseCode }))
-    return "standard-schedule-template";
-  if (await StudentSchedule.exists({ requiredCourseCodes: courseCode }))
+  const template = StandardScheduleTemplate.exists({ "assignments.courseCode": courseCode });
+  if (await (session ? template.session(session) : template)) return "standard-schedule-template";
+  const required = StudentSchedule.exists({ requiredCourseCodes: courseCode });
+  if (await (session ? required.session(session) : required))
     return "student-schedule-required-courses";
-  if (await StudentSchedule.exists({ "assignments.courseCode": courseCode }))
-    return "student-schedule-assignments";
+  const assigned = StudentSchedule.exists({ "assignments.courseCode": courseCode });
+  if (await (session ? assigned.session(session) : assigned)) return "student-schedule-assignments";
   return null;
 }
 
@@ -208,88 +220,159 @@ export async function assignStandardScheduleGroup(
     throw new ScheduleAssignmentError("Student schedule information is incomplete", 400);
   }
 
-  const session = await mongoose.startSession();
+  return withOfferingMutation(academicTermId, async (session) => {
+    const template = await StandardScheduleTemplate.findOne({
+      academicTermId,
+      major: student.major,
+      semester: student.currentSemester,
+      groupNumber,
+      published: true,
+    })
+      .session(session)
+      .lean();
 
-  try {
-    let schedule = null;
+    if (!template) {
+      throw new ScheduleAssignmentError("Published standard schedule group not found", 404);
+    }
 
-    await session.withTransaction(async () => {
-      const template = await StandardScheduleTemplate.findOne({
-        academicTermId,
-        major: student.major,
-        semester: student.currentSemester,
-        groupNumber,
-        published: true,
-      })
+    const courseCodes = template.assignments.map((assignment) => assignment.courseCode);
+    const [courses, offerings] = await Promise.all([
+      getCoursesByCodes(courseCodes, session),
+      getTermOfferings(academicTermId, courseCodes, session),
+    ]);
+    const inspected = inspectAssignments(
+      academicTermId,
+      [],
+      template.assignments,
+      courses,
+      offerings,
+    );
+    for (const offering of offerings) {
+      if (
+        !offering.eligibleGroups.some(
+          (eligible) =>
+            eligible.major === student.major && eligible.semester === student.currentSemester,
+        )
+      )
+        inspected.issues.push(
+          `${offering.courseCode}: offering is not eligible for this major and semester.`,
+        );
+    }
+    if (inspected.issues.length) throw new ScheduleAssignmentError(inspected.issues.join(" "), 400);
+
+    const existingSchedule = await StudentSchedule.findOne({
+      studentUserId,
+      academicTermId,
+    })
+      .session(session)
+      .lean();
+
+    const assignmentKey = (
+      assignments: readonly {
+        courseCode: string;
+        offeringRevision: number;
+        slotIds: readonly string[];
+      }[],
+    ) =>
+      JSON.stringify(
+        assignments
+          .map((assignment) => ({
+            courseCode: assignment.courseCode,
+            offeringRevision: assignment.offeringRevision,
+            slotIds: [...assignment.slotIds].sort(),
+          }))
+          .sort((a, b) => a.courseCode.localeCompare(b.courseCode)),
+      );
+    if (
+      existingSchedule?.kind === "standard" &&
+      existingSchedule.standardTemplateId === template._id.toString() &&
+      existingSchedule.groupNumber === groupNumber &&
+      existingSchedule.validation?.revision === existingSchedule.revision &&
+      existingSchedule.validation.checkedAt &&
+      existingSchedule.validation.checkedBy &&
+      existingSchedule.validation.blockingIssues.length === 0 &&
+      assignmentKey(existingSchedule.assignments) === assignmentKey(template.assignments)
+    ) {
+      const workflow = await ScheduleWorkflow.findOne({ studentUserId, academicTermId })
         .session(session)
         .lean();
+      if (
+        scheduleStage(
+          "standard",
+          existingSchedule._id.toString(),
+          existingSchedule.revision,
+          workflow?.actions ?? [],
+        ) === "processed"
+      )
+        return existingSchedule;
+    }
 
-      if (!template) {
-        throw new ScheduleAssignmentError("Published standard schedule group not found", 404);
-      }
+    const revision = existingSchedule ? existingSchedule.revision + 1 : 1;
 
-      const existingSchedule = await StudentSchedule.findOne({
-        studentUserId,
+    try {
+      await moveScheduleGroupSeats({
         academicTermId,
-      })
-        .session(session)
-        .lean();
+        from: existingSchedule?.assignments ?? [],
+        to: template.assignments,
+        session,
+      });
+    } catch (error) {
+      if (error instanceof OfferingScheduleCapacityError)
+        throw new ScheduleAssignmentError(error.message, 409);
+      throw error;
+    }
 
-      const revision = existingSchedule ? existingSchedule.revision + 1 : 1;
+    const checkedAt = new Date();
 
-      schedule = await StudentSchedule.findOneAndUpdate(
-        { studentUserId, academicTermId },
-        {
-          $set: {
-            kind: "standard",
+    const schedule = await StudentSchedule.findOneAndUpdate(
+      { studentUserId, academicTermId },
+      {
+        $set: {
+          kind: "standard",
+          revision,
+          standardTemplateId: template._id.toString(),
+          groupNumber,
+          requiredCourseCodes: template.assignments.map((assignment) => assignment.courseCode),
+          assignments: template.assignments,
+          validation: {
             revision,
-            standardTemplateId: template._id.toString(),
-            groupNumber,
-            requiredCourseCodes: template.assignments.map((assignment) => assignment.courseCode),
-            assignments: template.assignments,
-            validation: {
-              revision: null,
-              checkedAt: null,
-              checkedBy: null,
-              blockingIssues: [],
-            },
+            checkedAt,
+            checkedBy: actorUserId,
+            blockingIssues: [],
           },
         },
-        {
-          upsert: true,
-          returnDocument: "after",
-          runValidators: true,
-          session,
-        },
-      );
+      },
+      {
+        upsert: true,
+        returnDocument: "after",
+        runValidators: true,
+        session,
+      },
+    );
 
-      await ScheduleWorkflow.findOneAndUpdate(
-        { studentUserId, academicTermId },
-        {
-          $push: {
-            actions: {
-              action: "schedule-assigned",
-              occurredAt: new Date(),
-              actorUserId,
-              sourceId: schedule!._id.toString(),
-              revision,
-              actorRole: "coordinator",
-            },
+    await ScheduleWorkflow.findOneAndUpdate(
+      { studentUserId, academicTermId },
+      {
+        $push: {
+          actions: {
+            action: "schedule-assigned",
+            occurredAt: new Date(),
+            actorUserId,
+            sourceId: schedule._id.toString(),
+            revision,
+            actorRole: "coordinator",
           },
         },
-        {
-          upsert: true,
-          returnDocument: "after",
-          runValidators: true,
-          session,
-        },
-      );
-    });
-
+      },
+      {
+        upsert: true,
+        returnDocument: "after",
+        runValidators: true,
+        session,
+      },
+    );
     return schedule;
-  } finally {
-    await session.endSession();
-  }
+  });
 }
 
 export class DraftNotReadyError extends Error {
@@ -312,7 +395,6 @@ const dayNumberToName: Record<number, (typeof scheduleDays)[number]> = {
 
 export async function getStudentSchedule(
   user: { id: string; role: string; name?: string },
-  _options?: { termId?: string },
   deps = {
     getWeeklySchedule: calendarService.getWeeklySchedule,
     getCourses: getCoursesByCodes,
@@ -325,7 +407,7 @@ export async function getStudentSchedule(
   const weekly = await deps.getWeeklySchedule(
     {
       id: user.id,
-      role: user.role as any,
+      role: user.role,
       name: user.name ?? "",
       email: "",
     },
@@ -347,11 +429,12 @@ export async function getStudentSchedule(
       studentUserId: user.id,
       studentId: student.studentId ?? null,
       studentName: student.fullName,
-      studentRole: user.role as "normal-student" | "advising-student",
+      studentRole: user.role,
       academicTermId: schedule?.term?.id ?? "",
       scheduleGroupId: schedule?.groupNumber ?? null,
-      status: (schedule?.workflow?.status ??
-        (user.role === "normal-student" ? "not-assigned" : "not-started")) as any,
+      status:
+        schedule?.workflow?.status ??
+        (user.role === "normal-student" ? "not-assigned" : "not-started"),
       totalCreditHours: 0,
       registeredCourses: [],
     };
@@ -366,36 +449,19 @@ export async function getStudentSchedule(
     const course = coursesByCode.get(code);
     const courseSessions = sessions.filter((s) => s.courseCode === code);
 
-    const toSlot = (s: (typeof sessions)[number] | undefined): ScheduleSlot | null => {
-      if (!s) return null;
-      return {
-        type: s.component as "lecture" | "tutorial" | "lab",
-        groupNumber: String(s.groupNumber),
-        day: dayNumberToName[s.day] ?? "Sunday",
-        startTime: s.startTime,
-        endTime: s.endTime,
-        room: s.room,
-        instructor: s.instructor ?? null,
-      };
-    };
-
-    const lectureSession = courseSessions.find((s) => s.component === "lecture");
-    const tutorialSession = courseSessions.find((s) => s.component === "tutorial");
-    const labSession = courseSessions.find((s) => s.component === "lab");
-
-    const lecture = toSlot(lectureSession);
-    const tutorial = toSlot(tutorialSession);
-    const lab = toSlot(labSession);
-
     const slots: ScheduleSlot[] = courseSessions.map((s) => ({
       type: s.component as "lecture" | "tutorial" | "lab",
       groupNumber: String(s.groupNumber),
+      sessionNumber: s.sessionNumber,
       day: dayNumberToName[s.day] ?? "Sunday",
       startTime: s.startTime,
       endTime: s.endTime,
       room: s.room,
       instructor: s.instructor ?? null,
     }));
+    const lecture = slots.find((slot) => slot.type === "lecture") ?? null;
+    const tutorial = slots.find((slot) => slot.type === "tutorial") ?? null;
+    const lab = slots.find((slot) => slot.type === "lab") ?? null;
 
     const creditHours = course?.creditHours ?? 3;
     const courseTitle = course?.name ?? courseSessions[0]?.courseName ?? code;
@@ -419,7 +485,7 @@ export async function getStudentSchedule(
     studentUserId: user.id,
     studentId: student.studentId ?? null,
     studentName: student.fullName,
-    studentRole: user.role as "normal-student" | "advising-student",
+    studentRole: user.role,
     academicTermId: schedule.term.id,
     scheduleGroupId: schedule.groupNumber ?? null,
     status: schedule.workflow.status,
@@ -431,13 +497,12 @@ export async function getStudentSchedule(
 export async function getRegisteredCourseDetails(
   user: { id: string; role: string; name?: string },
   courseCode: string,
-  options?: { termId?: string },
   deps?: {
     getWeeklySchedule: typeof calendarService.getWeeklySchedule;
     getCourses: typeof getCoursesByCodes;
   },
 ): Promise<RegisteredCourse | null> {
-  const schedule = await getStudentSchedule(user, options, deps);
+  const schedule = await getStudentSchedule(user, deps);
   const normalizedTarget = courseCode.replace(/\s+/g, "").toUpperCase();
   const course = schedule.registeredCourses.find(
     (c) => c.courseCode.replace(/\s+/g, "").toUpperCase() === normalizedTarget,

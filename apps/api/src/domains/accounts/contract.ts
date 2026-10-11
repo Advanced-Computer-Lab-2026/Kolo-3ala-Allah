@@ -125,6 +125,19 @@ export const studentDetailsSchema = z.object({
 export function registerAccountsOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "get",
+    path: "/api/accounts/advisors/lookup",
+    tags: ["Accounts"],
+    summary: "Look up an advisor candidate by GUC email",
+    request: { query: advisorEmailSchema },
+    responses: {
+      200: { description: "Advisor candidate", content: json(advisorCandidateSchema) },
+      404: { description: "Account not found" },
+      ...errors,
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
     path: "/api/accounts/profile",
     summary: "Role-specific profile of the current account only",
     responses: { 200: { description: "Own profile", content: json(profileSchema) }, ...errors },

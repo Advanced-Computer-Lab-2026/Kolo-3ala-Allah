@@ -37,7 +37,7 @@ export async function provisionDemoProfiles(auth: Auth, mode: "create" | "delete
           currentSemester: 5,
           academicStanding: index % 3 === 1 ? "probation" : "good-academic-standing",
           gpa: index % 3 === 1 ? 3.8 : 1.9,
-          studyGroup: index === 0 ? "1" : null,
+          studyGroup: role === "advising-student" ? `${Math.ceil(index / 2)}` : null,
           enrollmentStatus: index === 5 ? "inactive" : "active",
           assignedAdvisorId: role === "advising-student" ? (advisor?.id ?? null) : null,
           advisingReasons: index === 0 ? [] : [index % 3 === 1 ? "probation" : "failed-courses"],
@@ -46,6 +46,25 @@ export async function provisionDemoProfiles(auth: Auth, mode: "create" | "delete
       },
       { upsert: true, runValidators: true },
     );
+    if (role === "advising-student") {
+      await StudentProfile.updateOne(
+        { userId: user.id, seedTag, studyGroup: null },
+        { $set: { studyGroup: `${Math.ceil(index / 2)}` } },
+      );
+      if (fixture.key === "advising-student") {
+        await StudentProfile.updateOne(
+          { userId: user.id, seedTag, completedCourses: { $size: 0 } },
+          {
+            $set: {
+              completedCourses: [
+                { courseCode: "CSEN 601", grade: "B" },
+                { courseCode: "MATH 501", grade: "C" },
+              ],
+            },
+          },
+        );
+      }
+    }
   }
 }
 

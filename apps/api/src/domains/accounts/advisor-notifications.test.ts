@@ -1,20 +1,48 @@
-import { describe, expect, it, vi } from "vitest";
-
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Auth } from "../../infrastructure/auth.js";
-import { addAdvisor, removeAdvisor } from "./advisor-service.js";
+import { addAdvisor, removeAdvisor, retryAdvisorNotifications } from "./advisor-service.js";
 
-function createAuth(role: string) {
+const outbox = vi.hoisted(() => ({
+  rows: [] as Record<string, unknown>[],
+  create: vi.fn(),
+  find: vi.fn(),
+  findOneAndUpdate: vi.fn(),
+  updateOne: vi.fn(),
+  user: null as null | Record<string, unknown>,
+  identityFindOne: vi.fn(),
+  identityUpdate: vi.fn(),
+  session: {
+    withTransaction: vi.fn(async (callback: () => Promise<void>) => callback()),
+    endSession: vi.fn(async () => {}),
+  },
+}));
+
+vi.mock("./model.js", () => ({
+  AccountIdentity: {
+    findOne: outbox.identityFindOne,
+    findOneAndUpdate: outbox.identityUpdate,
+    db: { startSession: vi.fn(async () => outbox.session) },
+  },
+  AdvisorNotificationOutbox: {
+    create: outbox.create,
+    find: outbox.find,
+    findOneAndUpdate: outbox.findOneAndUpdate,
+    updateOne: outbox.updateOne,
+  },
+}));
+
+function createAuth(role: string, extras: Record<string, unknown> = {}) {
   const user = {
     id: "advisor-1",
+    _id: { toString: () => "advisor-1" },
     name: "Salma Adel",
     email: "salma@guc.edu.eg",
     role,
     active: true,
+    ...extras,
   };
-  const updateUser = vi.fn(async (_id: string, update: Record<string, unknown>) => ({
-    ...user,
-    ...update,
-  }));
+  outbox.user = user;
+  const updateUser = vi.fn();
   const auth = {
     $context: Promise.resolve({
       internalAdapter: {
@@ -23,51 +51,204 @@ function createAuth(role: string) {
       },
     }),
   } as unknown as Auth;
-
   return { auth, updateUser };
 }
 
-describe("advisor system change email notifications", () => {
-  it("emails the advisor after the role update succeeds", async () => {
+beforeEach(() => {
+  vi.useRealTimers();
+  vi.clearAllMocks();
+  outbox.rows = [];
+  outbox.user = null;
+  outbox.identityFindOne.mockImplementation((filter: { email: string }) => {
+    const query = {
+      session: vi.fn(),
+      lean: vi.fn(async () => (outbox.user?.email === filter.email ? outbox.user : null)),
+    };
+    query.session.mockReturnValue(query);
+    return query;
+  });
+  outbox.identityUpdate.mockImplementation(
+    (
+      filter: Record<string, unknown>,
+      update: { $set?: Record<string, unknown> },
+      options: { session?: unknown },
+    ) => {
+      const query = {
+        lean: vi.fn(async () => {
+          const user = outbox.user;
+          if (!user || user._id !== filter._id || user.role !== filter.role) return null;
+          if (filter.active === true && user.active !== true) return null;
+          if (filter.advisorMembershipActive === false && user.advisorMembershipActive !== false)
+            return null;
+          if (
+            typeof filter.advisorMembershipActive === "object" &&
+            user.advisorMembershipActive === false
+          )
+            return null;
+          Object.assign(user, update.$set);
+          user.advisorEligibilityVersion = Number(user.advisorEligibilityVersion ?? 0) + 1;
+          return { ...user };
+        }),
+      };
+      void options;
+      return query;
+    },
+  );
+  outbox.create.mockImplementation(
+    async (data: Record<string, unknown> | Record<string, unknown>[]) => {
+      const entries = Array.isArray(data) ? data : [data];
+      for (const entry of entries) {
+        outbox.rows.push({
+          _id: `outbox-${outbox.rows.length + 1}`,
+          status: "pending",
+          attempts: 0,
+          nextAttemptAt: new Date(),
+          ...entry,
+        });
+      }
+    },
+  );
+  outbox.find.mockImplementation((filter: { nextAttemptAt: { $lte: Date } }) => {
+    const query = {
+      sort: vi.fn(),
+      limit: vi.fn(),
+      lean: vi.fn(async () =>
+        outbox.rows.filter(
+          (row) =>
+            row.status === "pending" &&
+            (row.nextAttemptAt as Date).getTime() <= filter.nextAttemptAt.$lte.getTime(),
+        ),
+      ),
+    };
+    query.sort.mockReturnValue(query);
+    query.limit.mockReturnValue(query);
+    return query;
+  });
+  outbox.findOneAndUpdate.mockImplementation(
+    (filter: { _id: string; nextAttemptAt: { $lte: Date } }) => {
+      const query = {
+        lean: vi.fn(async () => {
+          const row = outbox.rows.find(
+            (candidate) =>
+              candidate._id === filter._id &&
+              candidate.status === "pending" &&
+              (candidate.nextAttemptAt as Date).getTime() <= filter.nextAttemptAt.$lte.getTime(),
+          );
+          if (!row) return null;
+          row.attempts = Number(row.attempts ?? 0) + 1;
+          row.nextAttemptAt = new Date(Date.now() + 30_000);
+          return { ...row };
+        }),
+      };
+      return query;
+    },
+  );
+  outbox.updateOne.mockImplementation(
+    async (filter: { _id?: string }, update: { $set?: Record<string, unknown> }) => {
+      const row = outbox.rows.find((candidate) => candidate._id === filter._id);
+      if (row && update.$set) Object.assign(row, update.$set);
+    },
+  );
+});
+
+afterEach(() => vi.useRealTimers());
+
+describe("advisor system change notifications", () => {
+  it("queues and delivers the add email after advisor membership is enabled", async () => {
     const { auth, updateUser } = createAuth("coordinator");
     const sendEmail = vi.fn(async () => {});
 
     await addAdvisor(auth, "salma@guc.edu.eg", sendEmail);
 
-    expect(updateUser).toHaveBeenCalledWith("advisor-1", { role: "advisor" });
-    expect(sendEmail).toHaveBeenCalledWith("salma@guc.edu.eg", "Salma Adel", "added");
-    expect(updateUser.mock.invocationCallOrder[0]).toBeLessThan(
-      sendEmail.mock.invocationCallOrder[0] ?? Infinity,
+    expect(updateUser).not.toHaveBeenCalled();
+    expect(outbox.identityUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ active: true, role: "coordinator" }),
+      expect.objectContaining({
+        $set: { role: "advisor", advisorMembershipActive: true, roleBeforeAdvisor: "coordinator" },
+        $inc: { advisorEligibilityVersion: 1 },
+      }),
+      expect.objectContaining({ session: outbox.session }),
     );
+    expect(outbox.rows[0]).toMatchObject({
+      recipientEmail: "salma@guc.edu.eg",
+      fullName: "Salma Adel",
+      change: "added",
+      status: "sent",
+      attempts: 1,
+    });
+    expect(sendEmail).toHaveBeenCalledWith("salma@guc.edu.eg", "Salma Adel", "added");
   });
 
-  it("emails the advisor after access is deactivated", async () => {
-    const { auth, updateUser } = createAuth("advisor");
+  it("removes advisor membership while preserving account activity and prior role", async () => {
+    const { auth, updateUser } = createAuth("advisor", { roleBeforeAdvisor: "coordinator" });
     const sendEmail = vi.fn(async () => {});
 
     await removeAdvisor(auth, "salma@guc.edu.eg", sendEmail);
 
-    expect(updateUser).toHaveBeenCalledWith("advisor-1", { active: false });
+    expect(updateUser).not.toHaveBeenCalled();
+    expect(outbox.identityUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ role: "advisor", advisorMembershipActive: { $ne: false } }),
+      expect.objectContaining({
+        $set: { role: "coordinator", advisorMembershipActive: false, roleBeforeAdvisor: null },
+        $inc: { advisorEligibilityVersion: 1 },
+      }),
+      expect.objectContaining({ session: outbox.session }),
+    );
+    expect(outbox.rows[0]).toMatchObject({ change: "removed", status: "sent" });
     expect(sendEmail).toHaveBeenCalledWith("salma@guc.edu.eg", "Salma Adel", "removed");
   });
 
-  it("keeps the account change successful when email delivery fails", async () => {
+  it("allows a coordinator to add an advisor again after removal without reactivating an admin-disabled account", async () => {
     const { auth, updateUser } = createAuth("coordinator");
-    const sendEmail = vi.fn(async () => {
-      throw new Error("SMTP unavailable");
-    });
-    const logError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const sendEmail = vi.fn(async () => {});
+
+    await addAdvisor(auth, "salma@guc.edu.eg", sendEmail);
+    await removeAdvisor(auth, "salma@guc.edu.eg", sendEmail);
+    await addAdvisor(auth, "salma@guc.edu.eg", sendEmail);
+
+    expect(updateUser).not.toHaveBeenCalled();
+    expect(outbox.user).toMatchObject({ role: "advisor", advisorMembershipActive: true });
+    expect(sendEmail).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not let coordinator add override administrator deactivation", async () => {
+    const { auth, updateUser } = createAuth("administrator", { active: false });
+
+    await expect(
+      addAdvisor(
+        auth,
+        "salma@guc.edu.eg",
+        vi.fn(async () => {}),
+      ),
+    ).rejects.toThrow("Account is inactive; an administrator must activate it");
+    expect(updateUser).not.toHaveBeenCalled();
+    expect(outbox.create).not.toHaveBeenCalled();
+  });
+
+  it("retains a failed email in the outbox with a later retry time", async () => {
+    const { auth } = createAuth("coordinator");
+    const sendEmail = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("SMTP unavailable"))
+      .mockResolvedValue(undefined);
+    vi.useFakeTimers();
 
     await expect(addAdvisor(auth, "salma@guc.edu.eg", sendEmail)).resolves.toMatchObject({
-      id: "advisor-1",
       email: "salma@guc.edu.eg",
     });
 
-    expect(updateUser).toHaveBeenCalledWith("advisor-1", { role: "advisor" });
-    expect(logError).toHaveBeenCalledWith(
-      "Unable to send advisor added notification to salma@guc.edu.eg",
-      expect.any(Error),
-    );
-    logError.mockRestore();
+    expect(outbox.rows[0]).toMatchObject({
+      change: "added",
+      status: "pending",
+      attempts: 1,
+      lastError: "SMTP unavailable",
+    });
+    expect(outbox.rows[0]?.nextAttemptAt).toBeInstanceOf(Date);
+    const retryAt = outbox.rows[0]?.nextAttemptAt as Date;
+    vi.setSystemTime(new Date(retryAt.getTime() + 1_000));
+    await retryAdvisorNotifications(sendEmail);
+    expect(outbox.rows[0]).toMatchObject({ status: "sent", attempts: 2, lastError: null });
+    expect(sendEmail).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
   });
 });

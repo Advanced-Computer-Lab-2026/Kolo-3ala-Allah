@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import mongoose from "mongoose";
 import { ScheduleWorkflow, StandardScheduleTemplate, StudentSchedule } from "./model.js";
 import {
   assignStandardScheduleGroup,
@@ -8,6 +7,8 @@ import {
   getScheduleSummary,
 } from "./service.js";
 import * as accountService from "../accounts/service.js";
+import * as offeringService from "../offerings/service.js";
+import * as courseService from "../courses/service.js";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -259,16 +260,86 @@ describe("standard schedule group assignment (REQ-30)", () => {
     ],
   };
 
-  function stubSession() {
-    const withTransaction = vi.fn(async (callback: () => Promise<void>) => callback());
-    const endSession = vi.fn();
+  const courses = [
+    {
+      code: "CSEN 501",
+      name: "Database Systems",
+      requiredSessions: { lecture: 1, tutorial: 0, lab: 0 },
+    },
+    {
+      code: "CSEN 502",
+      name: "Operating Systems",
+      requiredSessions: { lecture: 0, tutorial: 1, lab: 0 },
+    },
+  ];
+  const offerings = [
+    {
+      academicTermId: "term-1",
+      courseCode: "CSEN 501",
+      published: true,
+      revision: 1,
+      eligibleGroups: [{ major: "CS", semester: 5 }],
+      slots: [
+        {
+          id: "lecture-1",
+          component: "lecture",
+          groupNumber: "1",
+          sessionNumber: 1,
+          day: 0,
+          startTime: "08:30",
+          endTime: "10:00",
+          room: "C1",
+          maximumCapacity: 2,
+          assignedStudentCount: 0,
+        },
+        {
+          id: "lecture-2",
+          component: "lecture",
+          groupNumber: "2",
+          sessionNumber: 1,
+          day: 2,
+          startTime: "08:30",
+          endTime: "10:00",
+          room: "C2",
+          maximumCapacity: 2,
+          assignedStudentCount: 0,
+        },
+      ],
+    },
+    {
+      academicTermId: "term-1",
+      courseCode: "CSEN 502",
+      published: true,
+      revision: 2,
+      eligibleGroups: [{ major: "CS", semester: 5 }],
+      slots: [
+        {
+          id: "tutorial-1",
+          component: "tutorial",
+          groupNumber: "1",
+          sessionNumber: 1,
+          day: 1,
+          startTime: "10:00",
+          endTime: "11:30",
+          room: "C3",
+          maximumCapacity: 2,
+          assignedStudentCount: 0,
+        },
+      ],
+    },
+  ];
 
-    vi.spyOn(mongoose, "startSession").mockResolvedValue({
-      withTransaction,
-      endSession,
-    } as never);
-
-    return { withTransaction, endSession };
+  function stubTermMutation() {
+    const session = {} as never;
+    const transaction = vi
+      .spyOn(offeringService, "withOfferingMutation")
+      .mockImplementation(async (_termId, mutate) => mutate(session));
+    const moveSeats = vi
+      .spyOn(offeringService, "moveScheduleGroupSeats")
+      .mockResolvedValue(undefined);
+    vi.spyOn(courseService, "getCoursesByCodes").mockResolvedValue(courses as never);
+    vi.spyOn(offeringService, "getTermOfferings").mockResolvedValue(offerings as never);
+    return { transaction, moveSeats, session };
   }
 
   function stubTemplate(value: typeof template | null = template) {
@@ -279,7 +350,9 @@ describe("standard schedule group assignment (REQ-30)", () => {
     } as never);
   }
 
-  function stubExistingSchedule(value: { revision: number } | null) {
+  function stubExistingSchedule(
+    value: { revision: number; assignments?: typeof template.assignments } | null,
+  ) {
     return vi.spyOn(StudentSchedule, "findOne").mockReturnValue({
       session: () => ({
         lean: async () => value,
@@ -293,7 +366,7 @@ describe("standard schedule group assignment (REQ-30)", () => {
     const templateLookup = stubTemplate();
     stubExistingSchedule(null);
 
-    const { withTransaction, endSession } = stubSession();
+    const { transaction, moveSeats, session } = stubTermMutation();
 
     const scheduleUpdate = vi.spyOn(StudentSchedule, "findOneAndUpdate").mockResolvedValue({
       _id: { toString: () => "schedule-1" },
@@ -328,9 +401,9 @@ describe("standard schedule group assignment (REQ-30)", () => {
           requiredCourseCodes: ["CSEN 501", "CSEN 502"],
           assignments: template.assignments,
           validation: {
-            revision: null,
-            checkedAt: null,
-            checkedBy: null,
+            revision: 1,
+            checkedAt: expect.any(Date),
+            checkedBy: "coordinator-1",
             blockingIssues: [],
           },
         },
@@ -368,8 +441,13 @@ describe("standard schedule group assignment (REQ-30)", () => {
       },
     );
 
-    expect(withTransaction).toHaveBeenCalledOnce();
-    expect(endSession).toHaveBeenCalledOnce();
+    expect(transaction).toHaveBeenCalledWith("term-1", expect.any(Function));
+    expect(moveSeats).toHaveBeenCalledWith({
+      academicTermId: "term-1",
+      from: [],
+      to: template.assignments,
+      session,
+    });
   });
 
   it("reassigns a normal student to another group and increments the schedule revision", async () => {
@@ -387,8 +465,11 @@ describe("standard schedule group assignment (REQ-30)", () => {
     };
 
     stubTemplate(secondTemplate);
-    stubExistingSchedule({ revision: 1 });
-    stubSession();
+    const previousAssignments = [
+      { courseCode: "CSEN 501", offeringRevision: 1, slotIds: ["lecture-1"] },
+    ];
+    stubExistingSchedule({ revision: 1, assignments: previousAssignments });
+    const { moveSeats } = stubTermMutation();
 
     const scheduleUpdate = vi.spyOn(StudentSchedule, "findOneAndUpdate").mockResolvedValue({
       _id: { toString: () => "schedule-1" },
@@ -400,6 +481,12 @@ describe("standard schedule group assignment (REQ-30)", () => {
       .mockResolvedValue({} as never);
 
     await assignStandardScheduleGroup("student-1", "term-1", "2", "coordinator-1");
+    expect(moveSeats).toHaveBeenCalledWith({
+      academicTermId: "term-1",
+      from: previousAssignments,
+      to: secondTemplate.assignments,
+      session: expect.anything(),
+    });
 
     expect(scheduleUpdate).toHaveBeenCalledWith(
       {
@@ -447,28 +534,28 @@ describe("standard schedule group assignment (REQ-30)", () => {
       studentType: "advising-student",
     });
 
-    const startSession = vi.spyOn(mongoose, "startSession");
+    const termMutation = vi.spyOn(offeringService, "withOfferingMutation");
     const templateLookup = vi.spyOn(StandardScheduleTemplate, "findOne");
 
     await expect(
       assignStandardScheduleGroup("student-1", "term-1", "1", "coordinator-1"),
     ).rejects.toThrow("Only normal students can be assigned to a standard schedule group");
 
-    expect(startSession).not.toHaveBeenCalled();
+    expect(termMutation).not.toHaveBeenCalled();
     expect(templateLookup).not.toHaveBeenCalled();
   });
 
   it("rejects a student that does not exist", async () => {
     vi.spyOn(accountService, "getScheduleStudent").mockResolvedValue(null);
 
-    const startSession = vi.spyOn(mongoose, "startSession");
+    const termMutation = vi.spyOn(offeringService, "withOfferingMutation");
     const templateLookup = vi.spyOn(StandardScheduleTemplate, "findOne");
 
     await expect(
       assignStandardScheduleGroup("missing-student", "term-1", "1", "coordinator-1"),
     ).rejects.toThrow("Student not found");
 
-    expect(startSession).not.toHaveBeenCalled();
+    expect(termMutation).not.toHaveBeenCalled();
     expect(templateLookup).not.toHaveBeenCalled();
   });
 
@@ -483,14 +570,14 @@ describe("standard schedule group assignment (REQ-30)", () => {
         ...change,
       });
 
-      const startSession = vi.spyOn(mongoose, "startSession");
+      const termMutation = vi.spyOn(offeringService, "withOfferingMutation");
       const templateLookup = vi.spyOn(StandardScheduleTemplate, "findOne");
 
       await expect(
         assignStandardScheduleGroup("student-1", "term-1", "1", "coordinator-1"),
       ).rejects.toThrow("Student schedule information is incomplete");
 
-      expect(startSession).not.toHaveBeenCalled();
+      expect(termMutation).not.toHaveBeenCalled();
       expect(templateLookup).not.toHaveBeenCalled();
     },
   );
@@ -500,7 +587,7 @@ describe("standard schedule group assignment (REQ-30)", () => {
 
     stubTemplate(null);
 
-    const { endSession } = stubSession();
+    stubTermMutation();
 
     const scheduleUpdate = vi.spyOn(StudentSchedule, "findOneAndUpdate");
     const workflowUpdate = vi.spyOn(ScheduleWorkflow, "findOneAndUpdate");
@@ -519,16 +606,35 @@ describe("standard schedule group assignment (REQ-30)", () => {
 
     expect(scheduleUpdate).not.toHaveBeenCalled();
     expect(workflowUpdate).not.toHaveBeenCalled();
-    expect(endSession).toHaveBeenCalledOnce();
   });
 
-  it("always ends the MongoDB session when assignment fails inside the transaction", async () => {
+  it("rejects stale template assignments before reserving seats or writing a schedule", async () => {
+    vi.spyOn(accountService, "getScheduleStudent").mockResolvedValue(normalStudent);
+    stubTemplate({
+      ...template,
+      assignments: [{ courseCode: "CSEN 501", offeringRevision: 99, slotIds: ["lecture-1"] }],
+    });
+    const { moveSeats } = stubTermMutation();
+    const scheduleUpdate = vi.spyOn(StudentSchedule, "findOneAndUpdate");
+
+    await expect(
+      assignStandardScheduleGroup("student-1", "term-1", "1", "coordinator-1"),
+    ).rejects.toMatchObject({
+      status: 400,
+      message: expect.stringContaining("offering has changed"),
+    });
+
+    expect(moveSeats).not.toHaveBeenCalled();
+    expect(scheduleUpdate).not.toHaveBeenCalled();
+  });
+
+  it("does not append workflow history when the schedule write fails", async () => {
     vi.spyOn(accountService, "getScheduleStudent").mockResolvedValue(normalStudent);
 
     stubTemplate();
     stubExistingSchedule(null);
 
-    const { endSession } = stubSession();
+    const { transaction } = stubTermMutation();
 
     vi.spyOn(StudentSchedule, "findOneAndUpdate").mockRejectedValue(
       new Error("Schedule update failed"),
@@ -541,7 +647,7 @@ describe("standard schedule group assignment (REQ-30)", () => {
     ).rejects.toThrow("Schedule update failed");
 
     expect(workflowUpdate).not.toHaveBeenCalled();
-    expect(endSession).toHaveBeenCalledOnce();
+    expect(transaction).toHaveBeenCalledOnce();
   });
 });
 
@@ -665,7 +771,6 @@ describe("student schedule & registered course details (REQ-33)", () => {
 
     const result = await getStudentSchedule(
       { id: "student-1", role: "normal-student", name: "Nouran Ahmed" },
-      {},
       deps,
     );
 
@@ -678,6 +783,7 @@ describe("student schedule & registered course details (REQ-33)", () => {
     expect(csen501?.lecture).toEqual({
       type: "lecture",
       groupNumber: "L1",
+      sessionNumber: 1,
       day: "Sunday",
       startTime: "08:30",
       endTime: "10:00",
@@ -687,6 +793,7 @@ describe("student schedule & registered course details (REQ-33)", () => {
     expect(csen501?.tutorial).toEqual({
       type: "tutorial",
       groupNumber: "T1",
+      sessionNumber: 1,
       day: "Monday",
       startTime: "10:15",
       endTime: "11:45",
@@ -696,6 +803,7 @@ describe("student schedule & registered course details (REQ-33)", () => {
     expect(csen501?.lab).toEqual({
       type: "lab",
       groupNumber: "Lab1",
+      sessionNumber: 1,
       day: "Tuesday",
       startTime: "12:00",
       endTime: "13:30",
@@ -711,6 +819,40 @@ describe("student schedule & registered course details (REQ-33)", () => {
     expect(math501?.tutorial?.day).toBe("Thursday");
   });
 
+  it("retains repeated component meeting numbers in the registered course view", async () => {
+    const { getStudentSchedule } = await import("./service.js");
+    const weeklyWithRepeatedLecture = {
+      ...mockWeeklySchedule,
+      schedule: {
+        ...mockWeeklySchedule.schedule,
+        sessions: [
+          ...mockWeeklySchedule.schedule.sessions,
+          {
+            ...mockWeeklySchedule.schedule.sessions[0]!,
+            id: "s6",
+            sessionNumber: 2,
+            day: 4,
+            startTime: "14:00",
+            endTime: "15:30",
+            room: "H4",
+          },
+        ],
+      },
+    };
+    const result = await getStudentSchedule(
+      { id: "student-1", role: "normal-student", name: "Nouran Ahmed" },
+      {
+        getWeeklySchedule: vi.fn(async () => weeklyWithRepeatedLecture),
+        getCourses: vi.fn(async () => mockCourses as never),
+      },
+    );
+    const course = result.registeredCourses.find((item) => item.courseCode === "CSEN 501");
+    expect(course?.slots.filter((slot) => slot.type === "lecture")).toEqual([
+      expect.objectContaining({ sessionNumber: 1, day: "Sunday", room: "H1" }),
+      expect.objectContaining({ sessionNumber: 2, day: "Thursday", room: "H4" }),
+    ]);
+  });
+
   it("blocks an advising student from seeing draft schedules that are not released", async () => {
     const { getStudentSchedule, DraftNotReadyError } = await import("./service.js");
     const unreleasedSchedule = {
@@ -724,11 +866,7 @@ describe("student schedule & registered course details (REQ-33)", () => {
     };
 
     await expect(
-      getStudentSchedule(
-        { id: "advising-1", role: "advising-student", name: "Hassan Omar" },
-        {},
-        deps,
-      ),
+      getStudentSchedule({ id: "advising-1", role: "advising-student", name: "Hassan Omar" }, deps),
     ).rejects.toThrow(DraftNotReadyError);
   });
 
@@ -754,7 +892,6 @@ describe("student schedule & registered course details (REQ-33)", () => {
 
     const result = await getStudentSchedule(
       { id: "advising-1", role: "advising-student", name: "Hassan Omar" },
-      {},
       deps,
     );
 
@@ -779,7 +916,6 @@ describe("student schedule & registered course details (REQ-33)", () => {
     const course = await getRegisteredCourseDetails(
       { id: "student-1", role: "normal-student", name: "Nouran Ahmed" },
       "csen 501",
-      {},
       deps,
     );
 
@@ -792,7 +928,6 @@ describe("student schedule & registered course details (REQ-33)", () => {
     const nonExistent = await getRegisteredCourseDetails(
       { id: "student-1", role: "normal-student", name: "Nouran Ahmed" },
       "CSEN 999",
-      {},
       deps,
     );
     expect(nonExistent).toBeNull();

@@ -1,26 +1,72 @@
+import { lazy, Suspense } from "react";
 import { SchedulingPreferencesPage } from "../pages/advising/SchedulingPreferencesPage";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router";
-import { HomePage } from "../pages/home/HomePage";
-import { AuthPage } from "../pages/accounts/AuthPage";
 import { useAccount } from "../pages/accounts/session";
 import { WorkspaceLayout } from "./WorkspaceLayout";
-import { ProfilePage } from "../pages/accounts/ProfilePage";
-import { NotificationsPage } from "../pages/notifications/NotificationsPage";
 import { glassButton } from "../shared/ui/styles";
 
-import { RosterPage } from "../pages/accounts/RosterPage";
-import { SchedulePage } from "../pages/schedules/SchedulePage";
-import { OfferingsPage } from "../pages/offerings/OfferingsPage";
-import { SchedulesPage } from "../pages/schedules/SchedulesPage";
-import { TermsPage } from "../pages/terms/TermsPage";
-import { CoursesPage } from "../pages/courses/CoursesPage";
-import { TranscriptPage } from "../pages/transcripts/TranscriptPage";
-import { RequestsPage } from "../pages/requests/RequestsPage";
-import { AdvisingStudentsPage } from "../pages/advising/AdvisingStudentsPage";
-import { AcademicHistoryPage } from "../pages/advising/AcademicHistoryPage";
-import { WalletPage } from "../pages/finance/WalletPage";
-import { StandardScheduleTemplatesPage } from "../pages/schedules/StandardScheduleTemplatesPage";
-import { PrintSchedulePage } from "../pages/schedules/PrintSchedulePage";
+const HomePage = lazy(() =>
+  import("../pages/home/HomePage").then((m) => ({ default: m.HomePage })),
+);
+const AuthPage = lazy(() =>
+  import("../pages/accounts/AuthPage").then((m) => ({ default: m.AuthPage })),
+);
+const ProfilePage = lazy(() =>
+  import("../pages/accounts/ProfilePage").then((m) => ({ default: m.ProfilePage })),
+);
+const NotificationsPage = lazy(() =>
+  import("../pages/notifications/NotificationsPage").then((m) => ({
+    default: m.NotificationsPage,
+  })),
+);
+const RosterPage = lazy(() =>
+  import("../pages/accounts/RosterPage").then((m) => ({ default: m.RosterPage })),
+);
+const AdvisorManagementPage = lazy(() =>
+  import("../pages/accounts/AdvisorManagementPage").then((m) => ({
+    default: m.AdvisorManagementPage,
+  })),
+);
+const SchedulePage = lazy(() =>
+  import("../pages/schedules/SchedulePage").then((m) => ({ default: m.SchedulePage })),
+);
+const OfferingsPage = lazy(() =>
+  import("../pages/offerings/OfferingsPage").then((m) => ({ default: m.OfferingsPage })),
+);
+const SchedulesPage = lazy(() =>
+  import("../pages/schedules/SchedulesPage").then((m) => ({ default: m.SchedulesPage })),
+);
+const TermsPage = lazy(() =>
+  import("../pages/terms/TermsPage").then((m) => ({ default: m.TermsPage })),
+);
+const CoursesPage = lazy(() =>
+  import("../pages/courses/CoursesPage").then((m) => ({ default: m.CoursesPage })),
+);
+const TranscriptPage = lazy(() =>
+  import("../pages/transcripts/TranscriptPage").then((m) => ({ default: m.TranscriptPage })),
+);
+const RequestsPage = lazy(() =>
+  import("../pages/requests/RequestsPage").then((m) => ({ default: m.RequestsPage })),
+);
+const AdvisingStudentsPage = lazy(() =>
+  import("../pages/advising/AdvisingStudentsPage").then((m) => ({
+    default: m.AdvisingStudentsPage,
+  })),
+);
+const AcademicHistoryPage = lazy(() =>
+  import("../pages/advising/AcademicHistoryPage").then((m) => ({ default: m.AcademicHistoryPage })),
+);
+const WalletPage = lazy(() =>
+  import("../pages/finance/WalletPage").then((m) => ({ default: m.WalletPage })),
+);
+const StandardScheduleTemplatesPage = lazy(() =>
+  import("../pages/schedules/StandardScheduleTemplatesPage").then((m) => ({
+    default: m.StandardScheduleTemplatesPage,
+  })),
+);
+const PrintSchedulePage = lazy(() =>
+  import("../pages/schedules/PrintSchedulePage").then((m) => ({ default: m.PrintSchedulePage })),
+);
 
 function RequireAccount() {
   const account = useAccount();
@@ -51,32 +97,41 @@ function RequireAccount() {
 
 export function App() {
   return (
-    <Routes>
-      <Route path="/login" element={<AuthPage key="login" />} />
-      <Route path="/reset-password" element={<AuthPage key="reset" reset />} />
-      <Route element={<RequireAccount />}>
-        <Route path="/timetable/print" element={<PrintSchedulePage />} />
-        <Route element={<WorkspaceLayout />}>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/profile" element={<ProfilePage />} />
-          <Route path="/notifications" element={<NotificationsPage />} />
-          <Route path="/roster" element={<RosterPage />} />
-          <Route path="/schedule" element={<SchedulePage />} />
-          <Route path="/timetable" element={<SchedulesPage />} />
-          <Route path="/transcript" element={<TranscriptPage />} />
-          <Route path="/schedule-templates" element={<StandardScheduleTemplatesPage />} />
-          <Route path="/offerings" element={<OfferingsPage />} />
-          <Route path="/terms" element={<TermsPage />} />
-          <Route path="/courses" element={<CoursesPage />} />
-          <Route path="/requests" element={<RequestsPage />} />
-          <Route path="/swaps" element={<RequestsPage />} />
-          <Route path="/advising" element={<AdvisingStudentsPage />} />
-          <Route path="/scheduling-preferences" element={<SchedulingPreferencesPage />} />
-          <Route path="/academic-history" element={<AcademicHistoryPage />} />
-          <Route path="/wallet" element={<WalletPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+    <Suspense
+      fallback={
+        <p className="p-6" role="status">
+          Loading page…
+        </p>
+      }
+    >
+      <Routes>
+        <Route path="/login" element={<AuthPage key="login" />} />
+        <Route path="/reset-password" element={<AuthPage key="reset" reset />} />
+        <Route element={<RequireAccount />}>
+          <Route path="/timetable/print" element={<PrintSchedulePage />} />
+          <Route element={<WorkspaceLayout />}>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/notifications" element={<NotificationsPage />} />
+            <Route path="/roster" element={<RosterPage />} />
+            <Route path="/accounts/advisors" element={<AdvisorManagementPage />} />
+            <Route path="/schedule" element={<SchedulePage />} />
+            <Route path="/timetable" element={<SchedulesPage />} />
+            <Route path="/transcript" element={<TranscriptPage />} />
+            <Route path="/schedule-templates" element={<StandardScheduleTemplatesPage />} />
+            <Route path="/offerings" element={<OfferingsPage />} />
+            <Route path="/terms" element={<TermsPage />} />
+            <Route path="/courses" element={<CoursesPage />} />
+            <Route path="/requests" element={<RequestsPage />} />
+            <Route path="/swaps" element={<RequestsPage />} />
+            <Route path="/advising" element={<AdvisingStudentsPage />} />
+            <Route path="/scheduling-preferences" element={<SchedulingPreferencesPage />} />
+            <Route path="/academic-history" element={<AcademicHistoryPage />} />
+            <Route path="/wallet" element={<WalletPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Route>
         </Route>
-      </Route>
-    </Routes>
+      </Routes>
+    </Suspense>
   );
 }
