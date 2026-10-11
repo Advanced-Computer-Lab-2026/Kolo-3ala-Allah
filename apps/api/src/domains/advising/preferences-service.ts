@@ -91,6 +91,28 @@ export function createSchedulingPreferencesService(
       const ctx = await context(actor);
       return view(ctx, await dependencies.model.findOne(ctx.filter));
     },
+    async getForStudent(actor: Actor, studentId: string) {
+      if (actor.role !== "advisor" && actor.role !== "coordinator")
+        throw new SchedulingPreferencesError(
+          403,
+          "Only advisors and coordinators can view student scheduling preferences.",
+        );
+      const student = await dependencies.getStudent(studentId);
+      if (!student || student.studentType !== "advising-student")
+        throw new SchedulingPreferencesError(404, "Advising student not found.");
+      const term = student.currentAcademicTermId
+        ? await dependencies.getTerm(student.currentAcademicTermId)
+        : null;
+      if (!term)
+        throw new SchedulingPreferencesError(404, "Student current academic term is unavailable.");
+      const groups = await dependencies.getGroups(
+        student.currentAcademicTermId!,
+        student.major,
+        student.currentSemester,
+      );
+      const filter = { studentUserId: studentId, academicTermId: student.currentAcademicTermId! };
+      return view({ term, groups, filter }, await dependencies.model.findOne(filter));
+    },
     async save(actor: Actor, input: SchedulingPreferencesInput) {
       const parsed = schedulingPreferencesInputSchema.safeParse(input);
       if (!parsed.success)

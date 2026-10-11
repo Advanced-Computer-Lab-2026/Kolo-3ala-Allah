@@ -11,6 +11,7 @@ import { attendedYearsSchema, transcriptSchema } from "../domains/transcripts/co
 import { walletSummarySchema } from "../domains/finance/contract.js";
 import { WalletTransaction } from "../domains/finance/model.js";
 import { mandatoryCourseCandidatesSchema } from "../domains/advising/contract.js";
+import { schedulingPreferencesViewSchema } from "../domains/advising/preferences-contract.js";
 import { createAuth, type Auth } from "./auth.js";
 import { demoUsers } from "./demo-fixtures.js";
 import { provisionDemoSystem } from "./demo-system.js";
@@ -181,6 +182,111 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("demo scenario acceptance", () =>
       ),
     ).toHaveLength(2);
   });
+
+  it("submits and updates preferences over authenticated HTTP without changing the schedule", async () => {
+    const studentKey = "advising-student";
+    const student = entries.find((entry) => entry.fixture.key === studentKey)!.user;
+    const studentId = student.id;
+
+    const scheduleBefore = weeklyScheduleSchema.parse(await read(studentKey, "/schedules/me"));
+    expect(scheduleBefore.availability).toBe("available");
+    expect(scheduleBefore.schedule!.sessions.length).toBeGreaterThan(0);
+    const initial = schedulingPreferencesViewSchema.parse(
+      await read(studentKey, "/advising/preferences"),
+    );
+    expect(initial).toMatchObject({ revision: 0, preferences: [], note: "", updatedAt: null });
+    expect(initial.groups.length).toBeGreaterThan(0);
+
+    for (const staffKey of ["advisor", "coordinator"]) {
+      const empty = schedulingPreferencesViewSchema.parse(
+        await read(staffKey, `/advising/students/${studentId}/preferences`),
+      );
+      expect(empty).toMatchObject({
+        academicTerm: { id: initial.academicTerm.id },
+        revision: 0,
+        preferences: [],
+        note: "",
+        updatedAt: null,
+      });
+    }
+
+    const group = initial.groups[0]!;
+    const rankedPreferences = [
+      { kind: "day", direction: "preferred", day: 1 },
+      { kind: "day", direction: "avoided", day: 2 },
+      { kind: "time", direction: "preferred", day: null, startTime: "08:30", endTime: "10:30" },
+      { kind: "time", direction: "avoided", day: 3, startTime: "13:00", endTime: "15:00" },
+      {
+        kind: "group",
+        offeringId: group.offeringId,
+        component: group.component,
+        groupNumber: group.groupNumber,
+      },
+      { kind: "day-off", day: 5 },
+    ] as const;
+    const submittedResponse = await request(studentKey, "/advising/preferences", {
+      method: "PUT",
+      body: JSON.stringify({
+        academicTermId: initial.academicTerm.id,
+        revision: initial.revision,
+        preferences: rankedPreferences,
+        note: "  Prefer compact days.  ",
+      }),
+    });
+    expect(submittedResponse.status).toBe(200);
+    const submitted = schedulingPreferencesViewSchema.parse(await submittedResponse.json());
+    expect(submitted).toMatchObject({
+      revision: 1,
+      preferences: rankedPreferences,
+      note: "Prefer compact days.",
+    });
+    expect(submitted.updatedAt).not.toBeNull();
+
+    const reorderedPreferences = [...rankedPreferences].reverse();
+    const updateResponse = await request(studentKey, "/advising/preferences", {
+      method: "PUT",
+      body: JSON.stringify({
+        academicTermId: initial.academicTerm.id,
+        revision: submitted.revision,
+        preferences: reorderedPreferences,
+        note: "Updated priority order.",
+      }),
+    });
+    expect(updateResponse.status).toBe(200);
+    const updated = schedulingPreferencesViewSchema.parse(await updateResponse.json());
+    expect(updated).toMatchObject({
+      revision: 2,
+      preferences: reorderedPreferences,
+      note: "Updated priority order.",
+    });
+    expect(updated.updatedAt).not.toBeNull();
+
+    for (const staffKey of ["advisor", "coordinator"]) {
+      const latest = schedulingPreferencesViewSchema.parse(
+        await read(staffKey, `/advising/students/${studentId}/preferences`),
+      );
+      expect(latest).toMatchObject({
+        academicTerm: { id: initial.academicTerm.id },
+        revision: updated.revision,
+        preferences: reorderedPreferences,
+        note: "Updated priority order.",
+        updatedAt: updated.updatedAt,
+      });
+    }
+
+    expect(
+      (await request("administrator", `/advising/students/${studentId}/preferences`)).status,
+    ).toBe(403);
+    expect(
+      (await request("normal-student", `/advising/students/${studentId}/preferences`)).status,
+    ).toBe(403);
+    expect(
+      (await request("advising-student-2", `/advising/students/${studentId}/preferences`)).status,
+    ).toBe(403);
+
+    const scheduleAfter = weeklyScheduleSchema.parse(await read(studentKey, "/schedules/me"));
+    expect(scheduleAfter).toEqual(scheduleBefore);
+  }, 30_000);
 
   it("serves empty/populated transcripts and wallet examples for every advising student", async () => {
     for (const { fixture } of entries.filter(

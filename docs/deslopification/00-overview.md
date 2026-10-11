@@ -1,6 +1,6 @@
 # Chronos deslopification: stage 1 review
 
-Implementation follow-up: [stage 2 changes and verification](11-implementation.md). The findings and baseline results below describe the original review; Req 58 is explicitly deferred in stage 2 at the user's request.
+Implementation follow-up: [stage 2 changes and verification](11-implementation.md). The findings and baseline results below describe the original review. Req 58 was deferred during the initial stage 2 pass; the user subsequently authorized its integration. See [Req-58 integration and final verification](12-req58-integration.md) for the current evidence.
 
 Review date: **11 October 2026**, Africa/Cairo. Baseline: **`9eb98553e403fe7279ca0a55c45bd28cf10e9215`**, clean `main` checkout.
 

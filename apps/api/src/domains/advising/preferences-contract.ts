@@ -110,4 +110,35 @@ export function registerSchedulingPreferencesOpenApi(registry: OpenAPIRegistry) 
       },
     });
   }
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/advising/students/{studentId}/preferences",
+    tags: ["Advising"],
+    summary: "View an advising student's submitted scheduling preferences (Advisor or Coordinator)",
+    request: {
+      params: z.object({
+        studentId: z.string().regex(/^[a-f\d]{24}$/i),
+      }),
+    },
+    responses: {
+      200: {
+        description: "Advising student's submitted scheduling preferences and priority ranking",
+        content: json(schedulingPreferencesViewSchema),
+      },
+      400: {
+        description: "Invalid student identifier",
+        content: json(z.object({ message: z.string() })),
+      },
+      401: { description: "Authentication required or account inactive" },
+      403: {
+        description: "Advisor or coordinator role required",
+        content: json(z.object({ message: z.string() })),
+      },
+      404: {
+        description: "Advising student not found or academic term unavailable",
+        content: json(z.object({ message: z.string() })),
+      },
+    },
+  });
 }

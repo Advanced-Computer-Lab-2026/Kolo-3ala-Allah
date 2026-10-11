@@ -1,9 +1,14 @@
 import { lazy, Suspense } from "react";
-import { SchedulingPreferencesPage } from "../pages/advising/SchedulingPreferencesPage";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router";
 import { useAccount } from "../pages/accounts/session";
 import { WorkspaceLayout } from "./WorkspaceLayout";
 import { glassButton } from "../shared/ui/styles";
+
+const SchedulingPreferencesPage = lazy(() =>
+  import("../pages/advising/SchedulingPreferencesPage").then((m) => ({
+    default: m.SchedulingPreferencesPage,
+  })),
+);
 
 const HomePage = lazy(() =>
   import("../pages/home/HomePage").then((m) => ({ default: m.HomePage })),

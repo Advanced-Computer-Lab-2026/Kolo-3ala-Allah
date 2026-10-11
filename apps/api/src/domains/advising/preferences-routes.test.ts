@@ -39,11 +39,16 @@ async function setup(role: string | null = "advising-student", active = true) {
       }
     : null;
   const auth = { api: { getSession: async () => (user ? { user } : null) } } as unknown as Auth;
-  const service = { get: vi.fn(async () => view), save: vi.fn(async () => view) };
+  const service = {
+    get: vi.fn(async () => view),
+    save: vi.fn(async () => view),
+    getForStudent: vi.fn(async () => view),
+  };
   server = createApp(auth, { schedulingPreferences: service }).listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server!.once("listening", resolve));
-  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/advising/preferences`;
-  return { service, url };
+  const baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  const url = `${baseUrl}/advising/preferences`;
+  return { service, url, baseUrl };
 }
 function put(url: string, value: unknown = body, origin = "http://localhost:5173") {
   return fetch(url, {
@@ -96,4 +101,57 @@ describe("REQ-57 scheduling preference HTTP boundary", () => {
       expect(await response.json()).toEqual({ message: "Domain error." });
     },
   );
+});
+
+describe("REQ-58 staff view student scheduling preferences HTTP boundary", () => {
+  const studentId = "111111111111111111111111";
+
+  it.each(["advisor", "coordinator"])(
+    "allows active %s to view student scheduling preferences",
+    async (role) => {
+      const { baseUrl, service } = await setup(role);
+      const res = await fetch(`${baseUrl}/advising/students/${studentId}/preferences`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual(view);
+      expect(service.getForStudent).toHaveBeenCalledWith(
+        expect.objectContaining({ role }),
+        studentId,
+      );
+    },
+  );
+
+  it.each(["normal-student", "advising-student", "administrator"])(
+    "forbids %s from viewing student scheduling preferences",
+    async (role) => {
+      const { baseUrl, service } = await setup(role);
+      const res = await fetch(`${baseUrl}/advising/students/${studentId}/preferences`);
+      expect(res.status).toBe(403);
+      expect(service.getForStudent).not.toHaveBeenCalled();
+    },
+  );
+
+  it("returns 400 for invalid student identifier parameter", async () => {
+    const { baseUrl, service } = await setup("advisor");
+    const res = await fetch(`${baseUrl}/advising/students/invalid-id/preferences`);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ message: "Invalid student identifier." });
+    expect(service.getForStudent).not.toHaveBeenCalled();
+  });
+
+  it("returns 401 when unauthenticated", async () => {
+    const { baseUrl, service } = await setup(null);
+    const res = await fetch(`${baseUrl}/advising/students/${studentId}/preferences`);
+    expect(res.status).toBe(401);
+    expect(service.getForStudent).not.toHaveBeenCalled();
+  });
+
+  it.each([403, 404] as const)("propagates service error %s cleanly", async (status) => {
+    const { baseUrl, service } = await setup("advisor");
+    service.getForStudent.mockRejectedValueOnce(
+      new SchedulingPreferencesError(status, "Student not found."),
+    );
+    const res = await fetch(`${baseUrl}/advising/students/${studentId}/preferences`);
+    expect(res.status).toBe(status);
+    expect(await res.json()).toEqual({ message: "Student not found." });
+  });
 });

@@ -9,9 +9,10 @@ import { glassPanel, glassButton } from "../../../shared/ui/styles";
 import { humanize, formatInstant } from "../../../shared/ui/labels";
 import { CreditHourAllowance } from "./CreditHourAllowance";
 import { Link } from "react-router";
-import { useAccount } from "../session";
 import { useEffect, useState } from "react";
+import { useAccount } from "../session";
 import { notify } from "../../../shared/ui/messages";
+import { StudentPreferencesCard } from "../../advising/components/StudentPreferencesCard";
 
 export function enrollmentStatusLabel(status: "active" | "inactive" | null) {
   return status ?? "Not recorded";
@@ -237,6 +238,18 @@ export function StudentDetailsDrawer({
                 </p>
               )}
             </section>
+          )}
+
+          {canViewMandatoryCandidates && (
+            <div className="space-y-3">
+              <StudentPreferencesCard studentId={studentId} />
+              <Link
+                to={`/timetable?student=${studentId}`}
+                className={`${glassButton} w-full flex items-center justify-center gap-2`}
+              >
+                Inspect Draft Timetable
+              </Link>
+            </div>
           )}
 
           {/* Audit Attributes */}
