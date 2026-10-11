@@ -3,18 +3,13 @@ import { useAccount } from "../accounts/session";
 import { useWallet } from "../../shared/api/finance";
 import { Icon } from "../../shared/ui/Icon";
 import { QueryState } from "../../shared/ui/QueryState";
+import { formatCairoDate } from "../../shared/ui/labels";
 import { eyebrow, glassPanel, pageIntro, pageSubtitle, pageTitle } from "../../shared/ui/styles";
 
 const money = new Intl.NumberFormat("en-EG", {
   style: "currency",
   currency: "EGP",
   maximumFractionDigits: 2,
-});
-
-const date = new Intl.DateTimeFormat("en-EG", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "Africa/Cairo",
 });
 
 function formatKind(type: "refund-credit" | "payment-debit") {
@@ -31,7 +26,7 @@ export function WalletPage() {
     <div className="mx-auto w-full max-w-[1180px]">
       <div className={pageIntro}>
         <div>
-          <p className={eyebrow}>Requirement 89</p>
+          <p className={eyebrow}>Student finances</p>
           <h1 className={pageTitle}>Wallet</h1>
           <p className={pageSubtitle}>Your balance and extra-hours payment ledger.</p>
         </div>
@@ -110,7 +105,11 @@ export function WalletPage() {
                           {money.format(transaction.amount)}
                         </td>
                         <td className="px-4 py-4 text-[#555964]">
-                          {date.format(new Date(transaction.occurredAt))}
+                          {formatCairoDate(
+                            transaction.occurredAt,
+                            { dateStyle: "medium", timeStyle: "short" },
+                            "en-EG",
+                          )}
                         </td>
                         <td className="px-4 py-4">
                           <div className="font-semibold text-ink">{transaction.related.label}</div>

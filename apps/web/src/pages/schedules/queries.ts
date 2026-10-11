@@ -16,6 +16,9 @@ export type TemplateCreationScope = Pick<
   StandardTemplateCreation,
   "academicTermId" | "major" | "semester"
 >;
+export type StandardGroupAssignment = NonNullable<
+  paths["/api/schedules/standard-group"]["put"]["requestBody"]
+>["content"]["application/json"];
 
 export function useTemplateCreationOptions(scope?: TemplateCreationScope) {
   return useQuery({
@@ -76,20 +79,19 @@ export function useProcessedSchedule() {
   });
 }
 
-export function useMySchedule(academicTermId?: string) {
+export function useMySchedule() {
   return useQuery({
-    queryKey: ["my-schedule", academicTermId],
+    queryKey: ["my-schedule"],
     queryFn: async () => {
-      const { data, response, error } = await apiClient.GET("/api/schedules/my-schedule", {
-        params: {
-          query: academicTermId ? { academicTermId } : {},
-        },
-      });
+      const { data, response, error } = await apiClient.GET("/api/schedules/my-schedule");
       if (response.status === 403) {
+        const body = typeof error === "object" && error !== null ? error : null;
         const message =
-          (error as any)?.message ||
-          "Your schedule draft is currently in progress and will become available once marked Ready for Student Review.";
-        const code = (error as any)?.code ?? "DRAFT_NOT_READY";
+          body && "message" in body && typeof body.message === "string"
+            ? body.message
+            : "Your schedule draft is currently in progress and will become available once marked Ready for Student Review.";
+        const code =
+          body && "code" in body && typeof body.code === "string" ? body.code : "DRAFT_NOT_READY";
         const err = new Error(message) as Error & { code?: string; status?: number };
         err.code = code;
         err.status = 403;
@@ -103,20 +105,15 @@ export function useMySchedule(academicTermId?: string) {
   });
 }
 
-export function useRegisteredCourseDetails(courseCode: string | null, academicTermId?: string) {
+export function useRegisteredCourseDetails(courseCode: string | null) {
   return useQuery({
-    queryKey: ["my-course-details", courseCode, academicTermId],
+    queryKey: ["my-course-details", courseCode],
     enabled: Boolean(courseCode),
     queryFn: async () => {
       if (!courseCode) return null;
       const { data, response } = await apiClient.GET(
         "/api/schedules/my-schedule/courses/{courseCode}",
-        {
-          params: {
-            path: { courseCode },
-            query: academicTermId ? { academicTermId } : {},
-          },
-        },
+        { params: { path: { courseCode } } },
       );
       if (!data || !response.ok) {
         throw new Error(`Could not load details for course ${courseCode}.`);
@@ -151,6 +148,40 @@ export function useUpdateStandardScheduleTemplate() {
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["standard-schedule-templates"] });
+    },
+  });
+}
+
+export function useScheduleStudents(enabled: boolean) {
+  return useQuery({
+    queryKey: ["schedule-assignment-students"],
+    enabled,
+    queryFn: async () => {
+      const { data, response } = await apiClient.GET("/api/schedules/students");
+      if (!data || !response.ok)
+        throw new Error("Could not load students for schedule assignment.");
+      return data;
+    },
+  });
+}
+
+export function useAssignStandardScheduleGroup() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: StandardGroupAssignment) => {
+      const { data, error, response } = await apiClient.PUT("/api/schedules/standard-group", {
+        body,
+      });
+      if (!data || !response.ok)
+        throw new Error(error?.message ?? "Could not assign this standard schedule group.");
+      return data;
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["schedule-assignment-students"] }),
+        queryClient.invalidateQueries({ queryKey: ["my-schedule"] }),
+        queryClient.invalidateQueries({ queryKey: ["weekly-schedule"] }),
+      ]);
     },
   });
 }

@@ -1,7 +1,11 @@
 import { Types } from "mongoose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getCoursesByCodes } from "../courses/service.js";
-import { StudentSchedule, StandardScheduleTemplate } from "../schedules/model.js";
+import { StandardScheduleTemplate } from "../schedules/model.js";
+import {
+  findOfferingScheduleReferences,
+  findStudentScheduleReferencesForOffering,
+} from "../schedules/offering-references.js";
 import { findReleasedScheduleStageForCourse } from "../schedules/service.js";
 import { getAcademicTerm } from "../terms/service.js";
 import type { CreateOfferingInput } from "./contract.js";
@@ -29,6 +33,10 @@ import {
 vi.mock("../terms/service.js", () => ({ getAcademicTerm: vi.fn() }));
 vi.mock("../courses/service.js", () => ({ getCoursesByCodes: vi.fn() }));
 vi.mock("../schedules/service.js", () => ({ findReleasedScheduleStageForCourse: vi.fn() }));
+vi.mock("../schedules/offering-references.js", () => ({
+  findOfferingScheduleReferences: vi.fn(),
+  findStudentScheduleReferencesForOffering: vi.fn(),
+}));
 vi.mock("./mutation.js", () => ({
   withOfferingMutation: (_termId: string, mutate: (session: null) => Promise<unknown>) =>
     mutate(null),
@@ -110,8 +118,11 @@ function mockOfferingDependencies({
   offerings?: unknown[];
   updated?: unknown;
 } = {}) {
-  vi.spyOn(StudentSchedule, "find").mockReturnValue(query(studentSchedules) as never);
-  vi.spyOn(StandardScheduleTemplate, "find").mockReturnValue(query(templates) as never);
+  vi.mocked(findOfferingScheduleReferences).mockResolvedValue({
+    studentSchedules,
+    standardTemplates: templates,
+  } as never);
+  vi.mocked(findStudentScheduleReferencesForOffering).mockResolvedValue(studentSchedules as never);
   vi.spyOn(StandardScheduleTemplate, "updateMany").mockResolvedValue({ modifiedCount: 0 } as never);
   vi.mocked(getCoursesByCodes).mockImplementation(
     async (codes) => [...codes].map((code) => catalogueCourse(code)) as never,
@@ -253,8 +264,11 @@ describe("course offering creation (REQ-22)", () => {
   let exists: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
     vi.mocked(getAcademicTerm).mockResolvedValue({ _id: termId } as never);
-    vi.mocked(getCoursesByCodes).mockResolvedValue([course] as never);
+    vi.mocked(getCoursesByCodes).mockResolvedValue([
+      { ...course, requiredSessions: { lecture: 2, tutorial: 1, lab: 1 } },
+    ] as never);
     exists = vi.spyOn(CourseOffering, "exists").mockResolvedValue(null as never);
+    vi.spyOn(CourseOffering, "find").mockReturnValue(query([]) as never);
     create = vi.spyOn(CourseOffering, "create").mockImplementation((async (doc: unknown) => {
       const offering = new CourseOffering(doc);
       await offering.validate();
@@ -376,6 +390,50 @@ describe("course offering creation (REQ-22)", () => {
     await expect(createOffering(input())).rejects.toThrow(
       new OfferingReferenceError("The selected academic term does not exist."),
     );
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("rejects publishing when the course-required meetings are incomplete", async () => {
+    vi.mocked(getCoursesByCodes).mockResolvedValue([
+      { ...course, requiredSessions: { lecture: 2, tutorial: 1, lab: 1 } },
+    ] as never);
+    await expect(
+      createOffering({ ...input(), published: true, slots: input().slots.slice(0, 3) }),
+    ).rejects.toThrow("Add at least one lab group");
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("rejects a term room conflict before inserting the offering", async () => {
+    const other = persistedOffering({
+      courseCode: "CSEN 502",
+      slots: [
+        {
+          ...persistedOffering().slots[0]!,
+          id: "lecture-4-1",
+          room: input().slots[0]!.room,
+          instructor: null,
+        },
+      ],
+    });
+    vi.spyOn(CourseOffering, "find").mockReturnValue(query([other]) as never);
+    await expect(createOffering(input())).rejects.toBeInstanceOf(OfferingScheduleConflictError);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("rejects an instructor assigned to an overlapping offering slot", async () => {
+    const other = persistedOffering({
+      courseCode: "CSEN 502",
+      slots: [
+        {
+          ...persistedOffering().slots[0]!,
+          id: "lecture-4-1",
+          room: "A DIFFERENT ROOM",
+          instructor: "Dr. Networks",
+        },
+      ],
+    });
+    vi.spyOn(CourseOffering, "find").mockReturnValue(query([other]) as never);
+    await expect(createOffering(input())).rejects.toThrow("has instructor dr. networks");
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -512,6 +570,56 @@ describe("course offering updates (REQ-25)", () => {
     },
   );
 
+  it("rejects an instructor-only edit that adds an instructor conflict in another room", async () => {
+    const current = persistedOffering();
+    const other = persistedOffering({
+      _id: "c31000000000000000000024",
+      courseCode: "CSEN 502",
+      instructors: ["Dr. Routing"],
+      slots: [
+        {
+          ...current.slots[0]!,
+          id: "other",
+          room: "C1.999",
+          instructor: null,
+        },
+      ],
+    });
+    vi.spyOn(CourseOffering, "findById").mockReturnValue(query(current) as never);
+    mockOfferingDependencies({ offerings: [current, other] });
+
+    await expect(
+      updateOffering(persistedOfferingId, {
+        instructors: ["Dr. Networks", "Dr. Routing"],
+      }),
+    ).rejects.toThrow(OfferingScheduleConflictError);
+    expect(CourseOffering.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it("allows an instructor-only edit that removes an existing instructor conflict", async () => {
+    const current = persistedOffering({ instructors: ["Dr. Networks", "Dr. Routing"] });
+    const other = persistedOffering({
+      _id: "c31000000000000000000024",
+      courseCode: "CSEN 502",
+      instructors: ["Dr. Routing"],
+      slots: [
+        {
+          ...current.slots[0]!,
+          id: "other",
+          room: "C1.999",
+          instructor: null,
+        },
+      ],
+    });
+    const updated = persistedOffering({ revision: 3, instructors: ["Dr. Networks"] });
+    vi.spyOn(CourseOffering, "findById").mockReturnValue(query(current) as never);
+    mockOfferingDependencies({ offerings: [current, other], updated });
+
+    await expect(
+      updateOffering(persistedOfferingId, { instructors: ["Dr. Networks"] }),
+    ).resolves.toMatchObject({ revision: 3, instructors: ["Dr. Networks"] });
+  });
+
   it("checks older student assignments when deleting a slot", async () => {
     const current = persistedOffering();
     for (const slot of current.slots) slot.assignedStudentCount = 0;
@@ -532,10 +640,11 @@ describe("course offering updates (REQ-25)", () => {
     await expect(deleteOfferingSlot(persistedOfferingId, current.slots[0]!.id)).rejects.toThrow(
       OfferingHasAssignmentsError,
     );
-    expect(StudentSchedule.find).toHaveBeenCalledWith({
-      academicTermId: persistedTermId,
-      assignments: { $elemMatch: { courseCode: current.courseCode } },
-    });
+    expect(findStudentScheduleReferencesForOffering).toHaveBeenCalledWith(
+      persistedTermId,
+      current.courseCode,
+      null,
+    );
     expect(CourseOffering.findOneAndUpdate).not.toHaveBeenCalled();
   });
   it("updates editable fields while preserving assigned counts and computing remaining capacity", async () => {
@@ -562,6 +671,9 @@ describe("course offering updates (REQ-25)", () => {
     });
     vi.spyOn(CourseOffering, "findById").mockReturnValue(query(current) as never);
     mockOfferingDependencies({ updated });
+    vi.mocked(getCoursesByCodes).mockResolvedValue([
+      { ...catalogueCourse(), requiredSessions: { lecture: 1, tutorial: 0, lab: 0 } },
+    ] as never);
 
     const result = await updateOffering(persistedOfferingId, {
       instructors: ["Dr. Routing"],

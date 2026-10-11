@@ -52,5 +52,26 @@ export function schedulingPreferencesRouter(
       throw error;
     }
   });
+  router.get("/advising/students/:studentId/preferences", requireAuth(auth), async (req, res) => {
+    const actor = res.locals.user;
+    if (actor.role !== "advisor" && actor.role !== "coordinator") {
+      res.status(403).json({ message: "Forbidden" });
+      return;
+    }
+    const { studentId } = req.params;
+    if (typeof studentId !== "string" || !/^[a-f\d]{24}$/i.test(studentId)) {
+      res.status(400).json({ message: "Invalid student identifier." });
+      return;
+    }
+    try {
+      res.json(await service.getForStudent(actor, studentId));
+    } catch (error) {
+      if (error instanceof SchedulingPreferencesError) {
+        res.status(error.status).json({ message: error.message });
+        return;
+      }
+      throw error;
+    }
+  });
   return router;
 }

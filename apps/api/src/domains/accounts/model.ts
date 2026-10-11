@@ -2,9 +2,18 @@ import mongoose, { Schema } from "mongoose";
 import { roles } from "./policy.js";
 import { advisingReasons } from "./contract.js";
 
-// A read-only view of Better Auth's user collection. Authentication owns writes.
+// Restricted view of Better Auth's users. Account services coordinate role/activity writes;
+// authentication owns credentials and sessions.
 const identitySchema = new Schema(
-  { name: String, email: String, role: { type: String, enum: roles }, active: Boolean },
+  {
+    name: String,
+    email: String,
+    role: { type: String, enum: roles },
+    active: Boolean,
+    advisorMembershipActive: Boolean,
+    roleBeforeAdvisor: { type: String, enum: roles },
+    advisorEligibilityVersion: Number,
+  },
   { collection: "user" },
 );
 export const AccountIdentity = mongoose.model("AccountIdentity", identitySchema);
@@ -61,3 +70,22 @@ const studentProfileSchema = new Schema(
 );
 studentProfileSchema.index({ assignedAdvisorId: 1, major: 1, currentSemester: 1 });
 export const StudentProfile = mongoose.model("StudentProfile", studentProfileSchema);
+
+const advisorNotificationOutboxSchema = new Schema(
+  {
+    recipientEmail: { type: String, required: true },
+    fullName: { type: String, required: true },
+    change: { type: String, enum: ["added", "removed"], required: true },
+    status: { type: String, enum: ["pending", "sent"], default: "pending" },
+    attempts: { type: Number, default: 0 },
+    nextAttemptAt: { type: Date, default: Date.now },
+    lastError: { type: String, default: null },
+    sentAt: { type: Date, default: null },
+  },
+  { timestamps: true },
+);
+advisorNotificationOutboxSchema.index({ status: 1, nextAttemptAt: 1 });
+export const AdvisorNotificationOutbox = mongoose.model(
+  "AdvisorNotificationOutbox",
+  advisorNotificationOutboxSchema,
+);

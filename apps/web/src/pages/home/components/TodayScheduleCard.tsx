@@ -2,18 +2,19 @@ import { Link } from "react-router";
 import { scheduleUnavailableMessages, useWeeklySchedule } from "../../../shared/api/schedules";
 import { Icon } from "../../../shared/ui/Icon";
 import { SessionCard } from "../../../shared/ui/SessionCard";
-import { glassPanel, softIcon, textLink, glassButton } from "../../../shared/ui/styles";
+import { QueryState } from "../../../shared/ui/QueryState";
+import { glassPanel, softIcon, textLink } from "../../../shared/ui/styles";
 import { sessionsForToday } from "../today";
+import { formatCairoDate } from "../../../shared/ui/labels";
 
 export function TodayScheduleCard({ now }: { now: Date }) {
   const weekly = useWeeklySchedule(null, true);
   const result = weekly.data;
   const schedule = result?.schedule;
   const sessions = schedule ? sessionsForToday(schedule.sessions, now) : [];
-  const weekday = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Africa/Cairo",
+  const weekday = formatCairoDate(now, {
     weekday: "long",
-  }).format(now);
+  });
 
   return (
     <section
@@ -36,19 +37,14 @@ export function TodayScheduleCard({ now }: { now: Date }) {
           Full timetable <Icon name="arrow" />
         </Link>
       </header>
-      {weekly.isPending && (
-        <p role="status" className="text-xs text-muted">
-          Loading today’s schedule…
-        </p>
-      )}
-      {weekly.isError && (
-        <div role="alert">
-          <p className="mb-3 text-xs text-muted">Could not load today’s schedule.</p>
-          <button type="button" className={glassButton} onClick={() => weekly.refetch()}>
-            Try again
-          </button>
-        </div>
-      )}
+      <QueryState
+        pending={weekly.isPending}
+        error={weekly.isError}
+        retry={() => weekly.refetch()}
+        variant="compact"
+        pendingMessage="Loading today’s schedule…"
+        errorMessage="Could not load today’s schedule."
+      />
       {result && result.availability !== "available" && (
         <p className="text-xs leading-relaxed text-muted">
           {scheduleUnavailableMessages[result.availability]}

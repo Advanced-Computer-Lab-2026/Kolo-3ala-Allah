@@ -9,7 +9,7 @@ import {
   getMandatoryCourseCandidates,
   searchAdvisingStudentRoster,
 } from "./service.js";
-import { getStudentDetails } from "../accounts/roster-service.js";
+import { getStudentDetails } from "../accounts/service.js";
 import { advisingStudentsQuerySchema } from "./contract.js";
 
 export function advisingRouter(

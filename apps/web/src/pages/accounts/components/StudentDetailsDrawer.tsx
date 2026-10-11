@@ -9,9 +9,14 @@ import { glassPanel, glassButton } from "../../../shared/ui/styles";
 import { humanize, formatInstant } from "../../../shared/ui/labels";
 import { CreditHourAllowance } from "./CreditHourAllowance";
 import { Link } from "react-router";
-import { useAccount } from "../session";
 import { useEffect, useState } from "react";
+import { useAccount } from "../session";
 import { notify } from "../../../shared/ui/messages";
+import { StudentPreferencesCard } from "../../advising/components/StudentPreferencesCard";
+
+export function enrollmentStatusLabel(status: "active" | "inactive" | null) {
+  return status ?? "Not recorded";
+}
 
 export function StudentDetailsDrawer({
   studentId,
@@ -235,6 +240,18 @@ export function StudentDetailsDrawer({
             </section>
           )}
 
+          {canViewMandatoryCandidates && (
+            <div className="space-y-3">
+              <StudentPreferencesCard studentId={studentId} />
+              <Link
+                to={`/timetable?student=${studentId}`}
+                className={`${glassButton} w-full flex items-center justify-center gap-2`}
+              >
+                Inspect Draft Timetable
+              </Link>
+            </div>
+          )}
+
           {/* Audit Attributes */}
           <div className="flex flex-col gap-2.5 text-xs">
             <div className="flex items-center justify-between p-2.5 rounded-xl bg-white/40">
@@ -382,7 +399,7 @@ export function StudentDetailsDrawer({
             <div className="flex items-center justify-between p-2.5 rounded-xl bg-white/40">
               <span className="text-[#62666f] font-medium">Enrollment Status:</span>
               <span className="font-bold uppercase text-ink">
-                {student.enrollmentStatus || "Active"}
+                {enrollmentStatusLabel(student.enrollmentStatus)}
               </span>
             </div>
 

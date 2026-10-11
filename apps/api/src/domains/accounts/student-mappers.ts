@@ -23,11 +23,17 @@ export function advisorView(
         fullName?: string | null | undefined;
         email?: string | null | undefined;
         role?: string | null | undefined;
+        active?: boolean | undefined;
+        advisorMembershipActive?: boolean | undefined;
       }
     | null
     | undefined,
 ) {
-  return advisor?.role === "advisor" && advisor.fullName && advisor.email
+  return advisor?.role === "advisor" &&
+    advisor.active !== false &&
+    advisor.advisorMembershipActive !== false &&
+    advisor.fullName &&
+    advisor.email
     ? { id: advisor.id, fullName: advisor.fullName, email: advisor.email }
     : null;
 }

@@ -40,6 +40,12 @@ function setup() {
     season: "winter",
   }).toObject();
   const terms = [winter, spring, later];
+  const termReference = (term: (typeof terms)[number]) => ({
+    id: term._id.toString(),
+    name: term.name,
+    academicYear: term.academicYear,
+    season: term.season,
+  });
   const attendance = [winter, spring, later].map((term) =>
     new StudentTermAttendance({
       studentUserId: studentId,
@@ -77,7 +83,7 @@ function setup() {
     ),
     getAttendance: vi.fn(async () => attendance),
     getTerms: vi.fn(async (ids: string[]) =>
-      terms.filter((term) => ids.includes(term._id.toString())),
+      terms.filter((term) => ids.includes(term._id.toString())).map(termReference),
     ),
     getResults: vi.fn(async (_id: string, ids: string[]) =>
       ids.includes(result.academicTermId) ? [result] : [],
@@ -149,7 +155,14 @@ describe("transcript academic rules and authorization", () => {
       }).toObject(),
     ]);
     deps.getTerms.mockImplementation(async (ids: string[]) =>
-      [winter, summer].filter((term) => ids.includes(term._id.toString())),
+      [winter, summer]
+        .filter((term) => ids.includes(term._id.toString()))
+        .map((term) => ({
+          id: term._id.toString(),
+          name: term.name,
+          academicYear: term.academicYear,
+          season: term.season,
+        })),
     );
     deps.getResults.mockImplementation(async (_id: string, ids: string[]) =>
       [result, summerResult].filter((attempt) => ids.includes(attempt.academicTermId)),
@@ -163,7 +176,7 @@ describe("transcript academic rules and authorization", () => {
       makeups: [{ attempt: "first" }, { attempt: "second" }],
     });
     expect(transcript.courses[1]).toMatchObject({ result: "B", makeups: [] });
-    expect(transcript.courses[0]?.id).not.toBe(transcript.courses[1]?.id);
+    expect(transcript.courses[0]?.id === transcript.courses[1]?.id).toBe(false);
   });
 
   it.each([

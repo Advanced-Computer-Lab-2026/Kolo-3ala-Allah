@@ -5,6 +5,7 @@ describe("registered courses and slot details presentation (REQ-33)", () => {
   const sampleLecture: ScheduleSlot = {
     type: "lecture",
     groupNumber: "L1",
+    sessionNumber: 1,
     day: "Sunday",
     startTime: "08:30",
     endTime: "10:00",
@@ -15,6 +16,7 @@ describe("registered courses and slot details presentation (REQ-33)", () => {
   const sampleTutorial: ScheduleSlot = {
     type: "tutorial",
     groupNumber: "T1",
+    sessionNumber: 1,
     day: "Monday",
     startTime: "10:15",
     endTime: "11:45",
@@ -25,6 +27,7 @@ describe("registered courses and slot details presentation (REQ-33)", () => {
   const sampleLab: ScheduleSlot = {
     type: "lab",
     groupNumber: "Lab1",
+    sessionNumber: 1,
     day: "Tuesday",
     startTime: "12:00",
     endTime: "13:30",

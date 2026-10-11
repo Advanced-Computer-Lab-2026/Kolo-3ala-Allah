@@ -46,7 +46,7 @@ export async function getAllStudents(filter?: RosterFilter): Promise<RosterStude
     if (!user.name || !user.email) continue;
     const profile = profileMap.get(user._id.toString());
     const advisor = profile?.assignedAdvisorId ? advisorMap.get(profile.assignedAdvisorId) : null;
-    const isInactive = user.active === false || profile?.enrollmentStatus === "inactive";
+    const isInactive = user.active === false;
 
     result.push({
       id: user._id.toString(),

@@ -322,19 +322,22 @@ export function SchedulePage() {
 
                         {/* Quick slots preview pills */}
                         <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-black/[0.04] text-[11px]">
-                          {course.lecture && (
+                          {course.slots.some((slot) => slot.type === "lecture") && (
                             <span className="px-2 py-0.5 rounded-md bg-zinc-950 text-white text-[10px] font-semibold">
-                              Lec: {course.lecture.groupNumber}
+                              Lec: {course.slots.filter((slot) => slot.type === "lecture").length}{" "}
+                              sessions
                             </span>
                           )}
-                          {course.tutorial && (
+                          {course.slots.some((slot) => slot.type === "tutorial") && (
                             <span className="px-2 py-0.5 rounded-md bg-zinc-700 text-white text-[10px] font-semibold">
-                              Tut: {course.tutorial.groupNumber}
+                              Tut: {course.slots.filter((slot) => slot.type === "tutorial").length}{" "}
+                              sessions
                             </span>
                           )}
-                          {course.lab ? (
+                          {course.slots.some((slot) => slot.type === "lab") ? (
                             <span className="px-2 py-0.5 rounded-md bg-blue-700 text-white text-[10px] font-semibold">
-                              Lab: {course.lab.groupNumber}
+                              Lab: {course.slots.filter((slot) => slot.type === "lab").length}{" "}
+                              sessions
                             </span>
                           ) : (
                             <span className="px-2 py-0.5 rounded-md bg-black/5 text-muted text-[10px] font-semibold">
@@ -377,28 +380,34 @@ export function SchedulePage() {
                     </span>
                   </div>
 
-                  {/* Lecture, Tutorial, Lab Cards */}
+                  {/* Every weekly meeting is shown, including repeated component sessions. */}
                   <div className="flex flex-col gap-3.5">
-                    <SlotDetailCard
-                      title="Lecture Details"
-                      type="lecture"
-                      slot={activeCourse.lecture}
-                      notApplicableMessage="No lecture slot configured for this course."
-                    />
-
-                    <SlotDetailCard
-                      title="Tutorial Details"
-                      type="tutorial"
-                      slot={activeCourse.tutorial}
-                      notApplicableMessage="No tutorial slot assigned for this course."
-                    />
-
-                    <SlotDetailCard
-                      title="Lab Details"
-                      type="lab"
-                      slot={activeCourse.lab}
-                      notApplicableMessage="This course does not have a practical laboratory component (Theory and Tutorial only)."
-                    />
+                    {(["lecture", "tutorial", "lab"] as const).map((type) => {
+                      const slots = activeCourse.slots
+                        .filter((slot) => slot.type === type)
+                        .sort((a, b) => a.sessionNumber - b.sessionNumber);
+                      const title = type[0]!.toUpperCase() + type.slice(1);
+                      return slots.length ? (
+                        <div className="flex flex-col gap-2" key={type}>
+                          {slots.map((slot) => (
+                            <SlotDetailCard
+                              key={`${type}-${slot.sessionNumber}-${slot.groupNumber}`}
+                              title={`${title} · Session ${slot.sessionNumber}`}
+                              type={type}
+                              slot={slot}
+                            />
+                          ))}
+                        </div>
+                      ) : (
+                        <SlotDetailCard
+                          key={type}
+                          title={`${title} Details`}
+                          type={type}
+                          slot={null}
+                          notApplicableMessage={`No ${type} session is required for this course.`}
+                        />
+                      );
+                    })}
                   </div>
 
                   {/* Summary / Timetable Sessions Strip */}
@@ -407,22 +416,20 @@ export function SchedulePage() {
                       <Icon name="clock" />
                       Weekly Schedule Overview for {activeCourse.courseCode}
                     </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      {[
-                        { label: "Lecture", slot: activeCourse.lecture },
-                        { label: "Tutorial", slot: activeCourse.tutorial },
-                        { label: "Lab", slot: activeCourse.lab },
-                      ].map(({ label, slot }) => (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {activeCourse.slots.map((slot) => (
                         <div
-                          key={label}
+                          key={`${slot.type}-${slot.sessionNumber}-${slot.groupNumber}`}
                           className="rounded-xl border border-black/[0.04] bg-white/80 p-2.5 text-center flex flex-col justify-center"
                         >
                           <span className="text-[10px] font-bold text-muted uppercase">
-                            {label}
+                            {slot.type} · Session {slot.sessionNumber}
                           </span>
                           {slot ? (
                             <>
-                              <span className="text-xs font-bold text-ink mt-0.5">{slot.day}</span>
+                              <span className="text-xs font-bold text-ink mt-0.5">
+                                {slot.day} · Group {slot.groupNumber}
+                              </span>
                               <span className="text-[11px] text-muted">
                                 {slot.startTime} – {slot.endTime}
                               </span>

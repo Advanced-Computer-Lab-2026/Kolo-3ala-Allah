@@ -3,7 +3,10 @@ import type { Server } from "node:http";
 import type { Auth } from "../../infrastructure/auth.js";
 import { createApp } from "../../app.js";
 import { StandardScheduleTemplate } from "./model.js";
+import { StudentSchedule } from "./model.js";
 import { updateStandardScheduleTemplate } from "./standard-template-service.js";
+import * as offeringService from "../offerings/service.js";
+import * as courseService from "../courses/service.js";
 
 let server: Server | undefined;
 
@@ -59,6 +62,60 @@ async function startServer(
 
 describe("REQ-29 standard schedule template updates", () => {
   it("updates only the exact term, major, semester, and group and returns the new record", async () => {
+    const session = {} as never;
+    vi.spyOn(offeringService, "withOfferingMutation").mockImplementation(async (_termId, mutate) =>
+      mutate(session),
+    );
+    vi.spyOn(StandardScheduleTemplate, "findOne").mockReturnValue({
+      session: () => ({
+        lean: async () => ({ _id: { toString: () => template.id }, ...template }),
+      }),
+    } as never);
+    vi.spyOn(StudentSchedule, "exists").mockReturnValue({
+      session: async () => null,
+    } as never);
+    vi.spyOn(courseService, "getCoursesByCodes").mockResolvedValue([
+      {
+        code: "CSEN 601",
+        name: "Course",
+        requiredSessions: { lecture: 1, tutorial: 1, lab: 0 },
+      },
+    ] as never);
+    vi.spyOn(offeringService, "getTermOfferings").mockResolvedValue([
+      {
+        academicTermId: template.academicTermId,
+        courseCode: "CSEN 601",
+        published: true,
+        revision: 3,
+        eligibleGroups: [{ major: "CS", semester: 6 }],
+        slots: [
+          {
+            id: "lecture-1-1",
+            component: "lecture",
+            groupNumber: "1",
+            sessionNumber: 1,
+            day: 0,
+            startTime: "08:30",
+            endTime: "10:00",
+            room: "C1",
+            maximumCapacity: 20,
+            assignedStudentCount: 0,
+          },
+          {
+            id: "tutorial-1-1",
+            component: "tutorial",
+            groupNumber: "1",
+            sessionNumber: 1,
+            day: 1,
+            startTime: "10:00",
+            endTime: "11:30",
+            room: "C2",
+            maximumCapacity: 20,
+            assignedStudentCount: 0,
+          },
+        ],
+      },
+    ] as never);
     const lean = vi.fn().mockResolvedValue({
       _id: { toString: () => template.id },
       ...template,
@@ -79,9 +136,28 @@ describe("REQ-29 standard schedule template updates", () => {
         groupNumber: update.groupNumber,
       },
       { $set: { assignments: update.assignments } },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true, session },
     );
     expect(result).toEqual(template);
+  });
+
+  it("rejects edits while a student schedule references the template", async () => {
+    const session = {} as never;
+    vi.spyOn(offeringService, "withOfferingMutation").mockImplementation(async (_termId, mutate) =>
+      mutate(session),
+    );
+    vi.spyOn(StandardScheduleTemplate, "findOne").mockReturnValue({
+      session: () => ({
+        lean: async () => ({ _id: { toString: () => template.id }, ...template }),
+      }),
+    } as never);
+    vi.spyOn(StudentSchedule, "exists").mockReturnValue({
+      session: async () => ({ _id: "schedule" }),
+    } as never);
+    const findOneAndUpdate = vi.spyOn(StandardScheduleTemplate, "findOneAndUpdate");
+
+    await expect(updateStandardScheduleTemplate(update)).rejects.toMatchObject({ status: 409 });
+    expect(findOneAndUpdate).not.toHaveBeenCalled();
   });
 
   it("allows a Coordinator to list templates and update a template", async () => {

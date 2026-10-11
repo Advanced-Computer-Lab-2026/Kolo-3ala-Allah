@@ -6,9 +6,7 @@ const mutationSchema = new Schema({
 });
 const CourseCatalogueMutation = mongoose.model("CourseCatalogueMutation", mutationSchema);
 
-export async function withCourseCatalogueMutation<T>(
-  mutate: (session: ClientSession) => Promise<T>,
-): Promise<T> {
+export async function ensureCourseCatalogueMutation() {
   try {
     await CourseCatalogueMutation.updateOne(
       { _id: "catalogue" },
@@ -19,12 +17,22 @@ export async function withCourseCatalogueMutation<T>(
     if (!(typeof error === "object" && error !== null && "code" in error && error.code === 11000))
       throw error;
   }
+}
+
+export async function touchCourseCatalogueMutation(session: ClientSession) {
+  await CourseCatalogueMutation.updateOne(
+    { _id: "catalogue" },
+    { $inc: { version: 1 } },
+    { session },
+  );
+}
+
+export async function withCourseCatalogueMutation<T>(
+  mutate: (session: ClientSession) => Promise<T>,
+): Promise<T> {
+  await ensureCourseCatalogueMutation();
   return mongoose.connection.transaction(async (session) => {
-    await CourseCatalogueMutation.updateOne(
-      { _id: "catalogue" },
-      { $inc: { version: 1 } },
-      { session },
-    );
+    await touchCourseCatalogueMutation(session);
     return mutate(session);
   });
 }

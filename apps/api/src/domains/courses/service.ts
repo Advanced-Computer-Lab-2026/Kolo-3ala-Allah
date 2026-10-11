@@ -2,6 +2,8 @@ import { Course } from "./model.js";
 import type { ClientSession } from "mongoose";
 import { withCourseCatalogueMutation } from "./mutation.js";
 import { isCourseCodeOffered } from "../offerings/service.js";
+import { hasCompletedCourseReference } from "../accounts/service.js";
+import { isCourseCodeRecorded } from "../transcripts/references.js";
 import {
   findScheduleCourseCodeReference,
   type ScheduleCourseCodeReference,
@@ -35,6 +37,12 @@ export class CourseInUseError extends Error {
   }
 }
 
+export class CourseReferencedError extends Error {
+  constructor(courseCode: string, reference: string) {
+    super(`Course "${courseCode}" cannot be deleted because it is referenced by ${reference}.`);
+  }
+}
+
 export class CourseCodeInUseError extends Error {
   constructor(courseCode: string, dependentCourseCode: string) {
     super(
@@ -61,17 +69,39 @@ const scheduleReferenceLabels: Record<ScheduleCourseCodeReference, string> = {
 // The offerings domain imports this module, so its functions are only called lazily.
 export function createCourseCodeReferenceLookup(
   queries: {
-    isCourseCodeOffered: (code: string) => Promise<boolean>;
-    findScheduleCourseCodeReference: (code: string) => Promise<ScheduleCourseCodeReference | null>;
+    isCourseCodeOffered: (code: string, session?: ClientSession | null) => Promise<boolean>;
+    findScheduleCourseCodeReference: (
+      code: string,
+      session?: ClientSession | null,
+    ) => Promise<ScheduleCourseCodeReference | null>;
+    hasCompletedCourseReference?: (
+      code: string,
+      session?: ClientSession | null,
+    ) => Promise<boolean>;
+    isCourseCodeRecorded?: (code: string, session?: ClientSession | null) => Promise<boolean>;
   } = {
-    isCourseCodeOffered: (code) => isCourseCodeOffered(code),
-    findScheduleCourseCodeReference: (code) => findScheduleCourseCodeReference(code),
+    isCourseCodeOffered: (code, session) => isCourseCodeOffered(code, session),
+    findScheduleCourseCodeReference: (code, session) =>
+      findScheduleCourseCodeReference(code, session ?? undefined),
+    hasCompletedCourseReference: (code, session) =>
+      hasCompletedCourseReference(code, session ?? undefined),
+    isCourseCodeRecorded: (code, session) => isCourseCodeRecorded(code, session ?? undefined),
   },
 ) {
-  return async (code: string): Promise<string | null> => {
-    if (await queries.isCourseCodeOffered(code)) return "an existing course offering";
-    const scheduleReference = await queries.findScheduleCourseCodeReference(code);
-    return scheduleReference ? scheduleReferenceLabels[scheduleReference] : null;
+  return async (code: string, session?: ClientSession | null): Promise<string | null> => {
+    const isOffered = session
+      ? await queries.isCourseCodeOffered(code, session)
+      : await queries.isCourseCodeOffered(code);
+    if (isOffered) return "an existing course offering";
+    const scheduleReference = await queries.findScheduleCourseCodeReference(code, session);
+    if (scheduleReference) return scheduleReferenceLabels[scheduleReference];
+    const completedCourseExists = session
+      ? await queries.hasCompletedCourseReference?.(code, session)
+      : await queries.hasCompletedCourseReference?.(code);
+    if (completedCourseExists) return "a student's completed course history";
+    return (await queries.isCourseCodeRecorded?.(code, session))
+      ? "an existing transcript course attempt"
+      : null;
   };
 }
 
@@ -133,7 +163,10 @@ export function createCourseService(
   repository: typeof Course = Course,
   findCourseCodeReference: (
     code: string,
-  ) => Promise<string | null> = createCourseCodeReferenceLookup(),
+    session?: ClientSession | null,
+  ) => Promise<string | null> = repository === Course
+    ? createCourseCodeReferenceLookup()
+    : async () => null,
   mutate: <T>(
     callback: (session: ClientSession | null) => Promise<T>,
   ) => Promise<T> = repository === Course
@@ -171,6 +204,44 @@ export function createCourseService(
       }
     }
     return uniquePrereqs;
+  }
+
+  async function validateNoPrerequisiteCycle(
+    courseId: string,
+    code: string,
+    prerequisites: readonly string[],
+    session: ClientSession | null,
+  ) {
+    const query = repository.find({ _id: { $ne: courseId } });
+    const courses = await (session ? query.session(session) : query)
+      .select("code prerequisites")
+      .lean();
+    const graph = new Map<string, string[]>(
+      courses.map((course: { code: string; prerequisites?: string[] }) => [
+        course.code.toLocaleLowerCase(),
+        (course.prerequisites ?? []).map((prerequisite: string) =>
+          prerequisite.toLocaleLowerCase(),
+        ),
+      ]),
+    );
+    graph.set(
+      code.toLocaleLowerCase(),
+      prerequisites.map((value) => value.toLocaleLowerCase()),
+    );
+    const reachesCourse = (current: string, visited: Set<string>): boolean => {
+      if (current === code.toLocaleLowerCase()) return true;
+      if (visited.has(current)) return false;
+      visited.add(current);
+      return (graph.get(current) ?? []).some((prerequisite) =>
+        reachesCourse(prerequisite, visited),
+      );
+    };
+    if (
+      prerequisites.some((prerequisite) =>
+        reachesCourse(prerequisite.toLocaleLowerCase(), new Set()),
+      )
+    )
+      throw new InvalidCourseError("Prerequisite relationships cannot contain a cycle.");
   }
 
   return {
@@ -256,11 +327,13 @@ export function createCourseService(
           ).lean();
           if (dependent) throw new CourseCodeInUseError(current.code, dependent.code);
 
-          const reference = await findCourseCodeReference(current.code);
+          const reference = await findCourseCodeReference(current.code, session);
           if (reference) throw new CourseCodeReferencedError(current.code, reference);
         }
 
         const uniquePrereqs = await validatePrerequisites(code, next.prerequisites, session);
+        if (changes.prerequisites !== undefined)
+          await validateNoPrerequisiteCycle(courseId, code, uniquePrereqs, session);
 
         try {
           const updated = (await repository
@@ -331,6 +404,11 @@ export function createCourseService(
         if (dependent) {
           throw new CourseInUseError(course.code, dependent.code);
         }
+
+        const reference = session
+          ? await findCourseCodeReference(course.code, session)
+          : await findCourseCodeReference(course.code);
+        if (reference) throw new CourseReferencedError(course.code, reference);
 
         const result = session
           ? await repository.deleteOne({ _id: courseId } as never, { session })

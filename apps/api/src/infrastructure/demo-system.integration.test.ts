@@ -9,6 +9,7 @@ import { StudentProfile } from "../domains/accounts/model.js";
 import { getOwnProfile, getAllStudents } from "../domains/accounts/service.js";
 import { roles } from "../domains/accounts/contract.js";
 import { Notification } from "../domains/notifications/model.js";
+import { demoPaginationEventIds } from "../domains/notifications/demo-notifications.js";
 import { createNotificationService, notifications } from "../domains/notifications/service.js";
 import { demoUsers, demoSeedTag } from "./demo-fixtures.js";
 import {
@@ -83,7 +84,9 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         } else expect(profile.student).toBeNull();
       }
       expect(await StudentProfile.countDocuments()).toBe(11);
-      expect(await Notification.countDocuments()).toBe(demoUsers.length);
+      expect(await Notification.countDocuments()).toBe(
+        demoUsers.length + demoPaginationEventIds.length,
+      );
       expect(
         await mongoose.connection
           .db!.collection("user")
@@ -584,7 +587,9 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       );
       expect(await StudentProfile.countDocuments()).toBe(11);
       expect((await StudentProfile.findOne({ userId: user.id }))?.major).toBe("DMET");
-      expect(await Notification.countDocuments()).toBe(demoUsers.length);
+      expect(await Notification.countDocuments()).toBe(
+        demoUsers.length + demoPaginationEventIds.length,
+      );
       expect((await Notification.findById(welcome.id))?.readAt).toEqual(readAt);
     });
 
@@ -626,7 +631,9 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       });
 
       await provisionDemoSystem(auth, "create", "DemoPassword123!");
-      expect(await Notification.countDocuments()).toBe(demoUsers.length);
+      expect(await Notification.countDocuments()).toBe(
+        demoUsers.length + demoPaginationEventIds.length,
+      );
       const advising = (await findTaggedDemoUser(auth, "advising-student"))!;
       expect(
         (await getOwnProfile({ ...advising, role: "advising-student" })).student?.assignedAdvisor

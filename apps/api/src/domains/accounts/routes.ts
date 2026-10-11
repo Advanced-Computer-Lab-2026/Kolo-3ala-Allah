@@ -13,6 +13,7 @@ import {
   AdvisorAssignmentError,
   assignAdvisorToAdvisingStudent,
   listActiveAdvisors,
+  AdvisorServiceError,
 } from "./service.js";
 import {
   accountStatusUpdateSchema,
@@ -68,7 +69,7 @@ export function accountsRouter(
     next();
   });
 
-  router.get("/accounts/advisors/lookup", async (req, res) => {
+  router.get("/accounts/advisors/lookup", async (req, res, next) => {
     const parsed = advisorEmailSchema.safeParse(req.query);
 
     if (!parsed.success) {
@@ -82,9 +83,11 @@ export function accountsRouter(
       const candidate = await resolvedProfiles.getAdvisorCandidate(email);
       res.json(candidate);
     } catch (error) {
-      res.status(400).json({
-        message: error instanceof Error ? error.message : "Unable to find advisor",
-      });
+      if (error instanceof AdvisorServiceError) {
+        res.status(error.statusCode).json({ message: error.message });
+        return;
+      }
+      next(error);
     }
   });
 
@@ -92,7 +95,7 @@ export function accountsRouter(
     res.json(await resolvedProfiles.listActiveAdvisors());
   });
 
-  router.post("/accounts/advisors", async (req, res) => {
+  router.post("/accounts/advisors", async (req, res, next) => {
     const parsed = advisorEmailSchema.safeParse(req.body);
 
     if (!parsed.success) {
@@ -106,13 +109,15 @@ export function accountsRouter(
       const advisor = await resolvedProfiles.addAdvisor(auth, email);
       res.status(201).json(advisor);
     } catch (error) {
-      res.status(400).json({
-        message: error instanceof Error ? error.message : "Unable to add advisor",
-      });
+      if (error instanceof AdvisorServiceError) {
+        res.status(error.statusCode).json({ message: error.message });
+        return;
+      }
+      next(error);
     }
   });
 
-  router.delete("/accounts/advisors", async (req, res) => {
+  router.delete("/accounts/advisors", async (req, res, next) => {
     const parsed = advisorEmailSchema.safeParse(req.body);
 
     if (!parsed.success) {
@@ -126,9 +131,11 @@ export function accountsRouter(
       const advisor = await resolvedProfiles.removeAdvisor(auth, email);
       res.status(200).json(advisor);
     } catch (error) {
-      res.status(400).json({
-        message: error instanceof Error ? error.message : "Unable to remove advisor",
-      });
+      if (error instanceof AdvisorServiceError) {
+        res.status(error.statusCode).json({ message: error.message });
+        return;
+      }
+      next(error);
     }
   });
   router.get("/accounts/session", requireAuth(auth), (_req, res) => {

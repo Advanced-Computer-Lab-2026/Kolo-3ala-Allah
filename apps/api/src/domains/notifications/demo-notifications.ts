@@ -3,12 +3,17 @@ import { getTaggedDemoUsers } from "../../infrastructure/demo-users.js";
 import { Notification } from "./model.js";
 import { notifications } from "./service.js";
 
+export const demoPaginationEventIds = Array.from(
+  { length: 24 },
+  (_, index) => `chronos-demo-pagination-v1-${String(index + 1).padStart(2, "0")}`,
+);
+
 export async function provisionDemoNotifications(auth: Auth, mode: "create" | "delete") {
-  for (const { user } of await getTaggedDemoUsers(auth)) {
+  for (const { fixture, user } of await getTaggedDemoUsers(auth)) {
     if (mode === "delete") {
-      await Notification.deleteOne({
+      await Notification.deleteMany({
         recipientUserId: user.id,
-        eventId: "chronos-demo-welcome-v1",
+        eventId: { $in: ["chronos-demo-welcome-v1", ...demoPaginationEventIds] },
       });
       continue;
     }
@@ -22,5 +27,30 @@ export async function provisionDemoNotifications(auth: Auth, mode: "create" | "d
       actionUrl: "/profile",
       source: { area: "accounts", entityId: user.id },
     });
+    if (fixture.key === "advising-student-2") {
+      const createdAt = new Date();
+      for (const [index, eventId] of demoPaginationEventIds.entries()) {
+        // Seed mixed read state only on insertion; reruns preserve user interactions.
+        await Notification.updateOne(
+          { recipientUserId: user.id, eventId },
+          {
+            $setOnInsert: {
+              recipientUserId: user.id,
+              eventId,
+              type: "account.demo-pagination",
+              title: `Demo inbox example ${index + 1}`,
+              body: "Synthetic notification for testing inbox pagination and read filters.",
+              occurredAt: new Date("2026-10-01T09:00:00.000Z"),
+              actionUrl: "/profile",
+              source: { area: "accounts", entityId: user.id },
+              readAt: index < 12 ? new Date("2026-10-02T09:00:00.000Z") : null,
+              createdAt: new Date(createdAt.getTime() + index),
+              updatedAt: createdAt,
+            },
+          },
+          { upsert: true, runValidators: true, timestamps: false },
+        );
+      }
+    }
   }
 }

@@ -1,7 +1,8 @@
-import type { RosterStudent } from "../accounts/roster-service.js";
+import type { RosterStudent } from "../accounts/service.js";
 import {
   findStudentUserIdsByProfile,
   getAllStudents,
+  getStudentProfile,
   listActiveAdvisors,
   listAdvisingStudentMajors,
   searchAdvisingStudents as searchStudents,
@@ -14,8 +15,7 @@ import {
   type AdvisingStudentsQuery,
   type PendingRequestType,
 } from "./contract.js";
-import { StudentProfile } from "../accounts/model.js";
-import { Course } from "../courses/model.js";
+import { getCoursesByCodes } from "../courses/service.js";
 import { AcademicCourseRecord, MandatoryCourseRemovalRequest } from "./model.js";
 import type { z } from "zod";
 
@@ -165,7 +165,7 @@ export function buildMandatoryCourseCandidates(
 export async function getMandatoryCourseCandidates(
   studentUserId: string,
 ): Promise<MandatoryCourseCandidates | null> {
-  const profile = await StudentProfile.findOne({ userId: studentUserId }).lean();
+  const profile = await getStudentProfile(studentUserId);
   if (!profile) return null;
 
   const [student] = await getAllStudents({
@@ -191,7 +191,7 @@ export async function getMandatoryCourseCandidates(
   })
     .select("courseCode")
     .lean();
-  const courses = await Course.find({ code: { $in: courseCodes } }).lean();
+  const courses = await getCoursesByCodes(courseCodes);
   return buildMandatoryCourseCandidates(
     studentUserId,
     records.map((record) => ({

@@ -1,185 +1,432 @@
-# Chronos
+# Chronos — University Schedule Management System
 
-Chronos is the University Schedule Management System for CSEN 704 / DMET 706.
-Chronos provides GUC login, password reset by emailed OTP, logout, own-account
-profiles, an in-app notification inbox, a student roster, and weekly schedules
-with requirement 31 visibility rules. See
-[authentication setup](docs/authentication.md) for configuration and Mailpit,
-[profiles](docs/profiles.md) and [notifications](docs/notifications.md) for the
-new models and notification adapter.
+Chronos is a MERN application for the German University in Cairo's CSEN 704 / DMET 706 course project. It brings Normal Students, Advising Students, Advisors, Coordinators and Administrators into one system for academic records, timetable visibility and scheduling administration.
 
-## Workspace
+This guide follows the course's [Great Learning README template](https://www.mygreatlearning.com/blog/readme-file/) and documents the current Sprint 1 implementation as Sprint 2 begins. The [course workbook](.agent/requirements/requirements.md) defines behavior; screenshots and fictional demo data illustrate it.
 
-- `apps/web`: Vite, React and Tailwind CSS 4, organized by page area under `src/pages/`.
-- `apps/api`: Express API, organized by domain under `src/domains/`, with
-  authentication, database access and demo orchestration under `src/infrastructure/`.
-- `scripts`: root entry points for initializing and removing demo data.
-- `.agent/skills`: repeatable project workflows.
-- `.agent/prototypes`: portable HTML/CSS UI examples with sample data.
+## Motivation
 
-See [architecture](docs/architecture.md) for module boundaries and the matching
-API domain/client page structure.
-Agent workflows and branch/commit approval rules are in [AGENTS.md](AGENTS.md).
+University scheduling requires students and staff to coordinate course prerequisites, published offerings, available seats, deadlines and academic standing. Chronos gives each role a focused view of that work, keeps permissions and academic checks on the backend, and makes the student's current schedule and workflow state visible. The project also provides practical experience building, testing and maintaining a complete MERN application against a shared course specification.
 
-Client screens use Tailwind utility classes with shared theme values in
-`apps/web/src/style.css`. Repeated glass, button and heading utilities live in
-`apps/web/src/shared/ui/styles.ts`; local font declarations stay beside their
-assets. The Vite Tailwind plugin generates styles during development and builds.
+## Build Status
 
-## Course reference
+**Last complete local verification: 11 October 2026, on Node.js 24.13.0.** `pnpm check` passed formatting, lint, generated API contracts, API/web/root-script type checking, **1,079 tests** (877 API in 65 files and 202 web in 26 files, with no skipped tests), and both production builds. See the [demo verification record](docs/test-scenarios.md#verified-run-2026-10-11). This verification includes the Req-58 merge, authenticated preference submission/update reads and clean frozen-lockfile installation. This evidence describes the local working tree; it does not certify a deployed release.
 
-Read [the extracted workbook](.agent/requirements/requirements.md) for functional
-requirements, UI/UX grading, curriculum and evaluation data. The original XLSX
-is alongside it. Original design exports are in
-`.agent/stitch_chronos_university_schedule_system/`.
+The [Check workflow](.github/workflows/check.yml) runs on pull requests, starts a disposable MongoDB replica set, and runs `pnpm check` plus Compose validation. Its configuration is present; the next remote PR run must establish the result for these local changes. No remote green-build claim is made here.
 
-## Requirements
+Known issues, incomplete work and verification limits:
 
-- Node.js 24 LTS
-- pnpm 11
-- Docker with Compose for the local MongoDB replica set, or an existing MongoDB replica set
+| Area                        | Current limitation / next action                                                                                                                                                                                                                                                                                                                                                            |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Req 58                      | Staff preferences reads are implemented in the student drawer and timetable, with refresh and current-term isolation. Full draft creation/editing remains a Sprint 2 workflow; the read-only panel does not implement it.                                                                                                                                                                   |
+| Sprint 2 workflows          | Offering duplication; complete swap/slot-change request lifecycles; advising draft building, processing and reopening; mandatory-removal review; extra-hours decisions/payments/refunds; graduation plans/exit exams; OAuth calendar sync; reminders; pending-work and activity-export workflows are not available end to end. Partial models or demo rows do not establish those features. |
+| Academic records            | Broader Req 61 passed-attempt/null-metadata policy and the authority relationship between transcript results and profile completion records remain product questions. Demo candidate records are explicitly synthetic; no passing-grade policy is inferred.                                                                                                                                 |
+| Account administration      | Student activation controls exist in the roster drawer. Non-student account status is supported through the administrator API, but has no dedicated management screen.                                                                                                                                                                                                                      |
+| Email and external services | Local Mailpit captures reset and advisor-membership email. Outbox retries have automated coverage; delivery to real university SMTP and external payment/calendar services has not been verified.                                                                                                                                                                                           |
+| Demo deadlines              | Winter 2026 swap deadline is 10 October 2026 at 23:59:59 Cairo and has passed on the verification date. Positive swap submission requires temporarily changing that existing term deadline in an isolated demo. Advising deadline is 15 October 2026 at 23:59:59 Cairo.                                                                                                                     |
+| Browser acceptance          | Three Req-58 manual cases passed in the recorded browser run; the other requirement cases remain Pending. Selected screens and responsive navigation have been inspected; automated API/component tests do not prove every browser scenario.                                                                                                                                                |
+| Performance                 | The symbols font is about 970 kB. Route splitting reduced the production entry JavaScript to about 283 kB (90 kB gzip); user-perceived performance has not been measured.                                                                                                                                                                                                                   |
+| Licensing and attribution   | No project-wide license has been selected. Dependency/font notices are listed below; verify provenance of inherited design assets and record any additional tutorials used by contributors before submission.                                                                                                                                                                               |
 
-## Start locally
+The [deslopification implementation report](docs/deslopification/11-implementation.md) records repaired defects and earlier evidence. Its 1,040-test count predates the additional demo coverage above. Deferred requirements are listed individually in [test scenarios](docs/test-scenarios.md#other-requirements--deferred-workflows).
 
-Copy `apps/api/.env.example` to `apps/api/.env` if you have not configured it,
-and set a random `BETTER_AUTH_SECRET` of at least 32 characters. Start Docker
-Desktop, then run these commands from the repository root in PowerShell:
+## Code Style
+
+Chronos uses TypeScript and ES modules. Functions, variables and hooks use `camelCase` (`getOwnWallet`, `useAccount`); React components, classes, models and types use `PascalCase` (`TranscriptPage`, `StudentProfile`). Page/component filenames use `PascalCase.tsx`, while domain/service/helper filenames generally use `kebab-case.ts` (`academic-history-service.ts`). Named constants follow the surrounding module's convention; do not rename public contract values just to change their casing. Tests live beside their feature as `*.test.ts`, `*.test.tsx` or `*.integration.test.ts`.
+
+Formatting is enforced by **Oxfmt** and lint by **Oxlint**. The current formatter produces two-space indentation, double-quoted TypeScript strings and semicolons; use `pnpm format` rather than formatting by hand. TypeScript checks both applications and root scripts.
+
+- API domains live under `apps/api/src/domains/<area>/`; web pages use matching areas under `apps/web/src/pages/<area>/`. Share behavior through public domain services and typed page-local components. See [architecture](docs/architecture.md).
+- Client styling uses **Tailwind CSS 4**, complete static utility names, the theme in `apps/web/src/style.css`, and shared groups in `apps/web/src/shared/ui/styles.ts`. Custom CSS is limited to fonts, global base rules and necessary animations. Portable HTML/CSS prototypes remain separate.
+- Backend Zod schemas and routes define the OpenAPI contract. Run `pnpm api:generate`; do not hand-edit the generated OpenAPI or client declaration files.
+- Keep permission checks and academic rules on the backend. Use transactions and conditional writes for multi-record changes. Store timestamps as UTC instants and interpret deadlines/weekly slots in `Africa/Cairo`.
+
+## Screenshots
+
+These **eight screenshots were captured from the running application on 11 October 2026**, using fictional accounts in an isolated demo database. They are not prototype renders. The wallet illustrates seeded read-only transactions, not a working payment gateway.
+
+### 1. Account access — `/login`, all roles (Req 1–2)
+
+Captured 11 October 2026.
+
+![Chronos login with GUC email and password fields](docs/screenshots/01-login.jpg)
+
+### 2. Student home — `/`, Advising Student (Req 4–5, 31)
+
+Captured 11 October 2026.
+
+![Advising student dashboard with profile, today's sessions and notification preview](docs/screenshots/02-student-home.jpg)
+
+### 3. Processed weekly timetable — `/timetable`, Advising Student (Req 31, 49)
+
+Captured 11 October 2026.
+
+![Weekly calendar with lectures, tutorials, labs, days off and export controls](docs/screenshots/03-weekly-timetable.jpg)
+
+### 4. Attended-year transcript — `/transcript`, Advising Student (Req 55–56)
+
+Captured 11 October 2026.
+
+![Recorded Winter, Spring and Summer transcript results for a demo student](docs/screenshots/04-transcript.jpg)
+
+### 5. Wallet history — `/wallet`, Advising Student (Req 89)
+
+Captured 11 October 2026.
+
+![Demo wallet showing EGP 450 balance and two fictional credit and debit transactions](docs/screenshots/05-wallet.jpg)
+
+### 6. Course catalogue — `/courses`, Administrator (Req 18–21, 128)
+
+Captured 11 October 2026.
+
+![Administrator catalogue with course metrics, search, CSV import and course controls](docs/screenshots/06-course-catalogue.jpg)
+
+### 7. Student roster — `/roster`, Administrator (Req 6–10)
+
+Captured 11 October 2026.
+
+![Student roster with academic, advisor, workflow and account-status filters](docs/screenshots/07-student-roster.jpg)
+
+### 8. Staff scheduling preferences — Advisor, `/timetable?student=<account-id>`, Req 58
+
+Captured 11 October 2026 after submitting fictional student preferences through the running application. The ranked panel appears beside the read-only timetable; draft creation/editing remains a Sprint 2 workflow.
+
+![Advisor viewing ranked student preferences, the update time, optional note and weekly timetable](docs/screenshots/08-staff-scheduling-preferences.jpg)
+
+Original design references are in [.agent/prototypes](.agent/prototypes/README.md) and the [Stitch exports](.agent/stitch_chronos_university_schedule_system/). They illustrate design intent, including screens for workflows that may still be deferred.
+
+## Tech/Framework Used
+
+| Layer            | Technologies and purpose                                                                                                           |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Database — M     | MongoDB 8 replica set and Mongoose 9 for document models, indexes and transactions.                                                |
+| API — E / N      | Express 5 on Node.js 24; Better Auth for provisioned-account authentication, sessions and email OTP recovery.                      |
+| Client — R       | React 19, React Router 8 and Vite 8 for client pages, routing, development and builds.                                             |
+| Styling          | Tailwind CSS 4, local Plus Jakarta Sans and Material Symbols fonts, and shared utility/component patterns.                         |
+| Client data      | TanStack React Query 5 for server state; Zustand 5 for client state; `openapi-fetch` for typed API calls.                          |
+| Contracts/import | Zod 4, `@asteasolutions/zod-to-openapi`, `openapi-typescript` and `csv-parse`.                                                     |
+| Email/PDF        | Nodemailer with local Mailpit; PDFKit with embedded DejaVu Sans for Unicode transcript PDFs. PDF.js verifies PDF content in tests. |
+| Language/tooling | TypeScript 7 compiler and TypeScript 6 compiler API compatibility package, pnpm 11, Oxfmt and Oxlint.                              |
+| Tests/CI         | Vitest 5, React Testing Library, Happy DOM, MongoDB integration suites, GitHub Actions and Docker Compose.                         |
+
+Exact installed versions are pinned in [pnpm-lock.yaml](pnpm-lock.yaml); direct dependencies are declared in the [API](apps/api/package.json), [web](apps/web/package.json) and [root](package.json) manifests. Chronos currently has no Stripe or other payment-provider integration.
+
+## Features
+
+This is the current implemented feature inventory, not a claim that every workbook requirement has shipped. Future workflows are listed under Build Status; update this inventory as Sprint 2 work becomes usable and verified.
+
+| Requirement(s)   | Feature and access                                                                                                                                                                                  | Main page(s)                                    |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| 1–3              | Provisioned GUC sign-in, active-account enforcement, email OTP password reset and logout; no public signup.                                                                                         | `/login`, `/reset-password`                     |
+| 4–5              | Own role-specific profile, dashboard, notification preview/inbox, unread filtering, pagination and persistent read state.                                                                           | `/`, `/profile`, `/notifications`               |
+| 6–10             | Coordinator/Administrator student roster, search, combined filters, details and Administrator account activation; Advisors have advising-only roster visibility.                                    | `/roster`                                       |
+| 11–15            | Coordinator advisor lookup/add/remove, assignment/reassignment, membership email outbox and student-facing assigned advisor details.                                                                | `/accounts/advisors`, `/roster`, `/profile`     |
+| 16–17            | Administrator academic term/date/deadline creation and editing with backend validation.                                                                                                             | `/terms`                                        |
+| 18–21, 128       | Administrator catalogue CRUD, prerequisites, reference guards, CSV template, validated import preview and atomic import.                                                                            | `/courses`                                      |
+| 22–23, 25–27     | Administrator term offerings and lecture/tutorial/lab slots, capacity/resource checks, publication controls and reference-preserving mutations.                                                     | `/offerings`                                    |
+| 28–30            | Coordinator standard template creation/editing and atomic normal-student group assignment/reassignment with seat accounting.                                                                        | `/schedule-templates`, `/roster`                |
+| 31–33, 49        | Authorized weekly calendar/day list, registered courses/credit totals, assigned component details, workflow-dependent visibility, processed-schedule CSV download and print/save PDF.               | `/timetable`, `/schedule`, `/timetable/print`   |
+| 34–35            | Eligible normal-student destination groups and full schedule previews; deadline-bound swap request submission. Listing/completion/withdrawal lifecycles remain deferred.                            | `/requests`, `/swaps` (alias)                   |
+| 50–54, 61        | Advisor advising roster/search/filters/details; authorized completed/current/remaining academic history; staff mandatory candidates from failed/unattended records and approved removal exclusions. | `/advising`, `/academic-history`; candidate API |
+| 55–56            | Attended-year transcripts with recorded original/makeup/retake results and Unicode PDF download; own Advising Student or authorized Advisor/Coordinator access.                                     | `/transcript`                                   |
+| 57               | Own Advising Student scheduling preferences with priorities and deadline enforcement.                                                                                                               | `/scheduling-preferences`                       |
+| 58               | Advisor/Coordinator read-only student preferences: ranked variants, optional note, Cairo update time, refresh and non-blocking empty state.                                                         | `/timetable`, roster drawer                     |
+| 89               | Own Advising Student wallet balance and transaction-history reads.                                                                                                                                  | `/wallet`                                       |
+| Supporting tools | Repeatable demo initialization/cleanup, generated API contract, isolated integration testing, Cairo display formatting and responsive role navigation.                                              | CLI and shared application shell                |
+
+Workflow status is calculated from recorded actions; it is not a manually editable label. Model availability and synthetic demo outcomes do not make draft processing, real payments or financial reversal workflows complete.
+
+## Code Examples
+
+These five function snippets are excerpts of the repository implementation. Source links give their surrounding imports, types and collaborators.
+
+### 1. Require an active authenticated account
+
+[Source: `requireAuth`](apps/api/src/infrastructure/auth-middleware.ts). Protected routes recheck account activity when using a session.
+
+```ts
+export function requireAuth(auth: Auth): RequestHandler {
+  return async (req, res, next) => {
+    try {
+      const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
+      if (!session || !canAuthenticate(session.user)) {
+        res.status(401).json({ message: "Authentication required." });
+        return;
+      }
+      res.locals.user = session.user;
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+}
+```
+
+### 2. Check an inclusive university deadline
+
+[Source: `isBeforeTermDeadline`](apps/api/src/domains/terms/service.ts). Deadlines are compared as instants; an action exactly at the deadline is allowed.
+
+```ts
+export function isBeforeTermDeadline(
+  term: TermDeadlines,
+  action: TermDeadlineAction,
+  now: Date = new Date(),
+) {
+  return now.getTime() <= term[termDeadlineFields[action]].getTime();
+}
+```
+
+### 3. Mark a recipient-owned notification read once
+
+[Source: repository `markRead`](apps/api/src/domains/notifications/repository.ts). The conditional write preserves the first read timestamp; both queries check ownership.
+
+```ts
+async markRead(userId, id, readAt) {
+  const updated = await model
+    .findOneAndUpdate(
+      { _id: id, recipientUserId: userId, readAt: null },
+      { $set: { readAt } },
+      { returnDocument: "after" },
+    )
+    .lean();
+  const record = updated ?? (await model.findOne({ _id: id, recipientUserId: userId }).lean());
+  return record ? toView(record) : null;
+}
+```
+
+### 4. Return only the caller's wallet history
+
+[Source: `getOwnWallet`](apps/api/src/domains/finance/service.ts). The route supplies the authenticated user ID; an empty wallet has a zero balance.
+
+```ts
+export async function getOwnWallet(userId: string): Promise<WalletSummary> {
+  const transactions = await WalletTransaction.find({ userId })
+    .sort({ occurredAt: -1, _id: -1 })
+    .lean();
+
+  return {
+    balance: transactions[0]?.resultingBalance ?? 0,
+    currency: "EGP",
+    transactions: transactions.map((transaction) => ({
+      id: transaction._id.toString(),
+      type: transaction.type,
+      amount: transaction.amount,
+      occurredAt: transaction.occurredAt.toISOString(),
+      related: transaction.related,
+      resultingBalance: transaction.resultingBalance,
+    })),
+  };
+}
+```
+
+### 5. Display dates consistently in Cairo
+
+[Source: `formatCairoDate`](apps/web/src/shared/ui/labels.ts). Shared formatting keeps stored UTC timestamps separate from university-local display.
+
+```ts
+export function formatCairoDate(
+  value: string | Date,
+  options: Intl.DateTimeFormatOptions,
+  locale = "en-GB",
+) {
+  return new Intl.DateTimeFormat(locale, {
+    ...options,
+    timeZone: "Africa/Cairo",
+  }).format(typeof value === "string" ? new Date(value) : value);
+}
+```
+
+## Installation
+
+Install **Git**, **Node.js 24 LTS**, **pnpm 11.21.0**, and **Docker Desktop with Compose**. Compose supplies MongoDB 8 as a replica set and Mailpit. An existing local replica set and SMTP capture server may be configured instead. A standalone MongoDB server cannot exercise the transaction workflows. Dependencies are installed through pnpm; no separate global React/Express installation is needed.
+
+### Start locally
+
+From PowerShell, clone the repository and install the locked dependencies:
 
 ```powershell
-pnpm install
+git clone https://github.com/Advanced-Computer-Lab-2026/Kolo-3ala-Allah.git
+Set-Location Kolo-3ala-Allah
+pnpm install --frozen-lockfile
+if (-not (Test-Path apps/api/.env)) {
+  Copy-Item apps/api/.env.example apps/api/.env
+}
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
+Put the generated value into `BETTER_AUTH_SECRET` in `apps/api/.env`; do not commit that file. The API loads it automatically. Leave the local defaults below unless your ports/origins differ:
+
+| Variable                                | Local value / purpose                                                                    |
+| --------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `PORT`                                  | `4000`, API port.                                                                        |
+| `BETTER_AUTH_SECRET`                    | Your generated secret, at least 32 characters.                                           |
+| `BETTER_AUTH_URL`                       | `http://localhost:4000`, auth origin.                                                    |
+| `WEB_ORIGIN`                            | `http://localhost:5173`, allowed client origin.                                          |
+| `MONGODB_URI`                           | `mongodb://localhost:27017/chronos?replicaSet=rs0&directConnection=true`.                |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` | `127.0.0.1`, `1025`, `false` for local Mailpit.                                          |
+| `SMTP_FROM`                             | `Chronos <no-reply@guc.edu.eg>`, local sender label.                                     |
+| `SMTP_USER`, `SMTP_PASSWORD`            | Optional for a separately configured SMTP server; not needed for Mailpit.                |
+| `SEED_USER_PASSWORD`                    | Your chosen 8–128 character demo password, supplied only when initializing new accounts. |
+
+Start Docker Desktop, then run:
+
+```powershell
 docker compose up -d
-$env:SEED_USER_PASSWORD = 'Choose-a-local-password!'
+docker compose wait mongo-init
+$env:SEED_USER_PASSWORD = Read-Host 'Choose a local demo password (8–128 characters)'
 pnpm demo:init
 Remove-Item Env:SEED_USER_PASSWORD
 pnpm dev
 ```
 
-The web app runs at `http://localhost:5173`; the API runs at
-`http://localhost:4000`. `GET /api/health` is a technical health endpoint.
-`pnpm dev` regenerates the OpenAPI document and frontend types before starting
-both apps. Local OTP emails are captured by Mailpit at `http://localhost:8025`.
+Open the client at **http://localhost:5173**, API health at **http://localhost:4000/api/health**, and captured email at **http://localhost:8025**. The web development proxy forwards `/api` to port 4000. `pnpm dev` regenerates contracts before launching both apps. Wait for `mongo-init` to complete successfully before seeding. MongoDB and Mailpit ports bind to loopback in [compose.yaml](compose.yaml).
 
-## Demo initialization
+Stop development with Ctrl+C; `docker compose stop` stops the local infrastructure while preserving its volumes. `pnpm build` generates contracts and produces both applications' build output; `pnpm --filter @chronos/api start` runs the built API. For client build inspection, `pnpm --filter @chronos/web preview` serves the assets; its preview server is not a configured production API proxy. Production hosting, HTTPS, public origins and SMTP need separate deployment configuration.
 
-`pnpm demo:init` initializes all five roles with 18 tagged accounts: one Normal
-Student, ten Advising Students, five Advisors, one Coordinator and one
-Administrator. It also supplies academic profiles, advisor references, welcome
-notifications, 65 distinct workbook courses, ten demo electives, a Winter 2026 term,
-seven published offerings, and weekly schedules.
-Ten advising accounts also receive tagged sample transcripts: attended 2024/2025 has
-no results, while 2025/2026 includes Winter and Spring results for all ten students,
-first- and second-makeup results where applicable, and Summer retakes for three students.
-Two tagged Summer 2026 offerings use catalog courses MATH 501 and CSEN 501 without
-changing their normal offering seasons. These Summer offerings and results are fictional
-development fixtures, not actual university offerings or academic records.
-These illustrative records are not university academic records. The normal login shows a
-processed group timetable; the primary advising login shows a completed schedule
-Ready for Student Review. Other advising logins illustrate processed, incomplete,
-private, reopened and stale schedule states. See [weekly schedules](docs/schedules.md)
-for the fixture matrix and [demo users](docs/authentication.md#demo-users) for login
-setup. Use the password you chose above.
+### Workspace and commands
 
-Run initialization again to add missing demo records; existing passwords,
-academic data, schedules, workflow history and notification read state are preserved.
-Tagged demo names are refreshed and missing current-term references are initialized. An existing untagged
-account with the same email is skipped. To remove the seeded demo records, run
-`pnpm demo:delete`. The older `users:create` and `users:delete` commands use the
-same complete initializer. Demo commands refuse production execution.
+| Location                                   | Purpose                                                                                |
+| ------------------------------------------ | -------------------------------------------------------------------------------------- |
+| `apps/api`                                 | Express API, backend domains, generated OpenAPI and transcript assets.                 |
+| `apps/web`                                 | Vite/React application, domain pages and shared UI/API types.                          |
+| `scripts`                                  | Demo creation/deletion entry points.                                                   |
+| `docs`                                     | Architecture, feature documentation, screenshots and requirement-based test scenarios. |
+| `.agent/requirements`, `.agent/prototypes` | Authoritative extracted workbook and portable design references.                       |
 
-## Application pages
+| Command                               | Purpose                                                      |
+| ------------------------------------- | ------------------------------------------------------------ |
+| `pnpm dev`                            | Generate contracts and start API/web development servers.    |
+| `pnpm demo:init` / `pnpm demo:delete` | Add missing tagged demo data / remove tagged fixtures.       |
+| `pnpm api:generate`                   | Generate OpenAPI and client types from backend declarations. |
+| `pnpm format` / `pnpm format:check`   | Apply / verify repository formatting.                        |
+| `pnpm lint` / `pnpm typecheck`        | Check code lint / API, web and script types.                 |
+| `pnpm test:all`                       | Run API and web tests.                                       |
+| `pnpm check`                          | Run formatting, lint, types, tests and builds.               |
+| `pnpm build`                          | Generate contracts and build both applications.              |
 
-| Route             | Current behavior                                                            |
-| ----------------- | --------------------------------------------------------------------------- |
-| `/login`          | Sign in with an active, provisioned GUC account; public signup is disabled. |
-| `/reset-password` | Request an emailed OTP and reset the password.                              |
-| `/`               | Compact own-profile card and recent notification preview.                   |
-| `/profile`        | Full profile details for the signed-in user's role.                         |
-| `/notifications`  | Own inbox with unread filtering, pagination and persistent read state.      |
-| `/roster`         | Coordinator/Administrator student roster and details.                       |
-| `/timetable`      | Own or authorized student weekly calendar, including days off.              |
+## API References
 
-Authenticated pages share an edge-to-edge header with the notification bell,
-unread count and logout button. The bottom dock contains Home, Timetable and the role-permitted Roster link. The profile card's
-expand icon opens `/profile`, and the inbox preview links to `/notifications`.
-Protected routes redirect to login when there is no active session.
+Base URL for local development: `http://localhost:4000/api`. Except health and authentication entry points, routes require the session cookie set by sign-in. Mutation requests must use the configured client `Origin` where the route enforces it. Roles are checked on the backend. User IDs in route parameters are returned account IDs, not university student IDs such as `64-10003`.
 
-Student profiles show student ID, student type, major, faculty, current semester,
-academic standing, schedule status and the assigned advisor when applicable.
-Staff profiles show full name, GUC email and role. All profile and notification
-access is restricted to the signed-in account on the backend.
+| Method and route                                             | Access                                                             | Behavior / example                                                                                                                                                                                                                   |
+| ------------------------------------------------------------ | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/health`                                            | Public                                                             | Technical health response.                                                                                                                                                                                                           |
+| `POST /api/auth/sign-in/email`                               | Provisioned active account                                         | Body `{ "email": "chronos.normal-student@student.guc.edu.eg", "password": "<your-local-password>" }`; creates the session.                                                                                                           |
+| `POST /api/auth/email-otp/request-password-reset`            | Recovery entry point                                               | Body `{ "email": "<GUC-email>" }`; request a captured local reset email.                                                                                                                                                             |
+| `POST /api/auth/sign-out`                                    | Session holder                                                     | Revoke session; include a trusted Origin.                                                                                                                                                                                            |
+| `GET /api/accounts/profile`                                  | All authenticated roles                                            | Own role-specific profile; no target selector.                                                                                                                                                                                       |
+| `GET /api/accounts/students?search=64-10002`                 | Coordinator/Administrator; Advisor restricted to advising students | Search/filter roster and read workflow state.                                                                                                                                                                                        |
+| `PATCH /api/accounts/users/:id/status`                       | Administrator                                                      | Body `{ "active": false }` or `{ "active": true }`; change account status.                                                                                                                                                           |
+| `GET /api/notifications?filter=unread&limit=20`              | All authenticated roles                                            | Own inbox page, unread count and pagination cursor.                                                                                                                                                                                  |
+| `PATCH /api/notifications/:id/read`                          | Recipient                                                          | Persist first read time; foreign/missing ID returns 404.                                                                                                                                                                             |
+| `POST /api/terms`                                            | Administrator                                                      | Create a validated term; 201 success, 400 invalid data, 409 duplicate year/season.                                                                                                                                                   |
+| `GET /api/courses`                                           | All authenticated roles                                            | Catalogue read; import template/preview/commit routes share this area.                                                                                                                                                               |
+| `GET /api/schedules/me`                                      | Authenticated account                                              | Own weekly schedule availability and authorized visible assignments.                                                                                                                                                                 |
+| `POST /api/requests/swap-requests`                           | Normal Student                                                     | Select desired groups; server derives current group/schedule. 201 created, 403 deadline/role denial, 409 existing active request.                                                                                                    |
+| `GET /api/advising/students/:id/mandatory-course-candidates` | Advisor/Coordinator                                                | Failed/unattended mandatory candidates with approved-removal exclusions.                                                                                                                                                             |
+| `GET /api/transcripts/me?academicYear=2025%2F2026`           | Advising Student                                                   | Own selected-year transcript; PDF route is `/api/transcripts/me/pdf?academicYear=2025%2F2026`.                                                                                                                                       |
+| `GET /api/finance/wallet`                                    | Advising Student                                                   | Own EGP balance and transaction history; other roles receive 403.                                                                                                                                                                    |
+| GET `/api/advising/students/{studentId}/preferences`         | Advisor / Coordinator                                              | Current-term ranked preferences, revision, note and update time; no submission returns revision 0 and an empty list. Invalid ID 400, other roles 403, missing advising student/term 404. Reads preserve academic and schedule state. |
 
-## Models and notification integration
+The complete generated contract is [apps/api/openapi.json](apps/api/openapi.json); typed client declarations are [schema.d.ts](apps/web/src/shared/api/schema.d.ts). Authentication details are in [authentication](docs/authentication.md), notification integration in [notifications](docs/notifications.md), and schedule visibility in [schedules](docs/schedules.md). Better Auth's generic API is deliberately limited to supported account entry points; do not assume public signup or arbitrary auth endpoints are exposed.
 
-Better Auth owns account identities, credentials and sessions. `StudentProfile`
-stores academic fields; `AccountIdentity` is a read-only identity view.
-`ScheduleWorkflow` holds ordered actions per student and term, which determine
-profile status. AcademicTerm, Course, CourseOffering, StandardScheduleTemplate and StudentSchedule
-provide current timetable data. Schedule-building operations and the full activity
-audit remain future work. See [schedule models and visibility](docs/schedules.md).
+## Tests
 
-`Notification` stores recipient-owned messages, UTC event timestamps and read
-state. The in-app adapter deduplicates delivery by recipient and event ID, while
-conditional updates preserve the first read timestamp. Backend domains publish
-through the exported notification service. Additional delivery channels can use
-the adapter interface; email delivery workers and future event producers remain
-pending. UI dates use `Africa/Cairo`. See the
-[producer API](docs/notifications.md#producer-api) for transaction and adapter usage.
+Chronos uses **Vitest**, React Testing Library and Happy DOM for automated tests; MongoDB integration tests run against real disposable replica-set databases. Postman/Jest screenshots are not supplied because those are not the project's test tools.
 
-## Commands
-
-Run commands from the repository root:
-
-| Command             | Purpose                                                         |
-| ------------------- | --------------------------------------------------------------- |
-| `pnpm dev`          | Generate API types and start the API and web app.               |
-| `pnpm demo:init`    | Add missing tagged accounts, curriculum and timetable fixtures. |
-| `pnpm demo:delete`  | Remove tagged demo fixtures and their accounts.                 |
-| `pnpm api:generate` | Generate OpenAPI and client types from backend schemas.         |
-| `pnpm test:all`     | Run API and web tests.                                          |
-| `pnpm check`        | Check formatting, lint, types, tests and builds.                |
-| `pnpm build`        | Generate API types and build both applications.                 |
-
-## UI reference
-
-Open `.agent/prototypes/index.html` directly in any browser, or host the `.agent/prototypes/`
-folder on any static web server. The glass dock connects the timetable, advising
-roster, swap requests, history and catalogue with relative links. See the
-[prototype guide](.agent/prototypes/README.md) for screenshots and design tokens.
-The reference uses plain HTML/CSS and local assets, with no build or backend.
-
-## Checks
-
-```sh
-pnpm check
-```
-
-This runs formatting, linting, type checking, tests, and builds. Authentication
-tests cover account permissions, OTP recovery, and demo account cleanup.
-Profile and notification tests cover own-account access, workflow status and
-adapter behavior. To also run MongoDB persistence and full demo lifecycle checks,
-set `MONGODB_TEST_URI` to a local replica set:
+To repeat the complete check with persistence and transaction tests:
 
 ```powershell
+docker compose up -d
+docker compose wait mongo-init
 $env:MONGODB_TEST_URI = 'mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true'
 pnpm check
 Remove-Item Env:MONGODB_TEST_URI
 ```
 
-MongoDB tests create randomly named test databases, verify their names before
-cleanup, and leave application data untouched. They cover notification
-deduplication, concurrent reads, pagination, transaction rollback and complete
-demo initialization/cleanup. These integration suites are skipped when the test
-URI is absent. See [verification details](docs/notifications.md#demo-data-and-verification).
+Without `MONGODB_TEST_URI`, MongoDB suites skip; record that explicitly instead of treating the result as full verification. Integration suites create randomly named test databases and guard cleanup against non-test names. Use a local test replica set, not a shared environment. The demo acceptance suite signs in all 18 users at a paced rate, so its startup takes about a minute.
 
-`pnpm api:generate` rebuilds the API document and
-frontend types from backend declarations; generated files must not be edited.
-TypeScript 7 supplies the `tsc` compiler; a TypeScript 6 compatibility package
-supplies the compiler API needed by the current OpenAPI type generator.
+These are examples of **existing executable tests**, all included in the complete verification reported above:
 
-## Current scope
+| Test / requirement               | What is exercised and expected                                                                                                                        | Source                                                                                                                                                                      |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Demo sign-in (1, 4)              | All 18 demo actors authenticate and receive matching own profiles.                                                                                    | [demo-scenarios.integration.test.ts](apps/api/src/infrastructure/demo-scenarios.integration.test.ts)                                                                        |
+| Notification persistence (5)     | Concurrent publish deduplicates messages; repeated reads preserve the first read time; rollback leaves no delivered row.                              | [repository.integration.test.ts](apps/api/src/domains/notifications/repository.integration.test.ts)                                                                         |
+| Advisor reassignment (14)        | Narrow assignment updates preserve history; eligibility races and unauthorized staff writes are rejected.                                             | [req14-advisor-assignment.test.ts](apps/api/src/domains/accounts/req14-advisor-assignment.test.ts)                                                                          |
+| CSV import (128)                 | Invalid/self/circular prerequisites produce errors without writes; concurrent import and failure rollback are atomic.                                 | [import.integration.test.ts](apps/api/src/domains/courses/import.integration.test.ts)                                                                                       |
+| Standard group seats (30)        | Valid assignment produces readable processed schedules; only one concurrent assignment can reserve the last seat; failed persistence rolls it back.   | [standard-group-assignment.integration.test.ts](apps/api/src/domains/schedules/standard-group-assignment.integration.test.ts)                                               |
+| Swap submission (35)             | Stored current group/schedule is server-derived; deadline checks, roles and the single-active-request rule are enforced.                              | [req35-swap-request.test.ts](apps/api/src/domains/requests/req35-swap-request.test.ts)                                                                                      |
+| Transcript PDF (56)              | PDF is parseable, Arabic/accented text survives extraction, long rows wrap across pages and an empty transcript is supported.                         | [pdf.test.ts](apps/api/src/domains/transcripts/pdf.test.ts)                                                                                                                 |
+| Mandatory demo fixtures (52, 61) | Failed/unattended candidates, duplicate attempts, approved exclusions, pending filters, rerun preservation and unrelated-record cleanup are verified. | [demo-records.integration.test.ts](apps/api/src/domains/advising/demo-records.integration.test.ts)                                                                          |
+| Staff preferences (58)           | Latest revision/order/timestamp, current-term isolation, post-deadline reads, role gating, refresh and empty-state timetable visibility.              | [API persistence](apps/api/src/domains/advising/preferences-persistence.integration.test.ts), [staff UI](apps/web/src/pages/schedules/schedules-preferences-staff.test.tsx) |
 
-Login, password recovery, authentication middleware, protected page redirects,
-own-account profiles, the home dashboard, in-app notifications, the notification
-adapter core and complete demo initialization are implemented. Weekly schedule viewing and its supporting models are implemented. Schedule
-building/processing operations, the complete academic rule engine, payments, email
-notification delivery and full transcript/evaluation histories remain future work.
+A focused run, after setting `MONGODB_TEST_URI`, is:
+
+```powershell
+pnpm --filter @chronos/api exec vitest run src/infrastructure/demo-scenarios.integration.test.ts
+```
+
+The [manual scenario guide](docs/test-scenarios.md#tests-by-requirement) gives all Sprint 1 requirements separate test sections, IDs such as `REQ-001-01`, actors, setup, steps, expected outcomes and results. Manual results are marked Passed only for the explicitly recorded Req-58 browser checks; the remaining cases are Pending until executed; deferred requirements are not marked Passed. Screenshots in this README establish the appearance of those captured views, not completion of every test.
+
+## How to Use
+
+1. Follow Installation, initialize demo data and open the client. Sign in with the local password chosen for initialization and one of these primary accounts:
+
+   | Role             | Email                                         | Start with                                                                  |
+   | ---------------- | --------------------------------------------- | --------------------------------------------------------------------------- |
+   | Normal Student   | `chronos.normal-student@student.guc.edu.eg`   | Processed timetable, registered courses, destination previews.              |
+   | Advising Student | `chronos.advising-student@student.guc.edu.eg` | Review-ready timetable, history, transcript and preferences.                |
+   | Advisor          | `chronos.advisor@guc.edu.eg`                  | Advising roster, filters, permitted student details/history.                |
+   | Coordinator      | `chronos.coordinator@guc.edu.eg`              | Student roster, advisor management and standard templates/group assignment. |
+   | Administrator    | `chronos.administrator@guc.edu.eg`            | Terms, catalogue/import, offerings and student account status.              |
+
+2. Advisors and Coordinators can open an advising student roster drawer or `/timetable?student=<account-id>` to consult submitted preferences. Submit priorities through the student `/scheduling-preferences` page before the advising deadline; use **Refresh preferences** to retrieve subsequent updates. Preferences never override academic rules. Draft creation/editing remains a Sprint 2 workflow.
+3. Use the role-specific bottom navigation. Open Notifications from the header bell and your own profile from Home. Staff select students from their permitted rosters; backend permissions still apply to direct API calls.
+4. For a processed advising schedule and a multi-page inbox, use `chronos.advising-student-2@student.guc.edu.eg`. Students `-2` through `-10` and Advisors `-2` through `-5` complete the 18-account matrix. See [all demo identities and states](docs/test-scenarios.md#demo-login-matrix).
+5. Request password reset on `/reset-password` and inspect the local code in Mailpit. Local capture does not send email to real GUC inboxes.
+6. Run each mutating evaluation in the [isolated scenario database](docs/test-scenarios.md#how-to-run-against-an-isolated-database). Restore fresh fixtures between scenarios whose changes conflict; group assignment to Group 2 affects a later Group 1 swap test.
+
+### Demo initialization
+
+`pnpm demo:init` seeds 18 accounts, 11 student profiles, 75 courses (65 workbook courses and 10 marked demo electives), five terms, nine offerings (seven current and two historical), two standard templates and a schedule/workflow state matrix. Ten advising students have attended-year transcript examples, including an empty year, makeup results and selected Summer retakes. Advising wallets have two synthetic transactions each; failed/unattended course and removal fixtures exercise mandatory candidates.
+
+The second advising account has 25 notifications (12 initially read, 13 unread); each other account has one welcome notice. Demo records are fictional and do not establish real university outcomes or payment flows.
+
+Reinitialization adds missing fixtures and preserves existing passwords, academic data, schedules, workflow history, notification read state, wallet IDs and tester edits. Tagged demo names are refreshed and missing current-term references are initialized. Untagged accounts with colliding emails are skipped. `pnpm demo:delete` removes tagged fixtures and preserves unrelated records, including referenced academic records where needed. It is a cleanup command, not a normal application action; point it only at your intended local demo database. Delete/init resets the fixture set. Both commands reject production execution; `users:create` and `users:delete` are compatibility aliases.
+
+## Contribute
+
+Contributors can help complete deferred workflows, reproduce defects, improve accessibility/performance, or strengthen requirement-based tests and documentation. Open an issue with the requirement number, role, reproduction steps, expected/actual behavior and a sanitized screenshot or test failure. Review the [course workbook](.agent/requirements/requirements.md), [architecture](docs/architecture.md), [AGENTS.md](AGENTS.md) and relevant `.agent/skills/` workflow before changing code.
+
+Use a small task-specific branch and pull request. In this agent-assisted workspace, creating/renaming a branch or making a commit requires explicit user authorization. Preserve meaningful contributor commits; use merge commits or pull requests, never force-push or rebase shared work. Keep `main` runnable.
+
+Add meaningful tests for academic rules, permissions and atomic state changes. Regenerate contracts when schemas/routes change, run `pnpm check` with the test replica set, and report skipped checks or remaining limitations. Update README features, Build Status, API references, examples, screenshots, test scenarios, credits and license notices in the same change whenever affected. Do not commit secrets, real student data or local database files. The project license decision is still pending; do not treat this contribution guide as a license grant.
+
+## Credits
+
+- **Specification:** the GUC CSEN 704 / DMET 706 course workbook and project evaluation guidance; the [extracted workbook](.agent/requirements/requirements.md) records its source and hash.
+- **Contributors:** the Kolo-3ala-Allah project team and contributors recorded in the [repository history](https://github.com/Advanced-Computer-Lab-2026/Kolo-3ala-Allah/commits/main/). Design exports and the portable Chronos prototypes are retained as [local design references](.agent/prototypes/README.md).
+- **README structure:** Great Learning Editorial Team, [README File — Everything You Need to Know](https://www.mygreatlearning.com/blog/readme-file/), the template supplied with the marking rubric.
+- **Fonts:** [Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans), [Google Material Symbols](https://github.com/google/material-design-icons), and [DejaVu Fonts](https://dejavu-fonts.github.io/). The app's CSS aliases the first two as Chronos Jakarta/Chronos Symbols; the fonts remain third-party assets.
+- **Libraries and reference documentation:** [React](https://react.dev/), [Express](https://expressjs.com/), [MongoDB](https://www.mongodb.com/docs/manual/), [Mongoose](https://mongoosejs.com/docs/), [Better Auth](https://www.better-auth.com/docs), [Tailwind CSS](https://tailwindcss.com/docs), [Vite](https://vite.dev/guide/), [TanStack Query](https://tanstack.com/query/latest/docs/framework/react/overview), [Zod](https://zod.dev/), [Vitest](https://vitest.dev/guide/), [PDFKit](https://pdfkit.org/), [Nodemailer](https://nodemailer.com/) and [Mailpit](https://mailpit.axllent.org/). Exact dependencies are in the manifests/lockfile.
+
+No specific YouTube tutorial is recorded in the current repository documentation. Contributors must add the actual URL, author and purpose for any video, article, copied/adapted snippet, image or other external source they use; this credits list is not a claim that undocumented historical sources have been audited. Never invent an attribution to fill the rubric.
+
+## License
+
+**Chronos has no project-wide license file or declared package license yet.** It is a private course project; dependency licenses do not license the project's own code. Contributors must agree on and add the intended project license before presenting the repository as reusable open-source software.
+
+Third-party components retain their own licenses. The direct-package license fields and bundled-font notices were inspected on 11 October 2026; this is not a complete transitive dependency audit.
+
+| Component                                                                                                                                                                                                                  | License / notice                                                                                                                                                                 |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| React, Express, Mongoose, Better Auth, Zod, Tailwind CSS, Vite, React Router, TanStack Query, Zustand, PDFKit, CSV/OpenAPI libraries, Vitest, Testing Library, Happy DOM, Oxfmt/Oxlint and associated listed type packages | MIT according to installed direct-package manifests. Retain their distributed notices.                                                                                           |
+| Nodemailer                                                                                                                                                                                                                 | MIT-0 according to its installed manifest.                                                                                                                                       |
+| TypeScript compiler packages and PDF.js (`pdfjs-dist`)                                                                                                                                                                     | Apache-2.0 according to installed manifests.                                                                                                                                     |
+| MongoDB Community Server                                                                                                                                                                                                   | [Server Side Public License (SSPL)](https://www.mongodb.com/legal/licensing/server-side-public-license); distinct from Mongoose's MIT license.                                   |
+| Mailpit                                                                                                                                                                                                                    | [MIT](https://github.com/axllent/mailpit/blob/develop/LICENSE).                                                                                                                  |
+| Plus Jakarta Sans web fonts                                                                                                                                                                                                | [SIL Open Font License 1.1 and copyright notice](https://github.com/google/fonts/blob/main/ofl/plusjakartasans/OFL.txt).                                                         |
+| Material Symbols font                                                                                                                                                                                                      | [Apache License 2.0](https://github.com/google/material-design-icons/blob/master/LICENSE).                                                                                       |
+| DejaVu Sans transcript font                                                                                                                                                                                                | [Bundled font license](apps/api/assets/fonts/LICENSE), including Bitstream Vera/Arev notices and DejaVu changes; [upstream notice](https://dejavu-fonts.github.io/License.html). |
+
+There is no Stripe integration or Stripe license to attribute in the current implementation. If Sprint 2 adds a provider, library, font or external asset, document its actual license and preserve required notices before using or redistributing it.

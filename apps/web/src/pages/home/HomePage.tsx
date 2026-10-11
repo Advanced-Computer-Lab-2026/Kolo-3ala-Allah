@@ -14,24 +14,24 @@ import {
 } from "../../shared/ui/styles";
 import { TodayScheduleCard } from "./components/TodayScheduleCard";
 import { useToday } from "./today";
+import { formatCairoDate } from "../../shared/ui/labels";
 
 export function HomePage() {
   const profile = useOwnProfile();
   const now = useToday();
-  const today = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Africa/Cairo",
+  const today = formatCairoDate(now, {
     weekday: "long",
     day: "numeric",
     month: "long",
     year: "numeric",
-  }).format(now);
+  });
   return (
     <div className="max-w-[1280px] mx-auto w-full">
       <div className={pageIntro}>
         <div>
           <p className={eyebrow}>Your university, connected</p>
           <h1 className={pageTitle}>
-            Welcome{profile.data ? `, ${profile.data.fullName.split(" ")[0]}` : " back"}.
+            Welcome{profile.data ? `, ${profile.data.fullName}` : " back"}.
           </h1>
           <p className={pageSubtitle}>A little clarity for the semester ahead.</p>
         </div>

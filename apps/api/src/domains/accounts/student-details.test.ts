@@ -30,6 +30,8 @@ describe("getStudentDetails student inspector", () => {
           name: "Dr. Tamer",
           email: "tamer.advisor@guc.edu.eg",
           role: "advisor",
+          active: true,
+          advisorMembershipActive: true,
         });
       }
       return makeDoc(null);

@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { ClientSession } from "mongoose";
 import { AccountIdentity, StudentProfile } from "./model.js";
 import { getScheduleSummary } from "../schedules/service.js";
 import { studentAcademicFields } from "./student-mappers.js";
@@ -23,7 +24,7 @@ export async function getOwnProfile(user: CurrentAccount): Promise<Profile> {
       ? profileQuery.populate({
           path: "assignedAdvisorId",
           model: AccountIdentity,
-          match: { role: "advisor" },
+          match: { role: "advisor", active: true, advisorMembershipActive: { $ne: false } },
           select: "name email -_id",
         })
       : profileQuery;
@@ -37,7 +38,14 @@ export async function getOwnProfile(user: CurrentAccount): Promise<Profile> {
     advisorReference && typeof advisorReference === "object"
       ? advisorReference
       : user.role === "advising-student" && typeof advisorReference === "string"
-        ? await AccountIdentity.findById(advisorReference).select("name email -_id").lean()
+        ? await AccountIdentity.findOne({
+            _id: advisorReference,
+            role: "advisor",
+            active: true,
+            advisorMembershipActive: { $ne: false },
+          })
+            .select("name email -_id")
+            .lean()
         : null;
   const advisor =
     advisorRecord?.name && advisorRecord.email
@@ -57,4 +65,11 @@ export async function getOwnProfile(user: CurrentAccount): Promise<Profile> {
 
 export async function getStudentProfile(userId: string) {
   return StudentProfile.findOne({ userId }).lean();
+}
+
+/** Checks whether academic history records a completed-course reference. */
+export async function hasCompletedCourseReference(courseCode: string, session?: ClientSession) {
+  const query = StudentProfile.exists({ "completedCourses.courseCode": courseCode });
+  if (session) query.session(session);
+  return Boolean(await query);
 }

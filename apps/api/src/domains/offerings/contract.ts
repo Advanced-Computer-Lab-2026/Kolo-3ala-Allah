@@ -219,7 +219,7 @@ export function registerOfferingsOpenApi(registry: OpenAPIRegistry) {
       401: { description: "Unauthenticated or inactive account" },
       403: { description: "Administrator role or trusted origin required", content: message },
       409: {
-        description: "The course already has an offering in this academic term",
+        description: "Duplicate course offering or overlapping term resource booking",
         content: message,
       },
       500: { description: "Service unavailable" },

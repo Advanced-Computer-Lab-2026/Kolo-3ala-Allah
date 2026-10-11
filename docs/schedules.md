@@ -75,6 +75,20 @@ actions for the exact revision, and update assignments/capacity/history in one
 transaction. A revision change invalidates previous validation/release evidence.
 Offering mutations must preserve or explicitly reconcile referenced schedules.
 
+Coordinator standard-group assignments validate current offerings and eligibility,
+reserve and release session seats conditionally, and write revision validation and
+workflow evidence in one transaction. A retry of the same validated assignment
+returns the existing revision. Template edits are rejected while student schedules
+reference the template; reassign those students first.
+
+The API backfills legacy assigned counts from persisted schedules before serving
+requests. Each term records the accounting version under its mutation lock, so
+the backfill runs once and normal writes preserve counts thereafter. Both draft
+and released records consume seats. Catalogue and term writers acquire the global
+catalogue lock before the term lock so rename/deletion cannot race newly created
+offering or schedule references. Future transcript/completion writers must use
+that catalogue coordination when introducing course-code references.
+
 ## Demo initialization
 
 Run `pnpm demo:init` with `SEED_USER_PASSWORD` configured. It provides 18 accounts:

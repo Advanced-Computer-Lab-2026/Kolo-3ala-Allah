@@ -29,27 +29,21 @@ describe("own role-specific profiles", () => {
     },
   );
   it("queries only the session's student and current term, includes the assigned advisor", async () => {
-    const find = vi.spyOn(StudentProfile, "findOne").mockReturnValue({
+    const profileQuery = {
+      populate: vi.fn().mockReturnThis(),
       lean: async () => ({
         studentId: "64-12345",
         faculty: "MET",
         major: "CS",
         currentSemester: 5,
         academicStanding: "probation",
-        assignedAdvisorId: "507f1f77bcf86cd799439011",
+        assignedAdvisorId: { name: "Assigned Advisor", email: "advisor@guc.edu.eg" },
         currentAcademicTermId: "term-1",
       }),
-    } as unknown as ReturnType<typeof StudentProfile.findOne>);
-    vi.spyOn(AccountIdentity, "findById").mockReturnValue({
-      select: () => ({
-        lean: async () => ({
-          name: "Assigned Advisor",
-          email: "advisor@guc.edu.eg",
-          role: "advisor",
-          active: true,
-        }),
-      }),
-    } as unknown as ReturnType<typeof AccountIdentity.findById>);
+    };
+    const find = vi
+      .spyOn(StudentProfile, "findOne")
+      .mockReturnValue(profileQuery as unknown as ReturnType<typeof StudentProfile.findOne>);
     const summary = vi.spyOn(schedules, "getScheduleSummary").mockResolvedValue({
       status: "ready-for-student-review",
       blockingStep: null,
@@ -57,6 +51,12 @@ describe("own role-specific profiles", () => {
     });
     const result = await getOwnProfile(account);
     expect(find).toHaveBeenCalledWith({ userId: account.id });
+    expect(profileQuery.populate).toHaveBeenCalledWith({
+      path: "assignedAdvisorId",
+      model: AccountIdentity,
+      match: { role: "advisor", active: true, advisorMembershipActive: { $ne: false } },
+      select: "name email -_id",
+    });
     expect(summary).toHaveBeenCalledWith(account.id, account.role, "term-1");
     expect(result.student).toMatchObject({
       studentId: "64-12345",

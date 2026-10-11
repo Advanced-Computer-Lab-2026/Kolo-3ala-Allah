@@ -13,8 +13,7 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
       continue;
     }
 
-    await WalletTransaction.deleteMany({ userId: user.id, seedTag: demoSeedTag });
-    await WalletTransaction.insertMany([
+    const transactions = [
       {
         userId: user.id,
         seedTag: demoSeedTag,
@@ -41,6 +40,17 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
         },
         resultingBalance: 450,
       },
-    ]);
+    ] as const;
+    for (const transaction of transactions) {
+      await WalletTransaction.updateOne(
+        {
+          userId: user.id,
+          seedTag: demoSeedTag,
+          "related.id": transaction.related.id,
+        },
+        { $setOnInsert: transaction },
+        { upsert: true, runValidators: true },
+      );
+    }
   }
 }

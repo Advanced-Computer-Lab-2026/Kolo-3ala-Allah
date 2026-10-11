@@ -1,5 +1,5 @@
 // Public account services for routes and other domains.
-export { getAccountIdentity } from "./identity-service.js";
+export { getAccountIdentity, getAcademicAdvisorIdentity } from "./identity-service.js";
 export {
   getScheduleStudent,
   getScheduleStudents,
@@ -9,6 +9,7 @@ export {
 export {
   getOwnProfile,
   getStudentProfile,
+  hasCompletedCourseReference,
   type Profile,
   type CurrentAccount,
 } from "./profile-service.js";
@@ -23,7 +24,14 @@ export {
   type StudentDetails,
   type StudentProfileFilter,
 } from "./roster-service.js";
-export { getAdvisorCandidate, addAdvisor, removeAdvisor } from "./advisor-service.js";
+export {
+  AdvisorServiceError,
+  getAdvisorCandidate,
+  addAdvisor,
+  removeAdvisor,
+  startAdvisorNotificationWorker,
+  retryAdvisorNotifications,
+} from "./advisor-service.js";
 export {
   AdvisorAssignmentError,
   assignAdvisorToAdvisingStudent,
