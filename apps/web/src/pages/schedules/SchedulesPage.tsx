@@ -25,6 +25,8 @@ export function SchedulesPage() {
   const account = useAccount();
   const own = account.data?.role.endsWith("student") ?? false;
   const staff = Boolean(account.data) && !own;
+  const canViewStudentPreferences =
+    account.data?.role === "advisor" || account.data?.role === "coordinator";
   const [params, setParams] = useSearchParams();
   const studentId = staff ? params.get("student") : null;
   const students = useScheduleStudents(staff);
@@ -110,7 +112,7 @@ export function SchedulesPage() {
             </p>
           )}
           {result && <ScheduleSummaryCard result={result} />}
-          {staff && studentId && isAdvisingStudent && (
+          {canViewStudentPreferences && studentId && isAdvisingStudent && (
             <StudentPreferencesCard studentId={studentId} className="mb-6" />
           )}
           {result && result.availability !== "available" && (

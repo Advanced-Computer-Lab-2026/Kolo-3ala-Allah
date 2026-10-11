@@ -32,6 +32,7 @@ export function useSaveSchedulingPreferences() {
     },
     onSuccess: (data) => {
       cache.setQueryData(["scheduling-preferences"], data);
+      void cache.invalidateQueries({ queryKey: ["student-scheduling-preferences"] });
       notify.success("Scheduling preferences saved.");
     },
   });
@@ -51,7 +52,6 @@ export function useStudentSchedulingPreferences(studentId: string | null, enable
   return useQuery({
     queryKey: ["student-scheduling-preferences", studentId],
     enabled: Boolean(studentId) && enabled,
-    refetchOnWindowFocus: false,
     queryFn: () => (studentId ? loadStudentPreferences(studentId) : null),
   });
 }

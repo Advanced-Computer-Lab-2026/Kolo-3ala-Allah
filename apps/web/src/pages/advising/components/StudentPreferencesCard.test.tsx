@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StudentPreferencesCard } from "./StudentPreferencesCard";
 import type { PreferencesView } from "../preferences-queries";
@@ -7,6 +7,7 @@ import type { PreferencesView } from "../preferences-queries";
 const mockState = vi.hoisted(() => ({
   data: null as PreferencesView | null,
   isPending: false,
+  isFetching: false,
   isError: false,
   errorMessage: "",
   refetch: vi.fn(),
@@ -16,6 +17,7 @@ vi.mock("../preferences-queries", () => ({
   useStudentSchedulingPreferences: () => ({
     data: mockState.data,
     isPending: mockState.isPending,
+    isFetching: mockState.isFetching,
     isError: mockState.isError,
     error: mockState.isError ? new Error(mockState.errorMessage) : null,
     refetch: mockState.refetch,
@@ -54,8 +56,10 @@ describe("REQ-58 StudentPreferencesCard", () => {
     cleanup();
     mockState.data = null;
     mockState.isPending = false;
+    mockState.isFetching = false;
     mockState.isError = false;
     mockState.errorMessage = "";
+    mockState.refetch.mockClear();
   });
 
   it("renders ranked scheduling preferences with priority badges and formatted variants", () => {
@@ -65,6 +69,7 @@ describe("REQ-58 StudentPreferencesCard", () => {
 
     expect(screen.getByText("Submitted Scheduling Preferences")).toBeDefined();
     expect(screen.getByText("Winter 2026")).toBeDefined();
+    expect(screen.getByText(/^Last updated /).textContent).toMatch(/^Last updated /);
 
     // Priority badges
     expect(screen.getByText("#1")).toBeDefined();
@@ -90,6 +95,7 @@ describe("REQ-58 StudentPreferencesCard", () => {
   it("renders a clear non-blocking empty state when student submitted no preferences", () => {
     mockState.data = {
       ...sampleView,
+      revision: 0,
       preferences: [],
       note: "",
       updatedAt: null,
@@ -102,11 +108,39 @@ describe("REQ-58 StudentPreferencesCard", () => {
     expect(
       screen.getByText(/A student who submitted no preferences may still receive a schedule/i),
     ).toBeDefined();
+    expect(screen.getByText("No submissions")).toBeDefined();
     expect(
       screen.getByText(
         /The Advisor or Coordinator may satisfy submitted preferences when feasible but must preserve all academic and scheduling rules/i,
       ),
     ).toBeDefined();
+  });
+
+  it("distinguishes a saved note-only submission from a student who never submitted", () => {
+    mockState.data = {
+      ...sampleView,
+      preferences: [],
+      note: "Please avoid early mornings if possible.",
+      updatedAt: null,
+    };
+
+    render(<StudentPreferencesCard studentId="student-1" />);
+
+    expect(screen.getByText("Submission recorded")).toBeDefined();
+    expect(screen.getByText("No ranked preferences submitted")).toBeDefined();
+    expect(screen.getByTestId("student-preference-note").textContent).toContain(
+      "Please avoid early mornings if possible.",
+    );
+    expect(screen.queryByText("No scheduling preferences submitted")).toBeNull();
+  });
+
+  it("refreshes preferences on demand", () => {
+    mockState.data = sampleView;
+
+    render(<StudentPreferencesCard studentId="student-1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Refresh preferences" }));
+
+    expect(mockState.refetch).toHaveBeenCalledOnce();
   });
 
   it("displays loading state while preferences are pending", () => {

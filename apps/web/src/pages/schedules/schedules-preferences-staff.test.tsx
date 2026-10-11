@@ -17,6 +17,7 @@ const mockSchedule = vi.hoisted(() => ({
   data: null as WeeklySchedule | null,
   isPending: false,
   isError: false,
+  refetch: vi.fn(),
 }));
 
 const mockStudents = vi.hoisted(() => ({
@@ -39,6 +40,8 @@ const mockStudents = vi.hoisted(() => ({
   refetch: vi.fn(),
 }));
 
+const mockPreferences = vi.hoisted(() => ({ empty: false }));
+
 vi.mock("../accounts/session", () => ({
   useAccount: () => mockAccount,
 }));
@@ -55,94 +58,94 @@ vi.mock("../../shared/api/schedules", () => ({
 
 vi.mock("../advising/components/StudentPreferencesCard", () => ({
   StudentPreferencesCard: ({ studentId }: { studentId: string }) => (
-    <div data-testid="student-preferences-card" data-student-id={studentId}>
-      Submitted Scheduling Preferences for {studentId}
-    </div>
+    <section data-testid="student-preferences-card" data-student-id={studentId}>
+      {mockPreferences.empty
+        ? "No scheduling preferences submitted"
+        : `Preferences for ${studentId}`}
+    </section>
   ),
 }));
+
+function setSelectedStudent(
+  role: string,
+  studentType: "advising-student" | "normal-student" = "advising-student",
+) {
+  const isAdvisingStudent = studentType === "advising-student";
+  mockAccount.data = { role, id: `${role}-1`, name: role };
+  mockSchedule.data = {
+    availability: "available",
+    student: {
+      id: isAdvisingStudent ? "student-adv-1" : "student-norm-1",
+      fullName: isAdvisingStudent ? "Advising Student One" : "Normal Student One",
+      studentId: isAdvisingStudent ? "64-10001" : "64-20002",
+      studentType,
+    },
+    academicTerm: { id: "term-1", name: "Winter 2026" },
+    schedule: {
+      id: "sched-1",
+      kind: isAdvisingStudent ? "advising" : "standard",
+      stage: "draft",
+      revision: 1,
+      blockingIssues: ["Incomplete courses"],
+      updatedAt: "2026-10-09T10:00:00.000Z",
+      sessions: [],
+      daysOff: [],
+      term: { id: "term-1", name: "Winter 2026", academicYear: "2026/2027" },
+      workflow: { status: "draft" },
+    },
+  } as unknown as WeeklySchedule;
+}
+
+function renderSchedule(studentId = "student-adv-1") {
+  return render(
+    <MemoryRouter initialEntries={[`/timetable?student=${studentId}`]}>
+      <Routes>
+        <Route path="/timetable" element={<SchedulesPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
 
 describe("REQ-58 Advisor / Coordinator draft schedule preferences view", () => {
   afterEach(() => {
     cleanup();
-  });
-
-  it("renders StudentPreferencesCard when staff selects an advising student", () => {
+    mockPreferences.empty = false;
+    mockSchedule.data = null;
     mockAccount.data = { role: "advisor", id: "advisor-1", name: "Advisor" };
-    mockSchedule.data = {
-      availability: "available",
-      student: {
-        id: "student-adv-1",
-        fullName: "Advising Student One",
-        studentId: "64-10001",
-        studentType: "advising-student",
-      },
-      academicTerm: {
-        id: "term-1",
-        name: "Winter 2026",
-      },
-      schedule: {
-        id: "sched-1",
-        kind: "advising",
-        stage: "draft",
-        revision: 1,
-        blockingIssues: ["Incomplete courses"],
-        updatedAt: "2026-10-09T10:00:00.000Z",
-        sessions: [],
-        daysOff: [],
-        term: { id: "term-1", name: "Winter 2026", academicYear: "2026/2027" },
-        workflow: { status: "draft" },
-      },
-    } as unknown as WeeklySchedule;
-
-    render(
-      <MemoryRouter initialEntries={["/timetable?student=student-adv-1"]}>
-        <Routes>
-          <Route path="/timetable" element={<SchedulesPage />} />
-        </Routes>
-      </MemoryRouter>,
-    );
-
-    const card = screen.getByTestId("student-preferences-card");
-    expect(card).toBeDefined();
-    expect(card.getAttribute("data-student-id")).toBe("student-adv-1");
   });
 
-  it("does not render StudentPreferencesCard when staff selects a normal student", () => {
-    mockAccount.data = { role: "coordinator", id: "coord-1", name: "Coordinator" };
-    mockSchedule.data = {
-      availability: "available",
-      student: {
-        id: "student-norm-1",
-        fullName: "Normal Student One",
-        studentId: "64-20002",
-        studentType: "normal-student",
-      },
-      academicTerm: {
-        id: "term-1",
-        name: "Winter 2026",
-      },
-      schedule: {
-        id: "sched-2",
-        kind: "standard",
-        stage: "draft",
-        revision: 1,
-        blockingIssues: [],
-        updatedAt: "2026-10-09T10:00:00.000Z",
-        sessions: [],
-        daysOff: [],
-        term: { id: "term-1", name: "Winter 2026", academicYear: "2026/2027" },
-        workflow: { status: "draft" },
-      },
-    } as unknown as WeeklySchedule;
+  it.each(["advisor", "coordinator"])("shows preferences to %s for an advising student", (role) => {
+    setSelectedStudent(role);
+    renderSchedule();
 
-    render(
-      <MemoryRouter initialEntries={["/timetable?student=student-norm-1"]}>
-        <Routes>
-          <Route path="/timetable" element={<SchedulesPage />} />
-        </Routes>
-      </MemoryRouter>,
+    expect(screen.getByTestId("student-preferences-card").getAttribute("data-student-id")).toBe(
+      "student-adv-1",
     );
+  });
+
+  it("does not show the advisor/coordinator-only preferences card to administrators", () => {
+    setSelectedStudent("administrator");
+    renderSchedule();
 
     expect(screen.queryByTestId("student-preferences-card")).toBeNull();
+    expect(screen.getByRole("region", { name: "Student and schedule details" })).toBeDefined();
+  });
+
+  it("does not render preferences for a normal student", () => {
+    setSelectedStudent("coordinator", "normal-student");
+    renderSchedule("student-norm-1");
+
+    expect(screen.queryByTestId("student-preferences-card")).toBeNull();
+  });
+
+  it("keeps the draft schedule visible when the advising student has no preferences", () => {
+    mockPreferences.empty = true;
+    setSelectedStudent("coordinator");
+    renderSchedule();
+
+    expect(screen.getByText("No scheduling preferences submitted")).toBeDefined();
+    expect(screen.getByRole("region", { name: "Student and schedule details" })).toBeDefined();
+    expect(screen.getByRole("region", { name: "Weekly schedule" })).toBeDefined();
+    expect(screen.getByText("Draft requires attention")).toBeDefined();
   });
 });

@@ -178,6 +178,13 @@ supplies the compiler API needed by the current OpenAPI type generator.
 
 ## Current scope
 
+Req-58 provides an Advisor/Coordinator-only view of an advising student's current-term
+ranked scheduling preferences, last update time and optional note in the student drawer
+and staff timetable. Refresh retrieves newer submissions; missing or cleared preferences
+do not prevent timetable viewing. This read-only integration does not implement the
+Sprint 2 draft creation/editing workflow. Service, route, persistence and UI tests cover
+permissions, latest revisions, term isolation and non-mutating reads.
+
 Login, password recovery, authentication middleware, protected page redirects,
 own-account profiles, the home dashboard, in-app notifications, the notification
 adapter core and complete demo initialization are implemented. Weekly schedule viewing and its supporting models are implemented. Schedule
