@@ -12,6 +12,7 @@ import { AcademicTerm } from "../terms/model.js";
 import { CourseOffering } from "./model.js";
 import {
   OfferingHasAssignmentsError,
+  InvalidOfferingError,
   OfferingScheduleConflictError,
   createOffering as createOfferingRecord,
   deleteOffering,
@@ -413,6 +414,29 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
 
       await expect(deleteOffering(offering.id)).resolves.toBe(true);
       expect(await CourseOffering.findById(offering.id)).toBeNull();
+    });
+
+    it("preserves a published offering when its last required slot is deleted", async () => {
+      const academicTermId = await createTerm();
+      const offering = await createOffering(academicTermId, "TEST-LAST-LECTURE", [
+        slot("lecture-1-1", 1, "A101"),
+      ]);
+
+      await expect(deleteOfferingSlot(offering.id, "lecture-1-1")).rejects.toBeInstanceOf(
+        InvalidOfferingError,
+      );
+      expect(await CourseOffering.findById(offering.id)).toMatchObject({
+        published: true,
+        revision: 1,
+        slots: [{ id: "lecture-1-1" }],
+      });
+
+      await CourseOffering.updateOne({ _id: offering.id }, { $set: { published: false } });
+      await expect(deleteOfferingSlot(offering.id, "lecture-1-1")).resolves.toMatchObject({
+        published: false,
+        revision: 2,
+        slots: [],
+      });
     });
 
     it("rejects both deletion actions while students are assigned", async () => {

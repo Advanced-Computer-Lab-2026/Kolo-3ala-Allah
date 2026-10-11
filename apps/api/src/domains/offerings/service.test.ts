@@ -1002,9 +1002,22 @@ describe("course offering deletion (REQ-26)", () => {
           maximumCapacity: 40,
           assignedStudentCount: 0,
         },
+        {
+          id: "lecture-2-1",
+          component: "lecture",
+          groupNumber: "2",
+          sessionNumber: 1,
+          day: 3,
+          startTime: "08:30",
+          endTime: "10:30",
+          room: "C1.103",
+          maximumCapacity: 40,
+          assignedStudentCount: 0,
+        },
       ],
     });
-    const updated = { ...current, revision: 3, slots: [current.slots[1]!] };
+    const remaining = current.slots.slice(1);
+    const updated = { ...current, revision: 3, slots: remaining };
     vi.spyOn(CourseOffering, "findById").mockReturnValue(query(current) as never);
     mockOfferingDependencies({ updated });
 
@@ -1012,10 +1025,75 @@ describe("course offering deletion (REQ-26)", () => {
 
     expect(CourseOffering.findOneAndUpdate).toHaveBeenCalledWith(
       { _id: persistedOfferingId, revision: 2, slots: current.slots },
-      { $set: { slots: [current.slots[1]] }, $inc: { revision: 1 } },
+      { $set: { slots: remaining }, $inc: { revision: 1 } },
       { returnDocument: "after", runValidators: true },
     );
-    expect(result).toMatchObject({ revision: 3, slots: [{ id: "tutorial-1-1" }] });
+    expect(result).toMatchObject({
+      revision: 3,
+      slots: [{ id: "tutorial-1-1" }, { id: "lecture-2-1" }],
+    });
+  });
+
+  it.each(["lecture", "tutorial", "lab"] as const)(
+    "keeps a published offering complete when deleting its last %s slot",
+    async (component) => {
+      const current = persistedOffering({
+        slots: (["lecture", "tutorial", "lab"] as const).map((kind, day) => ({
+          id: `${kind}-1-1`,
+          component: kind,
+          groupNumber: "1",
+          sessionNumber: 1,
+          day,
+          startTime: "08:30",
+          endTime: "10:30",
+          room: `C1.10${day}`,
+          maximumCapacity: 40,
+          assignedStudentCount: 0,
+        })),
+      });
+      vi.spyOn(CourseOffering, "findById").mockReturnValue(query(current) as never);
+      mockOfferingDependencies();
+      vi.mocked(getCoursesByCodes).mockImplementation(
+        async (codes) =>
+          codes.map((code) => ({
+            ...catalogueCourse(code),
+            requiredSessions: { lecture: 1, tutorial: 1, lab: 1 },
+          })) as never,
+      );
+
+      await expect(deleteOfferingSlot(persistedOfferingId, `${component}-1-1`)).rejects.toThrow(
+        InvalidOfferingError,
+      );
+      expect(CourseOffering.findOneAndUpdate).not.toHaveBeenCalled();
+    },
+  );
+
+  it("allows removing the last slot from an unpublished offering", async () => {
+    const current = persistedOffering({
+      published: false,
+      slots: [
+        {
+          id: "lecture-1-1",
+          component: "lecture",
+          groupNumber: "1",
+          sessionNumber: 1,
+          day: 0,
+          startTime: "08:30",
+          endTime: "10:30",
+          room: "C1.101",
+          maximumCapacity: 40,
+          assignedStudentCount: 0,
+        },
+      ],
+    });
+    vi.spyOn(CourseOffering, "findById").mockReturnValue(query(current) as never);
+    mockOfferingDependencies({ updated: { ...current, revision: 3, slots: [] } });
+
+    await expect(deleteOfferingSlot(persistedOfferingId, "lecture-1-1")).resolves.toMatchObject({
+      published: false,
+      revision: 3,
+      slots: [],
+    });
   });
 
   it("blocks deleting a slot with assigned students", async () => {
@@ -1088,9 +1166,21 @@ describe("course offering deletion (REQ-26)", () => {
           maximumCapacity: 40,
           assignedStudentCount: 0,
         },
+        {
+          id: "lecture-2-1",
+          component: "lecture",
+          groupNumber: "2",
+          sessionNumber: 1,
+          day: 3,
+          startTime: "08:30",
+          endTime: "10:30",
+          room: "C1.103",
+          maximumCapacity: 40,
+          assignedStudentCount: 0,
+        },
       ],
     });
-    const updated = { ...current, revision: 3, slots: [current.slots[1]!] };
+    const updated = { ...current, revision: 3, slots: current.slots.slice(1) };
     vi.spyOn(CourseOffering, "findById").mockReturnValue(query(current) as never);
     mockOfferingDependencies({
       templates: [
@@ -1104,7 +1194,7 @@ describe("course offering deletion (REQ-26)", () => {
 
     await expect(deleteOfferingSlot(persistedOfferingId, "lecture-1-1")).resolves.toMatchObject({
       revision: 3,
-      slots: [{ id: "tutorial-1-1" }],
+      slots: [{ id: "tutorial-1-1" }, { id: "lecture-2-1" }],
     });
     expect(StandardScheduleTemplate.updateMany).not.toHaveBeenCalled();
     expect(CourseOffering.findOneAndUpdate).toHaveBeenCalled();

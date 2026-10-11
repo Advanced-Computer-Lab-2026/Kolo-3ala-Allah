@@ -651,6 +651,19 @@ describe("course offering deletion (REQ-26)", () => {
     expect(slotResponse.status).toBe(409);
     expect(await slotResponse.json()).toEqual({ message: error.message });
   });
+
+  it("explains why a published offering's required slot cannot be deleted", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    const error = new InvalidOfferingError(
+      "Add at least one lecture group with 1 session before publishing.",
+    );
+    offerings.deleteOfferingSlot.mockRejectedValueOnce(error);
+
+    const response = await removeSlot(url);
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ message: error.message });
+  });
 });
 
 describe("course offering publication HTTP boundary (REQ-27)", () => {
