@@ -380,10 +380,11 @@ Workbook behavior: [Req. 25](../.agent/requirements/requirements.md#requirement-
 
 Workbook behavior: [Req. 26](../.agent/requirements/requirements.md#requirement-26) — administrator deletes offerings or slots, while assigned records must first be moved or removed.
 
-| ID         | Steps                                                              | Expected outcome                                                               | Result  |
-| ---------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------ | ------- |
-| REQ-026-01 | Delete a disposable unassigned slot, then its unassigned offering. | Selected records are removed and unrelated records remain.                     | Pending |
-| REQ-026-02 | Attempt to delete a slot/offering referenced by assigned students. | Backend rejects deletion; assignments and capacity accounting stay consistent. | Pending |
+| ID         | Steps                                                                                                                                         | Expected outcome                                                                                  | Result  |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------- |
+| REQ-026-01 | Delete a disposable unassigned slot, then its unassigned offering.                                                                            | Selected records are removed and unrelated records remain.                                        | Pending |
+| REQ-026-02 | Attempt to delete a slot/offering referenced by assigned students.                                                                            | Backend rejects deletion; assignments and capacity accounting stay consistent.                    | Pending |
+| REQ-026-03 | As Administrator, delete the last required lecture, tutorial or lab slot from a published disposable offering; then retry after unpublishing. | Published deletion is rejected without changing slots or revision; the draft slot can be removed. | Pending |
 
 ### Req 27 — Publish and unpublish offerings
 

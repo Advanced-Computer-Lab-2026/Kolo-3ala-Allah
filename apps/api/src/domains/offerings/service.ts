@@ -725,6 +725,10 @@ export async function deleteOfferingSlot(
     slots: current.slots.filter((item) => item.id !== slotId),
   } as OfferingRecord;
   await validateOfferingState(candidate);
+  if (candidate.published) {
+    const [course] = await getCoursesByCodes([candidate.courseCode]);
+    assertCompleteOffering(candidate, course);
+  }
   const updated = await CourseOffering.findOneAndUpdate(
     { _id: offeringId, revision: current.revision, slots: current.slots },
     { $set: { slots: candidate.slots }, $inc: { revision: 1 } },
