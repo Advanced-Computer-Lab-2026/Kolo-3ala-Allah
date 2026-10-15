@@ -37,11 +37,22 @@ const swapRequestSchema = new Schema(
     },
     academicTermId: { type: String, required: true, immutable: true },
     currentGroup: { type: String, required: true, immutable: true },
+    currentGroupTemplateId: {
+      type: Schema.Types.ObjectId,
+      ref: "StandardScheduleTemplate",
+      default: null,
+      immutable: true,
+    },
     currentSchedule: { type: currentScheduleSnapshotSchema, required: true, immutable: true },
     desiredGroups: {
       type: [String],
       required: true,
       validate: (groups: string[]) => groups.length > 0,
+    },
+    desiredGroupTemplateIds: {
+      type: [{ type: Schema.Types.ObjectId, ref: "StandardScheduleTemplate" }],
+      default: [],
+      immutable: true,
     },
     status: {
       type: String,

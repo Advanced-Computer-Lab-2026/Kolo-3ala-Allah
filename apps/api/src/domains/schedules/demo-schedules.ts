@@ -81,6 +81,7 @@ export async function provisionDemoSchedules(
           const scenario = fixture.role === "normal-student" ? "processed" : scenarios[number - 1]!;
           if (scenario === "not-started") continue;
           const normal = fixture.role === "normal-student";
+          const normalGroupNumber = fixture.key === "normal-student-2" ? "2" : normal ? "1" : null;
           const majorCourse = profile.major === "DMET" ? "DMET 502" : "CSEN 502";
           const requiredCourseCodes =
             normal || profile.academicStanding === "good-academic-standing"
@@ -100,7 +101,9 @@ export async function provisionDemoSchedules(
             offeringRevision: o!.revision,
             slotIds: o!.slots.filter((s) => s.groupNumber === "2").map((s) => s.id),
           }));
-          const assignments = structuredClone(completeAssignments);
+          const assignments = structuredClone(
+            normalGroupNumber === "2" ? alternateGroupAssignments : completeAssignments,
+          );
           if (scenario === "incomplete") assignments.at(-1)!.slotIds.pop();
           let standardTemplateId: string | null = null;
           if (normal) {
@@ -125,8 +128,7 @@ export async function provisionDemoSchedules(
               { upsert: true, returnDocument: "after", session, runValidators: true },
             );
             if (template?.seedTag !== demoSeedTag) continue;
-            standardTemplateId = template.id;
-            await StandardScheduleTemplate.updateOne(
+            const group2Template = await StandardScheduleTemplate.findOneAndUpdate(
               {
                 academicTermId: termId,
                 major: profile.major,
@@ -144,8 +146,14 @@ export async function provisionDemoSchedules(
                   seedTag: demoSeedTag,
                 },
               },
-              { upsert: true, session, runValidators: true },
+              { upsert: true, returnDocument: "after", session, runValidators: true },
             );
+            if (normalGroupNumber === "2") {
+              if (group2Template?.seedTag !== demoSeedTag) continue;
+              standardTemplateId = group2Template._id.toString();
+            } else {
+              standardTemplateId = template._id.toString();
+            }
           }
           const now = new Date();
           const inspected = inspectAssignments(
@@ -163,7 +171,7 @@ export async function provisionDemoSchedules(
                 kind: normal ? "standard" : "advising",
                 revision: scenario === "stale" || scenario === "reopened" ? 2 : 1,
                 standardTemplateId,
-                groupNumber: normal ? "1" : null,
+                groupNumber: normalGroupNumber,
                 requiredCourseCodes,
                 assignments,
                 validation: {

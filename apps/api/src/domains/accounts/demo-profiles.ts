@@ -31,16 +31,24 @@ export async function provisionDemoProfiles(auth: Auth, mode: "create" | "delete
       {
         $setOnInsert: {
           userId: user.id,
-          studentId: `64-${10001 + index}`,
+          studentId: fixture.key === "normal-student-2" ? "64-10099" : `64-${10001 + index}`,
           faculty: "MET",
           major: index % 2 === 0 ? "CS" : "DMET",
           currentSemester: 5,
           academicStanding: index % 3 === 1 ? "probation" : "good-academic-standing",
           gpa: index % 3 === 1 ? 3.8 : 1.9,
-          studyGroup: role === "advising-student" ? `${Math.ceil(index / 2)}` : null,
+          studyGroup:
+            fixture.key === "normal-student"
+              ? "1"
+              : fixture.key === "normal-student-2"
+                ? "2"
+                : role === "advising-student"
+                  ? `${Math.ceil(index / 2)}`
+                  : null,
           enrollmentStatus: index === 5 ? "inactive" : "active",
           assignedAdvisorId: role === "advising-student" ? (advisor?.id ?? null) : null,
-          advisingReasons: index === 0 ? [] : [index % 3 === 1 ? "probation" : "failed-courses"],
+          advisingReasons:
+            role === "normal-student" ? [] : [index % 3 === 1 ? "probation" : "failed-courses"],
           seedTag,
         },
       },

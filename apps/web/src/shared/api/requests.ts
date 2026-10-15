@@ -10,6 +10,27 @@ export type CreateSwapRequestInput = NonNullable<
 >["content"]["application/json"];
 export type SwapRequestView =
   paths["/api/requests/swap-requests"]["post"]["responses"][201]["content"]["application/json"];
+export type MySwapRequestView =
+  paths["/api/requests/swap-requests/mine"]["get"]["responses"][200]["content"]["application/json"][number];
+
+export function useMySwapRequests(enabled: boolean = true) {
+  return useQuery({
+    queryKey: ["my-swap-requests"],
+    enabled,
+    queryFn: async () => {
+      const result = await apiClient.GET("/api/requests/swap-requests/mine");
+      if (!result.data || !result.response.ok) {
+        const responseError = result.error;
+        const message =
+          responseError && typeof responseError === "object" && "message" in responseError
+            ? String(responseError.message)
+            : "Could not load your swap requests. Please try again.";
+        throw new Error(message);
+      }
+      return result.data;
+    },
+  });
+}
 
 export function useSwapDestinations(studentId?: string | null, enabled: boolean = true) {
   return useQuery({
@@ -50,6 +71,7 @@ export function useSubmitSwapRequest() {
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["swap-destinations"] });
+      await queryClient.invalidateQueries({ queryKey: ["my-swap-requests"] });
     },
   });
 }

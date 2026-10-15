@@ -44,6 +44,15 @@ export function requestsRouter(
     res.status(201).json(request);
   });
 
+  router.get("/requests/swap-requests/mine", async (_req, res) => {
+    if (res.locals.user.role !== "normal-student") {
+      res.status(403).json({ message: "Only normal students may view their swap requests." });
+      return;
+    }
+
+    res.json(await service.getMySwapRequests(res.locals.user));
+  });
+
   router.use(
     (
       error: unknown,
