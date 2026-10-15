@@ -7,7 +7,7 @@ import {
   SwapRequestError,
   type createRequestsService,
 } from "./service.js";
-import { createSwapRequestSchema } from "./contract.js";
+import { createSwapRequestSchema, withdrawSwapRequestParamsSchema } from "./contract.js";
 
 export function requestsRouter(
   auth: Auth,
@@ -51,6 +51,21 @@ export function requestsRouter(
     }
 
     res.json(await service.getMySwapRequests(res.locals.user));
+  });
+
+  router.patch("/requests/swap-requests/:id/withdraw", async (req, res) => {
+    if (res.locals.user.role !== "normal-student") {
+      res.status(403).json({ message: "Only normal students may withdraw their swap requests." });
+      return;
+    }
+
+    const parsed = withdrawSwapRequestParamsSchema.safeParse(req.params);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid swap request identifier." });
+      return;
+    }
+
+    res.json(await service.withdrawSwapRequest(res.locals.user, parsed.data.id));
   });
 
   router.use(

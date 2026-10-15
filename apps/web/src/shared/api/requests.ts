@@ -12,6 +12,8 @@ export type SwapRequestView =
   paths["/api/requests/swap-requests"]["post"]["responses"][201]["content"]["application/json"];
 export type MySwapRequestView =
   paths["/api/requests/swap-requests/mine"]["get"]["responses"][200]["content"]["application/json"][number];
+export type WithdrawSwapRequestView =
+  paths["/api/requests/swap-requests/{id}/withdraw"]["patch"]["responses"][200]["content"]["application/json"];
 
 export function useMySwapRequests(enabled: boolean = true) {
   return useQuery({
@@ -28,6 +30,37 @@ export function useMySwapRequests(enabled: boolean = true) {
         throw new Error(message);
       }
       return result.data;
+    },
+  });
+}
+
+export function useWithdrawSwapRequest() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (requestId: string) => {
+      const result = await apiClient.PATCH("/api/requests/swap-requests/{id}/withdraw", {
+        params: { path: { id: requestId } },
+      });
+      if (!result.response.ok || !result.data) {
+        const responseError = result.error;
+        const message =
+          responseError && typeof responseError === "object" && "message" in responseError
+            ? String(responseError.message)
+            : "Could not withdraw this swap request. Please try again.";
+        throw new Error(message);
+      }
+      return result.data;
+    },
+    onSuccess: async (withdrawal) => {
+      queryClient.setQueryData<MySwapRequestView[]>(["my-swap-requests"], (requests) =>
+        requests?.map((request) =>
+          request.id === withdrawal.id ? { ...request, status: withdrawal.status } : request,
+        ),
+      );
+      await queryClient.invalidateQueries({ queryKey: ["my-swap-requests"] });
+    },
+    onError: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["my-swap-requests"] });
     },
   });
 }
