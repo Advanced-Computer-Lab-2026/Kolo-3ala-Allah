@@ -4,6 +4,9 @@ export const demoSeedTag = "chronos-auth-demo-v1";
 export type DemoUser = { key: string; role: (typeof roles)[number]; name: string };
 export const demoUsers: DemoUser[] = [
   { key: "normal-student", role: "normal-student", name: "Omar Ahmed" },
+  ...(process.env.CHRONOS_DEMO_SWAP_FIXTURES === "true"
+    ? [{ key: "normal-student-2", role: "normal-student" as const, name: "Mina Youssef" }]
+    : []),
   { key: "advising-student", role: "advising-student", name: "Mohamed Salah" },
   { key: "advisor", role: "advisor", name: "Dr. Nadia Hassan" },
   { key: "coordinator", role: "coordinator", name: "Dr. Karim Mostafa" },

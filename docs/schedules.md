@@ -91,9 +91,11 @@ that catalogue coordination when introducing course-code references.
 
 ## Demo initialization
 
-Run `pnpm demo:init` with `SEED_USER_PASSWORD` configured. It provides 18 accounts:
-one Normal Student, ten Advising Students, five Advisors, one Coordinator and one
-Administrator. Existing primary login emails remain compatible. Additional
+Run `pnpm demo:init` with `SEED_USER_PASSWORD` configured. It provides 19 accounts:
+two Normal Students, ten Advising Students, five Advisors, one Coordinator and one
+Administrator. Existing primary login emails remain compatible. The second Normal
+Student (`chronos.normal-student-2@student.guc.edu.eg`, student ID `64-10099`) has
+a processed Group 2 schedule for whole-schedule swap testing. Additional
 advising logins are `chronos.advising-student-2@student.guc.edu.eg` through
 `chronos.advising-student-10@student.guc.edu.eg`; additional advisors use
 `chronos.advisor-2@guc.edu.eg` through `chronos.advisor-5@guc.edu.eg`.
@@ -111,8 +113,8 @@ advising logins are `chronos.advising-student-2@student.guc.edu.eg` through
 | `advising-student-9`  | Completed, Ready for Student Review              |
 | `advising-student-10` | Processed                                        |
 
-The Normal Student has a processed CS semester-five group with 14 weekly
-sessions. Demo times, rooms, instructors and calendar dates are fictional;
+Both Normal Students have processed CS semester-five schedules with 14 weekly
+sessions. The first uses Group 1 and the second uses Group 2. Demo times, rooms, instructors and calendar dates are fictional;
 course names and required components come from the workbook, not prototype
 samples. Fixtures include 65 distinct catalogue courses from the curriculum
 sheet, ten clearly labeled `DEMO-E01`–`DEMO-E10` electives, and seven published
