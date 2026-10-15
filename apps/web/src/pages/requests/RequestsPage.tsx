@@ -5,6 +5,7 @@ import {
   useMySwapRequests,
   useSwapDestinations,
   useSubmitSwapRequest,
+  useWithdrawSwapRequest,
   type MySwapRequestView,
 } from "../../shared/api/requests";
 import { useScheduleStudents } from "../../shared/api/schedules";
@@ -89,6 +90,7 @@ export function RequestsPage() {
   const isStaff = role === "coordinator" || role === "administrator";
   const isAdvisingStudent = role === "advising-student";
   const mySwapRequestsQuery = useMySwapRequests(isNormalStudent);
+  const withdrawSwapRequest = useWithdrawSwapRequest();
 
   const [selectedStudentId, setSelectedStudentId] = useState<string>("");
 
@@ -506,12 +508,36 @@ export function RequestsPage() {
                         Swap request · {formatInstant(request.submittedAt)}
                       </h3>
                     </div>
-                    <span
-                      className={`rounded-full border px-3 py-1 text-xs font-bold ${requestStatusStyles[request.status]}`}
-                    >
-                      {request.status}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`rounded-full border px-3 py-1 text-xs font-bold ${requestStatusStyles[request.status]}`}
+                      >
+                        {request.status}
+                      </span>
+                      {request.status === "Open" && (
+                        <button
+                          type="button"
+                          className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-800 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
+                          disabled={withdrawSwapRequest.isPending}
+                          aria-label={`Withdraw swap request submitted ${formatInstant(request.submittedAt)}`}
+                          onClick={() => withdrawSwapRequest.mutate(request.id)}
+                        >
+                          {withdrawSwapRequest.isPending &&
+                          withdrawSwapRequest.variables === request.id
+                            ? "Withdrawing…"
+                            : "Withdraw"}
+                        </button>
+                      )}
+                    </div>
                   </header>
+
+                  {request.status === "Open" &&
+                    withdrawSwapRequest.isError &&
+                    withdrawSwapRequest.variables === request.id && (
+                      <p className="mb-4 text-sm text-rose-700" role="alert">
+                        {withdrawSwapRequest.error.message}
+                      </p>
+                    )}
 
                   <div className="grid gap-3 lg:grid-cols-2">
                     <SwapRequestGroupDetails title="Current group" group={request.currentGroup} />

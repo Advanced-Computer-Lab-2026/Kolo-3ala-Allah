@@ -93,9 +93,19 @@ export const mySwapRequestSchema = z.object({
 
 export const mySwapRequestsSchema = z.array(mySwapRequestSchema);
 
+export const withdrawSwapRequestParamsSchema = z.object({
+  id: z.string().regex(/^[a-f\d]{24}$/i, "Invalid swap request identifier."),
+});
+
+export const withdrawSwapRequestSchema = z.object({
+  id: z.string(),
+  status: z.literal("Withdrawn"),
+});
+
 export type CreateSwapRequest = z.infer<typeof createSwapRequestSchema>;
 export type SwapRequestView = z.infer<typeof swapRequestSchema>;
 export type MySwapRequestView = z.infer<typeof mySwapRequestSchema>;
+export type WithdrawSwapRequestView = z.infer<typeof withdrawSwapRequestSchema>;
 
 export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
@@ -157,6 +167,29 @@ export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
         content: json(mySwapRequestsSchema),
       },
       ...errors,
+    },
+  });
+
+  registry.registerPath({
+    method: "patch",
+    path: "/api/requests/swap-requests/{id}/withdraw",
+    summary:
+      "Withdraw an open whole-schedule swap request owned by the authenticated Normal Student",
+    request: { params: withdrawSwapRequestParamsSchema },
+    responses: {
+      200: {
+        description: "The student's swap request was withdrawn",
+        content: json(withdrawSwapRequestSchema),
+      },
+      400: { description: "Invalid swap request identifier", content: message },
+      401: { description: "Authentication required" },
+      403: {
+        description: "Only Normal Students may withdraw their swap requests",
+        content: message,
+      },
+      404: { description: "Owned swap request not found", content: message },
+      409: { description: "Only open swap requests can be withdrawn", content: message },
+      500: { description: "Service unavailable" },
     },
   });
 }

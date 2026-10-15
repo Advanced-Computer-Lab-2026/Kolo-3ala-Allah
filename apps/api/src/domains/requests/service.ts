@@ -9,6 +9,7 @@ import {
   type CreateSwapRequest,
   type MySwapRequestView,
   type SwapRequestView,
+  type WithdrawSwapRequestView,
 } from "./contract.js";
 
 export class SwapDestinationError extends Error {
@@ -94,6 +95,51 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
   const deps = { ...defaultDependencies, ...overrides };
 
   return {
+    async withdrawSwapRequest(
+      caller: CurrentAccount,
+      requestId: string,
+    ): Promise<WithdrawSwapRequestView> {
+      if (caller.role !== "normal-student") {
+        throw new SwapRequestError(403, "Only normal students may withdraw their swap requests.");
+      }
+      if (!Types.ObjectId.isValid(requestId) || !/^[a-f\d]{24}$/i.test(requestId)) {
+        throw new SwapRequestError(400, "Invalid swap request identifier.");
+      }
+
+      const profile = await deps.getStudentProfile(caller.id);
+      if (!profile?._id || !Types.ObjectId.isValid(profile._id.toString())) {
+        throw new SwapRequestError(404, "Student profile not found.");
+      }
+
+      const objectId = new Types.ObjectId(requestId);
+      const requesterId = new Types.ObjectId(profile._id.toString());
+      const ownedRequest = await SwapRequest.findOne({ _id: objectId, requester: requesterId })
+        .select("status")
+        .lean();
+
+      if (!ownedRequest) {
+        throw new SwapRequestError(404, "Swap request not found.");
+      }
+      if (ownedRequest.status !== "Open") {
+        throw new SwapRequestError(409, "Only open swap requests can be withdrawn.");
+      }
+
+      // Keep ownership and status in the write filter so a concurrent status change cannot be overwritten.
+      const withdrawnRequest = await SwapRequest.findOneAndUpdate(
+        { _id: objectId, requester: requesterId, status: "Open" },
+        { $set: { status: "Withdrawn" } },
+        { new: true, runValidators: true },
+      )
+        .select("_id status")
+        .lean();
+
+      if (!withdrawnRequest) {
+        throw new SwapRequestError(409, "Only open swap requests can be withdrawn.");
+      }
+
+      return { id: withdrawnRequest._id.toString(), status: "Withdrawn" };
+    },
+
     async getMySwapRequests(caller: CurrentAccount): Promise<MySwapRequestView[]> {
       if (caller.role !== "normal-student") {
         throw new SwapRequestError(403, "Only normal students may view their swap requests.");
