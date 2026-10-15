@@ -93,6 +93,39 @@ export const mySwapRequestSchema = z.object({
 
 export const mySwapRequestsSchema = z.array(mySwapRequestSchema);
 
+export const swapScheduleAssignmentSchema = z
+  .object({
+    courseCode: z.string(),
+    slotIds: z.array(z.string()),
+  })
+  .strict();
+
+export const eligibleSwapGroupSchema = z
+  .object({
+    templateId: z.string().nullable(),
+    groupNumber: z.string(),
+    major: z.string().nullable(),
+    semester: z.number().int().positive().nullable(),
+    courseCodes: z.array(z.string()),
+    assignments: z.array(swapScheduleAssignmentSchema),
+    sessions: z.array(calendarSessionSchema),
+    daysOff: z.array(z.number().int().min(0).max(6)),
+  })
+  .strict();
+
+export const eligibleSwapRequestSchema = z
+  .object({
+    id: z.string(),
+    academicTermId: z.string(),
+    currentGroup: eligibleSwapGroupSchema,
+    desiredGroups: z.array(eligibleSwapGroupSchema),
+    submittedAt: z.iso.datetime(),
+    status: z.literal("Open"),
+  })
+  .strict();
+
+export const eligibleSwapRequestsSchema = z.array(eligibleSwapRequestSchema);
+
 export const withdrawSwapRequestParamsSchema = z.object({
   id: z.string().regex(/^[a-f\d]{24}$/i, "Invalid swap request identifier."),
 });
@@ -106,6 +139,7 @@ export type CreateSwapRequest = z.infer<typeof createSwapRequestSchema>;
 export type SwapRequestView = z.infer<typeof swapRequestSchema>;
 export type MySwapRequestView = z.infer<typeof mySwapRequestSchema>;
 export type WithdrawSwapRequestView = z.infer<typeof withdrawSwapRequestSchema>;
+export type EligibleSwapRequestView = z.infer<typeof eligibleSwapRequestSchema>;
 
 export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
@@ -167,6 +201,26 @@ export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
         content: json(mySwapRequestsSchema),
       },
       ...errors,
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/requests/swap-requests/eligible",
+    summary: "View anonymous open swap requests the authenticated Normal Student can complete",
+    responses: {
+      200: {
+        description:
+          "Anonymous eligible requests with current and desired group schedules and slot assignments",
+        content: json(eligibleSwapRequestsSchema),
+      },
+      401: { description: "Authentication required" },
+      403: {
+        description: "Only Normal Students may view eligible open swap requests",
+        content: message,
+      },
+      404: { description: "Student profile not found", content: message },
+      500: { description: "Service unavailable" },
     },
   });
 

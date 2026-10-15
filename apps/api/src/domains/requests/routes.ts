@@ -53,6 +53,17 @@ export function requestsRouter(
     res.json(await service.getMySwapRequests(res.locals.user));
   });
 
+  router.get("/requests/swap-requests/eligible", async (_req, res) => {
+    if (res.locals.user.role !== "normal-student") {
+      res
+        .status(403)
+        .json({ message: "Only normal students may view eligible open swap requests." });
+      return;
+    }
+
+    res.json(await service.getEligibleSwapRequests(res.locals.user));
+  });
+
   router.patch("/requests/swap-requests/:id/withdraw", async (req, res) => {
     if (res.locals.user.role !== "normal-student") {
       res.status(403).json({ message: "Only normal students may withdraw their swap requests." });

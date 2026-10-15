@@ -2,10 +2,12 @@ import { useState, useMemo, useEffect, type FormEvent } from "react";
 import { Link } from "react-router";
 import { useAccount } from "../accounts/session";
 import {
+  useEligibleSwapRequests,
   useMySwapRequests,
   useSwapDestinations,
   useSubmitSwapRequest,
   useWithdrawSwapRequest,
+  type EligibleSwapRequestView,
   type MySwapRequestView,
 } from "../../shared/api/requests";
 import { useScheduleStudents } from "../../shared/api/schedules";
@@ -30,13 +32,11 @@ const requestStatusStyles: Record<MySwapRequestView["status"], string> = {
   Expired: "border-rose-200 bg-rose-50 text-rose-800",
 };
 
-function SwapRequestGroupDetails({
-  title,
-  group,
-}: {
-  title: string;
-  group: MySwapRequestView["currentGroup"];
-}) {
+type DisplayGroupDetails = MySwapRequestView["currentGroup"] & {
+  assignments?: EligibleSwapRequestView["currentGroup"]["assignments"];
+};
+
+function SwapRequestGroupDetails({ title, group }: { title: string; group: DisplayGroupDetails }) {
   return (
     <div className="min-w-0 rounded-2xl border border-white/90 bg-white/65 p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -64,6 +64,20 @@ function SwapRequestGroupDetails({
         )}
       </div>
 
+      {group.assignments && group.assignments.length > 0 && (
+        <div className="mt-3 border-t border-black/5 pt-3">
+          <p className="text-xs font-semibold text-ink">Assigned slots</p>
+          <ul className="mt-1 space-y-1 text-xs text-muted">
+            {group.assignments.map((assignment) => (
+              <li key={assignment.courseCode}>
+                <span className="font-semibold text-ink">{assignment.courseCode}:</span>{" "}
+                {assignment.slotIds.length > 0 ? assignment.slotIds.join(", ") : "No slot IDs"}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {group.sessions.length > 0 && (
         <details className="mt-3 border-t border-black/5 pt-3">
           <summary className="cursor-pointer text-xs font-semibold text-secondary">
@@ -89,6 +103,7 @@ export function RequestsPage() {
   const isNormalStudent = role === "normal-student";
   const isStaff = role === "coordinator" || role === "administrator";
   const isAdvisingStudent = role === "advising-student";
+  const eligibleSwapRequestsQuery = useEligibleSwapRequests(isNormalStudent);
   const mySwapRequestsQuery = useMySwapRequests(isNormalStudent);
   const withdrawSwapRequest = useWithdrawSwapRequest();
 
@@ -453,6 +468,85 @@ export function RequestsPage() {
         <div className={`${glassPanel} p-8 text-center text-sm text-muted`}>
           Select a normal student above to inspect their eligible destination groups.
         </div>
+      )}
+
+      {isNormalStudent && (
+        <section
+          aria-labelledby="eligible-swap-requests-heading"
+          className={`${glassPanel} space-y-4 p-5 sm:p-6`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 id="eligible-swap-requests-heading" className="text-base font-bold text-ink">
+                Available Swap Requests
+              </h2>
+              <p className="mt-1 text-xs text-muted">
+                Open requests for your current group from students with the same processed course
+                set and academic term. Requester identities are hidden.
+              </p>
+            </div>
+            <span className="rounded-full bg-ink px-3 py-1 text-xs font-bold text-white">
+              {eligibleSwapRequestsQuery.data?.length ?? 0} available
+            </span>
+          </div>
+
+          <QueryState
+            pending={eligibleSwapRequestsQuery.isPending}
+            error={eligibleSwapRequestsQuery.isError}
+            retry={() => eligibleSwapRequestsQuery.refetch()}
+          />
+          {eligibleSwapRequestsQuery.isError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"
+            >
+              {eligibleSwapRequestsQuery.error.message}
+            </div>
+          )}
+          {eligibleSwapRequestsQuery.data?.length === 0 && (
+            <div className="rounded-2xl border border-dashed border-black/15 bg-white/45 p-6 text-center">
+              <h3 className="text-sm font-semibold text-ink">No available swap requests</h3>
+              <p className="mt-1 text-xs text-muted">
+                Eligible open requests will appear here without the requester’s personal details.
+              </p>
+            </div>
+          )}
+          {eligibleSwapRequestsQuery.data && eligibleSwapRequestsQuery.data.length > 0 && (
+            <div className="space-y-4">
+              {eligibleSwapRequestsQuery.data.map((request) => (
+                <article
+                  key={request.id}
+                  className="rounded-2xl border border-white/90 bg-white/45 p-4 sm:p-5"
+                >
+                  <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-ink">Anonymous Student</h3>
+                      <p className="mt-1 text-xs text-muted">
+                        Available swap · submitted {formatInstant(request.submittedAt)}
+                      </p>
+                    </div>
+                    <span
+                      className={`rounded-full border px-3 py-1 text-xs font-bold ${requestStatusStyles[request.status]}`}
+                    >
+                      {request.status}
+                    </span>
+                  </header>
+
+                  <div className="grid gap-3 lg:grid-cols-2">
+                    <SwapRequestGroupDetails title="Current group" group={request.currentGroup} />
+                    {request.desiredGroups.map((group) => (
+                      <SwapRequestGroupDetails
+                        key={`${request.id}-${group.groupNumber}`}
+                        title="Desired group option"
+                        group={group}
+                      />
+                    ))}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
       {isNormalStudent && (

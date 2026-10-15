@@ -12,6 +12,8 @@ export type SwapRequestView =
   paths["/api/requests/swap-requests"]["post"]["responses"][201]["content"]["application/json"];
 export type MySwapRequestView =
   paths["/api/requests/swap-requests/mine"]["get"]["responses"][200]["content"]["application/json"][number];
+export type EligibleSwapRequestView =
+  paths["/api/requests/swap-requests/eligible"]["get"]["responses"][200]["content"]["application/json"][number];
 export type WithdrawSwapRequestView =
   paths["/api/requests/swap-requests/{id}/withdraw"]["patch"]["responses"][200]["content"]["application/json"];
 
@@ -27,6 +29,25 @@ export function useMySwapRequests(enabled: boolean = true) {
           responseError && typeof responseError === "object" && "message" in responseError
             ? String(responseError.message)
             : "Could not load your swap requests. Please try again.";
+        throw new Error(message);
+      }
+      return result.data;
+    },
+  });
+}
+
+export function useEligibleSwapRequests(enabled: boolean = true) {
+  return useQuery({
+    queryKey: ["eligible-swap-requests"],
+    enabled,
+    queryFn: async () => {
+      const result = await apiClient.GET("/api/requests/swap-requests/eligible");
+      if (!result.data || !result.response.ok) {
+        const responseError = result.error;
+        const message =
+          responseError && typeof responseError === "object" && "message" in responseError
+            ? String(responseError.message)
+            : "Could not load available swap requests. Please try again.";
         throw new Error(message);
       }
       return result.data;
@@ -105,6 +126,7 @@ export function useSubmitSwapRequest() {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["swap-destinations"] });
       await queryClient.invalidateQueries({ queryKey: ["my-swap-requests"] });
+      await queryClient.invalidateQueries({ queryKey: ["eligible-swap-requests"] });
     },
   });
 }
