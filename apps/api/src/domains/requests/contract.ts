@@ -72,8 +72,30 @@ export const swapRequestSchema = z.object({
   status: swapRequestStatusSchema,
 });
 
+export const swapRequestGroupDetailsSchema = z.object({
+  templateId: z.string().nullable(),
+  groupNumber: z.string(),
+  major: z.string().nullable(),
+  semester: z.number().int().positive().nullable(),
+  courseCodes: z.array(z.string()),
+  sessions: z.array(calendarSessionSchema),
+  daysOff: z.array(z.number().int().min(0).max(6)),
+});
+
+export const mySwapRequestSchema = z.object({
+  id: z.string(),
+  academicTermId: z.string(),
+  currentGroup: swapRequestGroupDetailsSchema,
+  desiredGroups: z.array(swapRequestGroupDetailsSchema),
+  submittedAt: z.iso.datetime(),
+  status: swapRequestStatusSchema,
+});
+
+export const mySwapRequestsSchema = z.array(mySwapRequestSchema);
+
 export type CreateSwapRequest = z.infer<typeof createSwapRequestSchema>;
 export type SwapRequestView = z.infer<typeof swapRequestSchema>;
+export type MySwapRequestView = z.infer<typeof mySwapRequestSchema>;
 
 export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
@@ -119,6 +141,20 @@ export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
       409: {
         description: "The student already has an open swap request",
         content: message,
+      },
+      ...errors,
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/requests/swap-requests/mine",
+    summary: "View the authenticated Normal Student's submitted and completed swap requests",
+    responses: {
+      200: {
+        description:
+          "The student's swap requests, populated group details, submission dates and statuses",
+        content: json(mySwapRequestsSchema),
       },
       ...errors,
     },
