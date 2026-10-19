@@ -215,9 +215,13 @@ export function RequestsPage() {
                 Advising students receive tailored schedules created through advisor review and
                 slot-change petitions rather than standard cohort swapping.
               </p>
-              <div className="pt-3">
+              <div className="pt-3 flex flex-wrap gap-2">
                 <Link to="/timetable" className={glassButton}>
                   View Your Advising Timetable
+                </Link>
+                <Link to="/wallet" className={glassButton}>
+                  <Icon name="wallet" />
+                  View Extra Hours & Wallet
                 </Link>
               </div>
             </div>

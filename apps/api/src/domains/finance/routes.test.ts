@@ -95,4 +95,89 @@ describe("REQ-89 wallet authorization", () => {
     expect(response.status).toBe(401);
     expect(getOwnWallet).not.toHaveBeenCalled();
   });
+
+  it("allows advising student to view their own extra-hours requests", async () => {
+    const user = {
+      id: "student-1",
+      name: "Advising Student",
+      email: "advising@student.guc.edu.eg",
+      role: "advising-student" as const,
+      active: true,
+    };
+    const auth = { api: { getSession: async () => ({ user }) } } as unknown as Auth;
+    const getOwnExtraHoursRequests = vi.fn().mockResolvedValue([
+      {
+        id: "req-1",
+        studentUserId: "student-1",
+        studentId: "64-10002",
+        academicTermId: "winter-2026",
+        requestedHours: 3,
+        courses: [],
+        totalCost: 3000,
+        coordinatorDecision: "approved",
+        coordinatorNote: "",
+        status: "Awaiting Payment Choice",
+        settlementOption: "none",
+        settlementStatus: "unsettled",
+        deferredChargeId: null,
+        activatedAt: null,
+        confirmedAt: null,
+        createdAt: "2026-10-19T00:00:00.000Z",
+        updatedAt: "2026-10-19T00:00:00.000Z",
+      },
+    ]);
+
+    server = createApp(auth, { finance: { getOwnExtraHoursRequests } }).listen(0, "127.0.0.1");
+    await new Promise<void>((resolve) => server!.once("listening", resolve));
+    const address = server.address() as { port: number };
+
+    const response = await fetch(
+      `http://127.0.0.1:${address.port}/api/finance/extra-hours/requests`,
+    );
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body).toHaveLength(1);
+    expect(body[0].id).toBe("req-1");
+    expect(getOwnExtraHoursRequests).toHaveBeenCalledWith("student-1");
+  });
+
+  it("allows advising student to view their own deferred charges", async () => {
+    const user = {
+      id: "student-1",
+      name: "Advising Student",
+      email: "advising@student.guc.edu.eg",
+      role: "advising-student" as const,
+      active: true,
+    };
+    const auth = { api: { getSession: async () => ({ user }) } } as unknown as Auth;
+    const getOwnDeferredCharges = vi.fn().mockResolvedValue([
+      {
+        id: "def-1",
+        studentUserId: "student-1",
+        studentId: "64-10002",
+        extraHoursRequestId: "req-1",
+        reference: "DEF-2026-001",
+        academicTermId: "winter-2026",
+        installmentName: "Next University Installment",
+        amount: 3000,
+        currency: "EGP",
+        status: "outstanding",
+        confirmedAt: "2026-10-19T00:00:00.000Z",
+        createdAt: "2026-10-19T00:00:00.000Z",
+      },
+    ]);
+
+    server = createApp(auth, { finance: { getOwnDeferredCharges } }).listen(0, "127.0.0.1");
+    await new Promise<void>((resolve) => server!.once("listening", resolve));
+    const address = server.address() as { port: number };
+
+    const response = await fetch(`http://127.0.0.1:${address.port}/api/finance/deferred-charges`);
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body).toHaveLength(1);
+    expect(body[0].reference).toBe("DEF-2026-001");
+    expect(getOwnDeferredCharges).toHaveBeenCalledWith("student-1");
+  });
 });

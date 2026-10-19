@@ -1,7 +1,7 @@
 import type { Auth } from "../../infrastructure/auth.js";
 import { demoSeedTag } from "../../infrastructure/demo-fixtures.js";
 import { getTaggedDemoUsers } from "../../infrastructure/demo-users.js";
-import { WalletTransaction } from "./model.js";
+import { DeferredCharge, ExtraHoursRequest, WalletTransaction } from "./model.js";
 
 export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete") {
   const demoUsers = await getTaggedDemoUsers(auth);
@@ -10,6 +10,8 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
 
     if (mode === "delete") {
       await WalletTransaction.deleteMany({ userId: user.id, seedTag: demoSeedTag });
+      await ExtraHoursRequest.deleteMany({ studentUserId: user.id, seedTag: demoSeedTag });
+      await DeferredCharge.deleteMany({ studentUserId: user.id, seedTag: demoSeedTag });
       continue;
     }
 
@@ -51,6 +53,92 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
         { $setOnInsert: transaction },
         { upsert: true, runValidators: true },
       );
+    }
+
+    if (fixture.key === "advising-student") {
+      await ExtraHoursRequest.updateOne(
+        {
+          studentUserId: user.id,
+          seedTag: demoSeedTag,
+        },
+        {
+          $setOnInsert: {
+            studentUserId: user.id,
+            studentId: "64-10002",
+            academicTermId: "winter-2026",
+            requestedHours: 3,
+            courses: [
+              {
+                courseCode: "CSEN 602",
+                courseName: "Advanced Software Engineering",
+                creditHours: 3,
+                courseType: "repeated",
+                pricePerHour: 1000,
+                subtotal: 3000,
+              },
+            ],
+            totalCost: 3000,
+            coordinatorDecision: "approved",
+            coordinatorNote: "Approved based on graduation requirements.",
+            status: "Awaiting Payment Choice",
+            settlementOption: "none",
+            settlementStatus: "unsettled",
+            seedTag: demoSeedTag,
+          },
+        },
+        { upsert: true, runValidators: true },
+      );
+    }
+
+    if (fixture.key === "advising-student-2") {
+      const existingReq = await ExtraHoursRequest.findOne({
+        studentUserId: user.id,
+        seedTag: demoSeedTag,
+      });
+      if (!existingReq) {
+        const req = await ExtraHoursRequest.create({
+          studentUserId: user.id,
+          studentId: "64-10003",
+          academicTermId: "winter-2026",
+          requestedHours: 3,
+          courses: [
+            {
+              courseCode: "DMET 502",
+              courseName: "Computer Animation",
+              creditHours: 3,
+              courseType: "new",
+              pricePerHour: 800,
+              subtotal: 2400,
+            },
+          ],
+          totalCost: 2400,
+          coordinatorDecision: "approved",
+          coordinatorNote: "Approved.",
+          status: "Deferred to Next Installment",
+          settlementOption: "deferred-installment",
+          settlementStatus: "deferred",
+          confirmedAt: new Date("2026-10-05T10:00:00.000Z"),
+          activatedAt: new Date("2026-10-05T10:00:00.000Z"),
+          seedTag: demoSeedTag,
+        });
+
+        const defCharge = await DeferredCharge.create({
+          studentUserId: user.id,
+          studentId: "64-10003",
+          extraHoursRequestId: req._id,
+          reference: "DEF-2026-MARIAM-01",
+          academicTermId: "winter-2026",
+          installmentName: "Next University Installment (Winter 2026)",
+          amount: 2400,
+          currency: "EGP",
+          status: "outstanding",
+          confirmedAt: new Date("2026-10-05T10:00:00.000Z"),
+          seedTag: demoSeedTag,
+        });
+
+        req.deferredChargeId = defCharge._id;
+        await req.save();
+      }
     }
   }
 }
