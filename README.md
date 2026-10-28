@@ -10,7 +10,23 @@ University scheduling requires students and staff to coordinate course prerequis
 
 ## Build Status
 
-**Last complete local verification: 11 October 2026, on Node.js 24.21.0.** `pnpm check` passed formatting, lint, generated API contracts, API/web/root-script type checking, **1,085 tests** (883 API in 65 files and 202 web in 26 files, with no skipped tests), and both production builds. MongoDB integration tests ran against a disposable local MongoDB 8 replica set. This run includes the Req-26 published-slot deletion regression. The earlier [demo verification record](docs/test-scenarios.md#verified-run-2026-10-11) documents its own baseline. This evidence describes the local working tree; it does not certify a deployed release.
+**Dialog layout stability, 28 October 2026:** the root now reserves scrollbar space with `scrollbar-gutter: stable`, preventing modal scroll locking from shifting centered page content and the fixed header. In the running Brave Coordinator roster, opening details previously moved the heading about 6.8 px and widened the header about 13.6 px; after the fix, measured heading/main positions and header width remained unchanged on opening and closing. This is browser evidence for the inspected configuration; overlay-scrollbar and other-browser checks remain pending.
+
+**Luna fixes, 28 October 2026:** all nine [review findings](docs/ui-verification-2026-10-28.md#remediation--28-october-2026) have implementation fixes: persistent compact dialog dismissal, matching advising details, announced errors, responsive course fields/chips, reduced-motion row feedback, shared dialog exit, SVG close icon and named keyboard wallet scrolling. Local `pnpm check` passed **1,152 tests** (899 API, 253 web, no skips), formatting/lint/types and both builds on Windows / Node 24.13.0 with the isolated MongoDB replica set. Phone details were checked in the running Coordinator app; course density and wallet keyboard scrolling were checked with actual components and explicitly fictional isolated fixtures. The report retains pending live-role, real-device, screen-reader, OS reduced-motion, broad-zoom and frame-performance checks. Earlier audit findings below describe the pre-fix state; no remote-CI result is claimed.
+
+**Luna UI verification, 28 October 2026:** three GPT-6 Luna reviewers audited the current UI source, followed by lead browser checks of the Coordinator shell, roster/details and mobile navigation. The [follow-up report](docs/ui-verification-2026-10-28.md) records **nine open findings** with priorities and separates observed behavior from source-only risks. Remaining issues include the off-screen close action in long details, the older advising inspector, inconsistent error announcements, narrow course controls/prerequisite footers, and motion/icon/scroll semantics. All **19 focused UI tests** passed locally in five files; documentation formatting and links were checked. This review changed documentation only and does not establish full browser, reduced-motion, device or remote-CI acceptance.
+
+**Students layout follow-up, 28 October 2026:** width-aware filter grids replace crowded fixed column counts in Students, Advising students and offering forms. Student details open in a compact animated dialog without shrinking the roster; rows align primary values consistently, and workflow labels wrap within a readable table with local horizontal scrolling. Search waits 250 ms, cancels superseded requests and retains results with updating feedback. Local `pnpm check` passed formatting, lint, types, 248 web tests, 821 API tests and both builds on Windows / Node 24.13.0; 78 database integration tests were skipped without `MONGODB_TEST_URI`. Browser checks used fictional Coordinator data at 320 × 568, 390 × 844, 768 × 1024 and 1440 × 900 CSS pixels. Dialog overflow, search and row alignment were checked; other updated forms, real-device performance, reduced motion and 200% zoom still need browser acceptance. These local results do not establish remote CI status. Earlier full-database evidence below is historical.
+
+**Sidebar refinements, 28 October 2026:** the desktop sidebar again spans the full viewport height, with Chronos in the sidebar and Management system in the top bar. Collapse uses coordinated 250 ms width, content-offset and label transitions; group captions collapse naturally rather than reserving alignment space. Reduced-motion preferences disable transitions. An edge arrow controls the sidebar; vertical account options sit beside the account details. The footer rests at the bottom of short pages and follows overflowing content. Page headings were revised using [GOV.UK heading guidance](https://design-system.service.gov.uk/styles/headings/) and [NN/g scanning research](https://www.nngroup.com/articles/layer-cake-pattern-scanning/): descriptive sentence-case titles, without repetitive slogans or subtitles. Targeted navigation tests (12), web type checking and whitespace checks passed. The earlier screenshot set predates these latest shell refinements and needs a further refresh; the earlier full-suite evidence below remains tied to its recorded state.
+
+**Latest complete local verification: 28 October 2026.** `pnpm check` passed formatting, lint, generated contracts, all TypeScript checks, **1,144 tests** (899 API in 68 files and 245 web in 35 files, no skips), and both production builds. Environment: Windows, Node 24.13.0, pnpm 11.21.0 and isolated MongoDB 8.3 replica set; workspace temporary directory and loopback access were enabled for local test servers. The nested-component consistency pass is included. Remote CI, real screen-reader/device/forced-color and reduced-motion verification remain unverified. The [implementation record](docs/ui-improvements.md) records browser coverage and limits. Document validation checked all 14 template sections, eight refreshed screenshots, five current function excerpts, actual API/test references and local links; `git diff --check` passed.
+
+**UI redesign: 28 October 2026.** Implemented on `feat/ui-improvements` with a three-agent GPT-6.1 Terra swarm. The [implementation record](docs/ui-improvements.md) documents the academic workbench design, responsive sidebar/menu, accessible dialogs, readable schedules, mobile records, form recovery and disposition of all 22 [baseline audit findings](docs/ui-ux-audit-2026-10-28/report.md). Deferred Sprint 2 workflows retain their existing scope. Nested buttons, fields, badges, lists, tables and dialogs now use shared controls and surfaces, including an additional component-level consistency pass.
+
+**Historical baseline audit document verification: 28 October 2026.** Local Windows review used Node.js 22.23.1, installed dependencies, Vite 8.3.1, Brave and an isolated MongoDB 8.3 replica set. This differs from the supported Node 24 setup and does not establish an application build pass. `node node_modules/oxfmt/bin/oxfmt --check README.md docs/ui-ux-audit-2026-10-28` and `git diff --check` passed. A local read-only validator (`node .cache/ui-ux-audit-2026-10-28/validate-docs.cjs`, ignored helper) passed: 14 template sections, eight README screenshots, five current function excerpts, 19 API examples, 15 executable test source references, 192 local links, 105 source-line targets and six audit screenshots. Application tests, `pnpm check`, automated accessibility scans and remote CI were not run for this documentation-only change. Historical test evidence below retains its original date and environment.
+
+**Historical complete local verification: 11 October 2026, on Node.js 24.21.0.** `pnpm check` passed formatting, lint, generated API contracts, API/web/root-script type checking, **1,085 tests** (883 API in 65 files and 202 web in 26 files, with no skipped tests), and both production builds. MongoDB integration tests ran against a disposable local MongoDB 8 replica set. This run includes the Req-26 published-slot deletion regression. The earlier [demo verification record](docs/test-scenarios.md#verified-run-2026-10-11) documents its own baseline. This evidence describes the local working tree; it does not certify a deployed release.
 
 **REQ-38 local implementation verification: 15 October 2026.** The isolated `req38-my-swap-requests.test.ts` run passed 2 tests; `pnpm typecheck`, `pnpm lint`, the API/web production builds, and formatting checks for the changed files passed. A new full `pnpm check` stopped at repository-wide formatting because 43 unrelated existing files need formatting, so the complete test suite was not rerun for this change. No remote CI result is available, and the UI/database flow has not been manually exercised.
 
@@ -32,19 +48,21 @@ Known issues, incomplete work and verification limits:
 | Account administration      | Student activation controls exist in the roster drawer. Non-student account status is supported through the administrator API, but has no dedicated management screen.                                                                                                                                                                                                                      |
 | Email and external services | Local Mailpit captures reset and advisor-membership email. Outbox retries have automated coverage; delivery to real university SMTP and external payment/calendar services has not been verified.                                                                                                                                                                                           |
 | Demo deadlines              | The local demo initializer keeps the Winter 2026 swap deadline open until 31 January 2027 at 23:59:59 Cairo, before the term ends. Re-running `pnpm demo:init` updates the existing tagged demo term deadline; untagged terms are not changed. Advising deadline is 15 October 2026 at 23:59:59 Cairo.                                                                                      |
-| Browser acceptance          | Three Req-58 manual cases passed in the recorded browser run; the other requirement cases remain Pending. Selected screens and responsive navigation have been inspected; automated API/component tests do not prove every browser scenario.                                                                                                                                                |
-| Performance                 | The symbols font is about 970 kB. Route splitting reduced the production entry JavaScript to about 283 kB (90 kB gzip); user-perceived performance has not been measured.                                                                                                                                                                                                                   |
+| Browser acceptance          | Historical Req-58 cases retain their recorded results. New UI checks are recorded separately in test scenarios; full screen-reader, forced-colors, reduced-motion, device and broad zoom validation remain pending. Component/API tests do not prove every browser scenario.                                                                                                                |
+| Performance                 | Account icons now use inline SVG and no longer import the approximately 970 kB symbols font. The production entry is about 289 kB (91 kB gzip); user-perceived performance has not been measured.                                                                                                                                                                                           |
 | Licensing and attribution   | No project-wide license has been selected. Dependency/font notices are listed below; verify provenance of inherited design assets and record any additional tutorials used by contributors before submission.                                                                                                                                                                               |
 
 The [deslopification implementation report](docs/deslopification/11-implementation.md) records repaired defects and earlier evidence. Its 1,040-test count predates the additional demo coverage above. Deferred requirements are listed individually in [test scenarios](docs/test-scenarios.md#other-requirements--deferred-workflows).
 
-Sprint 1 closeout removes the obsolete portable prototypes, Stitch HTML/design exports and empty Postman workspace scaffold. The workbook, running application, automated tests, application screenshots, attribution and review evidence remain. Historical reports describe the files present at their recorded baseline; retired design files are recoverable from Git history. The Sprint 2 UI redesign has not started. A fresh closeout `pnpm check` on 11 October 2026, Node 24.13.0 and an isolated MongoDB 8.3 replica set, also passed all **1,079 tests with no skips** and both builds. README validation checked all 14 template sections, eight screenshots, five current function snippets, 180 local links and 121 unique scenario IDs.
+Sprint 1 closeout removes the obsolete portable prototypes, Stitch HTML/design exports and empty Postman workspace scaffold. The workbook, running application, automated tests, application screenshots, attribution and review evidence remain. Historical reports describe the files present at their recorded baseline; retired design files are recoverable from Git history. The approved UI redesign is documented in [UI improvements](docs/ui-improvements.md). A fresh closeout `pnpm check` on 11 October 2026, Node 24.13.0 and an isolated MongoDB 8.3 replica set, also passed all **1,079 tests with no skips** and both builds. README validation checked all 14 template sections, eight screenshots, five current function snippets, 180 local links and 121 unique scenario IDs.
 
 ## Code Style
 
 Chronos uses TypeScript and ES modules. Functions, variables and hooks use `camelCase` (`getOwnWallet`, `useAccount`); React components, classes, models and types use `PascalCase` (`TranscriptPage`, `StudentProfile`). Page/component filenames use `PascalCase.tsx`, while domain/service/helper filenames generally use `kebab-case.ts` (`academic-history-service.ts`). Named constants follow the surrounding module's convention; do not rename public contract values just to change their casing. Tests live beside their feature as `*.test.ts`, `*.test.tsx` or `*.integration.test.ts`.
 
 Formatting is enforced by **Oxfmt** and lint by **Oxlint**. The current formatter produces two-space indentation, double-quoted TypeScript strings and semicolons; use `pnpm format` rather than formatting by hand. TypeScript checks both applications and root scripts.
+
+[Contributor UI guidelines](AGENTS.md#ui-quality-responsive-smooth-and-specific-to-chronos) define the approved shell, shared visual conventions, purposeful motion and concrete checks against generic UI filler. Review affected pages and nested components at narrow phone, short viewport, tablet and desktop sizes, including transitions and applicable interaction states. The guidelines require reduced-motion support, accessible controls and honest reporting of pending browser checks. This instruction update changes no application behavior; its documentation formatting and links were validated separately from earlier application test runs.
 
 - API domains live under `apps/api/src/domains/<area>/`; web pages use matching areas under `apps/web/src/pages/<area>/`. Share behavior through public domain services and typed page-local components. See [architecture](docs/architecture.md).
 - Client styling uses **Tailwind CSS 4**, complete static utility names, the theme in `apps/web/src/style.css`, and shared groups in `apps/web/src/shared/ui/styles.ts`. Custom CSS is limited to fonts, global base rules and necessary animations. Required application entry HTML, CSS and font assets remain tracked.
@@ -55,57 +73,63 @@ Formatting is enforced by **Oxfmt** and lint by **Oxlint**. The current formatte
 
 ## Screenshots
 
-These **eight screenshots were captured from the running application on 11 October 2026**, using fictional accounts in an isolated demo database. They are not prototype renders. The wallet illustrates seeded read-only transactions, not a working payment gateway.
+These **eight screenshots were refreshed from the running application on 28 October 2026**, using fictional accounts in an isolated demo database. They are not prototype renders. The wallet illustrates seeded read-only transactions, not a working payment gateway.
 
 ### 1. Account access — `/login`, all roles (Req 1–2)
 
-Captured 11 October 2026.
+Captured 28 October 2026.
 
 ![Chronos login with GUC email and password fields](docs/screenshots/01-login.jpg)
 
+The login layout was refreshed on 28 October 2026: one password-reset link, consistent form headings, responsive spacing and 16 px input text. The mobile navigation is titled Chronos and displays Sign out beside account details; desktop account options retain the menu. Browser checks covered login at 320 × 568, 390 × 844 and 1440 × 900, and the initial reset screen at phone width. The updated mobile menu has component coverage across all five roles; its latest authenticated browser capture remains pending.
+
+![Mobile sign-in page, all roles, Req 1–2, captured 28 October 2026](docs/screenshots/ui-improvements/mobile-login.jpg)
+
+Local verification on 28 October 2026, Windows and Node 24.13.0: `pnpm check` passed formatting, lint, types, 246 web tests, 821 API tests and both builds. The 78 database integration tests were skipped because this run did not configure `MONGODB_TEST_URI`; earlier full-database evidence above is historical. The focused navigation/authentication run passed all 14 tests. These are local results, not remote CI.
+
 ### 2. Student home — `/`, Advising Student (Req 4–5, 31)
 
-Captured 11 October 2026.
+Captured 28 October 2026.
 
 ![Advising student dashboard with profile, today's sessions and notification preview](docs/screenshots/02-student-home.jpg)
 
-### 3. Processed weekly timetable — `/timetable`, Advising Student (Req 31, 49)
+### 3. Review-ready weekly timetable — `/timetable`, Advising Student (Req 31, 49)
 
-Captured 11 October 2026.
+Captured 28 October 2026.
 
 ![Weekly calendar with lectures, tutorials, labs, days off and export controls](docs/screenshots/03-weekly-timetable.jpg)
 
 ### 4. Attended-year transcript — `/transcript`, Advising Student (Req 55–56)
 
-Captured 11 October 2026.
+Captured 28 October 2026.
 
 ![Recorded Winter, Spring and Summer transcript results for a demo student](docs/screenshots/04-transcript.jpg)
 
 ### 5. Wallet history — `/wallet`, Advising Student (Req 89)
 
-Captured 11 October 2026.
+Captured 28 October 2026.
 
 ![Demo wallet showing EGP 450 balance and two fictional credit and debit transactions](docs/screenshots/05-wallet.jpg)
 
 ### 6. Course catalogue — `/courses`, Administrator (Req 18–21, 128)
 
-Captured 11 October 2026.
+Captured 28 October 2026.
 
 ![Administrator catalogue with course metrics, search, CSV import and course controls](docs/screenshots/06-course-catalogue.jpg)
 
-### 7. Student roster — `/roster`, Administrator (Req 6–10)
+### 7. Student roster — `/roster`, Coordinator (Req 6–8)
 
-Captured 11 October 2026.
+Captured 28 October 2026.
 
 ![Student roster with academic, advisor, workflow and account-status filters](docs/screenshots/07-student-roster.jpg)
 
-### 8. Staff scheduling preferences — Advisor, `/timetable?student=<account-id>`, Req 58
+### 8. Staff scheduling preferences — Coordinator, `/timetable?student=<account-id>`, Req 58
 
-Captured 11 October 2026 after submitting fictional student preferences through the running application. The ranked panel appears beside the read-only timetable; draft creation/editing remains a Sprint 2 workflow.
+Captured 28 October 2026 with the non-blocking empty-preferences state beside the read-only timetable. Draft creation/editing remains a Sprint 2 workflow.
 
-![Advisor viewing ranked student preferences, the update time, optional note and weekly timetable](docs/screenshots/08-staff-scheduling-preferences.jpg)
+![Coordinator viewing the student preference empty state and weekly timetable](docs/screenshots/08-staff-scheduling-preferences.jpg)
 
-Sprint 1 portable prototypes and Stitch exports were retired at sprint closeout. These screenshots record the implemented UI. A new UI is planned for Sprint 2; the current application remains in use until that redesign is separately requested.
+Sprint 1 portable prototypes and Stitch exports were retired at sprint closeout. These screenshots record the implemented UI. The approved 28 October redesign replaces the earlier glass surfaces and floating dock; see the implementation record above.
 
 ## Tech/Framework Used
 
@@ -401,7 +425,7 @@ The [manual scenario guide](docs/test-scenarios.md#tests-by-requirement) gives a
    | Administrator    | `chronos.administrator@guc.edu.eg`            | Terms, catalogue/import, offerings and student account status.              |
 
 2. Advisors and Coordinators can open an advising student roster drawer or `/timetable?student=<account-id>` to consult submitted preferences. Submit priorities through the student `/scheduling-preferences` page before the advising deadline; use **Refresh preferences** to retrieve subsequent updates. Preferences never override academic rules. Draft creation/editing remains a Sprint 2 workflow.
-3. Use the role-specific bottom navigation. Open Notifications from the header bell and your own profile from Home. Staff select students from their permitted rosters; backend permissions still apply to direct API calls.
+3. Use the role-specific desktop sidebar or **Open navigation** menu on phones. Open Notifications from the header bell and your own profile from **My profile** or Home. Select a calendar meeting for full details; phones initially show the Day list. Staff select students from their permitted rosters; backend permissions still apply to direct API calls.
 4. For a processed advising schedule and a multi-page inbox, use `chronos.advising-student-2@student.guc.edu.eg`. Additional advising accounts are `advising-student-2` through `advising-student-10`; Advisors `-2` through `-5` complete the staff matrix. See [the historical demo identity matrix](docs/test-scenarios.md#demo-login-matrix).
 5. Request password reset on `/reset-password` and inspect the local code in Mailpit. Local capture does not send email to real GUC inboxes.
 6. Run each mutating evaluation in the [isolated scenario database](docs/test-scenarios.md#how-to-run-against-an-isolated-database). Restore fresh fixtures between scenarios whose changes conflict; group assignment to Group 2 affects a later Group 1 swap test.
@@ -427,6 +451,8 @@ Add meaningful tests for academic rules, permissions and atomic state changes. R
 - **Specification:** the GUC CSEN 704 / DMET 706 course workbook and project evaluation guidance; the [extracted workbook](.agent/requirements/requirements.md) records its source and hash.
 - **Contributors:** the Kolo-3ala-Allah project team and contributors recorded in the [repository history](https://github.com/Advanced-Computer-Lab-2026/Kolo-3ala-Allah/commits/main/). The current UI was developed from the team's Chronos prototypes and Stitch design exports. Those retired Sprint 1 references remain recoverable from Git history; current application screenshots are retained above.
 - **README structure:** Great Learning Editorial Team, [README File — Everything You Need to Know](https://www.mygreatlearning.com/blog/readme-file/), the template supplied with the marking rubric.
+- **UI/UX audit references (28 October 2026):** Jakob Nielsen / Nielsen Norman Group, [10 Usability Heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/); W3C WAI, [WCAG 2.2 Understanding](https://www.w3.org/WAI/WCAG22/understanding/) and [Modal Dialog Pattern](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/). The [audit references](docs/ui-ux-audit-2026-10-28/report.md#principles-researched) link the specific contrast, reflow, target-size, title and motion guidance actually consulted. These sources informed review recommendations; no external design assets or code were introduced.
+- **Approved redesign references:** the [28 October design record](docs/ui-improvements.md#design-decisions-and-references) credits NN/g authors Huei-Hsin Wang, Megan Brown, Sarah Gibbons, Kelley Gordon and Page Laubheimer, W3C WAI, and the InterfaceKit opinion checklist actually consulted. No external UI code or assets were copied; Georgia is a system font, not a newly bundled asset.
 - **Fonts:** [Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans), [Google Material Symbols](https://github.com/google/material-design-icons), and [DejaVu Fonts](https://dejavu-fonts.github.io/). The app's CSS aliases the first two as Chronos Jakarta/Chronos Symbols; the fonts remain third-party assets.
 - **Libraries and reference documentation:** [React](https://react.dev/), [Express](https://expressjs.com/), [MongoDB](https://www.mongodb.com/docs/manual/), [Mongoose](https://mongoosejs.com/docs/), [Better Auth](https://www.better-auth.com/docs), [Tailwind CSS](https://tailwindcss.com/docs), [Vite](https://vite.dev/guide/), [TanStack Query](https://tanstack.com/query/latest/docs/framework/react/overview), [Zod](https://zod.dev/), [Vitest](https://vitest.dev/guide/), [PDFKit](https://pdfkit.org/), [Nodemailer](https://nodemailer.com/) and [Mailpit](https://mailpit.axllent.org/). Exact dependencies are in the manifests/lockfile.
 

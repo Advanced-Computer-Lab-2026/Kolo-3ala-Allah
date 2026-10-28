@@ -1,4 +1,12 @@
 const paths = {
+  chevronLeft: "m14 6-6 6 6 6",
+  chevronRight: "m10 6 6 6-6 6",
+  more: "M12 5h.01M12 12h.01M12 19h.01",
+  menu: "M4 6h16M4 12h16M4 18h16",
+  close: "m6 6 12 12M6 18 18 6",
+  file: "M14 2H6v20h12V6zM14 2v5h5M9 12h6M9 16h6",
+  layers: "m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5",
+  sliders: "M4 7h16M4 17h16M8 4v6M16 14v6",
   download: "M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5",
   print: "M6 9V3h12v6M6 17H3v-7h18v7h-3M6 14h12v7H6zM17 11h.01",
   home: "m3 10 9-7 9 7M5 9v11h5v-6h4v6h5V9",

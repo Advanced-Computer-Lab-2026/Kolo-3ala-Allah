@@ -1,3 +1,4 @@
+import { glassButton, primaryButton } from "../../shared/ui/styles";
 import { useState, type ChangeEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { notify } from "../../shared/ui/messages";
@@ -111,14 +112,10 @@ export function CourseImportPanel({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <section className="mb-8 border-y border-black/10 py-6" aria-label="Import courses from CSV">
+    <section className="mb-8 border-y border-line py-6" aria-label="Import courses from CSV">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-bold text-ink">Import Courses from CSV</h2>
-        <button
-          type="button"
-          onClick={onClose}
-          className="text-sm font-semibold text-muted hover:text-ink"
-        >
+        <button type="button" onClick={onClose} className={glassButton}>
           Close
         </button>
       </div>
@@ -126,12 +123,12 @@ export function CourseImportPanel({ onClose }: { onClose: () => void }) {
         <a
           href="/api/courses/import/template"
           download="course-import-template.csv"
-          className="rounded-lg border border-black/15 bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-white/70"
+          className={glassButton}
         >
           Download CSV Template
         </a>
       </div>
-      <details className="mb-5 border-y border-black/10 py-3" open>
+      <details className="mb-5 border-y border-line py-3" open>
         <summary className="cursor-pointer text-sm font-semibold text-ink">
           CSV Format Guide
         </summary>
@@ -165,14 +162,14 @@ export function CourseImportPanel({ onClose }: { onClose: () => void }) {
         accept=".csv,text/csv"
         onChange={chooseFile}
         disabled={!!busy}
-        className="mt-2 block w-full max-w-full rounded-lg border border-black/15 bg-white p-2 text-sm text-ink file:mr-4 file:cursor-pointer file:rounded-md file:border-0 file:bg-teal-700 file:px-4 file:py-2.5 file:text-sm file:font-semibold file:text-white file:shadow-sm hover:file:bg-teal-800 disabled:opacity-50"
+        className="mt-2 block w-full max-w-full rounded-lg border border-line bg-white p-2 text-sm text-ink file:mr-4 file:cursor-pointer file:rounded-md file:border-0 file:bg-accent file:px-4 file:py-2.5 file:text-sm file:font-semibold file:text-white file:shadow-sm hover:file:bg-secondary disabled:opacity-50"
       />
       {fileName && <p className="mt-2 text-sm text-muted">{fileName}</p>}
       <button
         type="button"
         onClick={runPreview}
         disabled={!csv || !!busy}
-        className="mt-4 rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+        className={`${primaryButton} mt-4`}
       >
         {busy === "preview" ? "Checking..." : "Preview import"}
       </button>
@@ -205,7 +202,7 @@ export function CourseImportPanel({ onClose }: { onClose: () => void }) {
             </div>
           )}
           {preview.rows.length > 0 && (
-            <div className="mt-4 max-h-80 overflow-auto border-y border-black/10">
+            <div className="mt-4 max-h-80 overflow-auto border-y border-line">
               <table className="w-full min-w-[600px] text-left text-sm">
                 <thead>
                   <tr>
@@ -217,7 +214,7 @@ export function CourseImportPanel({ onClose }: { onClose: () => void }) {
                 </thead>
                 <tbody>
                   {preview.rows.map((row) => (
-                    <tr key={row.row} className="border-t border-black/10 align-top">
+                    <tr key={row.row} className="border-t border-line align-top">
                       <td className="p-2">{row.row}</td>
                       <td className="p-2 font-semibold">{row.code}</td>
                       <td className="p-2 capitalize">{row.action}</td>
@@ -242,7 +239,7 @@ export function CourseImportPanel({ onClose }: { onClose: () => void }) {
             type="button"
             onClick={confirmImport}
             disabled={!preview.valid || !preview.previewToken || !!busy}
-            className="mt-4 rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+            className={`${primaryButton} mt-4`}
           >
             {busy === "import" ? "Importing..." : "Confirm import"}
           </button>

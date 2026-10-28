@@ -1,0 +1,43 @@
+{
+  "captureDate": "2026-10-28",
+  "baseline": "ae3f587aa70a044ea1e0a77ad71aec29aee13e87",
+  "data": "Isolated fictional demo accounts; no real student records",
+  "images": [
+    {
+      "file": "01-student-home-mobile.jpg",
+      "width": 375,
+      "height": 812,
+      "bytes": 32528
+    },
+    {
+      "file": "02-schedule-status-desktop.jpg",
+      "width": 1425,
+      "height": 990,
+      "bytes": 103202
+    },
+    {
+      "file": "03-wallet-mobile.jpg",
+      "width": 375,
+      "height": 812,
+      "bytes": 28575
+    },
+    {
+      "file": "04-course-modal-keyboard.jpg",
+      "width": 1425,
+      "height": 990,
+      "bytes": 49069
+    },
+    {
+      "file": "05-course-form-desktop.jpg",
+      "width": 1425,
+      "height": 990,
+      "bytes": 83153
+    },
+    {
+      "file": "06-roster-selected-mobile.jpg",
+      "width": 375,
+      "height": 812,
+      "bytes": 34311
+    }
+  ]
+}

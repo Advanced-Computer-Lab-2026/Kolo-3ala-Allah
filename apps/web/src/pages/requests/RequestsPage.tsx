@@ -13,12 +13,13 @@ import {
 import { useScheduleStudents } from "../../shared/api/schedules";
 import { QueryState } from "../../shared/ui/QueryState";
 import { Icon } from "../../shared/ui/Icon";
+import { ConfirmDialog } from "../../shared/ui/Dialog";
 import {
-  eyebrow,
   glassButton,
+  fieldInput,
+  primaryButton,
   glassPanel,
   pageIntro,
-  pageSubtitle,
   pageTitle,
 } from "../../shared/ui/styles";
 import { DestinationGroupCard } from "./components/DestinationGroupCard";
@@ -38,10 +39,10 @@ type DisplayGroupDetails = MySwapRequestView["currentGroup"] & {
 
 function SwapRequestGroupDetails({ title, group }: { title: string; group: DisplayGroupDetails }) {
   return (
-    <div className="min-w-0 rounded-2xl border border-white/90 bg-white/65 p-4">
+    <div className="min-w-0 border-t border-line pt-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="text-[10px] font-bold tracking-wider text-muted uppercase">{title}</p>
+          <p className="text-xs font-semibold text-muted">{title}</p>
           <h3 className="mt-1 text-sm font-bold text-ink">Group {group.groupNumber}</h3>
           <p className="mt-0.5 text-xs text-muted">
             {group.major ?? "Major unavailable"} · Semester {group.semester ?? "—"} ·{" "}
@@ -52,10 +53,7 @@ function SwapRequestGroupDetails({ title, group }: { title: string; group: Displ
 
       <div className="mt-3 flex flex-wrap gap-1.5">
         {group.courseCodes.map((code) => (
-          <span
-            key={code}
-            className="rounded-md border border-black/10 bg-white px-2 py-0.5 font-mono text-[10px] font-bold text-ink"
-          >
+          <span key={code} className="text-sm font-semibold text-ink">
             {code}
           </span>
         ))}
@@ -65,7 +63,7 @@ function SwapRequestGroupDetails({ title, group }: { title: string; group: Displ
       </div>
 
       {group.assignments && group.assignments.length > 0 && (
-        <div className="mt-3 border-t border-black/5 pt-3">
+        <div className="mt-3 border-t border-line pt-3">
           <p className="text-xs font-semibold text-ink">Assigned slots</p>
           <ul className="mt-1 space-y-1 text-xs text-muted">
             {group.assignments.map((assignment) => (
@@ -79,7 +77,7 @@ function SwapRequestGroupDetails({ title, group }: { title: string; group: Displ
       )}
 
       {group.sessions.length > 0 && (
-        <details className="mt-3 border-t border-black/5 pt-3">
+        <details className="mt-3 border-t border-line pt-3">
           <summary className="cursor-pointer text-xs font-semibold text-secondary">
             View weekly schedule
           </summary>
@@ -106,6 +104,8 @@ export function RequestsPage() {
   const eligibleSwapRequestsQuery = useEligibleSwapRequests(isNormalStudent);
   const mySwapRequestsQuery = useMySwapRequests(isNormalStudent);
   const withdrawSwapRequest = useWithdrawSwapRequest();
+  const [withdrawTarget, setWithdrawTarget] = useState<MySwapRequestView | null>(null);
+  const [withdrawNotice, setWithdrawNotice] = useState("");
 
   const [selectedStudentId, setSelectedStudentId] = useState<string>("");
 
@@ -180,22 +180,12 @@ export function RequestsPage() {
       {/* Page Intro */}
       <div className={pageIntro}>
         <div>
-          <p className={eyebrow}>Academic Operations Hub · {data?.term?.name ?? "Current Term"}</p>
-          <div className="flex flex-wrap items-baseline gap-3">
-            <h1 className={pageTitle}>Whole-Schedule Swap</h1>
-            <span className="rounded-full bg-ink px-2.5 py-1 text-xs font-bold text-white shadow-xs">
-              Normal Students
-            </span>
-          </div>
-          <p className={pageSubtitle}>
-            View eligible destination group numbers and their complete weekly schedules with an
-            exact subject match.
-          </p>
+          <h1 className={pageTitle}>Whole-schedule swap</h1>
         </div>
         <div className="flex items-center gap-2">
           <Link to="/timetable" className={glassButton}>
             <Icon name="calendar" />
-            My Timetable
+            Timetable
           </Link>
         </div>
       </div>
@@ -204,9 +194,6 @@ export function RequestsPage() {
       {isAdvisingStudent && (
         <section aria-label="Advising student notice" className={`${glassPanel} p-6`}>
           <div className="flex items-start gap-4">
-            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-ink text-white">
-              <Icon name="book" />
-            </div>
             <div className="space-y-1">
               <h2 className="text-base font-bold text-ink">
                 Whole-schedule swap is for Normal Students
@@ -233,7 +220,7 @@ export function RequestsPage() {
           </label>
           <select
             id="normal-student-selector"
-            className="w-full max-w-xl rounded-xl border border-white bg-white/70 px-4 py-3 text-sm text-ink focus:outline-none"
+            className={`${fieldInput} max-w-xl`}
             value={selectedStudentId}
             onChange={(e) => setSelectedStudentId(e.target.value)}
           >
@@ -258,14 +245,11 @@ export function RequestsPage() {
           className={`${glassPanel} flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6`}
         >
           <div className="flex items-center gap-4">
-            <div className="grid size-12 shrink-0 place-items-center rounded-2xl bg-ink text-white shadow-md">
-              <Icon name="calendar" />
-            </div>
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-sm font-bold text-ink">Whole-Schedule Swap Window</span>
                 <span
-                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                  className={`rounded-md px-2.5 py-0.5 text-xs font-semibold ${
                     isWindowOpen
                       ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
                       : "bg-rose-100 text-rose-800 border border-rose-300"
@@ -280,8 +264,8 @@ export function RequestsPage() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-white/90 bg-white/70 px-4 py-2 text-right">
-            <span className="block text-[10px] font-bold text-muted uppercase">Term</span>
+          <div className="text-right">
+            <span className="block text-xs font-semibold text-muted">Term</span>
             <span className="text-xs font-bold text-ink">
               {data.term.name} · {data.term.academicYear}
             </span>
@@ -309,22 +293,13 @@ export function RequestsPage() {
               {/* Current Student Allocation Summary */}
               <section
                 aria-label="Current Student Schedule Summary"
-                className="rounded-3xl border border-white/90 bg-white/70 p-5 shadow-glass backdrop-blur-xl"
+                className={`${glassPanel} p-5`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div className="flex items-center gap-3">
-                    <div className="grid size-11 place-items-center rounded-xl bg-ink/10 font-bold text-ink">
-                      {data.student.currentGroupNumber
-                        ? data.student.currentGroupNumber.startsWith("G")
-                          ? data.student.currentGroupNumber
-                          : `G${data.student.currentGroupNumber}`
-                        : "—"}
-                    </div>
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold tracking-wider text-muted uppercase">
-                          Current Group
-                        </span>
+                        <span className="text-xs font-semibold text-muted">Current Group</span>
                         <span className="text-sm font-extrabold text-ink">
                           {data.student.currentGroupNumber
                             ? `Group ${data.student.currentGroupNumber}`
@@ -342,10 +317,7 @@ export function RequestsPage() {
                       Your Registered Subjects ({data.student.registeredCourseCodes.length}):
                     </span>
                     {data.student.registeredCourseCodes.map((code) => (
-                      <span
-                        key={code}
-                        className="rounded-md border border-black/10 bg-white px-2 py-0.5 font-mono text-xs font-bold text-ink shadow-xs"
-                      >
+                      <span key={code} className="text-sm font-semibold text-ink">
                         {code}
                       </span>
                     ))}
@@ -364,7 +336,7 @@ export function RequestsPage() {
                         registered subjects match yours exactly.
                       </p>
                     </div>
-                    <span className="rounded-full bg-ink px-3 py-1 text-xs font-bold text-white shadow-xs">
+                    <span className="text-sm font-semibold text-muted">
                       {destinationGroups.length}{" "}
                       {destinationGroups.length === 1 ? "Group" : "Groups"} Available
                     </span>
@@ -374,9 +346,6 @@ export function RequestsPage() {
                     <div
                       className={`${glassPanel} flex flex-col items-center justify-center p-12 text-center`}
                     >
-                      <div className="grid size-12 place-items-center rounded-2xl bg-black/5 text-muted mb-3">
-                        <Icon name="swap" />
-                      </div>
                       <h3 className="text-sm font-bold text-ink">
                         No Eligible Destination Groups Found
                       </h3>
@@ -426,7 +395,7 @@ export function RequestsPage() {
                       </p>
                     </div>
                     <button
-                      className="rounded-xl bg-ink px-5 py-3 text-xs font-semibold text-white shadow-sm hover:bg-[#292b33] disabled:cursor-not-allowed disabled:opacity-50"
+                      className={primaryButton}
                       disabled={
                         !isWindowOpen ||
                         selectedGroupNumbers.length === 0 ||
@@ -485,7 +454,7 @@ export function RequestsPage() {
                 set and academic term. Requester identities are hidden.
               </p>
             </div>
-            <span className="rounded-full bg-ink px-3 py-1 text-xs font-bold text-white">
+            <span className="text-sm font-semibold text-muted">
               {eligibleSwapRequestsQuery.data?.length ?? 0} available
             </span>
           </div>
@@ -504,7 +473,7 @@ export function RequestsPage() {
             </div>
           )}
           {eligibleSwapRequestsQuery.data?.length === 0 && (
-            <div className="rounded-2xl border border-dashed border-black/15 bg-white/45 p-6 text-center">
+            <div className="border-t border-line py-5 text-sm text-muted">
               <h3 className="text-sm font-semibold text-ink">No available swap requests</h3>
               <p className="mt-1 text-xs text-muted">
                 Eligible open requests will appear here without the requester’s personal details.
@@ -514,10 +483,7 @@ export function RequestsPage() {
           {eligibleSwapRequestsQuery.data && eligibleSwapRequestsQuery.data.length > 0 && (
             <div className="space-y-4">
               {eligibleSwapRequestsQuery.data.map((request) => (
-                <article
-                  key={request.id}
-                  className="rounded-2xl border border-white/90 bg-white/45 p-4 sm:p-5"
-                >
+                <article key={request.id} className="border-t border-line pt-4">
                   <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h3 className="text-sm font-bold text-ink">Anonymous Student</h3>
@@ -526,7 +492,7 @@ export function RequestsPage() {
                       </p>
                     </div>
                     <span
-                      className={`rounded-full border px-3 py-1 text-xs font-bold ${requestStatusStyles[request.status]}`}
+                      className={`rounded-md border px-3 py-1 text-xs font-semibold ${requestStatusStyles[request.status]}`}
                     >
                       {request.status}
                     </span>
@@ -563,7 +529,7 @@ export function RequestsPage() {
                 Review submitted requests, group schedules, and their latest status.
               </p>
             </div>
-            <span className="rounded-full bg-ink px-3 py-1 text-xs font-bold text-white">
+            <span className="text-sm font-semibold text-muted">
               {mySwapRequestsQuery.data?.length ?? 0} requests
             </span>
           </div>
@@ -582,7 +548,7 @@ export function RequestsPage() {
             </div>
           )}
           {mySwapRequestsQuery.data?.length === 0 && (
-            <div className="rounded-2xl border border-dashed border-black/15 bg-white/45 p-6 text-center">
+            <div className="border-t border-line py-5 text-sm text-muted">
               <h3 className="text-sm font-semibold text-ink">No swap requests yet</h3>
               <p className="mt-1 text-xs text-muted">
                 Requests you submit will appear here with their group details and status.
@@ -592,10 +558,7 @@ export function RequestsPage() {
           {mySwapRequestsQuery.data && mySwapRequestsQuery.data.length > 0 && (
             <div className="space-y-4">
               {mySwapRequestsQuery.data.map((request) => (
-                <article
-                  key={request.id}
-                  className="rounded-2xl border border-white/90 bg-white/45 p-4 sm:p-5"
-                >
+                <article key={request.id} className="border-t border-line pt-4">
                   <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h3 className="text-sm font-bold text-ink">
@@ -604,17 +567,21 @@ export function RequestsPage() {
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span
-                        className={`rounded-full border px-3 py-1 text-xs font-bold ${requestStatusStyles[request.status]}`}
+                        className={`rounded-md border px-3 py-1 text-xs font-semibold ${requestStatusStyles[request.status]}`}
                       >
                         {request.status}
                       </span>
                       {request.status === "Open" && (
                         <button
                           type="button"
-                          className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-800 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
+                          className={`${glassButton} text-rose-800`}
                           disabled={withdrawSwapRequest.isPending}
                           aria-label={`Withdraw swap request submitted ${formatInstant(request.submittedAt)}`}
-                          onClick={() => withdrawSwapRequest.mutate(request.id)}
+                          onClick={() => {
+                            withdrawSwapRequest.reset();
+                            setWithdrawNotice("");
+                            setWithdrawTarget(request);
+                          }}
                         >
                           {withdrawSwapRequest.isPending &&
                           withdrawSwapRequest.variables === request.id
@@ -648,6 +615,44 @@ export function RequestsPage() {
             </div>
           )}
         </section>
+      )}
+      {withdrawNotice && (
+        <p role="status" className="mt-4 text-sm text-accent">
+          {withdrawNotice}
+        </p>
+      )}
+      {withdrawTarget && (
+        <ConfirmDialog
+          title="Withdraw swap request?"
+          description={
+            <>
+              <p>
+                Withdraw the request submitted {formatInstant(withdrawTarget.submittedAt)} for{" "}
+                {withdrawTarget.desiredGroups
+                  .map((group) => `group ${group.groupNumber}`)
+                  .join(", ")}
+                ? This request cannot be reopened.
+              </p>
+              {withdrawSwapRequest.isError && (
+                <p role="alert" className="mt-3 text-red-800">
+                  {withdrawSwapRequest.error.message}
+                </p>
+              )}
+            </>
+          }
+          confirmLabel="Withdraw request"
+          danger
+          pending={withdrawSwapRequest.isPending}
+          onCancel={() => setWithdrawTarget(null)}
+          onConfirm={() =>
+            withdrawSwapRequest.mutate(withdrawTarget.id, {
+              onSuccess: () => {
+                setWithdrawTarget(null);
+                setWithdrawNotice("Swap request withdrawn.");
+              },
+            })
+          }
+        />
       )}
     </div>
   );

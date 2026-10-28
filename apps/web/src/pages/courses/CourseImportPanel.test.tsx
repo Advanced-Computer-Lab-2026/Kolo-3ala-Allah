@@ -73,7 +73,7 @@ describe("CourseImportPanel", () => {
     expect(screen.getByText(/single invalid row prevents the entire import/i)).toBeTruthy();
     expect(screen.getByText(/not case-sensitive/i)).toBeTruthy();
     expect(screen.getAllByText(/csen301/).length).toBeGreaterThan(0);
-    expect(screen.getByLabelText("CSV file").className).toContain("file:bg-teal-700");
+    expect(screen.getByLabelText("CSV file").className).toContain("file:bg-accent");
     expect(screen.getByRole("button", { name: "Preview import" }).hasAttribute("disabled")).toBe(
       true,
     );

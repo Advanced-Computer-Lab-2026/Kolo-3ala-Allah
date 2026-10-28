@@ -3,31 +3,62 @@
 @theme {
   --font-chronos: "Chronos Jakarta", sans-serif;
   --font-symbols: "Chronos Symbols";
-  --color-ink: #191c1f;
-  --color-muted: #676b73;
-  --color-subtle: #686c75;
-  --color-accent: #0071e3;
-  --color-secondary: #005ab7;
-  --color-surface: #f7f9fd;
-  --shadow-glass: 0 12px 32px -4px #090a0f0a, inset 0 1px 1px #ffffff;
-  --shadow-dock: 0 15px 40px #090a0f1a, inset 0 1px 2px white;
-  --shadow-toast: 0 10px 40px #191c1f14, inset 0 1px 0 white;
-  --animate-message-enter: message-enter 0.2s ease-out;
+  --font-editorial: Georgia, "Times New Roman", serif;
+  --color-ink: #202c39;
+  --color-muted: #596373;
+  --color-subtle: #596373;
+  --color-accent: #17675f;
+  --color-secondary: #11554f;
+  --color-surface: #f5f4f0;
+  --color-line: #d8ddd8;
+  --color-wash: #edf3f0;
+  --shadow-glass: 0 1px 2px #202c3905;
+  --shadow-dock: 0 4px 12px #202c390a;
+  --shadow-toast: 0 8px 24px #202c391a;
+  --animate-message-enter: message-enter 0.18s ease-out;
+  --animate-dialog-enter: dialog-enter 0.18s ease-out;
+  --animate-dialog-exit: dialog-exit 0.18s ease-in forwards;
+  --animate-page-enter: page-enter 0.16s ease-out;
 
   @keyframes message-enter {
     from {
       opacity: 0;
-      transform: translateY(-8px);
+      transform: translateY(-4px);
     }
     to {
       opacity: 1;
       transform: translateY(0);
     }
   }
+  @keyframes dialog-enter {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @keyframes page-enter {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes dialog-exit {
+    to {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
 }
 
 @layer base {
   :root {
+    @apply [scrollbar-gutter:stable];
     font-synthesis: none;
     text-rendering: optimizeLegibility;
   }
@@ -40,5 +71,31 @@
   a,
   button {
     -webkit-tap-highlight-color: transparent;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+  button:not(:disabled),
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    @apply motion-reduce:transition-none;
+  }
+  input,
+  select,
+  textarea {
+    accent-color: var(--color-accent);
+  }
+  ::selection {
+    background: #cce6dc;
+    color: #202c39;
   }
 }

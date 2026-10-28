@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { QueryState } from "../../../shared/ui/QueryState";
-import { glassPanel, glassButton } from "../../../shared/ui/styles";
+import { glassPanel, glassButton, primaryButton, fieldInput } from "../../../shared/ui/styles";
 import {
   useCreateStandardScheduleTemplate,
   useTemplateCreationOptions,
@@ -15,8 +15,7 @@ import {
   selectTemplateOfferingGroup,
 } from "../template-creation-form";
 
-const fieldStyle =
-  "mt-2 w-full rounded-xl border border-white bg-white/75 px-3 py-3 text-sm text-ink focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/20 disabled:opacity-60";
+const fieldStyle = `${fieldInput} mt-2`;
 export function CreateStandardTemplateForm({
   onCancel,
   onCreated,
@@ -63,7 +62,7 @@ export function CreateStandardTemplateForm({
       onSubmit={submit}
       aria-labelledby="create-template-title"
     >
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/80 pb-4">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-4">
         <div>
           <h2 id="create-template-title" className="text-lg font-semibold tracking-tight">
             Create a standard schedule template
@@ -164,7 +163,7 @@ export function CreateStandardTemplateForm({
             />
           </label>
         </div>
-        <div className="rounded-2xl border border-white/80 bg-white/35 p-4 text-xs text-muted">
+        <div className="rounded-xl border border-line bg-surface p-4 text-sm text-muted">
           {selectedTerm
             ? `${selectedTerm.name} · ${selectedTerm.academicYear}`
             : "Select an academic term, major and semester to see published courses."}{" "}
@@ -190,14 +189,14 @@ export function CreateStandardTemplateForm({
           if (!offering) return null;
           return (
             <section
-              className="rounded-2xl border border-white/90 bg-white/45 p-4"
+              className="rounded-xl border border-line bg-surface p-4"
               key={assignment.courseCode}
               aria-label={`${assignment.courseCode} assignment`}
             >
               <div className="flex justify-between gap-4">
                 <div>
                   <h3 className="text-sm font-semibold">{assignment.courseCode}</h3>
-                  <p className="mt-1 text-xs text-muted">
+                  <p className="mt-1 text-sm text-muted">
                     {offering.course.name} · {offering.course.creditHours} credit hours
                   </p>
                 </div>
@@ -262,7 +261,7 @@ export function CreateStandardTemplateForm({
             </section>
           );
         })}
-        <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-white/80 bg-white/35 p-4">
+        <div className="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface p-4">
           <label className="min-w-0 grow text-xs font-semibold text-muted">
             Published course
             <select
@@ -298,7 +297,7 @@ export function CreateStandardTemplateForm({
         </div>
         <div className="flex justify-end">
           <button
-            className="rounded-xl bg-ink px-5 py-3 text-xs font-semibold text-white hover:bg-[#292b33] disabled:cursor-not-allowed disabled:opacity-60"
+            className={primaryButton}
             disabled={
               !scope ||
               !groupNumber.trim() ||

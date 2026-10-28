@@ -1,8 +1,22 @@
 import { useState, type FormEvent } from "react";
 import { Navigate } from "react-router";
 import { QueryState } from "../../shared/ui/QueryState";
-import { glassPanel, pageIntro, pageSubtitle, pageTitle } from "../../shared/ui/styles";
+import {
+  glassPanel,
+  glassButton,
+  primaryButton,
+  fieldInput,
+  pageIntro,
+  pageTitle,
+} from "../../shared/ui/styles";
 import { useAccount } from "../accounts/session";
+import {
+  templateComponents,
+  templateDays,
+  templateOfferingGroups,
+  selectTemplateOfferingGroup,
+  type TemplateOffering,
+} from "./template-creation-form";
 import { CreateStandardTemplateForm } from "./components/CreateStandardTemplateForm";
 import {
   useAssignStandardScheduleGroup,
@@ -10,9 +24,19 @@ import {
   useStandardScheduleTemplates,
   useUpdateStandardScheduleTemplate,
   type StandardScheduleTemplate,
+  useTemplateCreationOptions,
+  type TemplateCreationScope,
 } from "./queries";
 
 type Assignment = StandardScheduleTemplate["assignments"][number];
+
+function assignmentNeedsReview(assignment: Assignment, offering: TemplateOffering | undefined) {
+  return (
+    !offering ||
+    assignment.offeringRevision !== offering.revision ||
+    assignment.slotIds.some((id) => !offering.slots.some((slot) => slot.id === id))
+  );
+}
 
 export function StandardScheduleTemplatesPage() {
   const account = useAccount();
@@ -27,6 +51,16 @@ export function StandardScheduleTemplatesPage() {
   const [notice, setNotice] = useState("");
   const [isCreating, setIsCreating] = useState(false);
   const selectedTemplate = templates.data?.find((template) => template.id === selectedId);
+  const scope: TemplateCreationScope | undefined = selectedTemplate
+    ? {
+        academicTermId: selectedTemplate.academicTermId,
+        major: selectedTemplate.major as TemplateCreationScope["major"],
+        semester: selectedTemplate.semester,
+      }
+    : undefined;
+  const choices = useTemplateCreationOptions(scope, isCoordinator);
+  const offerings = scope ? (choices.data?.offerings ?? []) : [];
+  const [courseCode, setCourseCode] = useState("");
 
   if (account.isPending || account.isError)
     return (
@@ -41,6 +75,7 @@ export function StandardScheduleTemplatesPage() {
   function selectTemplate(id: string) {
     setSelectedId(id);
     setNotice("");
+    setCourseCode("");
     setAssignments(templates.data?.find((template) => template.id === id)?.assignments ?? []);
   }
 
@@ -54,7 +89,18 @@ export function StandardScheduleTemplatesPage() {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedTemplate) return;
+    if (
+      !selectedTemplate ||
+      choices.isPending ||
+      choices.isError ||
+      assignments.some((assignment) =>
+        assignmentNeedsReview(
+          assignment,
+          offerings.find((offering) => offering.course.code === assignment.courseCode),
+        ),
+      )
+    )
+      return;
 
     setNotice("");
     updateTemplate.mutate(
@@ -89,17 +135,11 @@ export function StandardScheduleTemplatesPage() {
     <div className="mx-auto w-full max-w-[1200px]">
       <header className={pageIntro}>
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">
-            Coordinator workspace
-          </p>
-          <h1 className={pageTitle}>Standard schedule templates</h1>
-          <p className={pageSubtitle}>
-            Create and manage standard schedules for a major, semester, and study group.
-          </p>
+          <h1 className={pageTitle}>Schedule templates</h1>
         </div>
         {!isCreating && (
           <button
-            className="rounded-xl bg-ink px-5 py-3 text-xs font-semibold text-white hover:bg-[#292b33]"
+            className={primaryButton}
             type="button"
             onClick={() => {
               setIsCreating(true);
@@ -128,14 +168,14 @@ export function StandardScheduleTemplatesPage() {
           <h2 id="template-selection-title" className="text-sm font-semibold text-ink">
             Select a template
           </h2>
-          <p className="mt-1 text-xs text-muted">
+          <p className="mt-1 text-sm text-muted">
             Templates are identified by academic term, major, semester, and study group.
           </p>
           <label className="mt-4 block text-xs font-semibold text-ink" htmlFor="standard-template">
             Schedule template
           </label>
           <select
-            className="mt-2 w-full max-w-2xl rounded-xl border border-white bg-white/75 px-4 py-3 text-sm text-ink focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/20"
+            className={`${fieldInput} mt-2 max-w-2xl`}
             disabled={templates.isPending || templates.isError || !templates.data?.length}
             id="standard-template"
             onChange={(event) => selectTemplate(event.target.value)}
@@ -144,8 +184,9 @@ export function StandardScheduleTemplatesPage() {
             <option value="">Choose a schedule template</option>
             {templates.data?.map((template) => (
               <option key={template.id} value={template.id}>
-                {template.academicTermId} · {template.major} · Semester {template.semester} · Group{" "}
-                {template.groupNumber}
+                {choices.data?.terms.find((term) => term.id === template.academicTermId)?.name ??
+                  "Academic term"}{" "}
+                · {template.major} · Semester {template.semester} · Group {template.groupNumber}
               </option>
             ))}
           </select>
@@ -165,9 +206,11 @@ export function StandardScheduleTemplatesPage() {
           <h2 id="group-assignment-title" className="text-sm font-semibold text-ink">
             Assign a normal student to this group
           </h2>
-          <p className="mt-1 text-xs text-muted">
+          <p className="mt-1 text-sm text-muted">
             {selectedTemplate.major} · Semester {selectedTemplate.semester} · Group{" "}
-            {selectedTemplate.groupNumber} · {selectedTemplate.academicTermId}
+            {selectedTemplate.groupNumber} ·{" "}
+            {choices.data?.terms.find((term) => term.id === selectedTemplate.academicTermId)
+              ?.name ?? "Academic term"}
           </p>
           <QueryState
             pending={students.isPending}
@@ -181,7 +224,7 @@ export function StandardScheduleTemplatesPage() {
             >
               Normal student
               <select
-                className="mt-2 w-full rounded-xl border border-white bg-white/75 px-4 py-3 text-sm text-ink focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/20"
+                className={`${fieldInput} mt-2`}
                 disabled={
                   students.isPending ||
                   students.isError ||
@@ -203,7 +246,7 @@ export function StandardScheduleTemplatesPage() {
               </select>
             </label>
             <button
-              className="rounded-xl bg-ink px-5 py-3 text-xs font-semibold text-white hover:bg-[#292b33] disabled:cursor-not-allowed disabled:opacity-60"
+              className={primaryButton}
               disabled={assignGroup.isPending || !assignmentStudentId}
               type="submit"
             >
@@ -223,102 +266,194 @@ export function StandardScheduleTemplatesPage() {
 
       {!isCreating && selectedTemplate && (
         <form className={`${glassPanel} mt-6 p-5`} onSubmit={submit}>
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/80 pb-4">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
             <div>
               <h2 className="text-sm font-semibold text-ink">Edit course assignments</h2>
-              <p className="mt-1 text-xs text-muted">
+              <p className="mt-1 text-sm text-muted">
                 {selectedTemplate.major} · Semester {selectedTemplate.semester} · Study group{" "}
-                {selectedTemplate.groupNumber} · {selectedTemplate.academicTermId}
+                {selectedTemplate.groupNumber} ·{" "}
+                {choices.data?.terms.find((term) => term.id === selectedTemplate.academicTermId)
+                  ?.name ?? "Academic term"}
               </p>
             </div>
-            <span className="rounded-full bg-white/70 px-3 py-1 text-[11px] font-semibold text-muted">
+            <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-muted">
               {selectedTemplate.published ? "Published" : "Unpublished"}
             </span>
           </div>
 
+          <QueryState
+            pending={choices.isPending}
+            error={choices.isError}
+            retry={() => choices.refetch()}
+          />
+          <p className="mt-4 text-sm text-muted">
+            Choose a group for each teaching component. All sessions in that group are included.
+          </p>
           <div className="mt-4 space-y-3">
             {assignments.length === 0 && (
-              <p className="rounded-xl bg-white/50 p-4 text-sm text-muted">
-                This template has no course assignments yet.
-              </p>
+              <p className="text-sm text-muted">This template has no course assignments yet.</p>
             )}
-            {assignments.map((assignment, index) => (
-              <fieldset
-                className="grid gap-3 rounded-2xl border border-white/90 bg-white/45 p-4 md:grid-cols-[1fr_150px_1.4fr_auto] md:items-end"
-                key={`${assignment.courseCode}-${index}`}
-              >
-                <legend className="sr-only">Course assignment {index + 1}</legend>
-                <label className="block text-xs font-semibold text-muted">
-                  Course code
-                  <input
-                    className="mt-1.5 w-full rounded-xl border border-white bg-white/80 px-3 py-2.5 text-sm text-ink"
-                    onChange={(event) =>
-                      updateAssignment(index, { courseCode: event.target.value })
-                    }
-                    required
-                    value={assignment.courseCode}
-                  />
-                </label>
-                <label className="block text-xs font-semibold text-muted">
-                  Offering revision
-                  <input
-                    className="mt-1.5 w-full rounded-xl border border-white bg-white/80 px-3 py-2.5 text-sm text-ink"
-                    min={1}
-                    onChange={(event) =>
-                      updateAssignment(index, { offeringRevision: Number(event.target.value) })
-                    }
-                    required
-                    type="number"
-                    value={assignment.offeringRevision}
-                  />
-                </label>
-                <label className="block text-xs font-semibold text-muted">
-                  Slot IDs, comma separated
-                  <input
-                    className="mt-1.5 w-full rounded-xl border border-white bg-white/80 px-3 py-2.5 text-sm text-ink"
-                    onChange={(event) =>
-                      updateAssignment(index, {
-                        slotIds: event.target.value
-                          .split(",")
-                          .map((slotId) => slotId.trim())
-                          .filter(Boolean),
-                      })
-                    }
-                    placeholder="lecture-1-1, tutorial-1-1"
-                    value={assignment.slotIds.join(", ")}
-                  />
-                </label>
-                <button
-                  className="rounded-xl border border-white bg-white/70 px-3 py-2.5 text-xs font-semibold text-muted hover:bg-white hover:text-ink"
-                  onClick={() =>
-                    setAssignments((current) =>
-                      current.filter((_, currentIndex) => currentIndex !== index),
-                    )
-                  }
-                  type="button"
+            {assignments.map((assignment, index) => {
+              const offering = offerings.find((item) => item.course.code === assignment.courseCode);
+              const needsReview = assignmentNeedsReview(assignment, offering);
+              return (
+                <fieldset
+                  className="rounded-xl border border-line p-4"
+                  key={`${assignment.courseCode}-${index}`}
                 >
-                  Remove
-                </button>
-              </fieldset>
-            ))}
+                  <legend className="font-semibold text-ink">{assignment.courseCode}</legend>
+                  {offering ? (
+                    <>
+                      <p className="text-sm text-muted">
+                        {offering.course.name} · {offering.course.creditHours} credit hours
+                      </p>
+                      {needsReview && (
+                        <div
+                          className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900"
+                          role="alert"
+                        >
+                          This offering has changed. Review and choose each group again before
+                          saving.
+                          <button
+                            type="button"
+                            className="ml-2 font-semibold underline"
+                            onClick={() =>
+                              updateAssignment(index, {
+                                offeringRevision: offering.revision,
+                                slotIds: [],
+                              })
+                            }
+                          >
+                            Review {assignment.courseCode}
+                          </button>
+                        </div>
+                      )}
+                      <div className="mt-3 grid gap-3 md:grid-cols-3">
+                        {templateComponents.map((component) => {
+                          const groups = templateOfferingGroups(offering, component);
+                          if (!groups.length) return null;
+                          const selected =
+                            groups.find(([, slots]) =>
+                              slots.every((slot) => assignment.slotIds.includes(slot.id)),
+                            )?.[0] ?? "";
+                          return (
+                            <label
+                              key={component}
+                              className="text-sm font-semibold capitalize text-muted"
+                            >
+                              {component} group for {assignment.courseCode}
+                              <select
+                                required
+                                disabled={needsReview}
+                                value={selected}
+                                className={`${fieldInput} mt-2`}
+                                onChange={(event) =>
+                                  updateAssignment(
+                                    index,
+                                    selectTemplateOfferingGroup(
+                                      assignment,
+                                      offering,
+                                      component,
+                                      event.target.value,
+                                    ),
+                                  )
+                                }
+                              >
+                                <option value="">Choose a group</option>
+                                {groups.map(([group, slots]) => (
+                                  <option key={group} value={group}>
+                                    Group {group} ·{" "}
+                                    {slots
+                                      .map(
+                                        (slot) =>
+                                          `${templateDays[slot.day]} ${slot.startTime}–${slot.endTime} ${slot.room}`,
+                                      )
+                                      .join("; ")}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </>
+                  ) : (
+                    !choices.isPending &&
+                    !choices.isError && (
+                      <p className="text-sm text-red-700">
+                        This course is no longer an eligible published offering. Remove it before
+                        saving.
+                      </p>
+                    )
+                  )}
+                  <button
+                    type="button"
+                    aria-label={`Remove ${assignment.courseCode}`}
+                    className={`${glassButton} mt-3`}
+                    onClick={() =>
+                      setAssignments((current) => current.filter((_, row) => row !== index))
+                    }
+                  >
+                    Remove
+                  </button>
+                </fieldset>
+              );
+            })}
+          </div>
+          <div className="mt-4 flex flex-wrap items-end gap-3">
+            <label className="min-w-0 flex-1 text-sm font-semibold text-muted">
+              Published course
+              <select
+                value={courseCode}
+                onChange={(event) => setCourseCode(event.target.value)}
+                disabled={choices.isPending || choices.isError}
+                className={`${fieldInput} mt-2`}
+              >
+                <option value="">Choose a course to add</option>
+                {offerings
+                  .filter(
+                    (offering) =>
+                      !assignments.some((row) => row.courseCode === offering.course.code),
+                  )
+                  .map((offering) => (
+                    <option key={offering.id} value={offering.course.code}>
+                      {offering.course.code} · {offering.course.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              disabled={!courseCode}
+              className={glassButton}
+              onClick={() => {
+                const offering = offerings.find((item) => item.course.code === courseCode);
+                if (!offering) return;
+                setAssignments((current) => [
+                  ...current,
+                  { courseCode, offeringRevision: offering.revision, slotIds: [] },
+                ]);
+                setCourseCode("");
+              }}
+            >
+              Add course
+            </button>
           </div>
 
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
             <button
-              className="rounded-xl border border-white bg-white/70 px-4 py-2.5 text-xs font-semibold text-ink hover:bg-white"
-              onClick={() =>
-                setAssignments((current) => [
-                  ...current,
-                  { courseCode: "", offeringRevision: 1, slotIds: [] },
-                ])
+              className={primaryButton}
+              disabled={
+                updateTemplate.isPending ||
+                choices.isPending ||
+                choices.isError ||
+                assignments.some((assignment) =>
+                  assignmentNeedsReview(
+                    assignment,
+                    offerings.find((offering) => offering.course.code === assignment.courseCode),
+                  ),
+                )
               }
-              type="button"
-            >
-              Add course assignment
-            </button>
-            <button
-              className="rounded-xl bg-ink px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#292b33] disabled:cursor-not-allowed disabled:opacity-60"
-              disabled={updateTemplate.isPending}
               type="submit"
             >
               {updateTemplate.isPending ? "Saving…" : "Save template"}

@@ -12,6 +12,8 @@ import { walletSummarySchema } from "../domains/finance/contract.js";
 import { WalletTransaction } from "../domains/finance/model.js";
 import { mandatoryCourseCandidatesSchema } from "../domains/advising/contract.js";
 import { schedulingPreferencesViewSchema } from "../domains/advising/preferences-contract.js";
+import { AcademicTerm } from "../domains/terms/model.js";
+import { demoTermId } from "../domains/terms/demo-terms.js";
 import { createAuth, type Auth } from "./auth.js";
 import { demoUsers } from "./demo-fixtures.js";
 import { provisionDemoSystem } from "./demo-system.js";
@@ -184,6 +186,12 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("demo scenario acceptance", () =>
   });
 
   it("submits and updates preferences over authenticated HTTP without changing the schedule", async () => {
+    // This positive scenario needs an open advising window regardless of the day the suite runs.
+    // Only this suite's disposable database is changed; production deadline enforcement is exercised normally.
+    await AcademicTerm.updateOne(
+      { _id: demoTermId },
+      { $set: { advisingDeadline: new Date(Date.now() + 24 * 60 * 60 * 1000) } },
+    );
     const studentKey = "advising-student";
     const student = entries.find((entry) => entry.fixture.key === studentKey)!.user;
     const studentId = student.id;

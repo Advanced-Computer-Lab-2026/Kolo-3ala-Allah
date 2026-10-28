@@ -34,13 +34,13 @@ export function LogoutButton() {
 
   return (
     <button
-      className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-white/80 bg-white/70 px-4 py-2.5 font-chronos text-[13px] font-semibold text-[#46464b] shadow-[0_4px_16px_#191c1f0a] backdrop-blur-[24px] transition-colors duration-200 hover:enabled:bg-white/93 hover:enabled:text-ink focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent disabled:cursor-wait disabled:opacity-60 max-[650px]:px-2.5 max-[650px]:text-[11px]"
+      className="inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-muted transition-colors duration-150 hover:bg-wash hover:text-ink disabled:cursor-wait disabled:opacity-60"
       type="button"
       disabled={busy}
       onClick={logout}
     >
       <svg
-        className="max-[650px]:hidden"
+        className="shrink-0"
         viewBox="0 0 20 20"
         width="18"
         height="18"

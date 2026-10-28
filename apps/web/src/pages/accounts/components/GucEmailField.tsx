@@ -35,6 +35,7 @@ export function GucEmailField({
           id="auth-email"
           type="email"
           autoComplete="username"
+          aria-describedby="auth-email-help"
           required
           value={email}
           disabled={disabled}
@@ -47,13 +48,13 @@ export function GucEmailField({
         />
       </div>
       <div
-        className="flex items-center justify-between gap-2 px-1 pt-0.5 text-[10px] text-[#46464b]"
+        className="flex flex-wrap items-center justify-between gap-1 pt-1 text-xs text-muted"
         id="auth-email-help"
       >
         <span>Email domain</span>
-        <div className="flex shrink-0 gap-2">
+        <div className="flex gap-1" role="group" aria-label="Email domain">
           <button
-            className="border-0 bg-transparent p-0 text-[11px] font-semibold text-[#005ab7] hover:underline"
+            className="min-h-11 rounded-md px-2.5 text-xs font-semibold text-secondary transition-colors hover:bg-wash aria-pressed:bg-wash aria-pressed:underline aria-pressed:underline-offset-4"
             type="button"
             disabled={disabled}
             aria-pressed={studentEmail}
@@ -61,9 +62,8 @@ export function GucEmailField({
           >
             Student
           </button>
-          <span>•</span>
           <button
-            className="border-0 bg-transparent p-0 text-[11px] font-semibold text-[#005ab7] hover:underline"
+            className="min-h-11 rounded-md px-2.5 text-xs font-semibold text-secondary transition-colors hover:bg-wash aria-pressed:bg-wash aria-pressed:underline aria-pressed:underline-offset-4"
             type="button"
             disabled={disabled}
             aria-pressed={!studentEmail}

@@ -4,14 +4,7 @@ import { ProfileCard } from "../../shared/ui/ProfileCard";
 import { QueryState } from "../../shared/ui/QueryState";
 import { Icon } from "../../shared/ui/Icon";
 import { NotificationInbox } from "../../shared/ui/NotificationInbox";
-import {
-  glassPanel,
-  pageIntro,
-  eyebrow,
-  pageTitle,
-  pageSubtitle,
-  glassButton,
-} from "../../shared/ui/styles";
+import { pageIntro, pageTitle, textLink } from "../../shared/ui/styles";
 import { TodayScheduleCard } from "./components/TodayScheduleCard";
 import { useToday } from "./today";
 import { formatCairoDate } from "../../shared/ui/labels";
@@ -25,60 +18,56 @@ export function HomePage() {
     month: "long",
     year: "numeric",
   });
+  const student = profile.data?.student;
   return (
-    <div className="max-w-[1280px] mx-auto w-full">
-      <div className={pageIntro}>
+    <div className="mx-auto w-full max-w-[1280px]">
+      <header className={pageIntro}>
         <div>
-          <p className={eyebrow}>Your university, connected</p>
-          <h1 className={pageTitle}>
-            Welcome{profile.data ? `, ${profile.data.fullName}` : " back"}.
-          </h1>
-          <p className={pageSubtitle}>A little clarity for the semester ahead.</p>
+          <h1 className={pageTitle}>Home</h1>
         </div>
-        <time className="text-xs whitespace-nowrap text-[#62666f]">{today}</time>
-      </div>
-      <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start gap-6 max-[1000px]:grid-cols-1">
-        <div className="min-w-0 space-y-6">
-          <QueryState
-            pending={profile.isPending}
-            error={profile.isError}
-            retry={() => profile.refetch()}
-          />
-          {profile.data && <ProfileCard profile={profile.data} summary />}
-          {profile.data?.student && <TodayScheduleCard now={now} />}
-        </div>
-        <NotificationInbox compact />
-      </div>
-      {profile.data?.student && (
-        <div
-          className={`${glassPanel} mt-6 flex items-center justify-between p-5 max-[650px]:flex-col max-[650px]:items-start max-[650px]:gap-3`}
-        >
-          <div className="flex items-center gap-3.5">
-            <div className="size-10 rounded-xl bg-black/5 text-ink flex items-center justify-center shrink-0">
-              <Icon name="calendar" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-ink">My Registered Schedule</h3>
-              <p className="text-xs text-muted">
-                Inspect your enrolled courses, assigned lecture, tutorial and lab slots.
-              </p>
-            </div>
+        <time className="text-sm text-muted" dateTime={now.toISOString()}>
+          {today}
+        </time>
+      </header>
+      <QueryState
+        pending={profile.isPending}
+        error={profile.isError}
+        retry={() => profile.refetch()}
+      />
+      {profile.data && (
+        <div className="grid items-start gap-7 xl:grid-cols-[minmax(0,1.55fr)_minmax(300px,1fr)]">
+          <div className="min-w-0 space-y-7">
+            {student ? (
+              <TodayScheduleCard now={now} />
+            ) : (
+              <div className="border-b border-line pb-6">
+                <h2 className="font-editorial text-2xl">Academic work</h2>
+                <p className="mt-2 text-sm leading-relaxed text-muted">
+                  Open the student roster to review academic records and scheduling progress.
+                </p>
+                <Link to="/roster" className={textLink + " mt-4"}>
+                  Open student roster <Icon name="arrow" />
+                </Link>
+              </div>
+            )}
+            <ProfileCard profile={profile.data} summary />
+            {student && (
+              <div className="flex flex-wrap items-start justify-between gap-4 border-y border-line py-5">
+                <div>
+                  <h2 className="text-base font-semibold">Registered courses & slots</h2>
+                  <p className="mt-1 max-w-md text-sm leading-relaxed text-muted">
+                    Check your course load, assigned groups and meeting details.
+                  </p>
+                </div>
+                <Link to="/schedule" className={textLink}>
+                  View registered schedule <Icon name="arrow" />
+                </Link>
+              </div>
+            )}
           </div>
-          <Link to="/schedule" className={glassButton}>
-            <span>Open Schedule</span>
-            <Icon name="arrow" />
-          </Link>
+          <NotificationInbox compact />
         </div>
       )}
-      <div
-        className={`${glassPanel} mt-6 flex items-center gap-3.5 px-6 py-5 text-xs text-[#62666f]`}
-      >
-        <Icon name="book" />
-        <p>
-          Your profile reflects university records. Contact the university if your details need a
-          correction.
-        </p>
-      </div>
     </div>
   );
 }

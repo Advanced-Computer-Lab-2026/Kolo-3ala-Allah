@@ -88,9 +88,10 @@ used across page areas live in `shared/ui/styles.ts`. Keep class names complete
 and statically discoverable, including conditional states, so the compiler can
 generate them.
 
-Preserve the current application's colors, fonts, glass effects and responsive behavior
-until the Sprint 2 UI redesign is explicitly requested. Sprint 1 prototype and
-design-export files have been retired; current screenshots are in `docs/screenshots/`.
+The approved 28 October 2026 UI uses warm paper surfaces, ink text, teal actions,
+Jakarta body text and system Georgia headings. Shared utilities define solid panels,
+buttons and fields; use these inside page subcomponents as well as page shells.
+See [design decisions](ui-improvements.md). Current screenshots are in `docs/screenshots/`.
 Custom CSS is limited to font declarations, base styles and animations that
 utilities cannot express directly. Application entry HTML, CSS and font assets
 remain required source files.

@@ -8,7 +8,7 @@ import {
   useTranscript,
 } from "../../shared/api/transcripts";
 import { QueryState } from "../../shared/ui/QueryState";
-import { glassPanel, pageTitle } from "../../shared/ui/styles";
+import { fieldInput, glassPanel, pageTitle, primaryButton } from "../../shared/ui/styles";
 
 const seasons = ["winter", "spring", "summer"] as const;
 
@@ -49,7 +49,7 @@ export function TranscriptPage() {
               </label>
               <select
                 id="transcript-student"
-                className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
+                className={fieldInput}
                 value={studentId ?? ""}
                 onChange={(event) => update(event.target.value || null, null)}
               >
@@ -74,7 +74,7 @@ export function TranscriptPage() {
               </label>
               <select
                 id="transcript-year"
-                className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
+                className={fieldInput}
                 value={selectedYear ?? ""}
                 disabled={!years.data?.length}
                 onChange={(event) => update(studentId, event.target.value)}
@@ -93,7 +93,7 @@ export function TranscriptPage() {
           <div>
             <button
               type="button"
-              className="flex items-center gap-2 rounded-2xl bg-black px-4 py-2.5 text-xs font-semibold text-white shadow-md hover:bg-neutral-800 transition-all duration-200 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+              className={primaryButton}
               disabled={download.isPending}
               onClick={() => download.mutate({ studentId, own, academicYear: selectedYear })}
             >
@@ -134,7 +134,7 @@ export function TranscriptPage() {
             {transcript.data.student.fullName} ·{" "}
             {transcript.data.student.studentId ?? "ID not recorded"}
           </p>
-          <p className="text-xs text-neutral-600">
+          <p className="text-sm text-muted">
             Results are shown as recorded. No final course grade is calculated from makeup results.
           </p>
           {transcript.data.courses.length === 0 ? (
@@ -150,14 +150,14 @@ export function TranscriptPage() {
               return (
                 <section key={season} aria-label={`${season} results`} className="space-y-3">
                   <h2 className="text-lg font-semibold capitalize">{season}</h2>
-                  <div className="space-y-3">
+                  <div className={`${glassPanel} divide-y divide-neutral-200`}>
                     {courses.map((course) => (
-                      <article key={course.id} className={`${glassPanel} p-4`}>
+                      <article key={course.id} className="p-4 sm:p-5">
                         <div className="flex flex-wrap items-baseline justify-between gap-2">
                           <h3 className="text-sm font-semibold">
                             {course.courseCode} · {course.courseName}
                           </h3>
-                          <span className="text-xs text-neutral-600">
+                          <span className="text-sm text-muted">
                             {course.term.name}
                             {course.creditHours == null
                               ? ""

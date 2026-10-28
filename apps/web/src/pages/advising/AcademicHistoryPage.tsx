@@ -1,13 +1,13 @@
 import { Navigate, useSearchParams } from "react-router";
 import { useAccount } from "../accounts/session";
-import { glassPanel, pageSubtitle, pageTitle } from "../../shared/ui/styles";
+import { glassPanel, pageTitle } from "../../shared/ui/styles";
 import { humanize } from "../../shared/ui/labels";
 import { useAcademicHistory } from "./queries";
 
 function CourseTable({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className={`${glassPanel} overflow-hidden`}>
-      <h2 className="border-b border-white/80 px-5 py-4 text-base font-bold text-ink">{title}</h2>
+      <h2 className="border-b border-line px-5 py-4 text-base font-bold text-ink">{title}</h2>
       <div className="overflow-x-auto">{children}</div>
     </section>
   );
@@ -32,8 +32,15 @@ export function AcademicHistoryPage() {
   if (history.isPending) return <p className="mx-auto max-w-7xl">Loading academic history…</p>;
   if (history.isError || !history.data) {
     return (
-      <div className="mx-auto max-w-7xl rounded-2xl bg-red-50 p-5 text-sm font-medium text-red-700">
+      <div className="mx-auto max-w-7xl rounded-xl bg-red-50 p-5 text-sm font-medium text-red-700">
         {history.error?.message ?? "Academic history is unavailable."}
+        <button
+          type="button"
+          className="ml-3 font-semibold underline"
+          onClick={() => history.refetch()}
+        >
+          Retry
+        </button>
       </div>
     );
   }
@@ -42,7 +49,6 @@ export function AcademicHistoryPage() {
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-6">
       <div>
-        <p className={pageSubtitle}>Academic records</p>
         <h1 className={pageTitle}>Academic history</h1>
       </div>
 
@@ -59,33 +65,33 @@ export function AcademicHistoryPage() {
           </p>
         </div>
         <div>
-          <p className="text-xs font-bold uppercase tracking-wide text-muted">Major</p>
+          <p className="text-xs font-medium text-muted">Major</p>
           <p className="mt-1 font-semibold text-ink">{student.major ?? "Undeclared"}</p>
         </div>
         <div>
-          <p className="text-xs font-bold uppercase tracking-wide text-muted">GPA</p>
+          <p className="text-xs font-medium text-muted">GPA</p>
           <p className="mt-1 font-semibold text-ink">{student.gpa?.toFixed(2) ?? "—"}</p>
         </div>
         <div>
-          <p className="text-xs font-bold uppercase tracking-wide text-muted">Completed hours</p>
+          <p className="text-xs font-medium text-muted">Completed hours</p>
           <p className="mt-1 font-semibold text-ink">{student.completedHours}</p>
         </div>
         <div>
-          <p className="text-xs font-bold uppercase tracking-wide text-muted">Current semester</p>
+          <p className="text-xs font-medium text-muted">Current semester</p>
           <p className="mt-1 font-semibold text-ink">Semester {student.currentSemester}</p>
         </div>
       </section>
 
       <CourseTable title="Completed courses">
         <table className="w-full text-left text-sm">
-          <thead className="bg-white/50 text-xs uppercase tracking-wide text-muted">
+          <thead className="bg-surface text-xs font-medium text-muted">
             <tr>
               <th className="px-5 py-3">Course</th>
               <th className="px-5 py-3">Credit hours</th>
               <th className="px-5 py-3">Grade</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-white">
+          <tbody className="divide-y divide-line">
             {completedCourses.length === 0 ? (
               <tr>
                 <td colSpan={3} className="px-5 py-7 text-muted">
@@ -97,7 +103,7 @@ export function AcademicHistoryPage() {
                 <tr key={course.code}>
                   <td className="px-5 py-3">
                     <strong className="text-ink">{course.code}</strong>
-                    <span className="block text-xs text-muted">{course.name}</span>
+                    <span className="block text-sm text-muted">{course.name}</span>
                   </td>
                   <td className="px-5 py-3">{course.creditHours ?? "—"}</td>
                   <td className="px-5 py-3 font-bold text-ink">{course.grade}</td>
@@ -110,13 +116,13 @@ export function AcademicHistoryPage() {
 
       <CourseTable title="Current courses">
         <table className="w-full text-left text-sm">
-          <thead className="bg-white/50 text-xs uppercase tracking-wide text-muted">
+          <thead className="bg-surface text-xs font-medium text-muted">
             <tr>
               <th className="px-5 py-3">Course</th>
               <th className="px-5 py-3">Credit hours</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-white">
+          <tbody className="divide-y divide-line">
             {currentCourses.length === 0 ? (
               <tr>
                 <td colSpan={2} className="px-5 py-7 text-muted">
@@ -128,7 +134,7 @@ export function AcademicHistoryPage() {
                 <tr key={course.code}>
                   <td className="px-5 py-3">
                     <strong className="text-ink">{course.code}</strong>
-                    <span className="block text-xs text-muted">{course.name}</span>
+                    <span className="block text-sm text-muted">{course.name}</span>
                   </td>
                   <td className="px-5 py-3">{course.creditHours ?? "—"}</td>
                 </tr>
@@ -140,7 +146,7 @@ export function AcademicHistoryPage() {
 
       <CourseTable title="Remaining courses">
         <table className="w-full text-left text-sm">
-          <thead className="bg-white/50 text-xs uppercase tracking-wide text-muted">
+          <thead className="bg-surface text-xs font-medium text-muted">
             <tr>
               <th className="px-5 py-3">Course</th>
               <th className="px-5 py-3">Credit hours</th>
@@ -148,7 +154,7 @@ export function AcademicHistoryPage() {
               <th className="px-5 py-3">Offering season</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-white">
+          <tbody className="divide-y divide-line">
             {remainingCourses.length === 0 ? (
               <tr>
                 <td colSpan={4} className="px-5 py-7 text-muted">
@@ -160,7 +166,7 @@ export function AcademicHistoryPage() {
                 <tr key={course.code}>
                   <td className="px-5 py-3">
                     <strong className="text-ink">{course.code}</strong>
-                    <span className="block text-xs text-muted">{course.name}</span>
+                    <span className="block text-sm text-muted">{course.name}</span>
                   </td>
                   <td className="px-5 py-3">{course.creditHours ?? "—"}</td>
                   <td className="px-5 py-3">

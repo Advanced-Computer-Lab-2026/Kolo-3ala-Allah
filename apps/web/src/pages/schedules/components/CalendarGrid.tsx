@@ -4,13 +4,21 @@ import { glassPanel } from "../../../shared/ui/styles";
 import { calendarDays, calendarRows, sessionRowSpan, minuteLabel, sessionLanes } from "../calendar";
 import { SessionCard } from "../../../shared/ui/SessionCard";
 
-export function CalendarGrid({ sessions }: { sessions: CalendarSession[] }) {
+export function CalendarGrid({
+  sessions,
+  embedded = false,
+}: {
+  sessions: CalendarSession[];
+  embedded?: boolean;
+}) {
   const rows = calendarRows(sessions);
   return (
-    <div className={`${glassPanel} p-4 sm:p-5`}>
-      <p className="mb-4 text-[11px] leading-relaxed text-muted">
+    <div className={embedded ? "" : `${glassPanel} p-4 sm:p-5`}>
+      <p className="mb-4 text-xs leading-relaxed text-muted">
         Weekly recurring times · Africa/Cairo · {sessions.length} sessions
-        <span className="ml-2 lg:hidden">· Scroll sideways to see every day, or use Day list.</span>
+        <span className="ml-2">
+          · Scroll sideways to see every day, or use Day list. Select a meeting for details.
+        </span>
       </p>
       <div
         className="overflow-x-auto pb-4"
@@ -20,27 +28,27 @@ export function CalendarGrid({ sessions }: { sessions: CalendarSession[] }) {
       >
         <div className="min-w-[1120px]">
           <div className="mb-3 grid grid-cols-[76px_repeat(7,minmax(0,1fr))] gap-x-2">
-            <span className="self-center text-[10px] font-semibold text-muted">TIME</span>
+            <span className="self-center text-xs font-semibold text-muted">TIME</span>
             {calendarDays.map(({ day, name }) => (
               <h2
                 key={day}
-                className="rounded-xl border border-white bg-white/60 py-3 text-center text-xs font-semibold"
+                className="rounded-xl border border-neutral-200 bg-white py-3 text-center text-xs font-semibold"
               >
                 {name}
               </h2>
             ))}
           </div>
           <div
-            className="grid grid-cols-[76px_repeat(7,minmax(0,1fr))] gap-x-2 border-b border-black/10"
+            className="grid grid-cols-[76px_repeat(7,minmax(0,1fr))] gap-x-2 border-b border-line"
             style={{ gridTemplateRows: rows.map((row) => `${row.height}px`).join(" ") }}
           >
             {rows.map((row, index) => (
               <div
                 key={row.start}
-                className="pointer-events-none col-span-full grid grid-cols-subgrid border-t border-black/10"
+                className="pointer-events-none col-span-full grid grid-cols-subgrid border-t border-line"
                 style={{ gridRow: index + 1 }}
               >
-                <div className="flex flex-col justify-center gap-1 pr-2 text-[10px] text-muted tabular-nums">
+                <div className="flex flex-col justify-center gap-1 pr-2 text-xs text-muted tabular-nums">
                   <span className="font-semibold">{minuteLabel(row.start)}</span>
                   <span>{minuteLabel(row.end)}</span>
                 </div>
@@ -52,7 +60,7 @@ export function CalendarGrid({ sessions }: { sessions: CalendarSession[] }) {
                 <div
                   key={day}
                   aria-label={name}
-                  className="relative row-[1/-1] grid grid-rows-subgrid gap-x-1 rounded-xl bg-white/25 grid-cols-[repeat(var(--calendar-lanes),minmax(0,1fr))]"
+                  className="relative row-[1/-1] grid grid-rows-subgrid gap-x-1 rounded-xl bg-surface grid-cols-[repeat(var(--calendar-lanes),minmax(0,1fr))]"
                   style={
                     {
                       "--calendar-lanes": lanes.laneCount,
@@ -61,9 +69,9 @@ export function CalendarGrid({ sessions }: { sessions: CalendarSession[] }) {
                   }
                 >
                   {!lanes.items.length && (
-                    <p className="col-span-full row-[1/-1] flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-black/10 bg-white/50 px-3 text-center text-xs font-semibold text-muted">
+                    <p className="col-span-full row-[1/-1] flex flex-col items-center justify-center gap-2 border border-dashed border-line bg-white px-3 text-center text-xs font-semibold text-muted">
                       <span>Day off</span>
-                      <span className="text-[10px] font-normal leading-relaxed">
+                      <span className="text-xs font-normal leading-relaxed">
                         No assigned sessions
                         <br />
                         All day
