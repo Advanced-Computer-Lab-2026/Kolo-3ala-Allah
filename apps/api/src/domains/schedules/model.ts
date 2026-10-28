@@ -21,6 +21,9 @@ const workflowSchema = new Schema(
             actorUserId: { type: String, required: true },
             sourceId: { type: String, required: true },
             revision: { type: Number, min: 1, default: null },
+            reason: { type: String, default: null },
+            actorName: { type: String, default: null },
+            actorEmail: { type: String, default: null },
             actorRole: {
               type: String,
               enum: ["coordinator", "advisor", "administrator"],
