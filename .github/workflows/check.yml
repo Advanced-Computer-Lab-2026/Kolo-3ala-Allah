@@ -6,7 +6,9 @@ on:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # MongoDB refuses the Linux 7.0 kernel currently shipped on ubuntu-latest.
+    # Keep the hosted OS on a compatible kernel; do not bypass MongoDB's safety check.
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
