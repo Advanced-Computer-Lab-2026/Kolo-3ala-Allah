@@ -10,6 +10,8 @@ University scheduling requires students and staff to coordinate course prerequis
 
 ## Build Status
 
+**MongoDB CI startup repair: 28 October 2026.** [The diagnostic run](https://github.com/Advanced-Computer-Lab-2026/Kolo-3ala-Allah/actions/runs/40753431270) captured kernel `7.0.0-1017-azure`, MongoDB's fatal kernel-incompatibility message and exit code 1 (`OOMKilled=false`). The image pull succeeded, so this was not image-pull throttling. The earlier passing CI baseline used the same workflow and MongoDB image digest on an older hosted runner image. CI now selects `ubuntu-22.04` and records MongoDB state/logs, kernel and Docker version before cleanup. See PR checks for the repaired remote result; prior local test results are separate evidence. [MongoDB documents the kernel incompatibility](https://www.mongodb.com/docs/v8.0/release-notes/8.0/).
+
 **SMTP change verification: 28 October 2026.** `pnpm check` passed on Windows, Node 24, pnpm 11.21.0 and an isolated MongoDB replica set: 907 API tests in 68 files and 253 web tests in 37 files, no skips, plus formatting, lint, types and builds. No real SMTP provider or inbox was tested; remote CI remains pending.
 
 **Earlier complete local verification: 28 October 2026.** `pnpm check` passed formatting, lint, generated contracts, all TypeScript checks, **1,152 tests** (899 API in 68 files and 253 web in 35 files, no skips), and both production builds on Windows, Node 24.13.0, pnpm 11.21.0 with an isolated MongoDB 8.3 replica set. A subsequent authentication/login check passed formatting, lint, types, 246 web tests, 821 API unit tests and both builds (78 database integration tests skipped without `MONGODB_TEST_URI`). Remote CI, real screen-reader/device/forced-color and OS reduced-motion verification remain pending.
@@ -448,6 +450,8 @@ Use a small task-specific branch and pull request. In this agent-assisted worksp
 Add meaningful tests for academic rules, permissions and atomic state changes. Regenerate contracts when schemas/routes change, run `pnpm check` with the test replica set, and report skipped checks or remaining limitations. Update README features, Build Status, API references, examples, screenshots, test scenarios, credits and license notices in the same change whenever affected. Do not commit secrets, real student data or local database files. The project license decision is still pending; do not treat this contribution guide as a license grant.
 
 ## Credits
+
+MongoDB CI compatibility guidance: [MongoDB 8.0 release notes, kernel compatibility warning](https://www.mongodb.com/docs/v8.0/release-notes/8.0/) was consulted when diagnosing and selecting a compatible hosted CI environment.
 
 - **Specification:** the GUC CSEN 704 / DMET 706 course workbook and project evaluation guidance; the [extracted workbook](.agent/requirements/requirements.md) records its source and hash.
 - **Contributors:** the Kolo-3ala-Allah project team and contributors recorded in the [repository history](https://github.com/Advanced-Computer-Lab-2026/Kolo-3ala-Allah/commits/main/). The current UI was developed from the team's Chronos prototypes and Stitch design exports. Those retired Sprint 1 references remain recoverable from Git history; current application screenshots are retained above.
