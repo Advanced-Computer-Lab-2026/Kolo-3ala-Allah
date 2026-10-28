@@ -1,12 +1,13 @@
 import { createServer } from "node:net";
 import { afterEach, expect, it, vi } from "vitest";
-import { createMailer } from "./mail.js";
+import { createAdvisorSystemChangeMailer, createMailer } from "./mail.js";
 
 afterEach(() => vi.unstubAllEnvs());
 
 it("delivers a reset code through the configured SMTP transport", async () => {
   let message = "";
   let recipient = "";
+  let authenticated = false;
   const server = createServer((socket) => {
     socket.setEncoding("utf8");
     socket.write("220 localhost SMTP ready\r\n");
@@ -25,8 +26,13 @@ it("delivers a reset code through the configured SMTP transport", async () => {
         if (data) {
           data = false;
           socket.write("250 Message accepted\r\n");
-        } else if (line.startsWith("EHLO")) socket.write("250-localhost\r\n250 8BITMIME\r\n");
-        else if (line === "DATA") {
+        } else if (line.startsWith("EHLO"))
+          socket.write("250-localhost\r\n250-AUTH PLAIN\r\n250 8BITMIME\r\n");
+        else if (line.startsWith("AUTH PLAIN ")) {
+          authenticated =
+            line === `AUTH PLAIN ${Buffer.from("\0account\0secret").toString("base64")}`;
+          socket.write(authenticated ? "235 Authenticated\r\n" : "535 Invalid credentials\r\n");
+        } else if (line === "DATA") {
           data = true;
           socket.write("354 Send message\r\n");
         } else if (line === "QUIT") socket.end("221 Goodbye\r\n");
@@ -43,14 +49,54 @@ it("delivers a reset code through the configured SMTP transport", async () => {
   vi.stubEnv("SMTP_HOST", "127.0.0.1");
   vi.stubEnv("SMTP_PORT", String(typeof address === "object" && address ? address.port : 0));
   vi.stubEnv("SMTP_SECURE", "false");
-  vi.stubEnv("SMTP_USER", "");
+  vi.stubEnv("SMTP_USER", "account");
+  vi.stubEnv("SMTP_PASSWORD", "secret");
+  vi.stubEnv("SMTP_REQUIRE_TLS", "false");
   vi.stubEnv("SMTP_FROM", "Chronos <no-reply@guc.edu.eg>");
   try {
     await createMailer()("advisor@guc.edu.eg", "123456");
+    expect(authenticated).toBe(true);
     expect(recipient).toBe("RCPT TO:<advisor@guc.edu.eg>");
     expect(message).toContain("Subject: Reset your Chronos password");
     expect(message).toContain("123456");
     expect(message).toContain("5 minutes");
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+it.each([
+  ["SMTP_PORT", "0"],
+  ["SMTP_PORT", "not-a-port"],
+  ["SMTP_SECURE", "yes"],
+  ["SMTP_REQUIRE_TLS", "yes"],
+])("rejects invalid %s configuration", (name, value) => {
+  vi.stubEnv(name, value);
+  expect(() => createMailer()).toThrow(name);
+});
+
+it("requires both SMTP credentials", () => {
+  vi.stubEnv("SMTP_USER", "account");
+  vi.stubEnv("SMTP_PASSWORD", "");
+  expect(() => createAdvisorSystemChangeMailer()).toThrow("SMTP_USER and SMTP_PASSWORD");
+});
+
+it("rejects a server without STARTTLS when TLS is required", async () => {
+  const server = createServer((socket) => {
+    socket.write("220 localhost ready\r\n");
+    socket.on("data", () => socket.write("250 localhost\r\n"));
+  });
+  server.listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  const address = server.address();
+  vi.stubEnv("SMTP_HOST", "127.0.0.1");
+  vi.stubEnv("SMTP_PORT", String(typeof address === "object" && address ? address.port : 0));
+  vi.stubEnv("SMTP_SECURE", "false");
+  vi.stubEnv("SMTP_REQUIRE_TLS", "true");
+  vi.stubEnv("SMTP_USER", "");
+  vi.stubEnv("SMTP_PASSWORD", "");
+  try {
+    await expect(createMailer()("advisor@guc.edu.eg", "123456")).rejects.toThrow();
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

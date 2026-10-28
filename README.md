@@ -10,7 +10,9 @@ University scheduling requires students and staff to coordinate course prerequis
 
 ## Build Status
 
-**Latest complete local verification: 28 October 2026.** `pnpm check` passed formatting, lint, generated contracts, all TypeScript checks, **1,152 tests** (899 API in 68 files and 253 web in 35 files, no skips), and both production builds on Windows, Node 24.13.0, pnpm 11.21.0 with an isolated MongoDB 8.3 replica set. A subsequent authentication/login check passed formatting, lint, types, 246 web tests, 821 API unit tests and both builds (78 database integration tests skipped without `MONGODB_TEST_URI`). Remote CI, real screen-reader/device/forced-color and OS reduced-motion verification remain pending.
+**SMTP change verification: 28 October 2026.** `pnpm check` passed on Windows, Node 24, pnpm 11.21.0 and an isolated MongoDB replica set: 907 API tests in 68 files and 253 web tests in 37 files, no skips, plus formatting, lint, types and builds. No real SMTP provider or inbox was tested; remote CI remains pending.
+
+**Earlier complete local verification: 28 October 2026.** `pnpm check` passed formatting, lint, generated contracts, all TypeScript checks, **1,152 tests** (899 API in 68 files and 253 web in 35 files, no skips), and both production builds on Windows, Node 24.13.0, pnpm 11.21.0 with an isolated MongoDB 8.3 replica set. A subsequent authentication/login check passed formatting, lint, types, 246 web tests, 821 API unit tests and both builds (78 database integration tests skipped without `MONGODB_TEST_URI`). Remote CI, real screen-reader/device/forced-color and OS reduced-motion verification remain pending.
 
 **UI redesign: 28 October 2026.** Implemented on `feat/ui-improvements` (see [UI design decisions](docs/ui-improvements.md)): warm-paper academic workbench surfaces, full-height desktop sidebar with smooth 250 ms collapse, mobile navigation drawer with direct Sign out, minimal unboxed authentication forms, shared accessible dialogs with `scrollbar-gutter: stable`, width-aware filter grids, readable schedules, mobile record layouts and form recovery. Deferred Sprint 2 workflows retain their existing scope.
 
@@ -284,9 +286,24 @@ Put the generated value into `BETTER_AUTH_SECRET` in `apps/api/.env`; do not com
 | `WEB_ORIGIN`                            | `http://localhost:5173`, allowed client origin.                                          |
 | `MONGODB_URI`                           | `mongodb://localhost:27017/chronos?replicaSet=rs0&directConnection=true`.                |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` | `127.0.0.1`, `1025`, `false` for local Mailpit.                                          |
+| `SMTP_REQUIRE_TLS`                      | `false` for Mailpit; set `true` to require STARTTLS on external SMTP.                    |
 | `SMTP_FROM`                             | `Chronos <no-reply@guc.edu.eg>`, local sender label.                                     |
 | `SMTP_USER`, `SMTP_PASSWORD`            | Optional for a separately configured SMTP server; not needed for Mailpit.                |
 | `SEED_USER_PASSWORD`                    | Your chosen 8–128 character demo password, supplied only when initializing new accounts. |
+
+For real delivery, configure `apps/api/.env` with your provider's SMTP host, port, authorized sender and credentials. For a provider using STARTTLS, use the following as a guide and replace the placeholders privately:
+
+```dotenv
+SMTP_HOST=smtp.example.org
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_REQUIRE_TLS=true
+SMTP_FROM=Chronos <authorized-sender@example.org>
+SMTP_USER=your-smtp-account
+SMTP_PASSWORD=your-smtp-password
+```
+
+For implicit TLS, use the provider's implicit-TLS port (commonly 465), set `SMTP_SECURE=true` and `SMTP_REQUIRE_TLS=false`. Use a sender approved by the provider. Keep credentials out of version control. Run `pnpm --filter @chronos/api verify:smtp` to check the configured connection, TLS and authentication without sending a message. Verification does not prove the sender is authorized or that a message will reach an inbox. Reset messages go only to eligible provisioned accounts; advisor membership notifications use the same transport and retry through the outbox. Real provider and inbox delivery have not been verified. SMTP acceptance is not proof of inbox delivery; advisor notifications can be duplicated if a worker loses its database claim after SMTP accepts a message.
 
 Start Docker Desktop, then run:
 

@@ -1,15 +1,35 @@
 import nodemailer from "nodemailer";
 
-function createTransport(options: { connectionTimeout?: number } = {}) {
+function smtpBoolean(name: string, defaultValue = false) {
+  const value = process.env[name];
+  if (value === undefined || value === "") return defaultValue;
+  if (value === "true") return true;
+  if (value === "false") return false;
+  throw new Error(`${name} must be true or false.`);
+}
+
+function createTransport() {
+  const port = Number(process.env.SMTP_PORT ?? 1025);
+  if (!Number.isInteger(port) || port < 1 || port > 65535)
+    throw new Error("SMTP_PORT must be a valid TCP port.");
+  const user = process.env.SMTP_USER;
+  const password = process.env.SMTP_PASSWORD;
+  if (Boolean(user) !== Boolean(password))
+    throw new Error("Set both SMTP_USER and SMTP_PASSWORD, or neither.");
   return nodemailer.createTransport({
     host: process.env.SMTP_HOST ?? "127.0.0.1",
-    port: Number(process.env.SMTP_PORT ?? 1025),
-    secure: process.env.SMTP_SECURE === "true",
-    ...(process.env.SMTP_USER
-      ? { auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD ?? "" } }
-      : {}),
-    ...options,
+    port,
+    secure: smtpBoolean("SMTP_SECURE"),
+    requireTLS: smtpBoolean("SMTP_REQUIRE_TLS"),
+    ...(user && password ? { auth: { user, pass: password } } : {}),
+    connectionTimeout: 5_000,
+    greetingTimeout: 5_000,
+    socketTimeout: 10_000,
   });
+}
+
+export async function verifyMailTransport() {
+  await createTransport().verify();
 }
 
 export function createMailer() {
@@ -27,7 +47,7 @@ export function createMailer() {
 export type AdvisorSystemChange = "added" | "removed";
 
 export function createAdvisorSystemChangeMailer() {
-  const transport = createTransport({ connectionTimeout: 1_000 });
+  const transport = createTransport();
   return async (email: string, fullName: string, change: AdvisorSystemChange) => {
     const added = change === "added";
     const subject = added
