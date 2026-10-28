@@ -4,7 +4,7 @@ This is the manual acceptance checklist for the implemented UI and API flows. Th
 
 ## UI redesign verification — 28 October 2026
 
-Setup: local Windows, Node 24.13.0, pnpm 11.21.0, Brave, isolated MongoDB 8.3 replica set and fictional demo accounts. Desktop viewport 1440 × 1000; phone 390 × 844 and selected 320 × 740 checks. [Implementation and limits](ui-improvements.md). These cases verify specific UI behavior, not complete business workflows.
+Setup: local Windows, Node 24.13.0, pnpm 11.21.0, Brave, isolated MongoDB 8.3 replica set and fictional demo accounts. Desktop viewport 1440 × 1000; phone 390 × 844 and selected 320 × 740 checks. These cases verify specific UI behavior, not complete business workflows.
 
 ### Account access and navigation — Req 1–4
 

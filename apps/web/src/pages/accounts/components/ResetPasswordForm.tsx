@@ -38,7 +38,7 @@ export function ResetPasswordForm({
   }
   return (
     <AuthLayout reset sent={sent} returnTo={returnTo}>
-      <form onSubmit={submit} className="grid gap-5" noValidate>
+      <form onSubmit={submit} className="grid gap-6" noValidate>
         <GucEmailField email={email} setEmail={setEmail} disabled={busy || sent} reset />
         {sent && (
           <>
@@ -50,7 +50,7 @@ export function ResetPasswordForm({
               minutes.
             </p>
             <div className="grid gap-2">
-              <label className="text-sm font-semibold" htmlFor="auth-otp">
+              <label className="text-sm font-semibold text-ink" htmlFor="auth-otp">
                 6-Digit GUC Verification Code
               </label>
               <input
@@ -73,11 +73,11 @@ export function ResetPasswordForm({
               </p>
             </div>
             <div className="grid gap-2">
-              <label className="text-sm font-semibold" htmlFor="auth-new-password">
+              <label className="text-sm font-semibold text-ink" htmlFor="auth-new-password">
                 New Password
               </label>
               <input
-                className={inputClasses + " px-3.5"}
+                className={inputClasses + " px-4"}
                 id="auth-new-password"
                 type="password"
                 autoComplete="new-password"
@@ -97,12 +97,12 @@ export function ResetPasswordForm({
               </p>
             </div>
             <div className="grid gap-2">
-              <label className="text-sm font-semibold" htmlFor="auth-confirm-password">
+              <label className="text-sm font-semibold text-ink" htmlFor="auth-confirm-password">
                 Confirm Password
               </label>
               <input
                 ref={confirmRef}
-                className={inputClasses + " px-3.5"}
+                className={inputClasses + " px-4"}
                 id="auth-confirm-password"
                 type="password"
                 autoComplete="new-password"
@@ -139,28 +139,30 @@ export function ResetPasswordForm({
           <Icon name={sent ? "check_circle" : "arrow_forward"} />
         </button>
       </form>
-      {sent && (
-        <button
-          className={returnClasses + " mt-5"}
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            setSent(false);
-            setOtp("");
-            setPassword("");
-            setConfirmPassword("");
-            setMismatch(false);
-            requestCode.reset();
-            resetPassword.reset();
-          }}
-        >
-          Request a new code or change email
-        </button>
-      )}
-      <Link className={returnClasses + " mt-4"} to={loginUrl}>
-        <Icon name="arrow_back" />
-        Return to Sign In
-      </Link>
+      <div className="mt-5 flex flex-col items-start gap-1.5">
+        {sent && (
+          <button
+            className={returnClasses}
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setSent(false);
+              setOtp("");
+              setPassword("");
+              setConfirmPassword("");
+              setMismatch(false);
+              requestCode.reset();
+              resetPassword.reset();
+            }}
+          >
+            Request a new code or change email
+          </button>
+        )}
+        <Link className={returnClasses} to={loginUrl}>
+          <Icon name="arrow_back" />
+          Return to Sign In
+        </Link>
+      </div>
     </AuthLayout>
   );
 }

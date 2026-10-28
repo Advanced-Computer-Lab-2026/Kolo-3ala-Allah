@@ -20,18 +20,18 @@ export function SignInForm({
   const signIn = useSignIn(returnTo);
   const busy = signIn.isPending;
   const resetUrl = `/reset-password?returnTo=${encodeURIComponent(returnTo)}`;
-  const fieldClasses = "grid min-w-0 gap-1.5";
+  const fieldClasses = "grid min-w-0 gap-2";
   function submit(event: FormEvent<HTMLFormElement>) {
     if (validateAuthForm(event) && !busy) signIn.mutate({ email, password });
   }
   return (
     <AuthLayout returnTo={returnTo}>
-      <form onSubmit={submit} className="grid gap-[22px]" noValidate>
+      <form onSubmit={submit} className="grid gap-6" noValidate>
         <GucEmailField email={email} setEmail={setEmail} disabled={busy} />
 
         <div className={fieldClasses}>
           <div className="flex items-center justify-between gap-3">
-            <label className="text-[13px] font-semibold" htmlFor="auth-password">
+            <label className="text-sm font-semibold text-ink" htmlFor="auth-password">
               Password
             </label>
             <Link
@@ -44,7 +44,7 @@ export function SignInForm({
           <div className="relative flex items-center">
             <Icon
               name="lock"
-              className="pointer-events-none absolute left-3.5 text-xl text-[#46464b]"
+              className="pointer-events-none absolute left-3.5 text-xl text-muted"
             />
             <input
               className={`${inputClasses} px-11`}

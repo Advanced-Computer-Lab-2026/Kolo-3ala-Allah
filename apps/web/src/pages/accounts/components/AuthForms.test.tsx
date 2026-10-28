@@ -101,4 +101,6 @@ it("keeps the sign-in error visible and exposes password visibility state", () =
   );
   expect(password.type).toBe("text");
   expect(screen.getByRole("alert").textContent).toContain("Incorrect email or password");
+  expect(screen.queryByRole("group", { name: "Email domain" })).toBeNull();
+  expect(screen.queryByText("Scheduling system")).toBeNull();
 });
