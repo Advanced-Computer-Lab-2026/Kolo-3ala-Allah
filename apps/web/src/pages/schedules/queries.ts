@@ -20,9 +20,10 @@ export type StandardGroupAssignment = NonNullable<
   paths["/api/schedules/standard-group"]["put"]["requestBody"]
 >["content"]["application/json"];
 
-export function useTemplateCreationOptions(scope?: TemplateCreationScope) {
+export function useTemplateCreationOptions(scope?: TemplateCreationScope, enabled = true) {
   return useQuery({
     queryKey: ["template-creation-options", scope?.academicTermId, scope?.major, scope?.semester],
+    enabled,
     queryFn: async () => {
       const { data, error, response } = await apiClient.GET(
         "/api/schedules/standard-templates/creation-options",

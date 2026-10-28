@@ -1,16 +1,19 @@
 import { useRoster, type RosterFilterParams } from "./queries";
 import { StudentDetailsDrawer } from "./components/StudentDetailsDrawer";
 import { StudentRosterTable } from "./components/StudentRosterTable";
-import { useState, useDeferredValue, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { useAccount } from "./session";
 import { Navigate } from "react-router";
 import { Icon } from "../../shared/ui/Icon";
-import { glassPanel, pageTitle, pageSubtitle } from "../../shared/ui/styles";
+import { glassPanel, glassButton, fieldInput, filterGrid, pageTitle } from "../../shared/ui/styles";
+import { Dialog } from "../../shared/ui/Dialog";
 
 export function RosterPage() {
   const account = useAccount();
   const [search, setSearch] = useState("");
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+
+  const [debouncedSearch, setDebouncedSearch] = useState("");
 
   // REQ-8 filter states
   const [studentType, setStudentType] = useState<string>("all");
@@ -27,14 +30,17 @@ export function RosterPage() {
   const [knownMajors, setKnownMajors] = useState<Set<string>>(new Set(["CS", "DMET", "IET"]));
   const [knownBlockingSteps, setKnownBlockingSteps] = useState<Set<string>>(new Set());
 
-  const deferredSearch = useDeferredValue(search);
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setDebouncedSearch(search.trim()), 250);
+    return () => window.clearTimeout(timeout);
+  }, [search]);
   const canViewRoster =
     account.data?.role === "administrator" ||
     account.data?.role === "coordinator" ||
     account.data?.role === "advisor";
 
   const filters: RosterFilterParams = {
-    search: deferredSearch || undefined,
+    search: debouncedSearch || undefined,
     studentType:
       account.data?.role === "advisor"
         ? "advising-student"
@@ -109,23 +115,21 @@ export function RosterPage() {
     return <Navigate to="/" replace />;
   }
 
-  const selectStyle =
-    "w-full rounded-xl border border-white/80 bg-white/70 px-3 py-2 text-xs font-semibold text-ink outline-none focus:ring-2 focus:ring-black/10 transition cursor-pointer";
-  const labelStyle = "text-[11px] font-bold text-neutral-500 uppercase tracking-wider";
+  const selectStyle = fieldInput;
+  const labelStyle = "text-xs font-medium text-muted";
 
   return (
-    <div className="w-full space-y-8">
+    <div className="w-full min-w-0 space-y-4">
       <header className="w-full">
         <h1 className={pageTitle}>Students</h1>
-        <p className={pageSubtitle}>View student profiles, advising and schedule progress.</p>
       </header>
 
       {/* Filter and Search Panel */}
-      <div className={`${glassPanel} p-5 space-y-4`}>
+      <div className={`${glassPanel} p-4 space-y-3`}>
         {/* Search Toolbar */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-          <div className="relative flex-1 flex items-center">
-            <span className="pointer-events-none absolute left-3.5 text-neutral-400">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative min-w-0 flex-1 flex items-center">
+            <span className="pointer-events-none absolute left-3.5 text-muted">
               <Icon name="search" />
             </span>
             <input
@@ -133,30 +137,43 @@ export function RosterPage() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by student ID (e.g. 64-18492), full name, or GUC email..."
+              placeholder="Student ID, name or email"
               aria-label="Search students by ID, name, or email"
-              className="w-full rounded-2xl border border-white/80 bg-white/70 py-2.5 pr-10 pl-11 text-xs font-semibold text-ink shadow-inner placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-black/10 transition"
+              className={`${fieldInput} pr-10 pl-11`}
             />
             {search && (
               <button
                 type="button"
                 onClick={() => setSearch("")}
                 aria-label="Clear search"
-                className="absolute right-3.5 text-xs text-neutral-400 hover:text-ink cursor-pointer"
+                className="absolute right-0 grid size-11 place-items-center rounded-lg text-sm text-muted hover:text-ink"
               >
                 ✕
               </button>
             )}
           </div>
-          {roster.data && (
-            <div className="text-xs font-semibold text-[#62666f] shrink-0">
-              {roster.data.length === 1 ? "1 student" : `${roster.data.length} students`}
-            </div>
-          )}
+          <div className="flex shrink-0 items-center justify-between gap-3">
+            <p role="status" aria-live="polite" className="text-xs font-medium text-muted">
+              {roster.isFetching || search.trim() !== debouncedSearch
+                ? "Updating students…"
+                : roster.data
+                  ? `${roster.data.length} ${roster.data.length === 1 ? "student" : "students"}`
+                  : ""}
+            </p>
+            <button
+              type="button"
+              id="clearFiltersButton"
+              onClick={clearAllFilters}
+              disabled={!hasActiveFilters}
+              className={glassButton}
+            >
+              Reset filters
+            </button>
+          </div>
         </div>
 
         {/* REQ-8 Dropdowns Matrix */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-4 xl:grid-cols-8 gap-3 pt-4 border-t border-black/5">
+        <div className={`${filterGrid} pt-3 border-t border-line`}>
           {/* 1. Student Type */}
           {account.data?.role !== "advisor" && (
             <div className="flex flex-col gap-1">
@@ -338,41 +355,28 @@ export function RosterPage() {
             </select>
           </div>
         </div>
-
-        {/* Active Filters Reset Bar */}
-        {hasActiveFilters && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 text-xs text-[#62666f] border-t border-black/5">
-            <div className="flex items-center gap-1.5 font-medium">
-              <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>
-              <span>Active filters applied</span>
-            </div>
-            <button
-              type="button"
-              id="clearFiltersButton"
-              onClick={clearAllFilters}
-              className="text-xs font-semibold text-ink hover:underline cursor-pointer flex items-center gap-1"
-            >
-              <span>✕ Reset all filters</span>
-            </button>
-          </div>
-        )}
       </div>
 
       {roster.isPending && <p className="w-full">Loading students…</p>}
       {roster.isError && (
-        <div className="bg-red-50 text-red-700 p-4 rounded-xl w-full">{roster.error.message}</div>
+        <div role="alert" className="bg-red-50 text-red-700 p-4 rounded-xl w-full">
+          {roster.error.message}
+          <button
+            type="button"
+            className="ml-3 font-semibold underline"
+            onClick={() => roster.refetch()}
+          >
+            Retry
+          </button>
+        </div>
       )}
 
       {roster.data && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-start">
+        <div className="min-w-0" aria-busy={roster.isFetching}>
           {/* Main Table Panel */}
-          <div
-            className={`w-full overflow-x-auto bg-white/60 rounded-2xl shadow-sm border border-white ${
-              selectedStudentId ? "xl:col-span-8" : "xl:col-span-12"
-            }`}
-          >
+          <div className="w-full min-w-0 bg-white rounded-xl shadow-sm border border-line">
             {roster.data.length === 0 ? (
-              <div className="py-12 text-center text-sm text-[#62666f] space-y-3">
+              <div className="py-12 text-center text-sm text-muted space-y-3">
                 <p>
                   {hasActiveFilters ? (
                     <>No students found matching your search or filter criteria.</>
@@ -381,11 +385,7 @@ export function RosterPage() {
                   )}
                 </p>
                 {hasActiveFilters && (
-                  <button
-                    type="button"
-                    onClick={clearAllFilters}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-ink text-white text-xs font-semibold hover:bg-ink/80 transition cursor-pointer"
-                  >
+                  <button type="button" onClick={clearAllFilters} className={glassButton}>
                     Clear all filters
                   </button>
                 )}
@@ -398,17 +398,21 @@ export function RosterPage() {
               />
             )}
           </div>
-
-          {/* Right Inspector Drawer Panel */}
-          {selectedStudentId && (
-            <div className="xl:col-span-4 sticky top-6">
-              <StudentDetailsDrawer
-                studentId={selectedStudentId}
-                onClose={() => setSelectedStudentId(null)}
-              />
-            </div>
-          )}
         </div>
+      )}
+      {selectedStudentId && (
+        <Dialog
+          labelledBy="drawerStudentName"
+          onClose={() => setSelectedStudentId(null)}
+          className="max-w-3xl"
+          padding="compact"
+        >
+          <StudentDetailsDrawer
+            studentId={selectedStudentId}
+            onClose={() => setSelectedStudentId(null)}
+            embedded
+          />
+        </Dialog>
       )}
     </div>
   );

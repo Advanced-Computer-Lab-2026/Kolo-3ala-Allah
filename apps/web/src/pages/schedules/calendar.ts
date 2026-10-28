@@ -28,8 +28,17 @@ export function calendarRows(sessions: readonly CalendarSession[]) {
   return boundaries.slice(0, -1).map((start, i) => ({
     start,
     end: boundaries[i + 1]!,
-    // Keep even short breaks large enough for their time labels.
-    height: Math.max(48, (boundaries[i + 1]! - start) * 1.5),
+    // A meeting contained in one short interval needs room for its compact tile.
+    height: Math.max(
+      sessions.some(
+        (session) =>
+          timeToMinutes(session.startTime) === start &&
+          timeToMinutes(session.endTime) === boundaries[i + 1],
+      )
+        ? 104
+        : 48,
+      (boundaries[i + 1]! - start) * 1.5,
+    ),
   }));
 }
 

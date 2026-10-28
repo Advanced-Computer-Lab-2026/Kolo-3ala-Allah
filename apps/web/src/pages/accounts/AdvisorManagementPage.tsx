@@ -1,6 +1,14 @@
 import { useState } from "react";
+import { ConfirmDialog } from "../../shared/ui/Dialog";
 import { Navigate } from "react-router";
-import { glassPanel, pageSubtitle, pageTitle } from "../../shared/ui/styles";
+import {
+  fieldInput,
+  glassButton,
+  glassPanel,
+  pageSubtitle,
+  pageTitle,
+  primaryButton,
+} from "../../shared/ui/styles";
 import { useAccount } from "./session";
 import { useAddAdvisor, useAdvisorCandidate, useAdvisorOptions, useRemoveAdvisor } from "./queries";
 
@@ -8,6 +16,9 @@ export function AdvisorManagementPage() {
   const account = useAccount();
   const [email, setEmail] = useState("");
   const [lookupRequested, setLookupRequested] = useState(false);
+  const [pendingRemoval, setPendingRemoval] = useState<{ email: string; fullName: string } | null>(
+    null,
+  );
   const [message, setMessage] = useState("");
   const candidate = useAdvisorCandidate(email, lookupRequested);
   const advisors = useAdvisorOptions(account.data?.role === "coordinator");
@@ -38,6 +49,7 @@ export function AdvisorManagementPage() {
   const remove = async (advisorEmail: string, fullName: string) => {
     try {
       await removeAdvisor.mutateAsync(advisorEmail);
+      setPendingRemoval(null);
       setMessage(`${fullName} was removed from the advising system.`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not remove this advisor.");
@@ -45,7 +57,7 @@ export function AdvisorManagementPage() {
   };
 
   return (
-    <main className="mx-auto w-full max-w-[1120px] space-y-7">
+    <div className="mx-auto w-full max-w-[1120px] space-y-7">
       <header>
         <p className="mb-2 text-xs font-bold uppercase tracking-[0.18em] text-secondary">
           Coordinator workspace
@@ -57,7 +69,7 @@ export function AdvisorManagementPage() {
       {message && (
         <p
           role="status"
-          className="rounded-2xl border border-outline-variant bg-white/70 px-4 py-3 text-sm text-ink"
+          className="rounded-xl border border-line bg-white px-4 py-3 text-sm text-ink"
         >
           {message}
         </p>
@@ -66,7 +78,7 @@ export function AdvisorManagementPage() {
       <section className={`${glassPanel} grid gap-7 p-6 md:grid-cols-[1fr_1fr]`}>
         <div>
           <h2 className="text-lg font-bold text-ink">Add an advisor</h2>
-          <p className="mt-1 text-sm text-[#62666f]">
+          <p className="mt-1 text-sm text-muted">
             Look up the account first to confirm the person’s name.
           </p>
           <form onSubmit={lookup} className="mt-5 space-y-3">
@@ -83,12 +95,12 @@ export function AdvisorManagementPage() {
                 setLookupRequested(false);
               }}
               placeholder="name@guc.edu.eg"
-              className="w-full rounded-xl border border-outline-variant bg-white px-4 py-3 text-sm text-ink outline-none focus:border-secondary focus:ring-2 focus:ring-secondary/20"
+              className={fieldInput}
             />
             <button
               type="submit"
               disabled={candidate.isFetching || !email.trim()}
-              className="rounded-xl bg-primary-container px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              className={primaryButton}
             >
               {candidate.isFetching ? "Looking up…" : "Look up account"}
             </button>
@@ -99,17 +111,17 @@ export function AdvisorManagementPage() {
             </p>
           )}
           {lookupRequested && candidate.data && (
-            <div className="mt-5 rounded-2xl border border-outline-variant bg-white/70 p-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-[#62666f]">
+            <div className="mt-5 border-t border-line pt-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted">
                 Account found
               </p>
               <p className="mt-1 font-bold text-ink">{candidate.data.fullName}</p>
-              <p className="text-sm text-[#62666f]">{email.trim().toLowerCase()}</p>
+              <p className="text-sm text-muted">{email.trim().toLowerCase()}</p>
               <button
                 type="button"
                 onClick={() => void add()}
                 disabled={addAdvisor.isPending}
-                className="mt-4 rounded-xl bg-secondary px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+                className={`${primaryButton} mt-4`}
               >
                 {addAdvisor.isPending ? "Adding…" : "Add advisor"}
               </button>
@@ -119,28 +131,31 @@ export function AdvisorManagementPage() {
 
         <div>
           <h2 className="text-lg font-bold text-ink">Active advisors</h2>
-          <p className="mt-1 text-sm text-[#62666f]">
+          <p className="mt-1 text-sm text-muted">
             Removing an advisor preserves their past schedule activity.
           </p>
           {advisors.isPending ? (
-            <p className="mt-5 text-sm text-[#62666f]">Loading advisors…</p>
+            <p className="mt-5 text-sm text-muted">Loading advisors…</p>
           ) : advisors.isError ? (
             <p role="alert" className="mt-5 text-sm text-red-700">
               Could not load active advisors.
             </p>
           ) : advisors.data?.length ? (
-            <ul className="mt-4 divide-y divide-outline-variant/70">
+            <ul className="mt-4 divide-y divide-line">
               {advisors.data.map((advisor) => (
                 <li key={advisor.id} className="flex items-center justify-between gap-3 py-3">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-ink">{advisor.fullName}</p>
-                    <p className="truncate text-xs text-[#62666f]">{advisor.email}</p>
+                    <p className="truncate text-xs text-muted">{advisor.email}</p>
                   </div>
                   <button
                     type="button"
-                    onClick={() => void remove(advisor.email, advisor.fullName)}
+                    aria-label={`Remove ${advisor.fullName}`}
+                    onClick={() =>
+                      setPendingRemoval({ email: advisor.email, fullName: advisor.fullName })
+                    }
                     disabled={removeAdvisor.isPending}
-                    className="shrink-0 rounded-xl border border-outline-variant px-3 py-2 text-xs font-semibold text-ink transition hover:bg-surface-container disabled:opacity-50"
+                    className={`${glassButton} shrink-0`}
                   >
                     Remove
                   </button>
@@ -148,10 +163,33 @@ export function AdvisorManagementPage() {
               ))}
             </ul>
           ) : (
-            <p className="mt-5 text-sm text-[#62666f]">There are no active advisors.</p>
+            <p className="mt-5 text-sm text-muted">There are no active advisors.</p>
           )}
         </div>
       </section>
-    </main>
+      {pendingRemoval && (
+        <ConfirmDialog
+          title={`Remove ${pendingRemoval.fullName}?`}
+          description={
+            <>
+              <p>
+                Remove {pendingRemoval.fullName} ({pendingRemoval.email}) from the advising system?
+                Their past schedule activity will be preserved.
+              </p>
+              {removeAdvisor.isError && (
+                <p role="alert" className="mt-3 text-red-800">
+                  {removeAdvisor.error.message}
+                </p>
+              )}
+            </>
+          }
+          onCancel={() => setPendingRemoval(null)}
+          onConfirm={() => void remove(pendingRemoval.email, pendingRemoval.fullName)}
+          pending={removeAdvisor.isPending}
+          confirmLabel="Remove advisor"
+          danger
+        />
+      )}
+    </div>
   );
 }

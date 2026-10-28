@@ -5,7 +5,7 @@ import { canCreateTerms } from "../terms/term-form";
 import { useTerms } from "../terms/queries";
 import { humanize } from "../../shared/ui/labels";
 import { QueryState } from "../../shared/ui/QueryState";
-import { eyebrow, glassPanel, pageIntro, pageSubtitle, pageTitle } from "../../shared/ui/styles";
+import { eyebrow, fieldInput, glassPanel, pageIntro, pageTitle } from "../../shared/ui/styles";
 import { CreateOfferingForm } from "./components/CreateOfferingForm";
 import {
   CapacityMeter,
@@ -66,11 +66,7 @@ export function OfferingsPage() {
     <div className="mx-auto w-full max-w-[1180px]">
       <div className={pageIntro}>
         <div>
-          <p className={eyebrow}>Course catalog</p>
           <h1 className={pageTitle}>Course offerings</h1>
-          <p className={pageSubtitle}>
-            Review the offerings, eligibility, capacity and weekly slots for an academic term.
-          </p>
         </div>
       </div>
 
@@ -85,7 +81,7 @@ export function OfferingsPage() {
         {terms.data && terms.data.length > 0 && (
           <select
             id="offerings-term"
-            className="w-full max-w-[420px] rounded-xl border border-white bg-white/75 px-4 py-3 text-sm text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-black/10"
+            className={`${fieldInput} max-w-[420px]`}
             value={selectedTermId}
             disabled={mutating}
             onChange={(event) => {
@@ -124,10 +120,8 @@ export function OfferingsPage() {
                     <button
                       type="button"
                       disabled={mutating}
-                      className={`w-full rounded-2xl border px-4 py-3 text-left transition ${
-                        selected
-                          ? "border-white bg-white/95 shadow-[0_3px_10px_#090a0f0a]"
-                          : "border-white/80 bg-white/55 hover:bg-white/80"
+                      className={`w-full rounded-lg border px-4 py-3 text-left transition ${
+                        selected ? "border-accent bg-wash" : "border-line bg-white hover:bg-wash"
                       }`}
                       aria-current={selected ? "true" : undefined}
                       onClick={() => setSelectedOfferingId(offering.id)}

@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../../shared/api/client";
 import { buildRosterQueryParams, type RosterFilterParams } from "./roster-filter";
 
@@ -10,8 +10,10 @@ export function useRoster(filters?: string | RosterFilterParams, enabled = true)
   return useQuery({
     queryKey: ["roster", queryParams],
     enabled,
-    queryFn: async () => {
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }) => {
       const { data, response } = await apiClient.GET("/api/accounts/students", {
+        signal,
         params: {
           query: queryParams,
         },

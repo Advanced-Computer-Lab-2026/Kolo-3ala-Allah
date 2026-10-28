@@ -1,15 +1,16 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { useAccount } from "../accounts/session";
 import { notify } from "../../shared/ui/messages";
 import { QueryState } from "../../shared/ui/QueryState";
+import { ConfirmDialog } from "../../shared/ui/Dialog";
 import { Icon } from "../../shared/ui/Icon";
 import {
-  eyebrow,
   glassButton,
   glassPanel,
   pageIntro,
-  pageSubtitle,
   pageTitle,
+  primaryButton,
+  textLink,
 } from "../../shared/ui/styles";
 import { useCourses, useCreateCourse, useDeleteCourse, useUpdateCourse } from "./queries";
 import { CourseImportPanel } from "./CourseImportPanel";
@@ -24,7 +25,7 @@ import {
 } from "./course-form";
 
 const pillBadge =
-  "inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold tracking-wide capitalize";
+  "inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold tracking-wide capitalize";
 
 export function CoursesPage() {
   const account = useAccount();
@@ -72,15 +73,6 @@ export function CoursesPage() {
       return true;
     });
   }, [courses, selectedTypeFilter, searchQuery]);
-
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setSelectedCourse(null);
-    }
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
 
   function handleOpenForm() {
     if (updateMutation.isPending) return;
@@ -150,26 +142,21 @@ export function CoursesPage() {
     <div className="mx-auto w-full max-w-[1140px] px-1">
       <div className={pageIntro}>
         <div>
-          <p className={eyebrow}>Curriculum &amp; Catalogue</p>
-          <h1 className={pageTitle}>Course Catalogue</h1>
-          <p className={pageSubtitle}>
-            Create, view and manage courses in the university catalogue with prerequisite
-            dependencies and academic credits.
-          </p>
+          <h1 className={pageTitle}>Course catalogue</h1>
         </div>
         {isAdministrator && (
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => setIsImportOpen((open) => !open)}
-              className="rounded-lg border border-black/15 bg-white px-4 py-2 text-xs font-semibold text-ink"
+              className={glassButton}
             >
               Import Courses from CSV
             </button>
             <a
               href="/api/courses/import/template"
               download="course-import-template.csv"
-              className="rounded-lg border border-black/15 bg-white px-4 py-2 text-xs font-semibold text-ink"
+              className={glassButton}
             >
               Download CSV Template
             </a>
@@ -177,7 +164,7 @@ export function CoursesPage() {
               type="button"
               id="create-course-btn"
               onClick={handleOpenForm}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-ink px-4 py-2.5 text-xs font-semibold text-white shadow-[0_4px_16px_rgba(9,10,15,0.15)] transition-all hover:bg-ink/85 hover:-translate-y-0.5 active:translate-y-0"
+              className={primaryButton}
             >
               <Icon name="expand" />
               <span>Create Course</span>
@@ -190,35 +177,22 @@ export function CoursesPage() {
         <CourseImportPanel onClose={() => setIsImportOpen(false)} />
       )}
 
-      {/* Top Metrics Cards */}
       <section
-        className="mb-6 grid grid-cols-2 gap-4 sm:grid-cols-4"
+        className="mb-5 flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted"
         aria-label="Catalogue metrics"
       >
-        <div className={`${glassPanel} p-4 sm:p-5`}>
-          <span className="text-[11px] font-semibold text-muted uppercase tracking-wider">
-            Total Courses
-          </span>
-          <p className="mt-2 text-3xl font-bold tracking-tight text-ink">{metrics.total}</p>
-        </div>
-        <div className={`${glassPanel} p-4 sm:p-5`}>
-          <span className="text-[11px] font-semibold text-muted uppercase tracking-wider">
-            Core Courses
-          </span>
-          <p className="mt-2 text-3xl font-bold tracking-tight text-ink">{metrics.core}</p>
-        </div>
-        <div className={`${glassPanel} p-4 sm:p-5`}>
-          <span className="text-[11px] font-semibold text-muted uppercase tracking-wider">
-            Electives
-          </span>
-          <p className="mt-2 text-3xl font-bold tracking-tight text-ink">{metrics.elective}</p>
-        </div>
-        <div className={`${glassPanel} p-4 sm:p-5`}>
-          <span className="text-[11px] font-semibold text-muted uppercase tracking-wider">
-            Humanities
-          </span>
-          <p className="mt-2 text-3xl font-bold tracking-tight text-ink">{metrics.huma}</p>
-        </div>
+        <p>
+          <strong className="font-semibold text-ink">{metrics.total}</strong> courses
+        </p>
+        <p>
+          <strong className="font-semibold text-ink">{metrics.core}</strong> core
+        </p>
+        <p>
+          <strong className="font-semibold text-ink">{metrics.elective}</strong> electives
+        </p>
+        <p>
+          <strong className="font-semibold text-ink">{metrics.huma}</strong> humanities
+        </p>
       </section>
 
       {isAdministrator && isFormOpen && (
@@ -233,21 +207,32 @@ export function CoursesPage() {
         />
       )}
       {/* Catalogue Filter and Search Bar */}
-      <section className={`${glassPanel} mb-6 p-4`} aria-label="Filter courses">
+      <section className="mb-6 border-y border-line py-4" aria-label="Filter courses">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
+          <div
+            role="group"
+            aria-label="Course type filter"
+            className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0"
+          >
             {["all", "core", "elective", "huma"].map((type) => (
               <button
                 key={type}
                 type="button"
+                aria-pressed={selectedTypeFilter === type}
                 onClick={() => setSelectedTypeFilter(type)}
-                className={`cursor-pointer rounded-xl px-3.5 py-1.5 text-xs font-semibold capitalize transition-all whitespace-nowrap ${
+                className={`min-h-11 cursor-pointer rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors whitespace-nowrap ${
                   selectedTypeFilter === type
-                    ? "bg-ink text-white"
-                    : "border border-white/80 bg-white/60 text-ink hover:bg-white"
+                    ? "bg-accent text-white"
+                    : "border border-line bg-white text-ink hover:bg-white"
                 }`}
               >
-                {type === "all" ? "All Courses" : type}
+                {type === "all"
+                  ? "All Courses"
+                  : type === "huma"
+                    ? "Humanities"
+                    : type === "core"
+                      ? "Core"
+                      : "Elective"}
               </button>
             ))}
           </div>
@@ -284,15 +269,15 @@ export function CoursesPage() {
               {filteredCourses.map((course) => {
                 const typeStyle =
                   course.courseType === "core"
-                    ? "bg-ink/10 text-ink border border-ink/15"
+                    ? "bg-wash text-secondary border border-line"
                     : course.courseType === "elective"
-                      ? "bg-blue-500/15 text-blue-900 border border-blue-400/30"
-                      : "bg-amber-500/15 text-amber-900 border border-amber-400/30";
+                      ? "bg-wash text-secondary border border-line"
+                      : "bg-wash text-secondary border border-line";
 
                 return (
                   <article
                     key={course.id}
-                    className={`${glassPanel} p-5 flex flex-col justify-between transition-all hover:shadow-[0_12px_28px_rgba(9,10,15,0.08)]`}
+                    className={`${glassPanel} p-5 flex flex-col justify-between `}
                   >
                     <div>
                       <div className="flex items-start justify-between gap-3">
@@ -327,15 +312,15 @@ export function CoursesPage() {
                       </div>
                     </div>
 
-                    <div className="mt-4 pt-3 border-t border-black/5 flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-1.5 overflow-hidden">
+                    <div className="mt-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-t border-line pt-3 text-xs">
+                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                         <span className="text-muted font-medium shrink-0">Prerequisites:</span>
                         {course.prerequisites && course.prerequisites.length > 0 ? (
                           <div className="flex flex-wrap gap-1">
                             {course.prerequisites.map((p) => (
                               <span
                                 key={p}
-                                className="font-mono px-1.5 py-0.5 rounded bg-black/5 text-[11px] font-semibold text-ink"
+                                className="font-mono px-1.5 py-0.5 rounded bg-wash text-xs font-semibold text-ink"
                               >
                                 {p}
                               </span>
@@ -347,7 +332,7 @@ export function CoursesPage() {
                       </div>
 
                       {course.requiredSessions && (
-                        <span className="text-[11px] text-muted shrink-0">
+                        <span className="text-xs text-muted shrink-0">
                           {course.requiredSessions.lecture}L · {course.requiredSessions.tutorial}T ·{" "}
                           {course.requiredSessions.lab}Lab
                         </span>
@@ -355,8 +340,9 @@ export function CoursesPage() {
                     </div>
                     <button
                       type="button"
+                      aria-label={`View course details ${course.code}`}
                       onClick={() => setSelectedCourse(course)}
-                      className="mt-4 inline-flex w-fit cursor-pointer items-center gap-1.5 text-xs font-semibold text-ink underline decoration-black/25 underline-offset-4 transition-colors hover:text-black hover:decoration-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black/15"
+                      className={`${textLink} mt-4 w-fit`}
                     >
                       View course details
                       <Icon name="arrow" />
@@ -364,8 +350,9 @@ export function CoursesPage() {
                     {isAdministrator && (
                       <button
                         type="button"
+                        aria-label={`Delete course ${course.code}`}
                         onClick={() => setCoursePendingDeletion(course)}
-                        className="mt-3 inline-flex w-fit cursor-pointer items-center text-xs font-semibold text-red-700 underline decoration-red-300 underline-offset-4 transition-colors hover:text-red-900 hover:decoration-red-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
+                        className="mt-3 inline-flex min-h-11 w-fit cursor-pointer items-center text-sm font-semibold text-red-800 underline decoration-red-300 underline-offset-4 transition-colors hover:text-red-900 hover:decoration-red-900 focus-visible:outline-2 focus-visible:outline-accent"
                       >
                         Delete course
                       </button>
@@ -387,46 +374,27 @@ export function CoursesPage() {
         />
       )}
       {coursePendingDeletion && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-ink/20 p-4 backdrop-blur-sm"
-          role="presentation"
-          onMouseDown={() => !deleteMutation.isPending && setCoursePendingDeletion(null)}
-        >
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-course-heading"
-            className={`${glassPanel} w-full max-w-md p-6 shadow-[0_24px_64px_-8px_rgba(9,10,15,0.18)]`}
-            onMouseDown={(event) => event.stopPropagation()}
-          >
-            <h2 id="delete-course-heading" className="mt-1 text-xl font-bold text-ink">
-              Delete {coursePendingDeletion.code}?
-            </h2>
-            <p className="mt-3 text-sm leading-6 text-muted">
-              This permanently removes{" "}
-              <span className="font-semibold text-ink">{coursePendingDeletion.name}</span> from the
-              course catalogue. This cannot be undone.
-            </p>
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                disabled={deleteMutation.isPending}
-                onClick={() => setCoursePendingDeletion(null)}
-                className={glassButton}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={deleteMutation.isPending}
-                onClick={handleDeleteCourse}
-                className="cursor-pointer rounded-xl bg-red-700 px-4 py-2.5 text-xs font-semibold text-white shadow-md transition-colors hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {deleteMutation.isPending ? "Deleting..." : "Delete course"}
-              </button>
-            </div>
-          </section>
-        </div>
+        <ConfirmDialog
+          title={`Delete ${coursePendingDeletion.code}?`}
+          description={
+            <>
+              <p>
+                This permanently removes {coursePendingDeletion.name} from the course catalogue.
+                This cannot be undone.
+              </p>
+              {deleteMutation.isError && (
+                <p role="alert" className="mt-3 text-red-800">
+                  {deleteMutation.error.message}
+                </p>
+              )}
+            </>
+          }
+          onCancel={() => setCoursePendingDeletion(null)}
+          onConfirm={handleDeleteCourse}
+          pending={deleteMutation.isPending}
+          confirmLabel="Delete course"
+          danger
+        />
       )}
     </div>
   );

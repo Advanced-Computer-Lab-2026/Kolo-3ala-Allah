@@ -21,11 +21,12 @@ export function selectTemplateOfferingGroup(
   const componentIds = new Set(
     offering.slots.filter((slot) => slot.component === component).map((slot) => slot.id),
   );
+  const validIds = new Set(offering.slots.map((slot) => slot.id));
   return {
     ...assignment,
     offeringRevision: offering.revision,
     slotIds: [
-      ...assignment.slotIds.filter((id) => !componentIds.has(id)),
+      ...assignment.slotIds.filter((id) => validIds.has(id) && !componentIds.has(id)),
       ...offering.slots
         .filter((slot) => slot.component === component && slot.groupNumber === groupNumber)
         .map((slot) => slot.id),

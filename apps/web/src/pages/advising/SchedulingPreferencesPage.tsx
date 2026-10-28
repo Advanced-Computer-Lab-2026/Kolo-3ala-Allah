@@ -10,7 +10,6 @@ import {
   pageIntro,
   pageSubtitle,
   pageTitle,
-  eyebrow,
 } from "../../shared/ui/styles";
 export function SchedulingPreferencesPage() {
   const [reloadVersion, setReloadVersion] = useState(0);
@@ -30,7 +29,6 @@ export function SchedulingPreferencesPage() {
     <div className="mx-auto max-w-7xl">
       <header className={pageIntro}>
         <div>
-          <p className={eyebrow}>Advising</p>
           <h1 className={pageTitle}>Scheduling preferences</h1>
           <p className={pageSubtitle}>Tell your advisor what works for you this term.</p>
         </div>
@@ -64,7 +62,7 @@ export function SchedulingPreferencesPage() {
                 (Africa/Cairo)
               </p>
             </div>
-            <span className="rounded-full border border-white bg-white/80 px-4 py-2 text-xs font-semibold">
+            <span className="rounded-md bg-wash px-3 py-2 text-xs font-semibold">
               {query.data.canEdit ? "Open for preferences" : "Deadline passed · View only"}
             </span>
             {query.data.updatedAt && (
@@ -79,6 +77,14 @@ export function SchedulingPreferencesPage() {
               </p>
             )}
           </section>
+          {save.isSuccess && (
+            <p
+              role="status"
+              className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900"
+            >
+              Your preferences have been saved.
+            </p>
+          )}
           <SchedulingPreferencesForm
             key={`${query.data.academicTerm.id}-${query.data.revision}-${reloadVersion}`}
             view={query.data}

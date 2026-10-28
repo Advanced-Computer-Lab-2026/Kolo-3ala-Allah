@@ -6,10 +6,9 @@ import {
   preferencePayload,
   weekdayNames,
 } from "../preferences-form";
-import { glassButton, glassPanel } from "../../../shared/ui/styles";
+import { fieldInput, glassButton, glassPanel, primaryButton } from "../../../shared/ui/styles";
 
-const inputStyle =
-  "w-full rounded-xl border border-black/10 bg-white/65 px-3 py-2.5 text-sm focus:border-accent";
+const inputStyle = fieldInput;
 type Props = {
   view: PreferencesView;
   onSave: (body: PreferencesInput) => void;
@@ -57,17 +56,15 @@ export function SchedulingPreferencesForm({ view, onSave, onReload, saving, erro
         <fieldset disabled={!view.canEdit || saving} className="mt-6 space-y-4 disabled:opacity-70">
           <legend className="sr-only">Ranked scheduling preferences</legend>
           {preferences.length === 0 && (
-            <p className="rounded-2xl bg-white/60 p-5 text-sm text-muted">
+            <p className="border-t border-line py-4 text-sm text-muted">
               No preferences yet. Add a day, time range, group or desired day off.
             </p>
           )}
           <ol className="space-y-4">
             {preferences.map((preference, index) => (
-              <li key={index} className="rounded-2xl border border-white bg-white/60 p-4">
+              <li key={index} className="border-t border-line pt-4">
                 <div className="mb-4 flex flex-wrap items-center gap-2">
-                  <span className="mr-auto text-xs font-bold uppercase tracking-wide">
-                    Priority {index + 1}
-                  </span>
+                  <span className="mr-auto text-sm font-semibold">Priority {index + 1}</span>
                   <button
                     type="button"
                     className={glassButton}
@@ -98,7 +95,7 @@ export function SchedulingPreferencesForm({ view, onSave, onReload, saving, erro
                   </button>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="space-y-1 text-xs font-semibold">
+                  <label className="space-y-1 text-sm font-semibold">
                     Preference type
                     <select
                       className={inputStyle}
@@ -114,7 +111,7 @@ export function SchedulingPreferencesForm({ view, onSave, onReload, saving, erro
                     </select>
                   </label>
                   {(preference.kind === "day" || preference.kind === "time") && (
-                    <label className="space-y-1 text-xs font-semibold">
+                    <label className="space-y-1 text-sm font-semibold">
                       Preference
                       <select
                         className={inputStyle}
@@ -132,7 +129,7 @@ export function SchedulingPreferencesForm({ view, onSave, onReload, saving, erro
                     </label>
                   )}
                   {preference.kind !== "group" && (
-                    <label className="space-y-1 text-xs font-semibold">
+                    <label className="space-y-1 text-sm font-semibold">
                       Day
                       <select
                         className={inputStyle}
@@ -155,7 +152,7 @@ export function SchedulingPreferencesForm({ view, onSave, onReload, saving, erro
                   )}
                   {preference.kind === "time" && (
                     <>
-                      <label className="space-y-1 text-xs font-semibold">
+                      <label className="space-y-1 text-sm font-semibold">
                         Start time (Cairo)
                         <input
                           required
@@ -167,7 +164,7 @@ export function SchedulingPreferencesForm({ view, onSave, onReload, saving, erro
                           }
                         />
                       </label>
-                      <label className="space-y-1 text-xs font-semibold">
+                      <label className="space-y-1 text-sm font-semibold">
                         End time (Cairo)
                         <input
                           required
@@ -182,7 +179,7 @@ export function SchedulingPreferencesForm({ view, onSave, onReload, saving, erro
                     </>
                   )}
                   {preference.kind === "group" && (
-                    <label className="space-y-1 text-xs font-semibold sm:col-span-2">
+                    <label className="space-y-1 text-sm font-semibold sm:col-span-2">
                       Published course group
                       <select
                         required
@@ -287,7 +284,7 @@ export function SchedulingPreferencesForm({ view, onSave, onReload, saving, erro
         <button
           type="submit"
           disabled={!view.canEdit || saving}
-          className="w-full rounded-xl bg-ink px-5 py-3.5 text-sm font-semibold text-white hover:bg-black disabled:cursor-default disabled:opacity-50"
+          className={`${primaryButton} w-full`}
         >
           {saving ? "Saving…" : view.revision ? "Update preferences" : "Submit preferences"}
         </button>

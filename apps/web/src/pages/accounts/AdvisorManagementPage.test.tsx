@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup } from "@testing-library/react";
@@ -75,9 +75,46 @@ describe("advisor management workflow", () => {
     remove.mockResolvedValue({});
     renderPage();
 
-    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Salma Adel" }));
+    expect(screen.getByRole("dialog").textContent).toContain("salma@guc.edu.eg");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Salma Adel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove advisor" }));
 
     await waitFor(() => expect(remove).toHaveBeenCalledWith("salma@guc.edu.eg"));
     expect((await screen.findByRole("status")).textContent).toContain("was removed");
+  });
+
+  it("shows a removal failure in the open confirmation and cancels without another mutation", async () => {
+    remove.mockRejectedValue(new Error("Advisor still has assigned students."));
+    const view = renderPage();
+    const open = () => fireEvent.click(screen.getByRole("button", { name: "Remove Salma Adel" }));
+    open();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    expect(remove).not.toHaveBeenCalled();
+    open();
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Remove advisor" }),
+    );
+    await waitFor(() => expect(remove).toHaveBeenCalledOnce());
+    hooks.useRemoveAdvisor.mockReturnValue({
+      mutateAsync: remove,
+      isPending: false,
+      isError: true,
+      error: new Error("Advisor still has assigned students."),
+    });
+    view.rerender(
+      <MemoryRouter>
+        <AdvisorManagementPage />
+      </MemoryRouter>,
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("alert").textContent).toBe(
+      "Advisor still has assigned students.",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(remove).toHaveBeenCalledOnce();
   });
 });

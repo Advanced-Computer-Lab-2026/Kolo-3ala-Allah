@@ -3,6 +3,7 @@ import { Navigate, Outlet, Route, Routes, useLocation } from "react-router";
 import { useAccount } from "../pages/accounts/session";
 import { WorkspaceLayout } from "./WorkspaceLayout";
 import { glassButton } from "../shared/ui/styles";
+import { RouteMetadata } from "./RouteMetadata";
 
 const SchedulingPreferencesPage = lazy(() =>
   import("../pages/advising/SchedulingPreferencesPage").then((m) => ({
@@ -102,41 +103,44 @@ function RequireAccount() {
 
 export function App() {
   return (
-    <Suspense
-      fallback={
-        <p className="p-6" role="status">
-          Loading page…
-        </p>
-      }
-    >
-      <Routes>
-        <Route path="/login" element={<AuthPage key="login" />} />
-        <Route path="/reset-password" element={<AuthPage key="reset" reset />} />
-        <Route element={<RequireAccount />}>
-          <Route path="/timetable/print" element={<PrintSchedulePage />} />
-          <Route element={<WorkspaceLayout />}>
-            <Route path="/" element={<HomePage />} />
-            <Route path="/profile" element={<ProfilePage />} />
-            <Route path="/notifications" element={<NotificationsPage />} />
-            <Route path="/roster" element={<RosterPage />} />
-            <Route path="/accounts/advisors" element={<AdvisorManagementPage />} />
-            <Route path="/schedule" element={<SchedulePage />} />
-            <Route path="/timetable" element={<SchedulesPage />} />
-            <Route path="/transcript" element={<TranscriptPage />} />
-            <Route path="/schedule-templates" element={<StandardScheduleTemplatesPage />} />
-            <Route path="/offerings" element={<OfferingsPage />} />
-            <Route path="/terms" element={<TermsPage />} />
-            <Route path="/courses" element={<CoursesPage />} />
-            <Route path="/requests" element={<RequestsPage />} />
-            <Route path="/swaps" element={<RequestsPage />} />
-            <Route path="/advising" element={<AdvisingStudentsPage />} />
-            <Route path="/scheduling-preferences" element={<SchedulingPreferencesPage />} />
-            <Route path="/academic-history" element={<AcademicHistoryPage />} />
-            <Route path="/wallet" element={<WalletPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
+    <>
+      <RouteMetadata />
+      <Suspense
+        fallback={
+          <p className="p-6" role="status">
+            Loading page…
+          </p>
+        }
+      >
+        <Routes>
+          <Route path="/login" element={<AuthPage key="login" />} />
+          <Route path="/reset-password" element={<AuthPage key="reset" reset />} />
+          <Route element={<RequireAccount />}>
+            <Route path="/timetable/print" element={<PrintSchedulePage />} />
+            <Route element={<WorkspaceLayout />}>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/profile" element={<ProfilePage />} />
+              <Route path="/notifications" element={<NotificationsPage />} />
+              <Route path="/roster" element={<RosterPage />} />
+              <Route path="/accounts/advisors" element={<AdvisorManagementPage />} />
+              <Route path="/schedule" element={<SchedulePage />} />
+              <Route path="/timetable" element={<SchedulesPage />} />
+              <Route path="/transcript" element={<TranscriptPage />} />
+              <Route path="/schedule-templates" element={<StandardScheduleTemplatesPage />} />
+              <Route path="/offerings" element={<OfferingsPage />} />
+              <Route path="/terms" element={<TermsPage />} />
+              <Route path="/courses" element={<CoursesPage />} />
+              <Route path="/requests" element={<RequestsPage />} />
+              <Route path="/swaps" element={<RequestsPage />} />
+              <Route path="/advising" element={<AdvisingStudentsPage />} />
+              <Route path="/scheduling-preferences" element={<SchedulingPreferencesPage />} />
+              <Route path="/academic-history" element={<AcademicHistoryPage />} />
+              <Route path="/wallet" element={<WalletPage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Route>
           </Route>
-        </Route>
-      </Routes>
-    </Suspense>
+        </Routes>
+      </Suspense>
+    </>
   );
 }

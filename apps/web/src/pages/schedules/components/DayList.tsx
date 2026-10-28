@@ -3,9 +3,15 @@ import { glassPanel } from "../../../shared/ui/styles";
 import { calendarDays } from "../calendar";
 import { SessionCard } from "../../../shared/ui/SessionCard";
 
-export function DayList({ sessions }: { sessions: CalendarSession[] }) {
+export function DayList({
+  sessions,
+  embedded = false,
+}: {
+  sessions: CalendarSession[];
+  embedded?: boolean;
+}) {
   return (
-    <div className={`${glassPanel} divide-y divide-black/5 px-5`}>
+    <div className={`${embedded ? "" : glassPanel} divide-y divide-line ${embedded ? "" : "px-5"}`}>
       {calendarDays.map(({ day, name }) => {
         const daySessions = sessions
           .filter((s) => s.day === day)

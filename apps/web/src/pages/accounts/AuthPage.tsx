@@ -2,7 +2,6 @@ import { Navigate, useSearchParams } from "react-router";
 import { safeReturnTo, useAccount } from "./session";
 import { SignInForm } from "./components/SignInForm";
 import { ResetPasswordForm } from "./components/ResetPasswordForm";
-import "./auth.css";
 
 export function AuthPage({ reset = false }: { reset?: boolean }) {
   const account = useAccount();

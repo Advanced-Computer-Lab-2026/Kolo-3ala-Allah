@@ -22,16 +22,20 @@ const state = vi.hoisted(() => ({
     error: null as Error | null,
   },
   calls: [] as unknown[][],
+  refetch: vi.fn(),
 }));
 
 vi.mock("../accounts/session", () => ({
   useAccount: () => ({ data: { id: myId, role: "advisor" }, isPending: false, isError: false }),
 }));
+vi.mock("../accounts/components/StudentDetailsDrawer", () => ({
+  StudentDetailsDrawer: () => <h2 id="drawerStudentName">Mariam El-Sayed</h2>,
+}));
 vi.mock("./queries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./queries")>()),
   useAdvisingStudents: (...args: unknown[]) => {
     state.calls.push(args);
-    return state.students;
+    return { ...state.students, refetch: state.refetch };
   },
   useAdvisingStudentFilterOptions: () => ({ data: options, isError: false, error: null }),
 }));
@@ -76,6 +80,7 @@ const select = (label: string) => screen.getByLabelText(label) as HTMLSelectElem
 beforeEach(() => {
   state.students = { data: [mariam], isPending: false, isError: false, error: null };
   state.calls = [];
+  state.refetch.mockClear();
 });
 afterEach(() => {
   cleanup();
@@ -148,6 +153,22 @@ describe("REQ-52 advising student filter helpers", () => {
 });
 
 describe("REQ-52 advising students page filters", () => {
+  it("opens details in a modal without replacing results and restores focus on close", () => {
+    renderPage();
+    const table = screen.getByRole("table");
+    const trigger = within(table).getByRole("button", {
+      name: "View advising details for Mariam El-Sayed",
+    });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole("dialog", { name: "Mariam El-Sayed" });
+    expect(table.isConnected).toBe(true);
+    expect(document.activeElement).toBe(within(dialog).getByRole("heading"));
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it("shows the five labelled filters and the unfiltered REQ-50 list", () => {
     renderPage();
     for (const label of [
@@ -256,5 +277,9 @@ describe("REQ-52 advising students page filters", () => {
     };
     renderPage();
     expect(screen.getByText("Could not load advising students.")).toBeTruthy();
+    fireEvent.change(select("Major"), { target: { value: "CS" } });
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(state.refetch).toHaveBeenCalledOnce();
+    expect(lastFilters().major).toBe("CS");
   });
 });

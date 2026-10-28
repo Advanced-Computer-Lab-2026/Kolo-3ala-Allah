@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { glassButton, glassPanel } from "../../../shared/ui/styles";
+import { fieldInput, glassButton, glassPanel, primaryButton } from "../../../shared/ui/styles";
 import {
   availableCourseTypes,
   availableSeasons,
@@ -14,8 +14,7 @@ import {
 } from "../course-form";
 
 const labelClass = "mb-1.5 block text-xs font-semibold text-ink";
-export const courseInputClass =
-  "w-full rounded-xl border border-white/80 bg-white/70 px-3.5 py-2.5 text-sm text-ink placeholder:text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-black/15 disabled:opacity-50 transition-all";
+export const courseInputClass = fieldInput;
 
 type CourseFormProps = {
   courses: CourseCatalogueEntry[];
@@ -45,10 +44,15 @@ export function CourseForm({
           prerequisites: [...emptyCourseForm.prerequisites],
         },
   );
+  const [prerequisiteSearch, setPrerequisiteSearch] = useState("");
   const formHeadingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
-    setTimeout(() => formHeadingRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
+    formHeadingRef.current?.focus({ preventScroll: true });
+    formHeadingRef.current?.scrollIntoView?.({
+      behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      block: "start",
+    });
   }, []);
 
   function toggleMajor(major: string) {
@@ -88,15 +92,13 @@ export function CourseForm({
   }
 
   return (
-    <section
-      className={`${glassPanel} mb-8 p-6 shadow-xl transition-all`}
-      aria-labelledby="create-course-heading"
-    >
-      <div className="mb-5 flex items-center justify-between border-b border-black/10 pb-4">
+    <section className={`${glassPanel} mb-8 p-6 `} aria-labelledby="create-course-heading">
+      <div className="mb-5 flex items-center justify-between border-b border-line pb-4">
         <div>
           <h2
             id="create-course-heading"
             ref={formHeadingRef}
+            tabIndex={-1}
             className="text-xl font-bold text-ink"
           >
             {editingCourse
@@ -104,12 +106,7 @@ export function CourseForm({
               : "Create Course in Catalogue"}
           </h2>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          disabled={updating}
-          className="text-xs font-semibold text-muted hover:text-ink cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-        >
+        <button type="button" onClick={onClose} disabled={updating} className={glassButton}>
           Cancel
         </button>
       </div>
@@ -168,16 +165,17 @@ export function CourseForm({
             <label className={labelClass}>
               Course Type <span className="text-red-500">*</span>
             </label>
-            <div className="flex gap-2 pt-1">
+            <div role="group" aria-label="Course type" className="flex gap-2 pt-1">
               {availableCourseTypes.map((type) => (
                 <button
                   key={type}
                   type="button"
+                  aria-pressed={values.courseType === type}
                   onClick={() => setValues({ ...values, courseType: type as CourseTypeOption })}
-                  className={`cursor-pointer rounded-xl px-3 py-2 text-xs font-semibold capitalize transition-all ${
+                  className={`min-h-11 cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold capitalize transition-colors ${
                     values.courseType === type
-                      ? "bg-ink text-white shadow-sm"
-                      : "border border-white/80 bg-white/70 text-ink hover:bg-white"
+                      ? "bg-accent text-white"
+                      : "border border-line bg-white text-ink hover:bg-wash"
                   }`}
                 >
                   {type}
@@ -207,18 +205,19 @@ export function CourseForm({
             <label className={labelClass}>
               Eligible Major(s) <span className="text-red-500">*</span>
             </label>
-            <div className="flex flex-wrap gap-2 pt-1">
+            <div role="group" aria-label="Eligible majors" className="flex flex-wrap gap-2 pt-1">
               {standardMajors.map((major) => {
                 const isSelected = values.majors.includes(major);
                 return (
                   <button
                     key={major}
                     type="button"
+                    aria-pressed={isSelected}
                     onClick={() => toggleMajor(major)}
-                    className={`cursor-pointer rounded-xl px-3 py-1.5 text-xs font-semibold transition-all ${
+                    className={`min-h-11 cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${
                       isSelected
-                        ? "bg-ink text-white"
-                        : "border border-white/80 bg-white/70 text-ink hover:bg-white"
+                        ? "bg-accent text-white"
+                        : "border border-line bg-white text-ink hover:bg-wash"
                     }`}
                   >
                     {isSelected ? "✓ " : ""}
@@ -233,18 +232,19 @@ export function CourseForm({
             <label className={labelClass}>
               Offering Season(s) <span className="text-red-500">*</span>
             </label>
-            <div className="flex flex-wrap gap-2 pt-1">
+            <div role="group" aria-label="Offering seasons" className="flex flex-wrap gap-2 pt-1">
               {availableSeasons.map((season) => {
                 const isSelected = values.offeringSeasons.includes(season);
                 return (
                   <button
                     key={season}
                     type="button"
+                    aria-pressed={isSelected}
                     onClick={() => toggleSeason(season)}
-                    className={`cursor-pointer rounded-xl px-3 py-1.5 text-xs font-semibold capitalize transition-all ${
+                    className={`min-h-11 cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold capitalize transition-colors ${
                       isSelected
-                        ? "bg-ink text-white"
-                        : "border border-white/80 bg-white/70 text-ink hover:bg-white"
+                        ? "bg-accent text-white"
+                        : "border border-line bg-white text-ink hover:bg-wash"
                     }`}
                   >
                     {isSelected ? "✓ " : ""}
@@ -260,18 +260,23 @@ export function CourseForm({
           <label className={labelClass}>
             Recommended Semester(s) <span className="text-red-500">*</span>
           </label>
-          <div className="flex flex-wrap gap-1.5 pt-1">
+          <div
+            role="group"
+            aria-label="Recommended semesters"
+            className="flex flex-wrap gap-1.5 pt-1"
+          >
             {availableSemesters.map((sem) => {
               const isSelected = values.recommendedSemesters.includes(sem);
               return (
                 <button
                   key={sem}
                   type="button"
+                  aria-pressed={isSelected}
                   onClick={() => toggleSemester(sem)}
-                  className={`cursor-pointer rounded-xl px-3 py-1.5 text-xs font-semibold transition-all ${
+                  className={`min-h-11 cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${
                     isSelected
-                      ? "bg-ink text-white"
-                      : "border border-white/80 bg-white/70 text-ink hover:bg-white"
+                      ? "bg-accent text-white"
+                      : "border border-line bg-white text-ink hover:bg-wash"
                   }`}
                 >
                   Sem {sem}
@@ -281,57 +286,76 @@ export function CourseForm({
           </div>
         </div>
 
-        {/* Prerequisites */}
-        <div>
-          <label className={labelClass}>Prerequisites (from existing catalogue courses)</label>
-          <div className="flex flex-wrap gap-1.5 pt-1 max-h-36 overflow-y-auto rounded-xl border border-white/60 bg-white/40 p-2.5">
-            {courses.length === 0 ? (
-              <span className="text-xs text-muted">No courses currently in catalogue.</span>
-            ) : (
-              courses
-                .filter(
-                  (c) =>
-                    c.id !== editingCourse?.id &&
-                    c.code.toLowerCase() !== values.code.toLowerCase().trim(),
-                )
-                .map((course) => {
-                  const isSelected = values.prerequisites.includes(course.code);
-                  return (
-                    <button
-                      key={course.code}
-                      type="button"
-                      onClick={() => togglePrerequisite(course.code)}
-                      className={`cursor-pointer rounded-lg px-2.5 py-1 text-xs font-mono font-medium transition-all ${
-                        isSelected
-                          ? "bg-ink text-white shadow-xs"
-                          : "border border-white/80 bg-white/80 text-ink hover:bg-white"
-                      }`}
-                      title={course.name}
-                    >
-                      {isSelected ? "✓ " : ""}
-                      {course.code}
-                    </button>
-                  );
-                })
-            )}
-          </div>
+        <fieldset className="min-w-0 border-0 p-0">
+          <legend className={labelClass}>Prerequisites</legend>
+          <label htmlFor="prerequisite-search" className="block text-xs text-muted">
+            Search by course code or name
+          </label>
+          <input
+            id="prerequisite-search"
+            type="search"
+            value={prerequisiteSearch}
+            onChange={(event) => setPrerequisiteSearch(event.target.value)}
+            className={`${courseInputClass} mt-1`}
+          />
           {values.prerequisites.length > 0 && (
-            <p className="mt-1 text-[11px] text-muted">
-              Selected: {values.prerequisites.join(", ")}
-            </p>
+            <div className="mt-3 flex flex-wrap gap-2" aria-label="Selected prerequisites">
+              {values.prerequisites.map((code) => {
+                const course = courses.find((item) => item.code === code);
+                return (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => togglePrerequisite(code)}
+                    className={glassButton}
+                    aria-label={`Remove prerequisite ${code}${course ? ` ${course.name}` : ""}`}
+                  >
+                    {code}
+                    {course ? ` · ${course.name}` : ""} ×
+                  </button>
+                );
+              })}
+            </div>
           )}
-        </div>
+          <div
+            role="group"
+            aria-label="Available prerequisites"
+            className="mt-3 max-h-48 overflow-y-auto rounded-lg border border-line bg-white p-2"
+          >
+            {courses
+              .filter(
+                (course) =>
+                  course.id !== editingCourse?.id &&
+                  course.code.toLowerCase() !== values.code.toLowerCase().trim() &&
+                  `${course.code} ${course.name}`
+                    .toLowerCase()
+                    .includes(prerequisiteSearch.toLowerCase().trim()),
+              )
+              .map((course) => (
+                <button
+                  key={course.code}
+                  type="button"
+                  aria-pressed={values.prerequisites.includes(course.code)}
+                  onClick={() => togglePrerequisite(course.code)}
+                  className="block min-h-11 w-full rounded-lg px-3 py-2 text-left text-sm text-ink hover:bg-wash focus-visible:outline-2 focus-visible:outline-secondary"
+                >
+                  <span className="font-semibold">{course.code}</span> · {course.name}
+                  {values.prerequisites.includes(course.code) ? " · Selected" : ""}
+                </button>
+              ))}
+          </div>
+        </fieldset>
 
         {/* Required Weekly Sessions */}
-        <fieldset className="rounded-xl border border-white/80 bg-white/40 p-3.5">
-          <legend className="text-[11px] font-bold text-muted uppercase tracking-wider px-1">
+        <fieldset className="border-t border-line pt-4">
+          <legend className="text-xs font-bold text-muted uppercase tracking-wider px-1">
             Weekly Session Requirements
           </legend>
-          <div className="grid grid-cols-3 gap-3 mt-1">
+          <div className="mt-1 grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-3">
             <div>
               <label
                 htmlFor="lecture-sessions-input"
-                className="block text-[11px] font-semibold text-ink mb-1"
+                className="block text-xs font-semibold text-ink mb-1"
               >
                 Lectures
               </label>
@@ -347,7 +371,7 @@ export function CourseForm({
             <div>
               <label
                 htmlFor="tutorial-sessions-input"
-                className="block text-[11px] font-semibold text-ink mb-1"
+                className="block text-xs font-semibold text-ink mb-1"
               >
                 Tutorials
               </label>
@@ -363,7 +387,7 @@ export function CourseForm({
             <div>
               <label
                 htmlFor="lab-sessions-input"
-                className="block text-[11px] font-semibold text-ink mb-1"
+                className="block text-xs font-semibold text-ink mb-1"
               >
                 Labs
               </label>
@@ -383,11 +407,7 @@ export function CourseForm({
           <button type="button" onClick={onClose} disabled={updating} className={glassButton}>
             Cancel
           </button>
-          <button
-            type="submit"
-            disabled={creating || updating}
-            className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-ink px-5 py-2.5 text-xs font-semibold text-white shadow-md transition-all hover:bg-ink/85 disabled:opacity-50"
-          >
+          <button type="submit" disabled={creating || updating} className={primaryButton}>
             {editingCourse
               ? updating
                 ? "Saving changes..."

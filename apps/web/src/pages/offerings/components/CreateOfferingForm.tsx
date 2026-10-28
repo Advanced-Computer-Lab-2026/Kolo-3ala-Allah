@@ -2,9 +2,16 @@ import { useState, type FormEvent } from "react";
 import { useCourses } from "../../courses/queries";
 import type { AcademicTerm } from "../../terms/term-form";
 import { humanize } from "../../../shared/ui/labels";
-import { notify } from "../../../shared/ui/messages";
 import { QueryState } from "../../../shared/ui/QueryState";
-import { detailLabel, eyebrow, glassButton, glassPanel } from "../../../shared/ui/styles";
+import {
+  detailLabel,
+  eyebrow,
+  fieldInput,
+  filterGrid,
+  glassButton,
+  glassPanel,
+  primaryButton,
+} from "../../../shared/ui/styles";
 import {
   dayNames,
   eligibleGroupKey,
@@ -24,8 +31,7 @@ import {
 import { useCreateOffering, type OfferingDetail } from "../queries";
 
 const labelClass = "mb-2 block text-xs font-semibold";
-const inputClass =
-  "w-full rounded-xl border border-white bg-white/70 px-4 py-3 text-sm text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-black/10 disabled:opacity-55";
+const inputClass = fieldInput;
 const fieldsetClass = "m-0 min-w-0 border-0 p-0";
 
 export function CreateOfferingForm({
@@ -40,6 +46,7 @@ export function CreateOfferingForm({
   const courses = useCourses();
   const create = useCreateOffering();
   const [values, setValues] = useState<OfferingFormValues>(() => emptyOfferingForm(defaultTermId));
+  const [validation, setValidation] = useState<{ message: string; fieldId: string } | null>(null);
   const pending = create.isPending;
   const academicTermId = values.academicTermId || defaultTermId;
 
@@ -58,9 +65,40 @@ export function CreateOfferingForm({
     if (pending) return;
     const result = toCreateOfferingBody({ ...values, academicTermId });
     if ("error" in result) {
-      notify.error(result.error);
+      const rowMatch = result.error.match(/^Group row (\d+):/);
+      let fieldId = result.error.startsWith("Select an academic")
+        ? "offering-term"
+        : result.error.startsWith("Select a catalogue")
+          ? "offering-course"
+          : result.error.startsWith("Assign")
+            ? "offering-instructors"
+            : result.error.startsWith("Add at least one eligible")
+              ? "offering-eligible"
+              : "offering-add-slot";
+      if (rowMatch) {
+        const row = values.slots[Number(rowMatch[1]) - 1];
+        const field = result.error.includes("group number")
+          ? "group"
+          : result.error.includes("choose a day")
+            ? "day"
+            : result.error.includes("end time must")
+              ? "end"
+              : result.error.includes("start and end")
+                ? !row?.startTime
+                  ? "start"
+                  : "end"
+                : result.error.includes("room")
+                  ? "room"
+                  : result.error.includes("capacity")
+                    ? "capacity"
+                    : "component";
+        if (row) fieldId = `offering-slot-${row.key}-${field}`;
+      }
+      setValidation({ message: result.error, fieldId });
+      requestAnimationFrame(() => document.getElementById(fieldId)?.focus());
       return;
     }
+    setValidation(null);
     create.mutate(result.body, {
       onSuccess: (offering) => {
         setValues(emptyOfferingForm(offering.academicTermId));
@@ -86,6 +124,15 @@ export function CreateOfferingForm({
         </p>
       </div>
 
+      {validation && (
+        <p
+          id="offering-validation-error"
+          role="alert"
+          className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800"
+        >
+          {validation.message}
+        </p>
+      )}
       <fieldset className={fieldsetClass} disabled={pending}>
         <legend className={eyebrow}>Offering</legend>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -95,6 +142,9 @@ export function CreateOfferingForm({
             </label>
             <select
               id="offering-term"
+              aria-describedby={
+                validation?.fieldId === "offering-term" ? "offering-validation-error" : undefined
+              }
               className={inputClass}
               required
               value={academicTermId}
@@ -120,6 +170,11 @@ export function CreateOfferingForm({
             {courses.data && (
               <select
                 id="offering-course"
+                aria-describedby={
+                  validation?.fieldId === "offering-course"
+                    ? "offering-validation-error"
+                    : undefined
+                }
                 className={inputClass}
                 required
                 value={values.courseCode}
@@ -142,18 +197,22 @@ export function CreateOfferingForm({
               id="offering-instructors"
               className={`${inputClass} min-h-[96px] resize-y`}
               required
-              aria-describedby="offering-instructors-hint"
+              aria-describedby={
+                validation?.fieldId === "offering-instructors"
+                  ? "offering-instructors-hint offering-validation-error"
+                  : "offering-instructors-hint"
+              }
               placeholder={"Dr. Name\nEng. Name"}
               value={values.instructors}
               onChange={(event) => set("instructors", event.target.value)}
             />
-            <p id="offering-instructors-hint" className="mt-1.5 text-[11px] text-muted">
+            <p id="offering-instructors-hint" className="mt-1.5 text-xs text-muted">
               One instructor per line.
             </p>
           </div>
           <div>
             <span className={labelClass}>Publication status</span>
-            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-white bg-white/70 px-4 py-3 text-sm">
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-white px-4 py-3 text-sm">
               <input
                 type="checkbox"
                 className="mt-0.5 size-4 accent-ink"
@@ -163,7 +222,7 @@ export function CreateOfferingForm({
               />
               <span>Publish this offering</span>
             </label>
-            <p id="offering-published-hint" className="mt-1.5 text-[11px] text-muted">
+            <p id="offering-published-hint" className="mt-1.5 text-xs text-muted">
               A course without a published offering in the selected term cannot be scheduled.
             </p>
           </div>
@@ -171,7 +230,16 @@ export function CreateOfferingForm({
       </fieldset>
 
       <fieldset className={fieldsetClass} disabled={pending}>
-        <legend className={eyebrow}>Eligible major/semester groups</legend>
+        <legend
+          id="offering-eligible"
+          tabIndex={-1}
+          aria-describedby={
+            validation?.fieldId === "offering-eligible" ? "offering-validation-error" : undefined
+          }
+          className={eyebrow}
+        >
+          Eligible major/semester groups
+        </legend>
         <div className="grid gap-3">
           {eligibleMajors.map((major) => (
             <div
@@ -192,10 +260,10 @@ export function CreateOfferingForm({
                       onClick={() =>
                         set("eligibleGroups", toggleEligibleGroup(values.eligibleGroups, key))
                       }
-                      className={`cursor-pointer rounded-xl px-3 py-1.5 text-xs font-semibold transition-all disabled:cursor-wait disabled:opacity-55 ${
+                      className={`min-h-11 cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-wait disabled:opacity-55 ${
                         selected
-                          ? "bg-ink text-white"
-                          : "border border-white/80 bg-white/70 text-ink hover:bg-white"
+                          ? "bg-accent text-white"
+                          : "border border-line bg-white text-ink hover:bg-wash"
                       }`}
                     >
                       Sem {semester}
@@ -222,7 +290,7 @@ export function CreateOfferingForm({
             return (
               <article
                 key={slot.key}
-                className="rounded-2xl border border-white/80 bg-white/60 p-4"
+                className="rounded-xl border border-line bg-white p-4"
                 aria-label={`Group row ${index + 1}`}
               >
                 <div className="mb-3 flex items-center justify-between gap-4">
@@ -238,13 +306,19 @@ export function CreateOfferingForm({
                     Remove
                   </button>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className={filterGrid}>
                   <div>
                     <label className={labelClass} htmlFor={id("component")}>
                       Type
                     </label>
                     <select
                       id={id("component")}
+                      aria-invalid={validation?.fieldId === id("component") || undefined}
+                      aria-describedby={
+                        validation?.fieldId === id("component")
+                          ? "offering-validation-error"
+                          : undefined
+                      }
                       className={inputClass}
                       value={slot.component}
                       onChange={(event) =>
@@ -264,6 +338,12 @@ export function CreateOfferingForm({
                     </label>
                     <input
                       id={id("group")}
+                      aria-invalid={validation?.fieldId === id("group") || undefined}
+                      aria-describedby={
+                        validation?.fieldId === id("group")
+                          ? "offering-validation-error"
+                          : undefined
+                      }
                       className={inputClass}
                       required
                       value={slot.groupNumber}
@@ -276,6 +356,10 @@ export function CreateOfferingForm({
                     </label>
                     <select
                       id={id("day")}
+                      aria-invalid={validation?.fieldId === id("day") || undefined}
+                      aria-describedby={
+                        validation?.fieldId === id("day") ? "offering-validation-error" : undefined
+                      }
                       className={inputClass}
                       required
                       value={slot.day}
@@ -295,6 +379,10 @@ export function CreateOfferingForm({
                     </label>
                     <input
                       id={id("room")}
+                      aria-invalid={validation?.fieldId === id("room") || undefined}
+                      aria-describedby={
+                        validation?.fieldId === id("room") ? "offering-validation-error" : undefined
+                      }
                       className={inputClass}
                       required
                       value={slot.room}
@@ -307,6 +395,12 @@ export function CreateOfferingForm({
                     </label>
                     <input
                       id={id("start")}
+                      aria-invalid={validation?.fieldId === id("start") || undefined}
+                      aria-describedby={
+                        validation?.fieldId === id("start")
+                          ? "offering-validation-error"
+                          : undefined
+                      }
                       className={inputClass}
                       type="time"
                       required
@@ -320,6 +414,10 @@ export function CreateOfferingForm({
                     </label>
                     <input
                       id={id("end")}
+                      aria-invalid={validation?.fieldId === id("end") || undefined}
+                      aria-describedby={
+                        validation?.fieldId === id("end") ? "offering-validation-error" : undefined
+                      }
                       className={inputClass}
                       type="time"
                       required
@@ -333,6 +431,12 @@ export function CreateOfferingForm({
                     </label>
                     <input
                       id={id("capacity")}
+                      aria-invalid={validation?.fieldId === id("capacity") || undefined}
+                      aria-describedby={
+                        validation?.fieldId === id("capacity")
+                          ? "offering-validation-error"
+                          : undefined
+                      }
                       className={inputClass}
                       type="number"
                       min={1}
@@ -344,7 +448,7 @@ export function CreateOfferingForm({
                       }
                     />
                   </div>
-                  <div className="grid grid-cols-2 gap-3 rounded-xl bg-white/45 px-3 py-2">
+                  <div className="grid grid-cols-2 gap-3 rounded-xl bg-wash px-3 py-2">
                     <div>
                       <span className={detailLabel}>Assigned</span>
                       <output className="text-sm font-semibold" aria-label="Assigned students">
@@ -367,6 +471,12 @@ export function CreateOfferingForm({
           {slotComponents.map((component) => (
             <button
               key={component}
+              id={component === "lecture" ? "offering-add-slot" : undefined}
+              aria-describedby={
+                component === "lecture" && validation?.fieldId === "offering-add-slot"
+                  ? "offering-validation-error"
+                  : undefined
+              }
               type="button"
               className={glassButton}
               onClick={() => addSlot(component)}
@@ -378,7 +488,7 @@ export function CreateOfferingForm({
       </fieldset>
 
       <div className="flex justify-end">
-        <button type="submit" className={glassButton} disabled={pending} aria-busy={pending}>
+        <button type="submit" className={primaryButton} disabled={pending} aria-busy={pending}>
           {pending ? "Creating offering…" : "Create offering"}
         </button>
       </div>

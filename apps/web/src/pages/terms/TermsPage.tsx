@@ -6,7 +6,9 @@ import { formatInstant, humanize } from "../../shared/ui/labels";
 import { QueryState } from "../../shared/ui/QueryState";
 import {
   eyebrow,
+  fieldInput,
   glassButton,
+  primaryButton,
   glassPanel,
   pageIntro,
   pageSubtitle,
@@ -26,8 +28,7 @@ import {
 } from "./term-form";
 
 const labelClass = "mb-2 block text-xs font-semibold";
-const inputClass =
-  "w-full rounded-xl border border-white bg-white/70 px-4 py-3 text-sm text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-black/10 disabled:opacity-55";
+const inputClass = fieldInput;
 const fieldsetClass = "m-0 min-w-0 border-0 p-0";
 
 export function TermsPage() {
@@ -87,11 +88,8 @@ export function TermsPage() {
     <div className="mx-auto w-full max-w-[960px]">
       <div className={pageIntro}>
         <div>
-          <p className={eyebrow}>Academic calendar</p>
           <h1 className={pageTitle}>Academic terms</h1>
-          <p className={pageSubtitle}>
-            Define the term, teaching period and advising-season deadlines. Times are in Cairo.
-          </p>
+          <p className={pageSubtitle}>All times are in Africa/Cairo.</p>
         </div>
       </div>
       <section className={`${glassPanel} mb-6 p-6`} aria-labelledby="existing-terms-heading">
@@ -110,7 +108,7 @@ export function TermsPage() {
                 <li
                   key={term.id}
                   aria-current={selected ? "true" : undefined}
-                  className={`flex items-center justify-between gap-4 rounded-2xl border border-white/80 px-4 py-3 max-[650px]:flex-col max-[650px]:items-start ${selected ? "bg-white/93 shadow-[0_3px_10px_#090a0f0a]" : "bg-white/60"}`}
+                  className={`flex items-center justify-between gap-4 rounded-lg border px-4 py-3 max-[650px]:flex-col max-[650px]:items-start ${selected ? "border-accent bg-wash" : "border-line bg-white"}`}
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-semibold">
@@ -119,7 +117,7 @@ export function TermsPage() {
                         · {term.academicYear} · {humanize(term.season)}
                       </span>
                     </p>
-                    <p className="text-[11px] text-muted">
+                    <p className="text-xs text-muted">
                       {formatInstant(term.startsAt)} – {formatInstant(term.endsAt)}
                     </p>
                   </div>
@@ -255,7 +253,7 @@ export function TermsPage() {
                   value={values[field.name]}
                   onChange={(event) => set(field.name)(event.target.value)}
                 />
-                <p id={`term-${field.name}-hint`} className="mt-1.5 text-[11px] text-muted">
+                <p id={`term-${field.name}-hint`} className="mt-1.5 text-xs text-muted">
                   {field.hint}
                 </p>
               </div>
@@ -263,7 +261,7 @@ export function TermsPage() {
           </div>
         </fieldset>
         <div className="flex justify-end">
-          <button type="submit" className={glassButton} disabled={pending} aria-busy={pending}>
+          <button type="submit" className={primaryButton} disabled={pending} aria-busy={pending}>
             {editing
               ? update.isPending
                 ? "Saving changes…"

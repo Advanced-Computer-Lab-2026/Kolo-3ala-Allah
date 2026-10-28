@@ -1,9 +1,8 @@
 export const inputClasses =
-  "w-full min-w-0 rounded-xl border border-ink/5 bg-white/70 py-3 text-sm leading-[22px] text-ink shadow-[0_1px_2px_#0000000d] transition-[background,box-shadow] duration-200 placeholder:text-[#46464b]/50 focus-visible:bg-white focus-visible:outline-2 focus-visible:outline-accent/40 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60";
+  "min-h-12 w-full min-w-0 rounded-lg border border-line bg-white py-3 text-base text-ink transition-colors duration-150 placeholder:text-muted focus:border-accent disabled:cursor-not-allowed disabled:bg-surface disabled:text-muted";
 export const tabClasses =
-  "flex flex-1 items-center justify-center gap-1.5 rounded-[10px] p-2.5 text-[13px] font-semibold no-underline hover:text-black max-[380px]:gap-1 max-[380px]:text-[11px]";
+  "inline-flex min-h-11 items-center justify-center border-b-2 pb-3 text-sm font-semibold no-underline transition-colors hover:text-secondary";
 export const returnClasses =
-  "mx-auto flex items-center justify-center gap-1.5 border-0 bg-transparent p-0 text-center text-[13px] font-semibold text-[#005ab7] no-underline hover:underline";
-
+  "inline-flex min-h-10 items-center gap-1.5 text-sm font-semibold text-secondary underline decoration-accent/30 underline-offset-4 transition-colors hover:decoration-accent";
 export const submitClasses =
-  "flex w-full items-center justify-center gap-2 rounded-xl border-0 bg-black px-5 py-3.5 text-sm leading-[22px] font-semibold text-white shadow-[0_4px_12px_#00000014] transition-colors duration-200 hover:bg-[#1a1b21]";
+  "inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-accent bg-accent px-5 py-3 text-base font-semibold text-white transition-colors duration-150 hover:border-secondary hover:bg-secondary disabled:cursor-wait disabled:opacity-55";

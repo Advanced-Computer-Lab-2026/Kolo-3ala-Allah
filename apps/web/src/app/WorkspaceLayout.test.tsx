@@ -1,52 +1,119 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { WorkspaceLayout } from "./WorkspaceLayout";
-
-const state = vi.hoisted(() => ({ role: "coordinator" }));
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WorkspaceLayout, workspaceNavigation } from "./WorkspaceLayout";
+const account = vi.hoisted(() => ({ role: "administrator" }));
 vi.mock("../pages/accounts/session", () => ({
-  useAccount: () => ({ data: { role: state.role } }),
+  useAccount: () => ({ data: { role: account.role, name: "Example" } }),
 }));
-vi.mock("../pages/accounts/LogoutButton", () => ({
-  LogoutButton: () => <button>Sign out</button>,
-}));
-vi.mock("../shared/api/notifications", () => ({ useUnreadNotificationCount: () => ({ data: 0 }) }));
+vi.mock("../pages/accounts/LogoutButton", () => ({ LogoutButton: () => <button>Log out</button> }));
+vi.mock("../shared/api/notifications", () => ({ useUnreadNotificationCount: () => ({ data: 2 }) }));
 afterEach(cleanup);
+beforeEach(() => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+});
 
-describe("workspace navigation", () => {
-  it("makes advisor management reachable for a coordinator", () => {
-    state.role = "coordinator";
+describe("role navigation", () => {
+  it("collapses the sidebar without losing destinations and keeps sign out in account options", () => {
+    account.role = "administrator";
     render(
       <MemoryRouter>
         <WorkspaceLayout />
       </MemoryRouter>,
     );
-    expect(screen.getByRole("link", { name: /Advisors/ }).getAttribute("href")).toBe(
-      "/accounts/advisors",
-    );
-    expect(screen.getByRole("link", { name: /Templates/ }).getAttribute("href")).toBe(
-      "/schedule-templates",
-    );
+    expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    expect(
+      screen.getByRole("button", { name: "Expand sidebar" }).getAttribute("aria-expanded"),
+    ).toBe("false");
+    expect(screen.getByRole("link", { name: /^Courses$/ }).getAttribute("href")).toBe("/courses");
+    fireEvent.click(screen.getByRole("button", { name: "Account options" }));
+    expect(screen.getByRole("button", { name: "Log out" })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Account options" }), { key: "Escape" });
+    expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
+    expect(
+      screen.getByRole("button", { name: "Collapse sidebar" }).getAttribute("aria-expanded"),
+    ).toBe("true");
   });
-
-  it("keeps student tasks reachable without exposing coordinator tools", () => {
-    state.role = "advising-student";
+  it.each([
+    [
+      "normal-student",
+      ["/timetable", "/schedule", "/requests"],
+      ["/wallet", "/roster", "/courses"],
+    ],
+    [
+      "advising-student",
+      ["/schedule", "/academic-history", "/transcript", "/scheduling-preferences", "/wallet"],
+      ["/requests", "/roster", "/courses"],
+    ],
+    ["advisor", ["/roster", "/advising"], ["/schedule", "/courses", "/schedule-templates"]],
+    [
+      "coordinator",
+      ["/roster", "/requests", "/schedule-templates", "/accounts/advisors"],
+      ["/advising", "/courses", "/wallet"],
+    ],
+    [
+      "administrator",
+      ["/roster", "/requests", "/courses", "/offerings", "/terms"],
+      ["/advising", "/schedule-templates", "/wallet"],
+    ],
+  ])("shows the expected destinations for %s", (role, present, absent) => {
+    const paths = workspaceNavigation(role).map((item) => item.to);
+    for (const path of present) expect(paths).toContain(path);
+    for (const path of absent) expect(paths).not.toContain(path);
+    expect(paths).toContain("/");
+    expect(paths).toContain("/profile");
+    expect(new Set(paths).size).toBe(paths.length);
+  });
+  it.each(["normal-student", "advising-student", "advisor", "coordinator", "administrator"])(
+    "exposes every %s destination in the mobile menu",
+    (role) => {
+      account.role = role;
+      render(
+        <MemoryRouter>
+          <Routes>
+            <Route element={<WorkspaceLayout />}>
+              <Route path="*" element={<h1>Destination</h1>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+      const dialog = screen.getByRole("dialog", { name: "Chronos" });
+      expect(within(dialog).getByRole("button", { name: "Log out" })).toBeTruthy();
+      expect(within(dialog).queryByRole("button", { name: "Account options" })).toBeNull();
+      for (const item of workspaceNavigation(role)) {
+        expect(within(dialog).getByRole("link", { name: item.label }).getAttribute("href")).toBe(
+          item.to,
+        );
+      }
+    },
+  );
+  it("moves focus to content after mobile navigation", () => {
+    account.role = "administrator";
     render(
-      <MemoryRouter>
-        <WorkspaceLayout />
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route element={<WorkspaceLayout />}>
+            <Route path="*" element={<h1>Destination</h1>} />
+          </Route>
+        </Routes>
       </MemoryRouter>,
     );
-    for (const name of [
-      "Timetable",
-      "Schedule",
-      "Wallet",
-      "History",
-      "Transcript",
-      "Preferences",
-    ]) {
-      expect(screen.getByRole("link", { name: new RegExp(name) })).toBeTruthy();
+    const trigger = screen.getByRole("button", { name: "Open navigation" });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole("dialog", { name: "Chronos" });
+    for (const item of workspaceNavigation(account.role)) {
+      expect(within(dialog).getByRole("link", { name: item.label }).getAttribute("href")).toBe(
+        item.to,
+      );
     }
-    expect(screen.queryByRole("link", { name: /Advisors/ })).toBeNull();
+    fireEvent.click(within(dialog).getByRole("link", { name: "Courses" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("main"));
+    expect(screen.getByRole("main").getAttribute("aria-label")).toBe("Courses");
   });
 });

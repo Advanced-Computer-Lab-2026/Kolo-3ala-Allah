@@ -6,12 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StandardScheduleTemplatesPage } from "./StandardScheduleTemplatesPage";
 import { selectTemplateOfferingGroup, templateOfferingGroups } from "./template-creation-form";
 import type { StandardScheduleTemplate, TemplateCreationOptions } from "./queries";
-const { get, post, account } = vi.hoisted(() => ({
+const { get, post, put, account } = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
+  put: vi.fn(),
   account: vi.fn(),
 }));
-vi.mock("../../shared/api/client", () => ({ apiClient: { GET: get, POST: post } }));
+vi.mock("../../shared/api/client", () => ({ apiClient: { GET: get, POST: post, PUT: put } }));
 vi.mock("../accounts/session", () => ({ useAccount: account }));
 
 const term = {
@@ -97,6 +98,7 @@ beforeEach(() => {
   });
   get.mockReset();
   post.mockReset();
+  put.mockReset();
   account.mockReset();
   templates = [];
   account.mockReturnValue({ data: { role: "coordinator" }, isPending: false, isError: false });
@@ -107,6 +109,7 @@ beforeEach(() => {
         : templates,
     ),
   );
+  put.mockImplementation(async () => success(created));
   post.mockImplementation(async () => {
     templates = [created];
     return success(created);
@@ -172,11 +175,75 @@ describe("REQ-28 standard template creation flow", () => {
       slotIds: ["tutorial-1-1", "lecture-2-1", "lecture-2-2"],
     });
   });
+  it("edits groups using readable choices and sends current revision and all group sessions", async () => {
+    templates = [created];
+    show();
+    await screen.findByRole("option", { name: /CS · Semester 6 · Group 2/ });
+    fireEvent.change(screen.getByLabelText("Schedule template"), { target: { value: created.id } });
+    await screen.findByLabelText("lecture group for CSEN 601");
+    fireEvent.change(screen.getByLabelText("lecture group for CSEN 601"), {
+      target: { value: "1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith("/api/schedules/standard-templates", {
+        body: {
+          academicTermId: term.id,
+          major: "CS",
+          semester: 6,
+          groupNumber: "2",
+          assignments: [
+            {
+              courseCode: "CSEN 601",
+              offeringRevision: 3,
+              slotIds: ["tutorial-1-1", "lecture-1-1", "lecture-1-2"],
+            },
+          ],
+        },
+      }),
+    );
+  });
+  it("requires a changed offering to be reviewed and groups reselected before saving", async () => {
+    templates = [
+      {
+        ...created,
+        assignments: [{ courseCode: "CSEN 601", offeringRevision: 2, slotIds: ["old-slot"] }],
+      },
+    ];
+    show();
+    await screen.findByRole("option", { name: /CS · Semester 6 · Group 2/ });
+    fireEvent.change(screen.getByLabelText("Schedule template"), { target: { value: created.id } });
+    const review = await screen.findByRole("button", { name: "Review CSEN 601" });
+    const save = screen.getByRole("button", { name: "Save template" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.click(review);
+    expect((screen.getByLabelText("lecture group for CSEN 601") as HTMLSelectElement).value).toBe(
+      "",
+    );
+    expect((screen.getByLabelText("tutorial group for CSEN 601") as HTMLSelectElement).value).toBe(
+      "",
+    );
+    fireEvent.click(save);
+    expect(put).not.toHaveBeenCalled();
+    chooseGroups();
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith("/api/schedules/standard-templates", {
+        body: {
+          academicTermId: term.id,
+          major: "CS",
+          semester: 6,
+          groupNumber: "2",
+          assignments: created.assignments,
+        },
+      }),
+    );
+  });
   it("does not redirect or fetch coordinator data while session is loading", () => {
     account.mockReturnValue({ isPending: true, isError: false });
     show();
     expect(get).not.toHaveBeenCalled();
-    expect(screen.queryByText("Standard schedule templates")).toBeNull();
+    expect(screen.queryByText("Schedule templates")).toBeNull();
   });
   it("hides creation and never fetches its choices for another role", () => {
     account.mockReturnValue({ data: { role: "advisor" }, isPending: false, isError: false });

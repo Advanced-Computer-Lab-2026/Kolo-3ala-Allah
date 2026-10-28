@@ -2,14 +2,7 @@ import { Link, useSearchParams } from "react-router";
 import { useAccount } from "../accounts/session";
 import { QueryState } from "../../shared/ui/QueryState";
 import { Icon } from "../../shared/ui/Icon";
-import {
-  glassPanel,
-  pageIntro,
-  eyebrow,
-  pageTitle,
-  pageSubtitle,
-  glassButton,
-} from "../../shared/ui/styles";
+import { glassPanel, pageIntro, pageTitle, glassButton, fieldInput } from "../../shared/ui/styles";
 import { humanize, formatInstant } from "../../shared/ui/labels";
 import {
   useScheduleStudents,
@@ -42,13 +35,7 @@ export function SchedulesPage() {
     <div className="mx-auto w-full max-w-[1600px]">
       <div className={pageIntro}>
         <div>
-          <p className={eyebrow}>A clear view of your week</p>
-          <h1 className={pageTitle}>Weekly timetable</h1>
-          <p className={pageSubtitle}>
-            {own
-              ? "Your courses, sessions and days off in one place."
-              : "View a student's current schedule and advising progress."}
-          </p>
+          <h1 className={pageTitle}>Timetable</h1>
         </div>
         {account.data?.role === "normal-student" && (
           <Link className={glassButton} to="/requests">
@@ -70,7 +57,7 @@ export function SchedulesPage() {
           </label>
           <select
             id="schedule-student"
-            className="w-full max-w-xl rounded-xl border border-white bg-white/70 px-4 py-3 text-sm"
+            className={`${fieldInput} max-w-xl`}
             value={studentId ?? ""}
             onChange={(event) =>
               setParams(event.target.value ? { student: event.target.value } : {})
@@ -131,7 +118,7 @@ export function SchedulesPage() {
               )}
               {staff && schedule.blockingIssues.length > 0 && (
                 <section
-                  className="mb-5 rounded-2xl border border-amber-200 bg-amber-50/80 p-5"
+                  className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-5"
                   aria-label="Schedule validation issues"
                 >
                   <h2 className="text-sm font-semibold text-amber-950">Draft requires attention</h2>
@@ -143,7 +130,7 @@ export function SchedulesPage() {
                 </section>
               )}
               <WeeklyCalendar sessions={schedule.sessions} />
-              <p className="mt-4 text-[11px] text-muted">
+              <p className="mt-4 text-xs text-muted">
                 Read-only schedule · Updated {formatInstant(schedule.updatedAt)}
               </p>
             </>

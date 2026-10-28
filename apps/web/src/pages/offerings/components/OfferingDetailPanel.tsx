@@ -1,15 +1,22 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { humanize } from "../../../shared/ui/labels";
 import { notify } from "../../../shared/ui/messages";
-import { detailLabel, eyebrow, glassButton, glassPanel } from "../../../shared/ui/styles";
+import {
+  detailLabel,
+  eyebrow,
+  fieldInput,
+  filterGrid,
+  glassButton,
+  glassPanel,
+  primaryButton,
+} from "../../../shared/ui/styles";
 import { offeringFormToBody, offeringToForm, type SlotForm } from "../offering-edit";
 import { dayNames, eligibleMajors, eligibleSemesters } from "../offering-form";
 import { publicationAction, publicationStatusLabel } from "../offering-publication";
 import { type OfferingDetail, type UpdateOfferingBody } from "../queries";
 const components = ["lecture", "tutorial", "lab"] as const;
 const labelClass = "mb-2 block text-xs font-semibold";
-const inputClass =
-  "w-full rounded-xl border border-white bg-white/75 px-3 py-2.5 text-sm text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-black/10 disabled:opacity-55";
+const inputClass = fieldInput;
 export type OfferingFeedback = { kind: "error" | "info"; text: string };
 
 export function CapacityMeter({
@@ -25,15 +32,15 @@ export function CapacityMeter({
     maximumCapacity > 0 ? Math.min(100, (assignedStudentCount / maximumCapacity) * 100) : 0;
   return (
     <div>
-      <div className="mb-1.5 flex items-center justify-between gap-3 text-[11px] text-muted">
+      <div className="mb-1.5 flex items-center justify-between gap-3 text-xs text-muted">
         <span>
           {assignedStudentCount}/{maximumCapacity} assigned
         </span>
         <span>{remainingCapacity} remaining</span>
       </div>
-      <div className="h-2 overflow-hidden rounded-full bg-white/75">
+      <div className="h-2 overflow-hidden rounded-full bg-wash">
         <span
-          className="block h-full rounded-full bg-ink"
+          className="block h-full rounded-full bg-accent"
           style={{ width: `${percent}%` }}
           aria-hidden="true"
         />
@@ -44,7 +51,7 @@ export function CapacityMeter({
 
 function DetailStat({ label, value }: { label: string; value: string | number }) {
   return (
-    <div className="rounded-2xl border border-white/80 bg-white/60 p-4">
+    <div className="min-w-0">
       <span className={detailLabel}>{label}</span>
       <strong className="text-sm font-semibold">{value}</strong>
     </div>
@@ -144,8 +151,8 @@ export function OfferingDetailView({
             {offering.academicTerm?.name} · {offering.academicTerm?.academicYear}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="rounded-full border border-white bg-white/70 px-3 py-1.5 text-[11px] font-semibold">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold">
             {publicationStatusLabel(offering.published)}
           </span>
           {!isEditing && (
@@ -191,7 +198,7 @@ export function OfferingDetailView({
         </div>
       </div>
 
-      <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className={`${filterGrid} mb-6`}>
         <DetailStat label="Faculty" value={offering.course.faculty ?? "Unknown"} />
         <DetailStat
           label="Course type"
@@ -201,7 +208,7 @@ export function OfferingDetailView({
         <DetailStat label="Revision" value={offering.revision} />
       </div>
 
-      <div className="mb-6 rounded-2xl border border-white/80 bg-white/55 p-4">
+      <div className="mb-6 border-y border-line py-4">
         <span className={detailLabel}>Slot places (all sessions)</span>
         <CapacityMeter
           assignedStudentCount={offering.assignedStudentCount}
@@ -214,7 +221,7 @@ export function OfferingDetailView({
           className={`mb-6 rounded-xl border px-4 py-3 text-sm ${
             feedback.kind === "error"
               ? "border-red-200 bg-red-50 text-red-900"
-              : "border-white bg-white/70 text-muted"
+              : "border-line bg-white text-muted"
           }`}
           role={feedback.kind === "error" ? "alert" : "status"}
         >
@@ -223,10 +230,10 @@ export function OfferingDetailView({
       )}
 
       {isEditing && (
-        <label className="mb-6 flex w-fit items-center gap-2 rounded-full border border-white bg-white/70 px-3 py-1.5 text-[11px] font-semibold">
+        <label className="mb-6 flex w-fit items-center gap-2 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold">
           <input
             type="checkbox"
-            className="size-3.5 accent-ink"
+            className="size-4 accent-accent"
             checked={values.published}
             disabled={saving}
             onChange={(event) =>
@@ -267,9 +274,13 @@ export function OfferingDetailView({
                     <p className={labelClass}>{major}</p>
                     <div className="flex flex-wrap gap-2">
                       {eligibleSemesters.map((semester) => (
-                        <label key={semester} className="flex items-center gap-1 text-xs">
+                        <label
+                          key={semester}
+                          className="flex min-h-11 items-center gap-2 rounded-lg border border-line px-3 text-sm"
+                        >
                           <input
                             type="checkbox"
+                            className="size-4 accent-accent"
                             aria-label={`${major} semester ${semester}`}
                             checked={values.eligibleGroups.some(
                               (group) => group.major === major && group.semester === semester,
@@ -303,7 +314,7 @@ export function OfferingDetailView({
               {offering.instructors.length > 0 ? (
                 <ul className="grid gap-2">
                   {offering.instructors.map((instructor) => (
-                    <li key={instructor} className="rounded-xl bg-white/55 px-3 py-2 text-sm">
+                    <li key={instructor} className="text-sm">
                       {instructor}
                     </li>
                   ))}
@@ -319,7 +330,7 @@ export function OfferingDetailView({
                   {offering.eligibleGroups.map((group) => (
                     <li
                       key={`${group.major}-${group.semester}`}
-                      className="rounded-xl bg-white/55 px-3 py-2 text-xs font-semibold"
+                      className="rounded-lg bg-wash px-3 py-2 text-sm font-semibold"
                     >
                       {group.major} · Semester {group.semester}
                     </li>
@@ -342,7 +353,7 @@ export function OfferingDetailView({
             const original = offering.slots.find((item) => item.id === slot.id);
             const assigned = original?.assignedStudentCount ?? 0;
             return (
-              <article key={slot.id} className="rounded-2xl border border-white/80 bg-white/60 p-4">
+              <article key={slot.id} className="rounded-xl border border-line bg-white p-4">
                 <div className="mb-3 flex items-start justify-between gap-4 max-[650px]:flex-col">
                   <div>
                     <h4 className="text-sm font-semibold">
@@ -373,7 +384,7 @@ export function OfferingDetailView({
                   </div>
                 </div>
                 {isEditing ? (
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className={filterGrid}>
                     <div>
                       <label className={labelClass} htmlFor={`slot-${slot.id}-component`}>
                         Component
@@ -553,7 +564,7 @@ export function OfferingDetailView({
           >
             Cancel
           </button>
-          <button type="submit" className={glassButton} disabled={saving} aria-busy={saving}>
+          <button type="submit" className={primaryButton} disabled={saving} aria-busy={saving}>
             {saving ? "Saving changes..." : "Save offering"}
           </button>
         </div>
