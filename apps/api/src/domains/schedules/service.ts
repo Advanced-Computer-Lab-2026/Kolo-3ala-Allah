@@ -509,3 +509,5 @@ export async function getRegisteredCourseDetails(
   );
   return course ?? null;
 }
+
+export { listOpenAdvisingSchedules } from "./reminder-query.js";

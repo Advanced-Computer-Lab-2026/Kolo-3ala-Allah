@@ -149,3 +149,5 @@ export function assertBeforeTermDeadline(
 ) {
   if (!isBeforeTermDeadline(term, action, now)) throw new TermDeadlinePassedError(action);
 }
+
+export { findTermsNearAdvisingDeadline } from "./reminder-query.js";
