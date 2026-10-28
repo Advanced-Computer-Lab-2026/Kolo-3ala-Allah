@@ -509,3 +509,4 @@ export async function getRegisteredCourseDetails(
   );
   return course ?? null;
 }
+export { recordScheduleActivity } from "./activity-recording.js";
