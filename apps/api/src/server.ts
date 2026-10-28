@@ -1,3 +1,4 @@
+import { startAdvisingDeadlineReminderWorker } from "./domains/notifications/deadline-reminders.js";
 import { createApp } from "./app.js";
 import { connectDatabase } from "./infrastructure/database.js";
 import { createAuth } from "./infrastructure/auth.js";
@@ -9,6 +10,7 @@ const connection = await connectDatabase();
 await Course.init();
 await initializeScheduleSeatAccounting();
 startAdvisorNotificationWorker();
+startAdvisingDeadlineReminderWorker();
 
 const port = Number(process.env.PORT ?? 4000);
 
