@@ -2,6 +2,16 @@
 
 This is the manual acceptance checklist for the implemented UI and API flows. The workbook at `.agent/requirements/requirements.md` remains the source of behavior. The demo records are fictional. Record manual run results in the `Result` column before an evaluation; original requirement cases retain their existing status. The focused UI checks below do not change the status of unexecuted requirement cases. Historical automated evidence remains dated separately.
 
+## SMTP delivery verification — Req 3 and 13
+
+Setup: local fake SMTP server and fictional accounts; no provider credentials or real mail. Automated cases are in [mail tests](../apps/api/src/infrastructure/mail.test.ts) and [advisor notification tests](../apps/api/src/domains/accounts/advisor-notifications.test.ts).
+
+| Case ID  | Actors / steps                                                                                               | Expected result                                                                                    | Result                                                                     |
+| -------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| MAIL-001 | Request a reset using a configured authenticated fake SMTP server.                                           | SMTP authenticates and accepts the reset message for the intended recipient.                       | Passed locally, 28 October 2026. Real provider and inbox delivery Pending. |
+| MAIL-002 | Require STARTTLS against a fake server that does not offer it.                                               | Delivery fails instead of sending the message without TLS.                                         | Passed locally, 28 October 2026.                                           |
+| MAIL-003 | Hold advisor delivery open past the claim period, then retry; separately delay renewal while delivery fails. | No second worker sends during a renewed claim; failure backoff is not overwritten by late renewal. | Passed locally, 28 October 2026.                                           |
+
 ## UI redesign verification — 28 October 2026
 
 Setup: local Windows, Node 24.13.0, pnpm 11.21.0, Brave, isolated MongoDB 8.3 replica set and fictional demo accounts. Desktop viewport 1440 × 1000; phone 390 × 844 and selected 320 × 740 checks. These cases verify specific UI behavior, not complete business workflows.

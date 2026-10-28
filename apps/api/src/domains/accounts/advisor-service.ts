@@ -56,24 +56,53 @@ async function deliverPendingAdvisorNotifications(
       { returnDocument: "after" },
     ).lean();
     if (!claimed) continue;
+    // Extend the lease while delivery is in progress, including slow SMTP sessions.
+    const claimFilter = {
+      _id: claimed._id,
+      status: "pending" as const,
+      attempts: claimed.attempts,
+    };
+    let renewalInFlight: Promise<void> | undefined;
+    const renewal = setInterval(() => {
+      if (renewalInFlight) return;
+      renewalInFlight = AdvisorNotificationOutbox.updateOne(claimFilter, {
+        $set: { nextAttemptAt: new Date(Date.now() + 30_000) },
+      })
+        .then(
+          () => {},
+          (error: unknown) => {
+            console.error("Unable to renew advisor notification claim", error);
+          },
+        )
+        .finally(() => {
+          renewalInFlight = undefined;
+        });
+    }, 10_000);
+    renewal.unref();
+    let failure: unknown;
+    let failed = false;
     try {
       await sendEmail(claimed.recipientEmail, claimed.fullName, claimed.change);
-      await AdvisorNotificationOutbox.updateOne(
-        { _id: claimed._id, status: "pending" },
-        { $set: { status: "sent", sentAt: new Date(), lastError: null } },
-      );
     } catch (error) {
+      failed = true;
+      failure = error;
+    } finally {
+      clearInterval(renewal);
+      await renewalInFlight;
+    }
+    if (!failed) {
+      await AdvisorNotificationOutbox.updateOne(claimFilter, {
+        $set: { status: "sent", sentAt: new Date(), lastError: null },
+      });
+    } else {
       const backoffMs = Math.min(60 * 60_000, 30_000 * 2 ** Math.min(claimed.attempts, 7));
-      await AdvisorNotificationOutbox.updateOne(
-        { _id: claimed._id, status: "pending" },
-        {
-          $set: {
-            nextAttemptAt: new Date(Date.now() + backoffMs),
-            lastError:
-              error instanceof Error ? error.message.slice(0, 500) : "Email delivery failed",
-          },
+      await AdvisorNotificationOutbox.updateOne(claimFilter, {
+        $set: {
+          nextAttemptAt: new Date(Date.now() + backoffMs),
+          lastError:
+            failure instanceof Error ? failure.message.slice(0, 500) : "Email delivery failed",
         },
-      );
+      });
     }
   }
 }

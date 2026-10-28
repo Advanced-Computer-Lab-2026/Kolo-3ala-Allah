@@ -144,9 +144,13 @@ beforeEach(() => {
     },
   );
   outbox.updateOne.mockImplementation(
-    async (filter: { _id?: string }, update: { $set?: Record<string, unknown> }) => {
+    async (
+      filter: { _id?: string; status?: string; attempts?: number },
+      update: { $set?: Record<string, unknown> },
+    ) => {
       const row = outbox.rows.find((candidate) => candidate._id === filter._id);
-      if (row && update.$set) Object.assign(row, update.$set);
+      if (row && row.status === filter.status && row.attempts === filter.attempts && update.$set)
+        Object.assign(row, update.$set);
     },
   );
 });
@@ -154,6 +158,59 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("advisor system change notifications", () => {
+  it("renews a slow delivery claim so another worker cannot send it", async () => {
+    vi.useFakeTimers();
+    await outbox.create({
+      recipientEmail: "advisor@guc.edu.eg",
+      fullName: "Advisor",
+      change: "added",
+    });
+    let finish!: () => void;
+    const send = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const first = retryAdvisorNotifications(send);
+    await vi.advanceTimersByTimeAsync(35_000);
+    await retryAdvisorNotifications(send);
+    expect(send).toHaveBeenCalledTimes(1);
+    finish();
+    await first;
+    expect(outbox.rows[0]).toMatchObject({ status: "sent", attempts: 1 });
+  });
+
+  it("waits for an in-flight renewal before setting failure backoff", async () => {
+    vi.useFakeTimers();
+    await outbox.create({
+      recipientEmail: "advisor@guc.edu.eg",
+      fullName: "Advisor",
+      change: "added",
+    });
+    const update = outbox.updateOne.getMockImplementation()!;
+    let finishRenewal!: () => void;
+    outbox.updateOne.mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => {
+        finishRenewal = resolve;
+      });
+      return update(...args);
+    });
+    let fail!: (error: Error) => void;
+    const delivery = retryAdvisorNotifications(
+      () =>
+        new Promise<void>((_, reject) => {
+          fail = reject;
+        }),
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    fail(new Error("SMTP failed"));
+    await vi.advanceTimersByTimeAsync(0);
+    finishRenewal();
+    await delivery;
+    expect(outbox.rows[0]?.nextAttemptAt).toEqual(new Date(Date.now() + 60_000));
+  });
+
   it("queues and delivers the add email after advisor membership is enabled", async () => {
     const { auth, updateUser } = createAuth("coordinator");
     const sendEmail = vi.fn(async () => {});
