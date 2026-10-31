@@ -26,3 +26,76 @@ walletTransactionSchema.index({ userId: 1, occurredAt: -1, _id: -1 });
 walletTransactionSchema.index({ userId: 1, seedTag: 1 });
 
 export const WalletTransaction = mongoose.model("WalletTransaction", walletTransactionSchema);
+
+const extraHoursCourseSchema = new Schema(
+  {
+    courseCode: { type: String, required: true, trim: true },
+    courseName: { type: String, required: true, trim: true },
+    creditHours: { type: Number, required: true, min: 1 },
+    pricePerHour: { type: Number, required: true, min: 0 },
+    subtotal: { type: Number, required: true, min: 0 },
+  },
+  { _id: false },
+);
+
+const extraHoursRequestSchema = new Schema(
+  {
+    studentUserId: { type: String, required: true, immutable: true },
+    seedTag: { type: String, default: null },
+    demoKey: { type: String, default: null },
+    academicTermId: { type: String, required: true, immutable: true },
+    status: {
+      type: String,
+      enum: ["awaiting-payment-choice", "deferred"],
+      required: true,
+      default: "awaiting-payment-choice",
+    },
+    courses: { type: [extraHoursCourseSchema], required: true, immutable: true },
+    totalCost: { type: Number, required: true, min: 0, immutable: true },
+    approvedAt: { type: Date, required: true, immutable: true },
+    activatedAt: { type: Date, default: null },
+    activatedCreditHours: { type: Number, min: 0, default: 0 },
+    activeCourseCodes: { type: [String], default: [] },
+    deferredChargeId: { type: Schema.Types.ObjectId, default: null },
+  },
+  { timestamps: true },
+);
+extraHoursRequestSchema.index({ studentUserId: 1, status: 1, approvedAt: -1 });
+export const ExtraHoursRequest = mongoose.model("ExtraHoursRequest", extraHoursRequestSchema);
+
+const universityInstallmentSchema = new Schema(
+  {
+    studentUserId: { type: String, required: true, immutable: true },
+    seedTag: { type: String, default: null },
+    demoKey: { type: String, default: null },
+    dueAt: { type: Date, required: true },
+    status: { type: String, enum: ["upcoming", "paid", "cancelled"], default: "upcoming" },
+  },
+  { timestamps: true },
+);
+universityInstallmentSchema.index({ studentUserId: 1, status: 1, dueAt: 1 });
+export const UniversityInstallment = mongoose.model(
+  "UniversityInstallment",
+  universityInstallmentSchema,
+);
+
+const deferredChargeSchema = new Schema(
+  {
+    studentUserId: { type: String, required: true, immutable: true },
+    seedTag: { type: String, default: null },
+    requestId: { type: Schema.Types.ObjectId, required: true, immutable: true },
+    installmentId: { type: Schema.Types.ObjectId, required: true, immutable: true },
+    amount: { type: Number, required: true, min: 0, immutable: true },
+    status: { type: String, enum: ["outstanding", "settled", "cancelled"], default: "outstanding" },
+    confirmedAt: { type: Date, required: true, immutable: true },
+  },
+  { timestamps: true },
+);
+// Older finance rows may not have a request reference. Keep those legacy rows
+// outside the uniqueness constraint while enforcing one charge per real request.
+deferredChargeSchema.index(
+  { requestId: 1 },
+  { unique: true, partialFilterExpression: { requestId: { $type: "objectId" } } },
+);
+deferredChargeSchema.index({ studentUserId: 1, installmentId: 1, status: 1 });
+export const DeferredCharge = mongoose.model("DeferredCharge", deferredChargeSchema);
