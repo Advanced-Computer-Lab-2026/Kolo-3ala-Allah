@@ -6,7 +6,9 @@ on:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # MongoDB 8.0 crashes at startup on Linux kernels 6.19 through 7.0.13.
+    # The moving ubuntu-latest runner has moved onto that kernel range.
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -19,11 +21,26 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Start disposable MongoDB replica set
         run: |
+          echo "GitHub runner kernel: $(uname -r)"
           docker run -d --name chronos-test-mongo -p 127.0.0.1:27017:27017 mongo:8.0 --replSet rs0 --bind_ip_all
+          mongo_ready=false
           for attempt in {1..60}; do
-            if docker exec chronos-test-mongo mongosh --quiet --eval 'db.adminCommand({ ping: 1 })' >/dev/null 2>&1; then break; fi
+            if docker exec chronos-test-mongo mongosh --quiet --eval 'db.adminCommand({ ping: 1 })' >/dev/null 2>&1; then
+              mongo_ready=true
+              break
+            fi
+            if [ "$(docker inspect --format '{{.State.Running}}' chronos-test-mongo 2>/dev/null)" != "true" ]; then
+              echo "MongoDB container exited before becoming ready. Container logs:"
+              docker logs chronos-test-mongo || true
+              exit 1
+            fi
             sleep 1
           done
+          if [ "$mongo_ready" != "true" ]; then
+            echo "MongoDB did not become ready within 60 seconds. Container logs:"
+            docker logs chronos-test-mongo || true
+            exit 1
+          fi
           docker exec chronos-test-mongo mongosh --quiet --eval 'rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "localhost:27017" }] })'
           for attempt in {1..60}; do
             if docker exec chronos-test-mongo mongosh --quiet --eval 'if (!db.hello().isWritablePrimary) quit(1)' >/dev/null 2>&1; then exit 0; fi
