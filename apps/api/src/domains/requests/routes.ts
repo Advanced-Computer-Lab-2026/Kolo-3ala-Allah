@@ -11,6 +11,7 @@ import {
 import {
   createSlotChangeRequestSchema,
   createSwapRequestSchema,
+  withdrawSlotChangeRequestParamsSchema,
   withdrawSwapRequestParamsSchema,
 } from "./contract.js";
 
@@ -47,6 +48,23 @@ export function requestsRouter(
     }
 
     res.json(await service.getMySlotChangeRequests(res.locals.user));
+  });
+
+  router.patch("/requests/slot-change-requests/:id/withdraw", async (req, res) => {
+    if (res.locals.user.role !== "advising-student") {
+      res
+        .status(403)
+        .json({ message: "Only advising students may withdraw slot-change requests." });
+      return;
+    }
+
+    const parsed = withdrawSlotChangeRequestParamsSchema.safeParse(req.params);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid slot-change request identifier." });
+      return;
+    }
+
+    res.json(await service.withdrawSlotChangeRequest(res.locals.user, parsed.data.id));
   });
 
   router.get("/requests/swap-destinations", async (req, res) => {

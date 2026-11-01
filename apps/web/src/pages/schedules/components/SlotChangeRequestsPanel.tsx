@@ -1,7 +1,9 @@
+import { useState } from "react";
 import {
   useMySlotChangeRequests,
   type MySlotChangeRequestView,
 } from "../../../shared/api/requests";
+import { withdrawSlotChangeRequest } from "../../../shared/api/slot-change-requests";
 import type { CalendarSession } from "../../../shared/api/schedules";
 import { formatInstant } from "../../../shared/ui/labels";
 import { glassButton, glassPanel } from "../../../shared/ui/styles";
@@ -29,7 +31,17 @@ function SlotDetails({ title, slot }: { title: string; slot: CalendarSession }) 
   );
 }
 
-function SlotChangeRequestRow({ request }: { request: MySlotChangeRequestView }) {
+function SlotChangeRequestRow({
+  request,
+  onWithdraw,
+  isWithdrawing,
+  withdrawError,
+}: {
+  request: MySlotChangeRequestView;
+  onWithdraw: () => void;
+  isWithdrawing: boolean;
+  withdrawError: string | null;
+}) {
   return (
     <article className="border-t border-line py-5 first:border-t-0 first:pt-0 last:pb-0">
       <header className="flex flex-wrap items-start justify-between gap-3">
@@ -42,12 +54,30 @@ function SlotChangeRequestRow({ request }: { request: MySlotChangeRequestView })
             {formatInstant(request.submittedAt)}
           </p>
         </div>
-        <span
-          className={`rounded-md border px-3 py-1 text-xs font-semibold ${requestStatusStyles[request.status]}`}
-        >
-          {request.status}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`rounded-md border px-3 py-1 text-xs font-semibold ${requestStatusStyles[request.status]}`}
+          >
+            {request.status}
+          </span>
+          {request.status === "Pending" && (
+            <button
+              type="button"
+              className={`${glassButton} min-h-11`}
+              disabled={isWithdrawing}
+              onClick={onWithdraw}
+            >
+              {isWithdrawing ? "Withdrawing…" : "Withdraw"}
+            </button>
+          )}
+        </div>
       </header>
+
+      {withdrawError && (
+        <p className="mt-3 text-sm text-rose-700" role="alert">
+          {withdrawError}
+        </p>
+      )}
 
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <SlotDetails title="Current slot" slot={request.currentSlot} />
@@ -79,6 +109,39 @@ function SlotChangeRequestRow({ request }: { request: MySlotChangeRequestView })
 
 export function SlotChangeRequestsPanel({ refreshKey = 0 }: { refreshKey?: number }) {
   const requestsQuery = useMySlotChangeRequests(true, refreshKey);
+  const [withdrawnRequestIds, setWithdrawnRequestIds] = useState<Set<string>>(() => new Set());
+  const [withdrawPendingIds, setWithdrawPendingIds] = useState<Set<string>>(() => new Set());
+  const [withdrawError, setWithdrawError] = useState<{ requestId: string; message: string } | null>(
+    null,
+  );
+  const requests = requestsQuery.data?.map((request) =>
+    withdrawnRequestIds.has(request.id) ? { ...request, status: "Withdrawn" as const } : request,
+  );
+
+  async function handleWithdraw(requestId: string) {
+    setWithdrawPendingIds((current) => new Set(current).add(requestId));
+    setWithdrawError(null);
+    try {
+      await withdrawSlotChangeRequest(requestId);
+      setWithdrawnRequestIds((current) => new Set(current).add(requestId));
+      void requestsQuery.refetch();
+    } catch (error) {
+      setWithdrawError({
+        requestId,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Could not withdraw this slot-change request. Please try again.",
+      });
+      void requestsQuery.refetch();
+    } finally {
+      setWithdrawPendingIds((current) => {
+        const pending = new Set(current);
+        pending.delete(requestId);
+        return pending;
+      });
+    }
+  }
 
   return (
     <section className={`${glassPanel} p-5 sm:p-6`} aria-labelledby="slot-change-requests-title">
@@ -89,9 +152,9 @@ export function SlotChangeRequestsPanel({ refreshKey = 0 }: { refreshKey?: numbe
           </h2>
           <p className="mt-1 text-sm text-muted">Review their status and any staff response.</p>
         </div>
-        {requestsQuery.data && (
+        {requests && (
           <span className="text-sm text-muted">
-            {requestsQuery.data.length} {requestsQuery.data.length === 1 ? "request" : "requests"}
+            {requests.length} {requests.length === 1 ? "request" : "requests"}
           </span>
         )}
       </div>
@@ -113,13 +176,19 @@ export function SlotChangeRequestsPanel({ refreshKey = 0 }: { refreshKey?: numbe
           </button>
         </div>
       )}
-      {requestsQuery.data?.length === 0 && (
+      {requests?.length === 0 && (
         <p className="mt-5 text-sm text-muted">You have not submitted any slot-change requests.</p>
       )}
-      {requestsQuery.data && requestsQuery.data.length > 0 && (
+      {requests && requests.length > 0 && (
         <div className="mt-5">
-          {requestsQuery.data.map((request) => (
-            <SlotChangeRequestRow key={request.id} request={request} />
+          {requests.map((request) => (
+            <SlotChangeRequestRow
+              key={request.id}
+              request={request}
+              onWithdraw={() => void handleWithdraw(request.id)}
+              isWithdrawing={withdrawPendingIds.has(request.id)}
+              withdrawError={withdrawError?.requestId === request.id ? withdrawError.message : null}
+            />
           ))}
         </div>
       )}

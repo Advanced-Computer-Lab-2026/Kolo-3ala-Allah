@@ -192,6 +192,15 @@ export const withdrawSwapRequestSchema = z.object({
   status: z.literal("Withdrawn"),
 });
 
+export const withdrawSlotChangeRequestParamsSchema = z.object({
+  id: z.string().regex(/^[a-f\d]{24}$/i, "Invalid slot-change request identifier."),
+});
+
+export const withdrawSlotChangeRequestSchema = z.object({
+  id: z.string(),
+  status: z.literal("Withdrawn"),
+});
+
 export const completeSwapRequestSchema = z.object({
   id: z.string(),
   status: z.literal("Completed"),
@@ -202,6 +211,7 @@ export type CreateSwapRequest = z.infer<typeof createSwapRequestSchema>;
 export type SwapRequestView = z.infer<typeof swapRequestSchema>;
 export type MySwapRequestView = z.infer<typeof mySwapRequestSchema>;
 export type WithdrawSwapRequestView = z.infer<typeof withdrawSwapRequestSchema>;
+export type WithdrawSlotChangeRequestView = z.infer<typeof withdrawSlotChangeRequestSchema>;
 export type CompleteSwapRequestView = z.infer<typeof completeSwapRequestSchema>;
 export type EligibleSwapRequestView = z.infer<typeof eligibleSwapRequestSchema>;
 
@@ -260,6 +270,28 @@ export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
         content: message,
       },
       404: { description: "Student profile not found", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
+
+  registry.registerPath({
+    method: "patch",
+    path: "/api/requests/slot-change-requests/{id}/withdraw",
+    summary: "Withdraw an owned pending slot-change request",
+    request: { params: withdrawSlotChangeRequestParamsSchema },
+    responses: {
+      200: {
+        description: "The pending slot-change request has been withdrawn",
+        content: json(withdrawSlotChangeRequestSchema),
+      },
+      400: { description: "Invalid slot-change request identifier", content: message },
+      401: { description: "Authentication required" },
+      403: {
+        description: "Only advising students may withdraw slot-change requests",
+        content: message,
+      },
+      404: { description: "Owned slot-change request not found", content: message },
+      409: { description: "Only pending slot-change requests may be withdrawn", content: message },
       500: { description: "Service unavailable" },
     },
   });
