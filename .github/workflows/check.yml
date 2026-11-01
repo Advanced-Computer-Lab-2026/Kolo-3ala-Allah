@@ -21,7 +21,7 @@ jobs:
         run: sudo systemctl stop mongod || true
       - name: Start disposable MongoDB replica set
         run: |
-          docker run -d --name chronos-test-mongo -p 127.0.0.1:27017:27017 mongo:8.0 --replSet rs0 --bind_ip_all
+          docker run -d --name chronos-test-mongo -p 127.0.0.1:27017:27017 mongo:7.0 --replSet rs0 --bind_ip_all
           sleep 5
           mongo_ready=0
           for attempt in {1..60}; do
