@@ -10,6 +10,7 @@ import {
   type EligibleSwapRequestView,
   type MySwapRequestView,
 } from "../../shared/api/requests";
+import { useCompleteSwapRequest } from "../../shared/api/swap-completion";
 import { useScheduleStudents } from "../../shared/api/schedules";
 import { QueryState } from "../../shared/ui/QueryState";
 import { Icon } from "../../shared/ui/Icon";
@@ -95,6 +96,67 @@ function SwapRequestGroupDetails({ title, group }: { title: string; group: Displ
   );
 }
 
+function EligibleSwapRequestCard({
+  request,
+  onCompleted,
+}: {
+  request: EligibleSwapRequestView;
+  onCompleted: (newGroupNumber: string) => void;
+}) {
+  const completeSwapRequest = useCompleteSwapRequest((result) =>
+    onCompleted(result.newGroupNumber),
+  );
+
+  return (
+    <article className="border-t border-line pt-4">
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-bold text-ink">Anonymous Student</h3>
+          <p className="mt-1 text-xs text-muted">
+            Available swap · submitted {formatInstant(request.submittedAt)}
+          </p>
+        </div>
+        <span
+          className={`rounded-md border px-3 py-1 text-xs font-semibold ${requestStatusStyles[request.status]}`}
+        >
+          {request.status}
+        </span>
+      </header>
+
+      <div className="grid gap-3 lg:grid-cols-2">
+        <SwapRequestGroupDetails title="Current group" group={request.currentGroup} />
+        {request.desiredGroups.map((group) => (
+          <SwapRequestGroupDetails
+            key={`${request.id}-${group.groupNumber}`}
+            title="Desired group option"
+            group={group}
+          />
+        ))}
+      </div>
+      {completeSwapRequest.isError && completeSwapRequest.variables === request.id && (
+        <p className="mt-4 text-sm text-rose-700" role="alert">
+          {completeSwapRequest.error.message}
+        </p>
+      )}
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          className={primaryButton}
+          disabled={completeSwapRequest.isPending}
+          onClick={() => {
+            completeSwapRequest.reset();
+            completeSwapRequest.mutate(request.id);
+          }}
+        >
+          {completeSwapRequest.isPending && completeSwapRequest.variables === request.id
+            ? "Completing swap…"
+            : "Complete Swap"}
+        </button>
+      </div>
+    </article>
+  );
+}
+
 export function RequestsPage() {
   const account = useAccount();
   const role = account.data?.role ?? "";
@@ -106,6 +168,7 @@ export function RequestsPage() {
   const withdrawSwapRequest = useWithdrawSwapRequest();
   const [withdrawTarget, setWithdrawTarget] = useState<MySwapRequestView | null>(null);
   const [withdrawNotice, setWithdrawNotice] = useState("");
+  const [swapCompletionNotice, setSwapCompletionNotice] = useState("");
 
   const [selectedStudentId, setSelectedStudentId] = useState<string>("");
 
@@ -483,34 +546,22 @@ export function RequestsPage() {
           {eligibleSwapRequestsQuery.data && eligibleSwapRequestsQuery.data.length > 0 && (
             <div className="space-y-4">
               {eligibleSwapRequestsQuery.data.map((request) => (
-                <article key={request.id} className="border-t border-line pt-4">
-                  <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h3 className="text-sm font-bold text-ink">Anonymous Student</h3>
-                      <p className="mt-1 text-xs text-muted">
-                        Available swap · submitted {formatInstant(request.submittedAt)}
-                      </p>
-                    </div>
-                    <span
-                      className={`rounded-md border px-3 py-1 text-xs font-semibold ${requestStatusStyles[request.status]}`}
-                    >
-                      {request.status}
-                    </span>
-                  </header>
-
-                  <div className="grid gap-3 lg:grid-cols-2">
-                    <SwapRequestGroupDetails title="Current group" group={request.currentGroup} />
-                    {request.desiredGroups.map((group) => (
-                      <SwapRequestGroupDetails
-                        key={`${request.id}-${group.groupNumber}`}
-                        title="Desired group option"
-                        group={group}
-                      />
-                    ))}
-                  </div>
-                </article>
+                <EligibleSwapRequestCard
+                  key={request.id}
+                  request={request}
+                  onCompleted={(newGroupNumber) =>
+                    setSwapCompletionNotice(
+                      `Swap complete. Your processed schedule is now Group ${newGroupNumber}.`,
+                    )
+                  }
+                />
               ))}
             </div>
+          )}
+          {swapCompletionNotice && (
+            <p role="status" className="border-t border-line pt-4 text-sm font-medium text-accent">
+              {swapCompletionNotice}
+            </p>
           )}
         </section>
       )}

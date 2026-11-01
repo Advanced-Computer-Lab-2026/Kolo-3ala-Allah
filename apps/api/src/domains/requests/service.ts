@@ -1,14 +1,16 @@
-import { Types } from "mongoose";
+import { Types, type ClientSession } from "mongoose";
 import { getScheduleStudent, getStudentProfile, type CurrentAccount } from "../accounts/service.js";
 import { StudentProfile } from "../accounts/model.js";
 import { calendarService } from "../schedules/calendar-service.js";
 import { getEligibleDestinationGroups, getStoredStudentSchedule } from "../schedules/service.js";
-import { ScheduleWorkflow, StudentSchedule } from "../schedules/model.js";
+import { ScheduleWorkflow, StandardScheduleTemplate, StudentSchedule } from "../schedules/model.js";
 import { scheduleStage } from "../schedules/visibility.js";
+import { acquireOfferingTermMutation, prepareOfferingTermMutation } from "../offerings/mutation.js";
 import { getAcademicTerm, isBeforeTermDeadline } from "../terms/service.js";
 import { SwapRequest } from "./model.js";
 import {
   swapRequestStatusSchema,
+  type CompleteSwapRequestView,
   type CreateSwapRequest,
   type EligibleSwapRequestView,
   type MySwapRequestView,
@@ -113,7 +115,22 @@ function asTemplateObjectId(value: string | null | undefined) {
   return value && Types.ObjectId.isValid(value) ? new Types.ObjectId(value) : null;
 }
 
+export async function withdrawOpenSwapRequestsForStudents(
+  requesterIds: readonly Types.ObjectId[],
+  session: ClientSession,
+) {
+  if (requesterIds.length === 0) return;
+  await SwapRequest.updateMany(
+    { requester: { $in: [...requesterIds] }, status: "Open" },
+    { $set: { status: "Withdrawn" } },
+    { runValidators: true, session },
+  );
+}
+
 const defaultDependencies = {
+  startSession: () => SwapRequest.db.startSession(),
+  prepareOfferingMutation: prepareOfferingTermMutation,
+  acquireOfferingMutation: acquireOfferingTermMutation,
   getStudent: getScheduleStudent,
   getStudentProfile,
   getTerm: getAcademicTerm,
@@ -290,6 +307,354 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
       }
 
       return { id: withdrawnRequest._id.toString(), status: "Withdrawn" };
+    },
+
+    async completeSwapRequest(
+      caller: CurrentAccount,
+      requestId: string,
+    ): Promise<CompleteSwapRequestView> {
+      if (caller.role !== "normal-student") {
+        throw new SwapRequestError(403, "Only normal students may complete swap requests.");
+      }
+      if (!Types.ObjectId.isValid(requestId) || !/^[a-f\d]{24}$/i.test(requestId)) {
+        throw new SwapRequestError(400, "Invalid swap request identifier.");
+      }
+
+      const objectId = new Types.ObjectId(requestId);
+      const requestReference = await SwapRequest.findById(objectId).select("academicTermId").lean();
+      if (!requestReference) throw new SwapRequestError(404, "Swap request not found.");
+      await deps.prepareOfferingMutation(requestReference.academicTermId);
+      const session = await deps.startSession();
+      try {
+        session.startTransaction();
+        // Match schedule/template writers' catalogue-then-term lock order while using this
+        // endpoint's explicit transaction session.
+        await deps.acquireOfferingMutation(requestReference.academicTermId, session);
+
+        const request = await SwapRequest.findById(objectId).session(session).lean();
+        if (!request) throw new SwapRequestError(404, "Swap request not found.");
+        if (request.academicTermId !== requestReference.academicTermId) {
+          throw new SwapRequestError(409, "This swap request changed. Refresh and try again.");
+        }
+        if (request.status !== "Open") {
+          throw new SwapRequestError(409, "This swap request is no longer open.");
+        }
+
+        const viewerProfile = await StudentProfile.findOne({ userId: caller.id })
+          .session(session)
+          .lean();
+        const requesterProfile = await StudentProfile.findById(request.requester)
+          .session(session)
+          .lean();
+        if (!viewerProfile || !requesterProfile) {
+          throw new SwapRequestError(404, "Student profile not found.");
+        }
+        if (
+          viewerProfile._id.toString() === requesterProfile._id.toString() ||
+          !viewerProfile.currentAcademicTermId ||
+          viewerProfile.currentAcademicTermId !== request.academicTermId ||
+          requesterProfile.currentAcademicTermId !== request.academicTermId
+        ) {
+          throw new SwapRequestError(409, "This swap request is no longer eligible.");
+        }
+
+        const term = await deps.getTerm(request.academicTermId, session);
+        if (!term) throw new SwapRequestError(404, "Academic term not found.");
+        if (!isBeforeTermDeadline(term, "normal-student-schedule-swap", deps.now())) {
+          throw new SwapRequestError(
+            403,
+            "The whole-schedule swap deadline for this term has passed.",
+          );
+        }
+
+        const viewerSchedule = await StudentSchedule.findOne({
+          studentUserId: caller.id,
+          academicTermId: request.academicTermId,
+        })
+          .session(session)
+          .lean();
+        const requesterSchedule = await StudentSchedule.findOne({
+          studentUserId: requesterProfile.userId,
+          academicTermId: request.academicTermId,
+        })
+          .session(session)
+          .lean();
+        if (!viewerSchedule || !requesterSchedule) {
+          throw new SwapRequestError(409, "Both students must have processed schedules to swap.");
+        }
+        if (
+          viewerSchedule.kind !== "standard" ||
+          requesterSchedule.kind !== "standard" ||
+          !viewerSchedule.groupNumber ||
+          !requesterSchedule.groupNumber ||
+          viewerSchedule.groupNumber === requesterSchedule.groupNumber ||
+          !viewerSchedule.standardTemplateId ||
+          !requesterSchedule.standardTemplateId ||
+          !Types.ObjectId.isValid(viewerSchedule.standardTemplateId) ||
+          !Types.ObjectId.isValid(requesterSchedule.standardTemplateId) ||
+          request.currentGroup !== requesterSchedule.groupNumber ||
+          request.currentSchedule.scheduleId !== requesterSchedule._id.toString() ||
+          request.currentSchedule.revision !== requesterSchedule.revision ||
+          !request.desiredGroups.includes(viewerSchedule.groupNumber)
+        ) {
+          throw new SwapRequestError(409, "This swap request is no longer eligible.");
+        }
+
+        const viewerWorkflow = await ScheduleWorkflow.findOne({
+          studentUserId: caller.id,
+          academicTermId: request.academicTermId,
+        })
+          .session(session)
+          .lean();
+        const requesterWorkflow = await ScheduleWorkflow.findOne({
+          studentUserId: requesterProfile.userId,
+          academicTermId: request.academicTermId,
+        })
+          .session(session)
+          .lean();
+        const isProcessed = (
+          schedule: NonNullable<typeof viewerSchedule>,
+          workflow: typeof viewerWorkflow,
+        ) =>
+          Boolean(
+            workflow &&
+            scheduleStage(
+              "standard",
+              schedule._id.toString(),
+              schedule.revision,
+              workflow.actions,
+            ) === "processed" &&
+            schedule.validation?.revision === schedule.revision &&
+            schedule.validation.checkedAt &&
+            schedule.validation.checkedBy &&
+            (schedule.validation.blockingIssues?.length ?? 0) === 0,
+          );
+        if (
+          !isProcessed(viewerSchedule, viewerWorkflow) ||
+          !isProcessed(requesterSchedule, requesterWorkflow)
+        ) {
+          throw new SwapRequestError(409, "Both students must have processed schedules to swap.");
+        }
+
+        const viewerCourseCodes = courseCodeSet(viewerSchedule.requiredCourseCodes);
+        const requesterCourseCodes = courseCodeSet(requesterSchedule.requiredCourseCodes);
+        if (
+          viewerCourseCodes.length === 0 ||
+          !sameCourseCodeSet(viewerCourseCodes, requesterCourseCodes) ||
+          !sameCourseCodeSet(
+            viewerCourseCodes,
+            viewerSchedule.assignments.map((assignment) => assignment.courseCode),
+          ) ||
+          !sameCourseCodeSet(
+            requesterCourseCodes,
+            requesterSchedule.assignments.map((assignment) => assignment.courseCode),
+          ) ||
+          !sameCourseCodeSet(
+            requesterCourseCodes,
+            request.currentSchedule.sessions.map((item) => item.courseCode),
+          )
+        ) {
+          throw new SwapRequestError(
+            409,
+            "Both students must have the same registered course set.",
+          );
+        }
+
+        // A group number identifies a template within a major and semester. Requiring the same
+        // cohort prevents a swapped template reference from invalidating either student's schedule.
+        if (
+          !viewerProfile.major ||
+          viewerProfile.major !== requesterProfile.major ||
+          viewerProfile.currentSemester !== requesterProfile.currentSemester
+        ) {
+          throw new SwapRequestError(
+            409,
+            "These students do not share compatible schedule groups.",
+          );
+        }
+
+        const viewerTemplate = await StandardScheduleTemplate.findById(
+          viewerSchedule.standardTemplateId,
+        )
+          .session(session)
+          .lean();
+        const requesterTemplate = await StandardScheduleTemplate.findById(
+          requesterSchedule.standardTemplateId,
+        )
+          .session(session)
+          .lean();
+        const requesterTemplateId = requesterTemplate?._id.toString();
+        const viewerTemplateId = viewerTemplate?._id.toString();
+        const validTemplate = (
+          template: typeof viewerTemplate,
+          profile: typeof viewerProfile,
+          schedule: typeof viewerSchedule,
+        ) =>
+          Boolean(
+            template?.published &&
+            template.academicTermId === request.academicTermId &&
+            template.major === profile.major &&
+            template.semester === profile.currentSemester &&
+            template.groupNumber === schedule.groupNumber &&
+            scheduleAssignmentKey(template.assignments) ===
+              scheduleAssignmentKey(schedule.assignments),
+          );
+        if (
+          !validTemplate(viewerTemplate, viewerProfile, viewerSchedule) ||
+          !validTemplate(requesterTemplate, requesterProfile, requesterSchedule) ||
+          !request.currentGroupTemplateId ||
+          request.currentGroupTemplateId.toString() !== requesterTemplateId ||
+          !request.desiredGroupTemplateIds.some((id) => id.toString() === viewerTemplateId)
+        ) {
+          throw new SwapRequestError(
+            409,
+            "The published group schedules have changed. Refresh and try again.",
+          );
+        }
+
+        // Claim the Open request before changing schedules. This conditional write is in the
+        // transaction, so concurrent completions serialize on the request and only one commits.
+        const claimed = await SwapRequest.findOneAndUpdate(
+          { _id: objectId, academicTermId: request.academicTermId, status: "Open" },
+          { $set: { status: "Completed" } },
+          { returnDocument: "after", runValidators: true, session },
+        ).lean();
+        if (!claimed) {
+          throw new SwapRequestError(409, "This swap request was completed by another student.");
+        }
+
+        const now = deps.now();
+        const nextViewerRevision = viewerSchedule.revision + 1;
+        const nextRequesterRevision = requesterSchedule.revision + 1;
+        const viewerUpdate = await StudentSchedule.updateOne(
+          {
+            _id: viewerSchedule._id,
+            studentUserId: caller.id,
+            academicTermId: request.academicTermId,
+            revision: viewerSchedule.revision,
+            standardTemplateId: viewerSchedule.standardTemplateId,
+            groupNumber: viewerSchedule.groupNumber,
+          },
+          {
+            $set: {
+              revision: nextViewerRevision,
+              standardTemplateId: requesterSchedule.standardTemplateId,
+              groupNumber: requesterSchedule.groupNumber,
+              assignments: requesterSchedule.assignments,
+              validation: {
+                revision: nextViewerRevision,
+                checkedAt: now,
+                checkedBy: caller.id,
+                blockingIssues: [],
+              },
+            },
+          },
+          { runValidators: true, session },
+        );
+        const requesterUpdate = await StudentSchedule.updateOne(
+          {
+            _id: requesterSchedule._id,
+            studentUserId: requesterProfile.userId,
+            academicTermId: request.academicTermId,
+            revision: requesterSchedule.revision,
+            standardTemplateId: requesterSchedule.standardTemplateId,
+            groupNumber: requesterSchedule.groupNumber,
+          },
+          {
+            $set: {
+              revision: nextRequesterRevision,
+              standardTemplateId: viewerSchedule.standardTemplateId,
+              groupNumber: viewerSchedule.groupNumber,
+              assignments: viewerSchedule.assignments,
+              validation: {
+                revision: nextRequesterRevision,
+                checkedAt: now,
+                checkedBy: caller.id,
+                blockingIssues: [],
+              },
+            },
+          },
+          { runValidators: true, session },
+        );
+        if (viewerUpdate.matchedCount !== 1 || requesterUpdate.matchedCount !== 1) {
+          throw new SwapRequestError(409, "A student schedule changed while completing this swap.");
+        }
+
+        const viewerWorkflowUpdate = await ScheduleWorkflow.updateOne(
+          { studentUserId: caller.id, academicTermId: request.academicTermId },
+          {
+            $push: {
+              actions: {
+                action: "swap-completed",
+                occurredAt: now,
+                actorUserId: caller.id,
+                sourceId: viewerSchedule._id.toString(),
+                revision: nextViewerRevision,
+              },
+            },
+          },
+          { runValidators: true, session },
+        );
+        const requesterWorkflowUpdate = await ScheduleWorkflow.updateOne(
+          { studentUserId: requesterProfile.userId, academicTermId: request.academicTermId },
+          {
+            $push: {
+              actions: {
+                action: "swap-completed",
+                occurredAt: now,
+                actorUserId: caller.id,
+                sourceId: requesterSchedule._id.toString(),
+                revision: nextRequesterRevision,
+              },
+            },
+          },
+          { runValidators: true, session },
+        );
+        if (viewerWorkflowUpdate.matchedCount !== 1 || requesterWorkflowUpdate.matchedCount !== 1) {
+          throw new SwapRequestError(
+            409,
+            "A student schedule workflow changed while completing this swap.",
+          );
+        }
+
+        // The target request is already Completed above, so this only closes any other Open
+        // requests belonging to either participant. Keep the cleanup in this transaction so
+        // neither participant can retain an active request for their previous group.
+        await withdrawOpenSwapRequestsForStudents(
+          [viewerProfile._id, requesterProfile._id],
+          session,
+        );
+
+        await session.commitTransaction();
+        return {
+          id: objectId.toString(),
+          status: "Completed",
+          newGroupNumber: requesterSchedule.groupNumber,
+        };
+      } catch (error) {
+        if (session.inTransaction()) {
+          try {
+            await session.abortTransaction();
+          } catch {
+            // Preserve the original failure; the driver will clean up the session on close.
+          }
+        }
+        if (error instanceof SwapRequestError) throw error;
+        const mongoError = error as {
+          code?: number;
+          hasErrorLabel?: (label: string) => boolean;
+        };
+        if (
+          mongoError.code === 112 ||
+          mongoError.code === 251 ||
+          mongoError.hasErrorLabel?.("TransientTransactionError")
+        ) {
+          throw new SwapRequestError(409, "This swap changed concurrently. Refresh and try again.");
+        }
+        throw error;
+      } finally {
+        await session.endSession();
+      }
     },
 
     async getMySwapRequests(caller: CurrentAccount): Promise<MySwapRequestView[]> {
@@ -496,7 +861,14 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
         const requesterId = request.requester.toString();
         if (requesterId === viewerProfileId.toString()) continue;
         const profile = profileById.get(requesterId);
-        if (!profile || profile.currentAcademicTermId !== termId) continue;
+        if (
+          !profile ||
+          profile.currentAcademicTermId !== termId ||
+          profile.major !== viewerProfile.major ||
+          profile.currentSemester !== viewerProfile.currentSemester
+        ) {
+          continue;
+        }
 
         const schedule = scheduleByUserId.get(profile.userId);
         const workflow = workflowByUserId.get(profile.userId);

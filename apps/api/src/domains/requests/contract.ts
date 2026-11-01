@@ -135,10 +135,17 @@ export const withdrawSwapRequestSchema = z.object({
   status: z.literal("Withdrawn"),
 });
 
+export const completeSwapRequestSchema = z.object({
+  id: z.string(),
+  status: z.literal("Completed"),
+  newGroupNumber: z.string(),
+});
+
 export type CreateSwapRequest = z.infer<typeof createSwapRequestSchema>;
 export type SwapRequestView = z.infer<typeof swapRequestSchema>;
 export type MySwapRequestView = z.infer<typeof mySwapRequestSchema>;
 export type WithdrawSwapRequestView = z.infer<typeof withdrawSwapRequestSchema>;
+export type CompleteSwapRequestView = z.infer<typeof completeSwapRequestSchema>;
 export type EligibleSwapRequestView = z.infer<typeof eligibleSwapRequestSchema>;
 
 export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
@@ -243,6 +250,31 @@ export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
       },
       404: { description: "Owned swap request not found", content: message },
       409: { description: "Only open swap requests can be withdrawn", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
+
+  registry.registerPath({
+    method: "post",
+    path: "/api/requests/swap-requests/{id}/complete",
+    summary: "Complete an eligible open whole-schedule swap request",
+    request: { params: withdrawSwapRequestParamsSchema },
+    responses: {
+      200: {
+        description: "The whole-schedule swap completed atomically",
+        content: json(completeSwapRequestSchema),
+      },
+      400: { description: "Invalid swap request identifier", content: message },
+      401: { description: "Authentication required" },
+      403: { description: "Only Normal Students may complete a swap", content: message },
+      404: {
+        description: "Swap request, student profile or academic term not found",
+        content: message,
+      },
+      409: {
+        description: "The request is no longer eligible or was completed concurrently",
+        content: message,
+      },
       500: { description: "Service unavailable" },
     },
   });

@@ -64,6 +64,21 @@ export function requestsRouter(
     res.json(await service.getEligibleSwapRequests(res.locals.user));
   });
 
+  router.post("/requests/swap-requests/:id/complete", async (req, res) => {
+    if (res.locals.user.role !== "normal-student") {
+      res.status(403).json({ message: "Only normal students may complete swap requests." });
+      return;
+    }
+
+    const parsed = withdrawSwapRequestParamsSchema.safeParse(req.params);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid swap request identifier." });
+      return;
+    }
+
+    res.json(await service.completeSwapRequest(res.locals.user, parsed.data.id));
+  });
+
   router.patch("/requests/swap-requests/:id/withdraw", async (req, res) => {
     if (res.locals.user.role !== "normal-student") {
       res.status(403).json({ message: "Only normal students may withdraw their swap requests." });
