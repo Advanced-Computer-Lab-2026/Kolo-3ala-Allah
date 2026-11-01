@@ -23,10 +23,26 @@ jobs:
         run: |
           docker run -d --name chronos-test-mongo -p 127.0.0.1:27017:27017 mongo:8.0 --replSet rs0 --bind_ip_all
           sleep 5
+          mongo_ready=0
           for attempt in {1..60}; do
-            if docker exec chronos-test-mongo mongosh --quiet --eval 'db.adminCommand({ ping: 1 })' >/dev/null 2>&1; then break; fi
+            if docker exec chronos-test-mongo mongosh --quiet --eval 'db.adminCommand({ ping: 1 })' >/dev/null 2>&1; then
+              mongo_ready=1
+              break
+            fi
+            if [ "$(docker inspect --format='{{.State.Running}}' chronos-test-mongo 2>/dev/null || true)" != "true" ]; then
+              echo "MongoDB container stopped before becoming ready. Container logs follow:"
+              docker logs chronos-test-mongo || true
+              docker inspect --format='status={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}}' chronos-test-mongo || true
+              exit 1
+            fi
             sleep 1
           done
+          if [ "$mongo_ready" -ne 1 ]; then
+            echo "MongoDB container stayed running but did not become ready within 60 seconds. Container logs follow:"
+            docker logs chronos-test-mongo || true
+            docker inspect --format='status={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}}' chronos-test-mongo || true
+            exit 1
+          fi
           docker exec chronos-test-mongo mongosh --quiet --eval 'rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "localhost:27017" }] })'
           for attempt in {1..60}; do
             if docker exec chronos-test-mongo mongosh --quiet --eval 'if (!db.hello().isWritablePrimary) quit(1)' >/dev/null 2>&1; then exit 0; fi
