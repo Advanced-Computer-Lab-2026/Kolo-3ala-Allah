@@ -13,6 +13,7 @@ import { getEligibleDestinationGroups, getStoredStudentSchedule } from "../sched
 import { ScheduleWorkflow, StandardScheduleTemplate, StudentSchedule } from "../schedules/model.js";
 import { scheduleStage } from "../schedules/visibility.js";
 import { acquireOfferingTermMutation, prepareOfferingTermMutation } from "../offerings/mutation.js";
+import { getOfferingSlotCapacity } from "../offerings/service.js";
 import { getAcademicTerm, isBeforeTermDeadline } from "../terms/service.js";
 import "../courses/model.js";
 import { getCourseCodeById } from "../courses/service.js";
@@ -29,7 +30,9 @@ import {
   type SlotChangeRequestView,
   type MySlotChangeRequestView,
   type StaffSlotChangeRequestView,
+  type StaffSlotChangeRequestDetailView,
   type StaffSlotChangeRequestFilters,
+  staffSlotChangeRequestDetailSchema,
   type WithdrawSwapRequestView,
   type WithdrawSlotChangeRequestView,
 } from "./contract.js";
@@ -111,6 +114,15 @@ type StaffRequesterProfile = {
 type StaffSlotChangeRequestRecord = Omit<MySlotChangeRequestRecord, "course"> & {
   requester: StaffRequesterProfile | null;
   course: PopulatedSlotChangeCourse | null;
+};
+
+type PopulatedStaffCourseDetails = Omit<StaffSlotChangeRequestDetailView["course"], "id"> & {
+  _id: Types.ObjectId;
+};
+
+type StaffSlotChangeRequestDetailRecord = Omit<StaffSlotChangeRequestRecord, "course"> & {
+  scheduleRevision: number;
+  course: PopulatedStaffCourseDetails | null;
 };
 
 type StaffSlotChangeQuery = {
@@ -371,6 +383,27 @@ const defaultDependencies = {
       .populate<{ course: PopulatedSlotChangeCourse | null }>("course", "code name")
       .lean()) as unknown as StaffSlotChangeRequestRecord[];
   },
+  findStaffSlotChangeRequestById: async (
+    id: Types.ObjectId,
+    requesterIds: readonly Types.ObjectId[] | null,
+  ): Promise<StaffSlotChangeRequestDetailRecord | null> => {
+    if (requesterIds?.length === 0) return null;
+    const query = {
+      _id: id,
+      ...(requesterIds ? { requester: { $in: [...requesterIds] } } : {}),
+    };
+    return (await SlotChangeRequest.findOne(query)
+      .select(
+        "requester academicTermId scheduleId scheduleRevision courseCode componentType currentSlot replacementSlot preferenceNote responseNote status createdAt",
+      )
+      .populate<{ requester: StaffRequesterProfile | null }>("requester", "studentId userId")
+      .populate<{ course: PopulatedStaffCourseDetails | null }>(
+        "course",
+        "code name creditHours courseType faculty majors recommendedSemesters offeringSeasons prerequisites requiredSessions",
+      )
+      .lean()) as unknown as StaffSlotChangeRequestDetailRecord | null;
+  },
+  getOfferingSlotCapacity,
   findFilteredStaffSlotChangeRequests: async (
     filters: StaffSlotChangeQuery,
   ): Promise<StaffSlotChangeRequestRecord[]> => {
@@ -1625,6 +1658,76 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
             status: slotChangeRequestStatusSchema.parse(request.status),
           },
         ];
+      });
+    },
+
+    async getStaffSlotChangeRequestById(
+      caller: CurrentAccount,
+      requestId: string,
+    ): Promise<StaffSlotChangeRequestDetailView> {
+      if (caller.role !== "advisor" && caller.role !== "coordinator") {
+        throw new SlotChangeRequestError(
+          403,
+          "Only Advisors and Coordinators may view advising-student slot-change request details.",
+        );
+      }
+      if (!/^[a-f\d]{24}$/i.test(requestId)) {
+        throw new SlotChangeRequestError(400, "Invalid slot-change request identifier.");
+      }
+
+      const requesterIds =
+        caller.role === "advisor"
+          ? await deps.findAssignedAdvisingStudentProfileIds(caller.id)
+          : null;
+      const request = await deps.findStaffSlotChangeRequestById(
+        new Types.ObjectId(requestId),
+        requesterIds,
+      );
+      if (!request) throw new SlotChangeRequestError(404, "Slot-change request not found.");
+
+      const profile = request.requester;
+      const identity = profile
+        ? (await deps.getAdvisingStudentIdentityMap([profile.userId])).get(profile.userId)
+        : undefined;
+      if (!profile || !identity) {
+        throw new SlotChangeRequestError(404, "Slot-change request not found.");
+      }
+      if (!request.course) {
+        throw new SlotChangeRequestError(404, "Course details for this request were not found.");
+      }
+
+      const capacity = await deps.getOfferingSlotCapacity(
+        request.academicTermId,
+        request.course.code,
+        request.currentSlot.id,
+      );
+      return staffSlotChangeRequestDetailSchema.parse({
+        id: request._id.toString(),
+        academicTermId: request.academicTermId,
+        scheduleRevision: request.scheduleRevision,
+        student: { fullName: identity.fullName, studentId: profile.studentId ?? null },
+        course: {
+          id: request.course._id.toString(),
+          code: request.course.code,
+          name: request.course.name,
+          creditHours: request.course.creditHours,
+          courseType: request.course.courseType,
+          faculty: request.course.faculty,
+          majors: request.course.majors,
+          recommendedSemesters: request.course.recommendedSemesters,
+          offeringSeasons: request.course.offeringSeasons,
+          prerequisites: request.course.prerequisites,
+          ...(request.course.requiredSessions !== undefined
+            ? { requiredSessions: request.course.requiredSessions }
+            : {}),
+        },
+        componentType: request.componentType,
+        currentSlot: { ...request.currentSlot, capacity },
+        replacementSlot: request.replacementSlot ?? null,
+        preferenceNote: request.preferenceNote ?? "",
+        responseNote: request.responseNote ?? null,
+        submittedAt: request.createdAt.toISOString(),
+        status: slotChangeRequestStatusSchema.parse(request.status),
       });
     },
 
