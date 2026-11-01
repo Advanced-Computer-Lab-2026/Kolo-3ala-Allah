@@ -1,5 +1,6 @@
 import { Types, type ClientSession } from "mongoose";
 import {
+  findAdvisingStudentProfileIdsBySearch,
   findAssignedAdvisingStudentProfileIds,
   getAdvisingStudentIdentityMap,
   getScheduleStudent,
@@ -14,6 +15,7 @@ import { scheduleStage } from "../schedules/visibility.js";
 import { acquireOfferingTermMutation, prepareOfferingTermMutation } from "../offerings/mutation.js";
 import { getAcademicTerm, isBeforeTermDeadline } from "../terms/service.js";
 import "../courses/model.js";
+import { getCourseCodeById } from "../courses/service.js";
 import { SlotChangeRequest, SwapRequest } from "./model.js";
 import {
   type CreateSlotChangeRequest,
@@ -27,6 +29,7 @@ import {
   type SlotChangeRequestView,
   type MySlotChangeRequestView,
   type StaffSlotChangeRequestView,
+  type StaffSlotChangeRequestFilters,
   type WithdrawSwapRequestView,
   type WithdrawSlotChangeRequestView,
 } from "./contract.js";
@@ -110,6 +113,15 @@ type StaffSlotChangeRequestRecord = Omit<MySlotChangeRequestRecord, "course"> & 
   course: PopulatedSlotChangeCourse | null;
 };
 
+type StaffSlotChangeQuery = {
+  requesterIds: readonly Types.ObjectId[] | null;
+  searchRequesterIds?: readonly Types.ObjectId[];
+  search?: string;
+  courseCode?: string;
+  status?: StaffSlotChangeRequestFilters["status"];
+  createdAt?: { $gte?: Date; $lt?: Date };
+};
+
 type OwnedSlotChangeRequestStatus = { status: string } | null;
 type WithdrawnSlotChangeRequestRecord = { _id: Types.ObjectId; status: "Withdrawn" } | null;
 
@@ -179,6 +191,52 @@ type RequestScheduleSnapshot = {
 
 function asTemplateObjectId(value: string | null | undefined) {
   return value && Types.ObjectId.isValid(value) ? new Types.ObjectId(value) : null;
+}
+
+function cairoDayStart(value: string): Date {
+  const [year, month, day] = value.split("-").map(Number);
+  const utcGuess = Date.UTC(year!, month! - 1, day!);
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Cairo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(utcGuess));
+  const local: Record<string, number> = {};
+  for (const part of parts) {
+    if (part.type !== "literal") local[part.type] = Number(part.value);
+  }
+  const localAsUtc = Date.UTC(
+    local.year!,
+    local.month! - 1,
+    local.day!,
+    local.hour!,
+    local.minute!,
+    local.second!,
+  );
+  return new Date(utcGuess - (localAsUtc - utcGuess));
+}
+
+function nextIsoDay(value: string): string {
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(Date.UTC(year!, month! - 1, day! + 1)).toISOString().slice(0, 10);
+}
+
+function submittedDateFilter(filters: StaffSlotChangeRequestFilters) {
+  if (filters.date) {
+    return { $gte: cairoDayStart(filters.date), $lt: cairoDayStart(nextIsoDay(filters.date)) };
+  }
+  if (filters.startDate || filters.endDate) {
+    return {
+      ...(filters.startDate ? { $gte: cairoDayStart(filters.startDate) } : {}),
+      ...(filters.endDate ? { $lt: cairoDayStart(nextIsoDay(filters.endDate)) } : {}),
+    };
+  }
+  return undefined;
 }
 
 export async function withdrawOpenSwapRequestsForStudents(
@@ -313,6 +371,40 @@ const defaultDependencies = {
       .populate<{ course: PopulatedSlotChangeCourse | null }>("course", "code name")
       .lean()) as unknown as StaffSlotChangeRequestRecord[];
   },
+  findFilteredStaffSlotChangeRequests: async (
+    filters: StaffSlotChangeQuery,
+  ): Promise<StaffSlotChangeRequestRecord[]> => {
+    const clauses: Record<string, unknown>[] = [];
+    if (filters.requesterIds) {
+      if (filters.requesterIds.length === 0) return [];
+      clauses.push({ requester: { $in: [...filters.requesterIds] } });
+    }
+    if (filters.status) clauses.push({ status: filters.status });
+    if (filters.courseCode) clauses.push({ courseCode: filters.courseCode });
+    if (filters.createdAt) clauses.push({ createdAt: filters.createdAt });
+
+    if (filters.search) {
+      const searchAlternatives: Record<string, unknown>[] = [];
+      if (filters.searchRequesterIds?.length) {
+        searchAlternatives.push({ requester: { $in: [...filters.searchRequesterIds] } });
+      }
+      const escapedSearch = filters.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      searchAlternatives.push({ courseCode: { $regex: escapedSearch, $options: "i" } });
+      clauses.push({ $or: searchAlternatives });
+    }
+
+    const query = clauses.length > 1 ? { $and: clauses } : (clauses[0] ?? {});
+    return (await SlotChangeRequest.find(query)
+      .select(
+        "requester academicTermId scheduleId scheduleRevision courseCode componentType currentSlot replacementSlot preferenceNote responseNote status createdAt",
+      )
+      .sort({ createdAt: -1, _id: -1 })
+      .populate<{ requester: StaffRequesterProfile | null }>("requester", "studentId userId")
+      .populate<{ course: PopulatedSlotChangeCourse | null }>("course", "code name")
+      .lean()) as unknown as StaffSlotChangeRequestRecord[];
+  },
+  findAdvisingStudentProfileIdsBySearch,
+  getCourseCodeById,
   getAdvisingStudentIdentityMap,
   findOwnedSlotChangeRequestStatus: async (
     id: Types.ObjectId,
@@ -1437,6 +1529,7 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
 
     async getSlotChangeRequestsForStaff(
       caller: CurrentAccount,
+      filters?: StaffSlotChangeRequestFilters,
     ): Promise<StaffSlotChangeRequestView[]> {
       if (caller.role !== "advisor" && caller.role !== "coordinator") {
         throw new SlotChangeRequestError(
@@ -1445,13 +1538,66 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
         );
       }
 
-      const requesterIds =
+      let requesterIds =
         caller.role === "advisor"
           ? await deps.findAssignedAdvisingStudentProfileIds(caller.id)
           : null;
+      const hasFilters = Boolean(
+        filters &&
+        (filters.search ||
+          filters.status ||
+          filters.advisor ||
+          filters.course ||
+          filters.date ||
+          filters.startDate ||
+          filters.endDate),
+      );
+      if (filters?.advisor) {
+        if (
+          caller.role === "advisor" &&
+          filters.advisor.toLowerCase() !== caller.id.toLowerCase()
+        ) {
+          throw new SlotChangeRequestError(
+            403,
+            "Advisors may only view requests from students assigned to them.",
+          );
+        }
+        if (caller.role === "coordinator") {
+          requesterIds = await deps.findAssignedAdvisingStudentProfileIds(filters.advisor);
+        }
+      }
       if (requesterIds?.length === 0) return [];
 
-      const requests = await deps.findStaffSlotChangeRequests(requesterIds);
+      let requests: StaffSlotChangeRequestRecord[];
+      if (!hasFilters) {
+        // Keep the unfiltered REQ-43 path stable for existing callers.
+        requests = await deps.findStaffSlotChangeRequests(requesterIds);
+      } else {
+        let courseCode: string | undefined;
+        if (filters?.course) {
+          courseCode = (await deps.getCourseCodeById(filters.course)) ?? undefined;
+          if (!courseCode) return [];
+        }
+
+        let searchRequesterIds: Types.ObjectId[] | undefined;
+        if (filters?.search) {
+          searchRequesterIds = await deps.findAdvisingStudentProfileIdsBySearch(filters.search);
+          if (requesterIds) {
+            const allowed = new Set(requesterIds.map((id) => id.toString()));
+            searchRequesterIds = searchRequesterIds.filter((id) => allowed.has(id.toString()));
+          }
+        }
+
+        const createdAt = filters ? submittedDateFilter(filters) : undefined;
+        requests = await deps.findFilteredStaffSlotChangeRequests({
+          requesterIds,
+          ...(searchRequesterIds ? { searchRequesterIds } : {}),
+          ...(filters?.search ? { search: filters.search } : {}),
+          ...(courseCode ? { courseCode } : {}),
+          ...(filters?.status ? { status: filters.status } : {}),
+          ...(createdAt ? { createdAt } : {}),
+        });
+      }
       const userIds = requests.flatMap((request) =>
         request.requester?.userId ? [request.requester.userId] : [],
       );

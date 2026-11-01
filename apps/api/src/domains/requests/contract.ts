@@ -137,6 +137,43 @@ export const staffSlotChangeRequestSchema = z
 export const staffSlotChangeRequestsSchema = z.array(staffSlotChangeRequestSchema);
 export type StaffSlotChangeRequestView = z.infer<typeof staffSlotChangeRequestSchema>;
 
+const cairoDateSchema = z.iso.date();
+export const staffSlotChangeRequestQuerySchema = z
+  .object({
+    search: z.string().trim().max(100).optional(),
+    status: slotChangeRequestStatusSchema.optional(),
+    advisor: z
+      .string()
+      .regex(/^[a-f\d]{24}$/i, "Invalid advisor identifier.")
+      .optional(),
+    course: z
+      .string()
+      .regex(/^[a-f\d]{24}$/i, "Invalid course identifier.")
+      .optional(),
+    date: cairoDateSchema.optional(),
+    startDate: cairoDateSchema.optional(),
+    endDate: cairoDateSchema.optional(),
+  })
+  .strict()
+  .superRefine((query, context) => {
+    if (query.date && (query.startDate || query.endDate)) {
+      context.addIssue({
+        code: "custom",
+        path: ["date"],
+        message: "Use either date or a startDate/endDate range.",
+      });
+    }
+    if (query.startDate && query.endDate && query.startDate > query.endDate) {
+      context.addIssue({
+        code: "custom",
+        path: ["endDate"],
+        message: "endDate must be the same as or later than startDate.",
+      });
+    }
+  })
+  .transform((query) => ({ ...query, search: query.search || undefined }));
+export type StaffSlotChangeRequestFilters = z.infer<typeof staffSlotChangeRequestQuerySchema>;
+
 export const swapRequestScheduleSnapshotSchema = z.object({
   scheduleId: z.string(),
   revision: z.number().int().positive(),
@@ -285,7 +322,8 @@ export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
     method: "get",
     path: "/api/requests/slot-change-requests",
     summary:
-      "View advising-student slot-change requests assigned to an Advisor or system-wide as Coordinator",
+      "Search and filter advising-student slot-change requests within an Advisor's assigned students or system-wide as Coordinator",
+    request: { query: staffSlotChangeRequestQuerySchema },
     responses: {
       200: {
         description:
@@ -295,9 +333,10 @@ export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
       401: { description: "Authentication required" },
       403: {
         description:
-          "Only Advisors and Coordinators may view advising-student slot-change requests",
+          "Only Advisors and Coordinators may view advising-student slot-change requests; Advisors cannot select another Advisor's students",
         content: message,
       },
+      400: { description: "Invalid search or filter parameters", content: message },
       500: { description: "Service unavailable" },
     },
   });
