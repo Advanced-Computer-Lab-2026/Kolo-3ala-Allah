@@ -6,7 +6,9 @@ on:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # MongoDB refuses the Linux 7.0 kernel currently shipped on ubuntu-latest.
+    # Keep the hosted OS on a compatible kernel; do not bypass MongoDB's safety check.
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -20,10 +22,13 @@ jobs:
       - name: Start disposable MongoDB replica set
         run: |
           docker run -d --name chronos-test-mongo -p 127.0.0.1:27017:27017 mongo:8.0 --replSet rs0 --bind_ip_all
+          ready=false
           for attempt in {1..60}; do
-            if docker exec chronos-test-mongo mongosh --quiet --eval 'db.adminCommand({ ping: 1 })' >/dev/null 2>&1; then break; fi
+            if docker exec chronos-test-mongo mongosh --quiet --eval 'db.adminCommand({ ping: 1 })' >/dev/null 2>&1; then ready=true; break; fi
+            if [ "$(docker inspect --format '{{.State.Running}}' chronos-test-mongo)" != "true" ]; then break; fi
             sleep 1
           done
+          if [ "$ready" != "true" ]; then exit 1; fi
           docker exec chronos-test-mongo mongosh --quiet --eval 'rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "localhost:27017" }] })'
           for attempt in {1..60}; do
             if docker exec chronos-test-mongo mongosh --quiet --eval 'if (!db.hello().isWritablePrimary) quit(1)' >/dev/null 2>&1; then exit 0; fi
@@ -35,6 +40,13 @@ jobs:
         env:
           MONGODB_TEST_URI: mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true
       - run: docker compose config --quiet
+      - name: Show failed MongoDB startup diagnostics
+        if: failure()
+        run: |
+          uname -a
+          docker version
+          docker inspect --format '{{json .State}}' chronos-test-mongo || true
+          docker logs chronos-test-mongo || true
       - name: Stop disposable MongoDB
         if: always()
         run: docker rm -f chronos-test-mongo
