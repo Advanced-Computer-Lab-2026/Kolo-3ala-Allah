@@ -16,6 +16,26 @@ export type EligibleSwapRequestView =
   paths["/api/requests/swap-requests/eligible"]["get"]["responses"][200]["content"]["application/json"][number];
 export type WithdrawSwapRequestView =
   paths["/api/requests/swap-requests/{id}/withdraw"]["patch"]["responses"][200]["content"]["application/json"];
+export type CreateSlotChangeRequestInput = NonNullable<
+  paths["/api/requests/slot-change-requests"]["post"]["requestBody"]
+>["content"]["application/json"];
+export type SlotChangeRequestView =
+  paths["/api/requests/slot-change-requests"]["post"]["responses"][201]["content"]["application/json"];
+
+export async function createSlotChangeRequest(input: CreateSlotChangeRequestInput) {
+  const result = await apiClient.POST("/api/requests/slot-change-requests", {
+    body: input,
+  });
+  if (!result.data || !result.response.ok) {
+    const responseError = result.error;
+    const message =
+      responseError && typeof responseError === "object" && "message" in responseError
+        ? String(responseError.message)
+        : "Could not submit your slot-change request. Please try again.";
+    throw new Error(message);
+  }
+  return result.data;
+}
 
 export function useMySwapRequests(enabled: boolean = true) {
   return useQuery({
