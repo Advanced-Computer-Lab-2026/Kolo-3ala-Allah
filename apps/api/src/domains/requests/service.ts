@@ -21,6 +21,7 @@ import {
   type SlotChangeRequestView,
   type MySlotChangeRequestView,
   type WithdrawSwapRequestView,
+  type WithdrawSlotChangeRequestView,
 } from "./contract.js";
 
 export class SwapDestinationError extends Error {
@@ -90,6 +91,9 @@ type MySlotChangeRequestRecord = {
   status: string;
   createdAt: Date;
 };
+
+type OwnedSlotChangeRequestStatus = { status: string } | null;
+type WithdrawnSlotChangeRequestRecord = { _id: Types.ObjectId; status: "Withdrawn" } | null;
 
 type PopulatedGroupTemplate = {
   _id: Types.ObjectId;
@@ -276,6 +280,24 @@ const defaultDependencies = {
       .sort({ createdAt: -1, _id: -1 })
       .populate<{ course: PopulatedSlotChangeCourse | null }>("course", "code name")
       .lean()) as unknown as MySlotChangeRequestRecord[],
+  findOwnedSlotChangeRequestStatus: async (
+    id: Types.ObjectId,
+    requester: Types.ObjectId,
+  ): Promise<OwnedSlotChangeRequestStatus> =>
+    (await SlotChangeRequest.findOne({ _id: id, requester })
+      .select("status")
+      .lean()) as OwnedSlotChangeRequestStatus,
+  withdrawPendingSlotChangeRequest: async (
+    id: Types.ObjectId,
+    requester: Types.ObjectId,
+  ): Promise<WithdrawnSlotChangeRequestRecord> =>
+    (await SlotChangeRequest.findOneAndUpdate(
+      { _id: id, requester, status: "Pending" },
+      { $set: { status: "Withdrawn" } },
+      { new: true, runValidators: true },
+    )
+      .select("_id status")
+      .lean()) as WithdrawnSlotChangeRequestRecord,
   now: () => new Date(),
 };
 
@@ -1377,6 +1399,56 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
           status: slotChangeRequestStatusSchema.parse(request.status),
         };
       });
+    },
+
+    async withdrawSlotChangeRequest(
+      caller: CurrentAccount,
+      requestId: string,
+    ): Promise<WithdrawSlotChangeRequestView> {
+      if (caller.role !== "advising-student") {
+        throw new SlotChangeRequestError(
+          403,
+          "Only advising students may withdraw their slot-change requests.",
+        );
+      }
+      if (!Types.ObjectId.isValid(requestId) || !/^[a-f\d]{24}$/i.test(requestId)) {
+        throw new SlotChangeRequestError(400, "Invalid slot-change request identifier.");
+      }
+
+      const profile = await deps.getStudentProfile(caller.id);
+      if (!profile?._id || !Types.ObjectId.isValid(profile._id.toString())) {
+        throw new SlotChangeRequestError(404, "Student profile not found.");
+      }
+
+      const requestObjectId = new Types.ObjectId(requestId);
+      const requesterId = new Types.ObjectId(profile._id.toString());
+      const ownedRequest = await deps.findOwnedSlotChangeRequestStatus(
+        requestObjectId,
+        requesterId,
+      );
+      if (!ownedRequest) {
+        throw new SlotChangeRequestError(404, "Slot-change request not found.");
+      }
+      if (ownedRequest.status !== "Pending") {
+        throw new SlotChangeRequestError(
+          409,
+          "Only pending slot-change requests may be withdrawn.",
+        );
+      }
+
+      // Repeat ownership and status in the write filter to prevent overwriting a concurrent review.
+      const withdrawnRequest = await deps.withdrawPendingSlotChangeRequest(
+        requestObjectId,
+        requesterId,
+      );
+      if (!withdrawnRequest) {
+        throw new SlotChangeRequestError(
+          409,
+          "Only pending slot-change requests may be withdrawn.",
+        );
+      }
+
+      return { id: withdrawnRequest._id.toString(), status: "Withdrawn" };
     },
   };
 }
