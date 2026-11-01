@@ -1,5 +1,9 @@
 // Public account services for routes and other domains.
-export { getAccountIdentity, getAcademicAdvisorIdentity } from "./identity-service.js";
+export {
+  getAccountIdentity,
+  getAcademicAdvisorIdentity,
+  getAdvisingStudentIdentityMap,
+} from "./identity-service.js";
 export {
   getScheduleStudent,
   getScheduleStudents,
@@ -18,6 +22,7 @@ export {
   getStudentDetails,
   searchAdvisingStudents,
   findStudentUserIdsByProfile,
+  findAssignedAdvisingStudentProfileIds,
   listAdvisingStudentMajors,
   type RosterStudent,
   type RosterFilter,

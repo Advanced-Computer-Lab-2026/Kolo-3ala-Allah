@@ -201,6 +201,36 @@ export async function findStudentUserIdsByProfile(filter: StudentProfileFilter):
   return profiles.map((profile) => profile.userId);
 }
 
+/** Profile ObjectIds for advising students assigned to one Advisor account. */
+export async function findAssignedAdvisingStudentProfileIds(
+  advisorUserId: string,
+): Promise<Types.ObjectId[]> {
+  const profiles = await StudentProfile.find({ assignedAdvisorId: advisorUserId })
+    .select("_id userId")
+    .lean();
+  if (profiles.length === 0) return [];
+
+  const profilesWithValidUserIds = profiles.filter((profile) =>
+    Types.ObjectId.isValid(profile.userId),
+  );
+  if (profilesWithValidUserIds.length === 0) return [];
+
+  const advisingStudentUserIds = new Set(
+    (
+      await AccountIdentity.find({
+        _id: { $in: profilesWithValidUserIds.map((profile) => profile.userId) },
+        role: "advising-student",
+      })
+        .select("_id")
+        .lean()
+    ).map((user) => user._id.toString()),
+  );
+
+  return profilesWithValidUserIds
+    .filter((profile) => advisingStudentUserIds.has(profile.userId))
+    .map((profile) => profile._id);
+}
+
 export async function listAdvisingStudentMajors(): Promise<string[]> {
   const users = await AccountIdentity.find({ role: "advising-student" }).select("_id").lean();
   const majors: (string | null)[] = await StudentProfile.distinct("major", {

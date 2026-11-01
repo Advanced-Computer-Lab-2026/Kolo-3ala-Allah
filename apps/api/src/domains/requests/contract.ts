@@ -111,6 +111,32 @@ export const mySlotChangeRequestSchema = z
 export const mySlotChangeRequestsSchema = z.array(mySlotChangeRequestSchema);
 export type MySlotChangeRequestView = z.infer<typeof mySlotChangeRequestSchema>;
 
+export const staffSlotChangeRequestSchema = z
+  .object({
+    id: z.string(),
+    student: z.object({ fullName: z.string(), studentId: z.string().nullable() }),
+    course: z.object({ code: z.string(), name: z.string() }),
+    componentType: z.enum(["lecture", "tutorial", "lab"]),
+    currentSlot: calendarSessionSchema,
+    replacementSlot: calendarSessionSchema.nullable(),
+    preferenceNote: z.string(),
+    responseNote: z.string().nullable(),
+    submittedAt: z.iso.datetime(),
+    status: slotChangeRequestStatusSchema,
+  })
+  .superRefine((request, context) => {
+    if (request.status === "Approved" && !request.replacementSlot) {
+      context.addIssue({
+        code: "custom",
+        path: ["replacementSlot"],
+        message: "Approved slot-change requests must identify their replacement slot.",
+      });
+    }
+  });
+
+export const staffSlotChangeRequestsSchema = z.array(staffSlotChangeRequestSchema);
+export type StaffSlotChangeRequestView = z.infer<typeof staffSlotChangeRequestSchema>;
+
 export const swapRequestScheduleSnapshotSchema = z.object({
   scheduleId: z.string(),
   revision: z.number().int().positive(),
@@ -249,6 +275,27 @@ export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
       404: { description: "Student profile or academic term not found", content: message },
       409: {
         description: "The schedule is not ready for student review",
+        content: message,
+      },
+      500: { description: "Service unavailable" },
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/requests/slot-change-requests",
+    summary:
+      "View advising-student slot-change requests assigned to an Advisor or system-wide as Coordinator",
+    responses: {
+      200: {
+        description:
+          "Slot-change requests with student, course, status, and submitted-slot details",
+        content: json(staffSlotChangeRequestsSchema),
+      },
+      401: { description: "Authentication required" },
+      403: {
+        description:
+          "Only Advisors and Coordinators may view advising-student slot-change requests",
         content: message,
       },
       500: { description: "Service unavailable" },

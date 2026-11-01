@@ -3,7 +3,7 @@ import { StudentDetailsDrawer } from "./components/StudentDetailsDrawer";
 import { StudentRosterTable } from "./components/StudentRosterTable";
 import { useState, useEffect } from "react";
 import { useAccount } from "./session";
-import { Navigate } from "react-router";
+import { Link, Navigate } from "react-router";
 import { Icon } from "../../shared/ui/Icon";
 import { glassPanel, glassButton, fieldInput, filterGrid, pageTitle } from "../../shared/ui/styles";
 import { Dialog } from "../../shared/ui/Dialog";
@@ -120,8 +120,13 @@ export function RosterPage() {
 
   return (
     <div className="w-full min-w-0 space-y-4">
-      <header className="w-full">
+      <header className="flex w-full flex-wrap items-center justify-between gap-3">
         <h1 className={pageTitle}>Students</h1>
+        {(account.data?.role === "advisor" || account.data?.role === "coordinator") && (
+          <Link to="/slot-change-requests" className={glassButton}>
+            Slot-change requests
+          </Link>
+        )}
       </header>
 
       {/* Filter and Search Panel */}
