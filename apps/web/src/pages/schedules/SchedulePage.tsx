@@ -4,6 +4,7 @@ import { useWeeklySchedule, type CalendarSession } from "../../shared/api/schedu
 import { createSlotChangeRequest } from "../../shared/api/requests";
 import { glassPanel, pageIntro, pageTitle, glassButton } from "../../shared/ui/styles";
 import { SlotChangeRequestDialog } from "./components/SlotChangeRequestDialog";
+import { SlotChangeRequestsPanel } from "./components/SlotChangeRequestsPanel";
 import { canRequestSlotChange, findCurrentSlotReference } from "./slot-change";
 import type { RegisteredCourse, ScheduleSlot } from "./queries";
 
@@ -76,6 +77,7 @@ export function SchedulePage() {
   const [slotChangeNotice, setSlotChangeNotice] = useState("");
   const [slotChangePending, setSlotChangePending] = useState(false);
   const [slotChangeError, setSlotChangeError] = useState<string | null>(null);
+  const [slotChangeRequestsRefreshKey, setSlotChangeRequestsRefreshKey] = useState(0);
   const schedule = scheduleQuery.data;
   const courses: RegisteredCourse[] = schedule?.registeredCourses ?? [];
   const activeCourseCode = selectedCourseCode ?? courses[0]?.courseCode ?? null;
@@ -93,6 +95,7 @@ export function SchedulePage() {
         currentSlotId: slotChangeTarget.slot.id,
         ...(preferenceNote ? { preferenceNote } : {}),
       });
+      setSlotChangeRequestsRefreshKey((version) => version + 1);
       setSlotChangeNotice(
         `Your change request for ${slotChangeTarget.slot.courseCode} was submitted. Your schedule is unchanged.`,
       );
@@ -194,6 +197,11 @@ export function SchedulePage() {
               </div>
             </dl>
           </section>
+          {schedule.studentRole === "advising-student" &&
+            weeklyQuery.data?.availability === "available" &&
+            weeklyQuery.data.schedule?.kind === "advising" && (
+              <SlotChangeRequestsPanel refreshKey={slotChangeRequestsRefreshKey} />
+            )}
           <div className="grid items-start gap-6 lg:grid-cols-12">
             <section className="lg:col-span-5" aria-labelledby="registered-courses-title">
               <h2 id="registered-courses-title" className="mb-3 font-editorial text-2xl">

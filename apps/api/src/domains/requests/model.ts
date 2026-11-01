@@ -112,7 +112,15 @@ const slotChangeRequestSchema = new Schema(
       immutable: true,
     },
     currentSlot: { type: currentSlotSnapshotSchema, required: true, immutable: true },
+    replacementSlot: {
+      type: currentSlotSnapshotSchema,
+      default: null,
+      required: function (this: { status?: string }) {
+        return this.status === "Approved";
+      },
+    },
     preferenceNote: { type: String, trim: true, maxlength: 500, default: "" },
+    responseNote: { type: String, trim: true, maxlength: 500, default: null },
     status: {
       type: String,
       enum: ["Pending", "Approved", "Rejected", "Withdrawn"],
@@ -122,5 +130,11 @@ const slotChangeRequestSchema = new Schema(
   { timestamps: true },
 );
 slotChangeRequestSchema.index({ requester: 1, academicTermId: 1, createdAt: -1 });
+slotChangeRequestSchema.virtual("course", {
+  ref: "Course",
+  localField: "courseCode",
+  foreignField: "code",
+  justOne: true,
+});
 
 export const SlotChangeRequest = mongoose.model("SlotChangeRequest", slotChangeRequestSchema);
