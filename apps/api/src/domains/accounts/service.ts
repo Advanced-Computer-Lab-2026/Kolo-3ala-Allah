@@ -21,6 +21,7 @@ export {
   getAllStudents,
   getStudentDetails,
   searchAdvisingStudents,
+  findAdvisingStudentProfileIdsBySearch,
   findStudentUserIdsByProfile,
   findAssignedAdvisingStudentProfileIds,
   listAdvisingStudentMajors,

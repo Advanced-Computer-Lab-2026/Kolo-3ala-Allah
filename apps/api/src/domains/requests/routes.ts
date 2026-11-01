@@ -11,6 +11,7 @@ import {
 import {
   createSlotChangeRequestSchema,
   createSwapRequestSchema,
+  staffSlotChangeRequestQuerySchema,
   withdrawSlotChangeRequestParamsSchema,
   withdrawSwapRequestParamsSchema,
 } from "./contract.js";
@@ -39,7 +40,7 @@ export function requestsRouter(
     res.status(201).json(await service.createSlotChangeRequest(res.locals.user, parsed.data));
   });
 
-  router.get("/requests/slot-change-requests", async (_req, res) => {
+  router.get("/requests/slot-change-requests", async (req, res) => {
     if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
       res.status(403).json({
         message: "Only Advisors and Coordinators may view advising-student slot-change requests.",
@@ -47,7 +48,20 @@ export function requestsRouter(
       return;
     }
 
-    res.json(await service.getSlotChangeRequestsForStaff(res.locals.user));
+    const parsed = staffSlotChangeRequestQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({
+        message: parsed.error.issues[0]?.message ?? "Invalid search or filter parameters.",
+      });
+      return;
+    }
+
+    const hasFilters = Object.values(parsed.data).some((value) => value !== undefined);
+    res.json(
+      hasFilters
+        ? await service.getSlotChangeRequestsForStaff(res.locals.user, parsed.data)
+        : await service.getSlotChangeRequestsForStaff(res.locals.user),
+    );
   });
 
   router.get("/requests/slot-change-requests/mine", async (_req, res) => {
