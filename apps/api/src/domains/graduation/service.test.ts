@@ -508,6 +508,27 @@ describe("Graduation plan service - Requirement 103", () => {
     expect(plan.terms[0]!.maxCreditHours).toBe(30);
   });
 
+  it("fails if approved credit-hour limit exceeds 34 hours", async () => {
+    const deps = createMockDeps();
+    const service = createGraduationPlanService(deps);
+
+    await expect(
+      service.createPlan(advisorUserId, {
+        studentUserId,
+        approvedCreditHourLimit: 36,
+        terms: [
+          {
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601"],
+          },
+        ],
+      }),
+    ).rejects.toThrow(
+      /Approved credit limit cannot exceed 34 credit hours. Please enter an appropriate credit hour limit./,
+    );
+  });
+
   it("allows an approved exit exam to replace a single failed course", async () => {
     const exitExamCourse = "CSEN 701";
     const deps = createMockDeps({

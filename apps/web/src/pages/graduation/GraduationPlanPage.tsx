@@ -113,10 +113,27 @@ export function GraduationPlanPage() {
     return context?.student.allowedCreditHours ?? 24;
   }, [approvedCreditLimit, context]);
 
+  // Validation for separately approved credit-hour limit
+  const creditLimitError = useMemo(() => {
+    if (typeof approvedCreditLimit !== "number") return null;
+    if (approvedCreditLimit > 34) {
+      return "Approved credit limit cannot exceed 34 credit hours. Please enter an appropriate credit hour limit.";
+    }
+    if (approvedCreditLimit <= 0) {
+      return "Please enter an appropriate credit hour limit (at least 1 credit hour).";
+    }
+    return null;
+  }, [approvedCreditLimit]);
+
   // Validation checks per term and course
   const validationIssues = useMemo(() => {
     if (!context) return [];
     const issues: string[] = [];
+
+    // Credit limit error
+    if (creditLimitError) {
+      issues.push(creditLimitError);
+    }
 
     // 1. Unassigned remaining courses check
     for (const [code, course] of remainingMap.entries()) {
@@ -207,6 +224,7 @@ export function GraduationPlanPage() {
     selectedExitExamCourse,
     terms,
     effectiveLimit,
+    creditLimitError,
     completedCodes,
     currentCodes,
   ]);
@@ -309,6 +327,11 @@ export function GraduationPlanPage() {
   };
 
   const handleCreatePlan = () => {
+    if (creditLimitError) {
+      notify.error(creditLimitError);
+      return;
+    }
+
     const activeTerms = terms.filter((t) => t.courseCodes.length > 0);
     if (activeTerms.length === 0) {
       notify.error("Please assign courses to at least one term.");
@@ -423,10 +446,26 @@ export function GraduationPlanPage() {
               setApprovedCreditLimit(e.target.value === "" ? "" : Number(e.target.value))
             }
             placeholder={`${student.allowedCreditHours}`}
-            className={`${fieldInput} mt-1`}
+            className={`${fieldInput} mt-1 ${
+              creditLimitError
+                ? "border-red-500 focus:border-red-500 focus:ring-red-500 bg-red-50/20"
+                : ""
+            }`}
             disabled={!isAdvisor}
+            aria-invalid={Boolean(creditLimitError)}
+            aria-describedby={creditLimitError ? "approved-limit-error" : undefined}
           />
-          <span className="text-[11px] text-muted">Max 34 hrs per policy</span>
+          {creditLimitError ? (
+            <p
+              id="approved-limit-error"
+              className="mt-1 text-xs font-semibold text-red-600"
+              role="alert"
+            >
+              {creditLimitError}
+            </p>
+          ) : (
+            <span className="text-[11px] text-muted">Max 34 hrs per policy</span>
+          )}
         </div>
       </section>
 
@@ -572,13 +611,19 @@ export function GraduationPlanPage() {
               }, 0);
               const isOverLimit = termHours > effectiveLimit;
 
-              // Available remaining courses that can be assigned to this term
-              const candidateCourses = remainingCourses.filter(
-                (c) =>
-                  !term.courseCodes.includes(c.code) &&
-                  (!selectedExitExamCourse ||
-                    c.code.toUpperCase() !== selectedExitExamCourse.toUpperCase()),
-              );
+              // Available remaining courses that can be assigned to this term:
+              // 1. Only courses offered in this term's season (e.g. Winter)
+              // 2. Only courses that have NOT already been assigned to any term
+              // 3. Not covered by an approved exit exam
+              const candidateCourses = remainingCourses.filter((c) => {
+                const code = c.code.toUpperCase();
+                if (!c.offeringSeasons.includes(term.season)) return false;
+                if (assignedCodes.has(code)) return false;
+                if (selectedExitExamCourse && code === selectedExitExamCourse.toUpperCase()) {
+                  return false;
+                }
+                return true;
+              });
 
               return (
                 <div key={term.tempId} className={`${glassPanel} p-5 flex flex-col gap-4`}>
@@ -650,6 +695,7 @@ export function GraduationPlanPage() {
                         aria-label={`Select course to assign to ${humanize(term.season)} ${term.academicYear}`}
                         className={`${fieldInput} text-sm`}
                         defaultValue=""
+                        disabled={!isAdvisor || candidateCourses.length === 0}
                         onChange={(e) => {
                           if (e.target.value) {
                             addCourseToTerm(termIdx, e.target.value);
@@ -657,18 +703,16 @@ export function GraduationPlanPage() {
                           }
                         }}
                       >
-                        <option value="">+ Assign remaining course to this term…</option>
-                        {candidateCourses.map((c) => {
-                          const seasonMatch = c.offeringSeasons.includes(term.season);
-                          const assignedElsewhere = assignedCodes.has(c.code.toUpperCase());
-                          return (
-                            <option key={c.code} value={c.code}>
-                              {c.code} - {c.name} ({c.creditHours} hrs)
-                              {!seasonMatch ? ` [Not offered in ${term.season}]` : ""}
-                              {assignedElsewhere ? " [Currently in another term]" : ""}
-                            </option>
-                          );
-                        })}
+                        <option value="">
+                          {candidateCourses.length === 0
+                            ? `No unassigned ${term.season} courses available`
+                            : `+ Assign remaining course to this term…`}
+                        </option>
+                        {candidateCourses.map((c) => (
+                          <option key={c.code} value={c.code}>
+                            {c.code} - {c.name} ({c.creditHours} hrs)
+                          </option>
+                        ))}
                       </select>
                     </div>
                   )}
@@ -748,7 +792,9 @@ export function GraduationPlanPage() {
           <button
             type="button"
             onClick={handleCreatePlan}
-            disabled={createMutation.isPending || validationIssues.length > 0}
+            disabled={
+              createMutation.isPending || validationIssues.length > 0 || Boolean(creditLimitError)
+            }
             className={primaryButton}
           >
             {createMutation.isPending ? "Creating plan…" : "Create graduation plan"}

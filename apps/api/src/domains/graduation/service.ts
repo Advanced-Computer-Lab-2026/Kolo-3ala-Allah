@@ -100,9 +100,16 @@ export function createGraduationPlanService(
     const standardAllowedHours = allowance?.allowedHours ?? 24;
     const effectiveMaxHours = input.approvedCreditHourLimit ?? standardAllowedHours;
 
+    if (input.approvedCreditHourLimit !== undefined && input.approvedCreditHourLimit !== null) {
+      if (input.approvedCreditHourLimit > 34 || input.approvedCreditHourLimit < 1) {
+        throw new GraduationPlanValidationError(
+          "Approved credit limit cannot exceed 34 credit hours. Please enter an appropriate credit hour limit.",
+        );
+      }
+    }
     if (effectiveMaxHours > 34) {
       throw new GraduationPlanValidationError(
-        "Credit-hour limit cannot exceed 34 hours per term under university policy.",
+        "Approved credit limit cannot exceed 34 credit hours. Please enter an appropriate credit hour limit.",
       );
     }
     if (

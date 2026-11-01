@@ -26,7 +26,7 @@ export const createGraduationPlanSchema = z.object({
       "A graduation plan can contain at most three terms (the next Winter, Spring or Summer terms).",
     ),
   exitExamCourseCode: z.string().trim().min(1).optional().nullable(),
-  approvedCreditHourLimit: z.number().int().positive().max(34).optional().nullable(),
+  approvedCreditHourLimit: z.number().int("Please enter an appropriate credit hour limit.").positive("Please enter an appropriate credit hour limit.").max(34,"Approved credit limit cannot exceed 34 credit hours. Please enter an appropriate credit hour limit.", ).optional().nullable(),
 });
 export type CreateGraduationPlanInput = z.infer<typeof createGraduationPlanSchema>;
 

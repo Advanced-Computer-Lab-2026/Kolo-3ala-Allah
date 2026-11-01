@@ -136,4 +136,63 @@ describe("GraduationPlanPage component - Requirement 103", () => {
       expect.anything(),
     );
   });
+
+  it("displays an error and prompts for appropriate limit when approved limit exceeds 34", () => {
+    render(
+      <MemoryRouter initialEntries={["/graduation-plan?student=student123"]}>
+        <GraduationPlanPage />
+      </MemoryRouter>,
+    );
+
+    const limitInput = screen.getByLabelText("Approved credit limit");
+    fireEvent.change(limitInput, { target: { value: "36" } });
+
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Approved credit limit cannot exceed 34 credit hours. Please enter an appropriate credit hour limit.",
+    );
+    expect(
+      screen.getAllByText(
+        "Approved credit limit cannot exceed 34 credit hours. Please enter an appropriate credit hour limit.",
+      ),
+    ).toHaveLength(2);
+
+    const createButton = screen.getByRole("button", { name: "Create graduation plan" });
+    expect((createButton as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("filters assignable courses by term season and excludes already selected courses", () => {
+    render(
+      <MemoryRouter initialEntries={["/graduation-plan?student=student123"]}>
+        <GraduationPlanPage />
+      </MemoryRouter>,
+    );
+
+    // Uncheck exit exam so CSEN 701 (which is spring only) becomes a normal remaining candidate
+    const exitCheckbox = screen.getByLabelText("Replace with Exit Exam");
+    fireEvent.click(exitCheckbox);
+
+    // Term 1 is Winter: CSEN 601 is offered in winter and spring, CSEN 701 is spring-only
+    const winterSelect = screen.getByLabelText(/Select course to assign to Winter 2026\/2027/);
+    const winterOptions = Array.from(winterSelect.querySelectorAll("option")).map((o) => o.value);
+
+    // CSEN 601 (winter offering) must be present
+    expect(winterOptions).toContain("CSEN 601");
+    // CSEN 701 (spring offering only) must NOT be present in winter term
+    expect(winterOptions).not.toContain("CSEN 701");
+
+    // Assign CSEN 601 to Winter term
+    fireEvent.change(winterSelect, { target: { value: "CSEN 601" } });
+
+    // Once assigned, CSEN 601 must NO LONGER appear in the dropdown
+    const updatedWinterOptions = Array.from(winterSelect.querySelectorAll("option")).map(
+      (o) => o.value,
+    );
+    expect(updatedWinterOptions).not.toContain("CSEN 601");
+
+    // Term 2 is Spring: CSEN 701 is offered in spring, but CSEN 601 is already assigned so it must NOT appear
+    const springSelect = screen.getByLabelText(/Select course to assign to Spring 2026\/2027/);
+    const springOptions = Array.from(springSelect.querySelectorAll("option")).map((o) => o.value);
+    expect(springOptions).toContain("CSEN 701");
+    expect(springOptions).not.toContain("CSEN 601");
+  });
 });
