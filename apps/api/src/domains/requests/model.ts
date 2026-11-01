@@ -69,3 +69,58 @@ swapRequestSchema.index(
 );
 
 export const SwapRequest = mongoose.model("SwapRequest", swapRequestSchema);
+
+const currentSlotSnapshotSchema = new Schema(
+  {
+    id: { type: String, required: true },
+    courseCode: { type: String, required: true },
+    courseName: { type: String, required: true },
+    component: { type: String, enum: ["lecture", "tutorial", "lab"], required: true },
+    groupNumber: { type: String, required: true },
+    sessionNumber: { type: Number, required: true, min: 1, validate: Number.isInteger },
+    day: { type: Number, required: true, min: 0, max: 6, validate: Number.isInteger },
+    startTime: { type: String, required: true },
+    endTime: { type: String, required: true },
+    room: { type: String, required: true },
+    instructor: { type: String, default: null },
+  },
+  { _id: false },
+);
+
+const slotChangeRequestSchema = new Schema(
+  {
+    requester: {
+      type: Schema.Types.ObjectId,
+      ref: "StudentProfile",
+      required: true,
+      immutable: true,
+    },
+    academicTermId: { type: String, required: true, immutable: true },
+    scheduleId: { type: String, required: true, immutable: true },
+    scheduleRevision: {
+      type: Number,
+      required: true,
+      min: 1,
+      validate: Number.isInteger,
+      immutable: true,
+    },
+    courseCode: { type: String, required: true, trim: true, immutable: true },
+    componentType: {
+      type: String,
+      enum: ["lecture", "tutorial", "lab"],
+      required: true,
+      immutable: true,
+    },
+    currentSlot: { type: currentSlotSnapshotSchema, required: true, immutable: true },
+    preferenceNote: { type: String, trim: true, maxlength: 500, default: "" },
+    status: {
+      type: String,
+      enum: ["Pending", "Approved", "Rejected", "Withdrawn"],
+      default: "Pending",
+    },
+  },
+  { timestamps: true },
+);
+slotChangeRequestSchema.index({ requester: 1, academicTermId: 1, createdAt: -1 });
+
+export const SlotChangeRequest = mongoose.model("SlotChangeRequest", slotChangeRequestSchema);

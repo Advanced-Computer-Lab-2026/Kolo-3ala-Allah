@@ -7,14 +7,16 @@ import { ScheduleWorkflow, StandardScheduleTemplate, StudentSchedule } from "../
 import { scheduleStage } from "../schedules/visibility.js";
 import { acquireOfferingTermMutation, prepareOfferingTermMutation } from "../offerings/mutation.js";
 import { getAcademicTerm, isBeforeTermDeadline } from "../terms/service.js";
-import { SwapRequest } from "./model.js";
+import { SlotChangeRequest, SwapRequest } from "./model.js";
 import {
+  type CreateSlotChangeRequest,
   swapRequestStatusSchema,
   type CompleteSwapRequestView,
   type CreateSwapRequest,
   type EligibleSwapRequestView,
   type MySwapRequestView,
   type SwapRequestView,
+  type SlotChangeRequestView,
   type WithdrawSwapRequestView,
 } from "./contract.js";
 
@@ -36,6 +38,15 @@ export class SwapRequestError extends Error {
   }
 }
 
+export class SlotChangeRequestError extends Error {
+  constructor(
+    public readonly status: 400 | 403 | 404 | 409,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 type CreateSwapRequestRecord = {
   requester: Types.ObjectId;
   academicTermId: string;
@@ -45,6 +56,18 @@ type CreateSwapRequestRecord = {
   desiredGroups: string[];
   desiredGroupTemplateIds: Types.ObjectId[];
   status: "Open";
+};
+
+type CreateSlotChangeRequestRecord = {
+  requester: Types.ObjectId;
+  academicTermId: string;
+  scheduleId: string;
+  scheduleRevision: number;
+  courseCode: string;
+  componentType: CreateSlotChangeRequest["componentType"];
+  currentSlot: SlotChangeRequestView["currentSlot"];
+  preferenceNote: string;
+  status: "Pending";
 };
 
 type PopulatedGroupTemplate = {
@@ -203,6 +226,23 @@ const defaultDependencies = {
       currentSchedule: request.currentSchedule as unknown as SwapRequestView["currentSchedule"],
       desiredGroups: [...request.desiredGroups],
       status: request.status as SwapRequestView["status"],
+    };
+  },
+  createSlotChangeRequest: async (
+    input: CreateSlotChangeRequestRecord,
+  ): Promise<SlotChangeRequestView> => {
+    const request = await SlotChangeRequest.create(input);
+    return {
+      id: request._id.toString(),
+      academicTermId: request.academicTermId,
+      scheduleId: request.scheduleId,
+      scheduleRevision: request.scheduleRevision,
+      courseCode: request.courseCode,
+      componentType: request.componentType as SlotChangeRequestView["componentType"],
+      currentSlot: request.currentSlot as unknown as SlotChangeRequestView["currentSlot"],
+      preferenceNote: request.preferenceNote,
+      submittedAt: request.createdAt.toISOString(),
+      status: request.status as SlotChangeRequestView["status"],
     };
   },
   now: () => new Date(),
@@ -1196,6 +1236,78 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
         }
         throw error;
       }
+    },
+
+    async createSlotChangeRequest(
+      caller: CurrentAccount,
+      input: CreateSlotChangeRequest,
+    ): Promise<SlotChangeRequestView> {
+      if (caller.role !== "advising-student") {
+        throw new SlotChangeRequestError(
+          403,
+          "Only advising students may request a change to an assigned schedule slot.",
+        );
+      }
+
+      const student = await deps.getStudent(caller.id);
+      if (!student) throw new SlotChangeRequestError(404, "Student profile not found.");
+      if (student.studentType !== "advising-student") {
+        throw new SlotChangeRequestError(403, "Only advising students may request a slot change.");
+      }
+
+      const profile = await deps.getStudentProfile(caller.id);
+      if (!profile?._id || !Types.ObjectId.isValid(profile._id.toString())) {
+        throw new SlotChangeRequestError(404, "Student profile not found.");
+      }
+
+      const weeklySchedule = await deps.getWeeklySchedule(caller);
+      const schedule = weeklySchedule.schedule;
+      if (
+        weeklySchedule.availability !== "available" ||
+        !schedule ||
+        schedule.kind !== "advising" ||
+        schedule.stage !== "review-ready" ||
+        schedule.workflow.status !== "ready-for-student-review" ||
+        schedule.blockingIssues.length > 0 ||
+        student.currentAcademicTermId !== schedule.term.id
+      ) {
+        throw new SlotChangeRequestError(
+          409,
+          "Your completed schedule must be Ready for Student Review to request a slot change.",
+        );
+      }
+
+      const term = await deps.getTerm(schedule.term.id);
+      if (!term) throw new SlotChangeRequestError(404, "Academic term not found.");
+      if (!isBeforeTermDeadline(term, "advising", deps.now())) {
+        throw new SlotChangeRequestError(403, "The advising deadline for this term has passed.");
+      }
+
+      const matchingSlots = schedule.sessions.filter(
+        (session) =>
+          session.id === input.currentSlotId &&
+          session.courseCode === input.courseCode &&
+          session.component === input.componentType,
+      );
+      const currentSlot = matchingSlots[0];
+      if (matchingSlots.length !== 1 || !currentSlot) {
+        throw new SlotChangeRequestError(
+          400,
+          "Select a lecture, tutorial or lab slot from your current schedule.",
+        );
+      }
+
+      return deps.createSlotChangeRequest({
+        requester: new Types.ObjectId(profile._id.toString()),
+        academicTermId: schedule.term.id,
+        scheduleId: schedule.id,
+        scheduleRevision: schedule.revision,
+        courseCode: currentSlot.courseCode,
+        componentType: currentSlot.component,
+        currentSlot: { ...currentSlot },
+        preferenceNote: input.preferenceNote ?? "",
+        status: "Pending",
+      });
     },
   };
 }

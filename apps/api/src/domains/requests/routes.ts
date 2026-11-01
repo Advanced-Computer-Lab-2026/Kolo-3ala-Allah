@@ -3,11 +3,16 @@ import type { Auth } from "../../infrastructure/auth.js";
 import { requireAuth } from "../../infrastructure/auth-middleware.js";
 import {
   requestsService,
+  SlotChangeRequestError,
   SwapDestinationError,
   SwapRequestError,
   type createRequestsService,
 } from "./service.js";
-import { createSwapRequestSchema, withdrawSwapRequestParamsSchema } from "./contract.js";
+import {
+  createSlotChangeRequestSchema,
+  createSwapRequestSchema,
+  withdrawSwapRequestParamsSchema,
+} from "./contract.js";
 
 export function requestsRouter(
   auth: Auth,
@@ -15,6 +20,23 @@ export function requestsRouter(
 ) {
   const router = Router();
   router.use("/requests", requireAuth(auth));
+
+  router.post("/requests/slot-change-requests", async (req, res) => {
+    if (res.locals.user.role !== "advising-student") {
+      res.status(403).json({ message: "Only advising students may request a slot change." });
+      return;
+    }
+
+    const parsed = createSlotChangeRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        message: parsed.error.issues[0]?.message ?? "Invalid slot-change request.",
+      });
+      return;
+    }
+
+    res.status(201).json(await service.createSlotChangeRequest(res.locals.user, parsed.data));
+  });
 
   router.get("/requests/swap-destinations", async (req, res) => {
     const studentId = typeof req.query.studentId === "string" ? req.query.studentId : undefined;
@@ -106,6 +128,10 @@ export function requestsRouter(
         return;
       }
       if (error instanceof SwapRequestError) {
+        res.status(error.status).json({ message: error.message });
+        return;
+      }
+      if (error instanceof SlotChangeRequestError) {
         res.status(error.status).json({ message: error.message });
         return;
       }

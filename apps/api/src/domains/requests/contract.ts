@@ -54,6 +54,35 @@ export const createSwapRequestSchema = z
   })
   .strict();
 
+export const createSlotChangeRequestSchema = z.strictObject({
+  courseCode: z.string().trim().min(1).max(32),
+  componentType: z.enum(["lecture", "tutorial", "lab"]),
+  currentSlotId: z.string().trim().min(1).max(200),
+  preferenceNote: z.string().trim().max(500).optional(),
+});
+
+export const slotChangeRequestStatusSchema = z.enum([
+  "Pending",
+  "Approved",
+  "Rejected",
+  "Withdrawn",
+]);
+
+export const slotChangeRequestSchema = z.object({
+  id: z.string(),
+  academicTermId: z.string(),
+  scheduleId: z.string(),
+  scheduleRevision: z.number().int().positive(),
+  courseCode: z.string(),
+  componentType: z.enum(["lecture", "tutorial", "lab"]),
+  currentSlot: calendarSessionSchema,
+  preferenceNote: z.string(),
+  submittedAt: z.iso.datetime(),
+  status: slotChangeRequestStatusSchema,
+});
+export type CreateSlotChangeRequest = z.infer<typeof createSlotChangeRequestSchema>;
+export type SlotChangeRequestView = z.infer<typeof slotChangeRequestSchema>;
+
 export const swapRequestScheduleSnapshotSchema = z.object({
   scheduleId: z.string(),
   revision: z.number().int().positive(),
@@ -161,6 +190,32 @@ export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
     404: { description: "Student or term record not found", content: message },
     500: { description: "Service unavailable" },
   };
+
+  registry.registerPath({
+    method: "post",
+    path: "/api/requests/slot-change-requests",
+    summary:
+      "Request a change to one assigned slot in an advising schedule ready for student review",
+    request: { body: { required: true, content: json(createSlotChangeRequestSchema) } },
+    responses: {
+      201: {
+        description: "Slot-change request created without changing the student's schedule",
+        content: json(slotChangeRequestSchema),
+      },
+      400: { description: "Invalid request or slot reference", content: message },
+      401: { description: "Authentication required" },
+      403: {
+        description: "Only advising students may request a slot change or the deadline passed",
+        content: message,
+      },
+      404: { description: "Student profile or academic term not found", content: message },
+      409: {
+        description: "The schedule is not ready for student review",
+        content: message,
+      },
+      500: { description: "Service unavailable" },
+    },
+  });
 
   registry.registerPath({
     method: "get",
