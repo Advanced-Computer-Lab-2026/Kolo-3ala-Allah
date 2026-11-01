@@ -75,6 +75,24 @@ export function requestsRouter(
     res.json(await service.getMySlotChangeRequests(res.locals.user));
   });
 
+  router.get("/requests/slot-change-requests/:id", async (req, res) => {
+    if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
+      res.status(403).json({
+        message:
+          "Only Advisors and Coordinators may view advising-student slot-change request details.",
+      });
+      return;
+    }
+
+    const parsed = withdrawSlotChangeRequestParamsSchema.safeParse(req.params);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid slot-change request identifier." });
+      return;
+    }
+
+    res.json(await service.getStaffSlotChangeRequestById(res.locals.user, parsed.data.id));
+  });
+
   router.patch("/requests/slot-change-requests/:id/withdraw", async (req, res) => {
     if (res.locals.user.role !== "advising-student") {
       res

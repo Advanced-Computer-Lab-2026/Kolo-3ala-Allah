@@ -1,5 +1,6 @@
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
+import { courseViewSchema } from "../courses/contract.js";
 import { calendarSessionSchema } from "../schedules/calendar-contract.js";
 
 export const destinationGroupScheduleSchema = z.object({
@@ -136,6 +137,19 @@ export const staffSlotChangeRequestSchema = z
 
 export const staffSlotChangeRequestsSchema = z.array(staffSlotChangeRequestSchema);
 export type StaffSlotChangeRequestView = z.infer<typeof staffSlotChangeRequestSchema>;
+
+const slotCapacitySchema = z.object({
+  maximumCapacity: z.number().int().nonnegative(),
+  assignedStudentCount: z.number().int().nonnegative(),
+  remainingCapacity: z.number().int().nonnegative(),
+});
+export const staffSlotChangeRequestDetailSchema = staffSlotChangeRequestSchema.safeExtend({
+  academicTermId: z.string(),
+  scheduleRevision: z.number().int().positive(),
+  course: courseViewSchema,
+  currentSlot: calendarSessionSchema.extend({ capacity: slotCapacitySchema.nullable() }),
+});
+export type StaffSlotChangeRequestDetailView = z.infer<typeof staffSlotChangeRequestDetailSchema>;
 
 const cairoDateSchema = z.iso.date();
 export const staffSlotChangeRequestQuerySchema = z
@@ -337,6 +351,31 @@ export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
         content: message,
       },
       400: { description: "Invalid search or filter parameters", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/requests/slot-change-requests/{id}",
+    summary: "View full details for an advising-student slot-change request",
+    request: { params: withdrawSlotChangeRequestParamsSchema },
+    responses: {
+      200: {
+        description:
+          "Request, advising-student identity, full course details, current slot capacity, preference, and status",
+        content: json(staffSlotChangeRequestDetailSchema),
+      },
+      400: { description: "Invalid slot-change request identifier", content: message },
+      401: { description: "Authentication required" },
+      403: {
+        description: "Only Advisors and Coordinators may view request details",
+        content: message,
+      },
+      404: {
+        description: "Request not found or outside the Advisor's assigned students",
+        content: message,
+      },
       500: { description: "Service unavailable" },
     },
   });
