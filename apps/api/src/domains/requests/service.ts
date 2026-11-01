@@ -1,5 +1,11 @@
 import { Types, type ClientSession } from "mongoose";
-import { getScheduleStudent, getStudentProfile, type CurrentAccount } from "../accounts/service.js";
+import {
+  findAssignedAdvisingStudentProfileIds,
+  getAdvisingStudentIdentityMap,
+  getScheduleStudent,
+  getStudentProfile,
+  type CurrentAccount,
+} from "../accounts/service.js";
 import { StudentProfile } from "../accounts/model.js";
 import { calendarService } from "../schedules/calendar-service.js";
 import { getEligibleDestinationGroups, getStoredStudentSchedule } from "../schedules/service.js";
@@ -20,6 +26,7 @@ import {
   type SwapRequestView,
   type SlotChangeRequestView,
   type MySlotChangeRequestView,
+  type StaffSlotChangeRequestView,
   type WithdrawSwapRequestView,
   type WithdrawSlotChangeRequestView,
 } from "./contract.js";
@@ -90,6 +97,17 @@ type MySlotChangeRequestRecord = {
   responseNote?: string | null;
   status: string;
   createdAt: Date;
+};
+
+type StaffRequesterProfile = {
+  _id: Types.ObjectId;
+  userId: string;
+  studentId: string | null;
+};
+
+type StaffSlotChangeRequestRecord = Omit<MySlotChangeRequestRecord, "course"> & {
+  requester: StaffRequesterProfile | null;
+  course: PopulatedSlotChangeCourse | null;
 };
 
 type OwnedSlotChangeRequestStatus = { status: string } | null;
@@ -280,6 +298,22 @@ const defaultDependencies = {
       .sort({ createdAt: -1, _id: -1 })
       .populate<{ course: PopulatedSlotChangeCourse | null }>("course", "code name")
       .lean()) as unknown as MySlotChangeRequestRecord[],
+  findAssignedAdvisingStudentProfileIds,
+  findStaffSlotChangeRequests: async (
+    requesterIds: readonly Types.ObjectId[] | null,
+  ): Promise<StaffSlotChangeRequestRecord[]> => {
+    if (requesterIds?.length === 0) return [];
+    const query = requesterIds ? { requester: { $in: [...requesterIds] } } : {};
+    return (await SlotChangeRequest.find(query)
+      .select(
+        "requester academicTermId scheduleId scheduleRevision courseCode componentType currentSlot replacementSlot preferenceNote responseNote status createdAt",
+      )
+      .sort({ createdAt: -1, _id: -1 })
+      .populate<{ requester: StaffRequesterProfile | null }>("requester", "studentId userId")
+      .populate<{ course: PopulatedSlotChangeCourse | null }>("course", "code name")
+      .lean()) as unknown as StaffSlotChangeRequestRecord[];
+  },
+  getAdvisingStudentIdentityMap,
   findOwnedSlotChangeRequestStatus: async (
     id: Types.ObjectId,
     requester: Types.ObjectId,
@@ -1398,6 +1432,53 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
           submittedAt: request.createdAt.toISOString(),
           status: slotChangeRequestStatusSchema.parse(request.status),
         };
+      });
+    },
+
+    async getSlotChangeRequestsForStaff(
+      caller: CurrentAccount,
+    ): Promise<StaffSlotChangeRequestView[]> {
+      if (caller.role !== "advisor" && caller.role !== "coordinator") {
+        throw new SlotChangeRequestError(
+          403,
+          "Only Advisors and Coordinators may view advising-student slot-change requests.",
+        );
+      }
+
+      const requesterIds =
+        caller.role === "advisor"
+          ? await deps.findAssignedAdvisingStudentProfileIds(caller.id)
+          : null;
+      if (requesterIds?.length === 0) return [];
+
+      const requests = await deps.findStaffSlotChangeRequests(requesterIds);
+      const userIds = requests.flatMap((request) =>
+        request.requester?.userId ? [request.requester.userId] : [],
+      );
+      const identities = await deps.getAdvisingStudentIdentityMap(userIds);
+
+      return requests.flatMap((request) => {
+        const profile = request.requester;
+        const identity = profile ? identities.get(profile.userId) : undefined;
+        if (!profile || !identity) return [];
+
+        return [
+          {
+            id: request._id.toString(),
+            student: { fullName: identity.fullName, studentId: profile.studentId ?? null },
+            course: {
+              code: request.course?.code ?? request.courseCode,
+              name: request.course?.name ?? request.currentSlot.courseName,
+            },
+            componentType: request.componentType as StaffSlotChangeRequestView["componentType"],
+            currentSlot: request.currentSlot,
+            replacementSlot: request.replacementSlot ?? null,
+            preferenceNote: request.preferenceNote ?? "",
+            responseNote: request.responseNote ?? null,
+            submittedAt: request.createdAt.toISOString(),
+            status: slotChangeRequestStatusSchema.parse(request.status),
+          },
+        ];
       });
     },
 

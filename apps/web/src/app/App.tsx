@@ -54,6 +54,11 @@ const TranscriptPage = lazy(() =>
 const RequestsPage = lazy(() =>
   import("../pages/requests/RequestsPage").then((m) => ({ default: m.RequestsPage })),
 );
+const StaffSlotChangeRequestsPage = lazy(() =>
+  import("../pages/requests/StaffSlotChangeRequestsPage").then((m) => ({
+    default: m.StaffSlotChangeRequestsPage,
+  })),
+);
 const AdvisingStudentsPage = lazy(() =>
   import("../pages/advising/AdvisingStudentsPage").then((m) => ({
     default: m.AdvisingStudentsPage,
@@ -131,6 +136,7 @@ export function App() {
               <Route path="/terms" element={<TermsPage />} />
               <Route path="/courses" element={<CoursesPage />} />
               <Route path="/requests" element={<RequestsPage />} />
+              <Route path="/slot-change-requests" element={<StaffSlotChangeRequestsPage />} />
               <Route path="/swaps" element={<RequestsPage />} />
               <Route path="/advising" element={<AdvisingStudentsPage />} />
               <Route path="/scheduling-preferences" element={<SchedulingPreferencesPage />} />

@@ -32,3 +32,22 @@ export async function getAcademicAdvisorIdentity(userId: string) {
   }
   return { id: user._id.toString(), fullName: user.name, email: user.email };
 }
+
+/** Batch identity lookup for advising-student request summaries; excludes auth fields. */
+export async function getAdvisingStudentIdentityMap(userIds: readonly string[]) {
+  const validIds = [...new Set(userIds.filter((id) => Types.ObjectId.isValid(id)))];
+  if (validIds.length === 0) return new Map<string, { fullName: string }>();
+
+  const users = await AccountIdentity.find({
+    _id: { $in: validIds },
+    role: "advising-student",
+  })
+    .select("_id name")
+    .lean();
+
+  return new Map(
+    users.flatMap((user) =>
+      user.name ? [[user._id.toString(), { fullName: user.name }] as const] : [],
+    ),
+  );
+}
