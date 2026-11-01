@@ -1,0 +1,549 @@
+import { Types } from "mongoose";
+import { GraduationPlan, ExitExamRequest } from "./model.js";
+import { AcademicCourseRecord } from "../advising/model.js";
+import { AcademicTerm } from "../terms/model.js";
+import { getAcademicHistory } from "../advising/academic-history-service.js";
+import { getStudentProfile, getAccountIdentity } from "../accounts/service.js";
+import { calculateCreditHourAllowance } from "../accounts/academic-policy.js";
+import { courseService } from "../courses/service.js";
+import type {
+  CreateGraduationPlanInput,
+  GraduationPlanView,
+  GraduationPlanContext,
+  GraduationCourse,
+  GraduationPlanTermView,
+} from "./contract.js";
+
+export class GraduationPlanValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "GraduationPlanValidationError";
+  }
+}
+
+export class GraduationPlanNotFoundError extends Error {
+  constructor(message = "Graduation plan not found.") {
+    super(message);
+    this.name = "GraduationPlanNotFoundError";
+  }
+}
+
+export function createGraduationPlanService(
+  deps = {
+    getAcademicHistory,
+    getStudentProfile,
+    getAccountIdentity,
+    getExitExamRequest: async (studentUserId: string, courseCode?: string) => {
+      const filter: Record<string, unknown> = { studentUserId, status: "approved" };
+      if (courseCode) filter.courseCode = courseCode.toUpperCase();
+      return ExitExamRequest.findOne(filter).lean();
+    },
+    hasFailedCourseRecord: async (studentUserId: string, courseCode: string) => {
+      return Boolean(
+        await AcademicCourseRecord.exists({
+          studentUserId,
+          courseCode: courseCode.toUpperCase(),
+          status: "failed",
+        }),
+      );
+    },
+    getAcademicTerms: async (): Promise<
+      Array<{
+        _id?: unknown;
+        name: string;
+        academicYear: string;
+        season: "winter" | "spring" | "summer" | string;
+      }>
+    > => {
+      return AcademicTerm.find().sort({ startsAt: 1 }).lean();
+    },
+    getCourses: courseService.listCourses,
+    savePlan: async (
+      doc: Record<string, unknown>,
+    ): Promise<{
+      _id?: unknown;
+      status?: "draft" | "submitted" | "accepted" | "rejected" | string;
+      responseNote?: string | null;
+      decidedAt?: Date | string | null;
+      decidedBy?: string | null;
+      createdAt?: Date | string;
+      updatedAt?: Date | string;
+      [key: string]: unknown;
+    }> => {
+      const plan = await GraduationPlan.create(doc);
+      return plan.toObject();
+    },
+    findPlanByStudent: async (studentUserId: string) => {
+      return GraduationPlan.findOne({ studentUserId }).sort({ updatedAt: -1 }).lean();
+    },
+  },
+) {
+  async function validateAndComputeTerms(input: CreateGraduationPlanInput, studentUserId: string) {
+    const [identity, profile, history] = await Promise.all([
+      deps.getAccountIdentity(studentUserId),
+      deps.getStudentProfile(studentUserId),
+      deps.getAcademicHistory(studentUserId),
+    ]);
+
+    if (!identity || identity.role !== "advising-student" || !profile) {
+      throw new GraduationPlanNotFoundError("Student not found or is not an advising student.");
+    }
+    if (!history) {
+      throw new GraduationPlanValidationError("Student academic history could not be retrieved.");
+    }
+
+    // 1. Credit-hour allowance
+    const allowance = calculateCreditHourAllowance(
+      profile.currentSemester,
+      profile.academicStanding,
+    );
+    const standardAllowedHours = allowance?.allowedHours ?? 24;
+    const effectiveMaxHours = input.approvedCreditHourLimit ?? standardAllowedHours;
+
+    if (input.approvedCreditHourLimit !== undefined && input.approvedCreditHourLimit !== null) {
+      if (input.approvedCreditHourLimit > 34 || input.approvedCreditHourLimit < 1) {
+        throw new GraduationPlanValidationError(
+          "Approved credit limit cannot exceed 34 credit hours. Please enter an appropriate credit hour limit.",
+        );
+      }
+    }
+    if (effectiveMaxHours > 34) {
+      throw new GraduationPlanValidationError(
+        "Approved credit limit cannot exceed 34 credit hours. Please enter an appropriate credit hour limit.",
+      );
+    }
+    if (
+      profile.academicStanding === "probation" &&
+      !input.approvedCreditHourLimit &&
+      effectiveMaxHours > standardAllowedHours
+    ) {
+      throw new GraduationPlanValidationError(
+        "Probation students cannot exceed their reduced credit-hour allowance without explicit approval.",
+      );
+    }
+
+    // Map remaining courses
+    const remainingCourseMap = new Map<string, GraduationCourse>(
+      history.remainingCourses.map((c) => [c.code.toUpperCase(), c]),
+    );
+    const completedCodes = new Set<string>(
+      history.completedCourses.map((c) => c.code.toUpperCase()),
+    );
+    const currentCodes = new Set<string>(history.currentCourses.map((c) => c.code.toUpperCase()));
+
+    // 2. Exit exam check
+    let exitExamCourseCode = input.exitExamCourseCode?.trim().toUpperCase() ?? null;
+    let approvedExitExam: { courseCode: string; reason: string; decidedAt?: Date | null } | null =
+      null;
+
+    if (exitExamCourseCode) {
+      const exitReq = await deps.getExitExamRequest(studentUserId, exitExamCourseCode);
+      if (!exitReq || exitReq.status !== "approved") {
+        throw new GraduationPlanValidationError(
+          `Course ${exitExamCourseCode} does not have an approved exit-exam request.`,
+        );
+      }
+      const hasFailed = await deps.hasFailedCourseRecord(studentUserId, exitExamCourseCode);
+      if (!hasFailed) {
+        throw new GraduationPlanValidationError(
+          `Course ${exitExamCourseCode} cannot be replaced by an exit exam because it has no recorded failed attempt.`,
+        );
+      }
+      if (!remainingCourseMap.has(exitExamCourseCode)) {
+        throw new GraduationPlanValidationError(
+          `Course ${exitExamCourseCode} is not among the student's remaining courses.`,
+        );
+      }
+      approvedExitExam = {
+        courseCode: exitReq.courseCode,
+        reason: exitReq.reason,
+        decidedAt: exitReq.decidedAt ?? null,
+      };
+    } else {
+      // Check if there is an approved exit exam for this student that covers a single failed course
+      const generalExitReq = await deps.getExitExamRequest(studentUserId);
+      if (generalExitReq && remainingCourseMap.has(generalExitReq.courseCode.toUpperCase())) {
+        const hasFailed = await deps.hasFailedCourseRecord(
+          studentUserId,
+          generalExitReq.courseCode.toUpperCase(),
+        );
+        if (hasFailed) {
+          exitExamCourseCode = generalExitReq.courseCode.toUpperCase();
+          approvedExitExam = {
+            courseCode: generalExitReq.courseCode,
+            reason: generalExitReq.reason,
+            decidedAt: generalExitReq.decidedAt ?? null,
+          };
+        }
+      }
+    }
+
+    // 3. Process terms and assigned courses
+    const assignedCourseCodes = new Set<string>();
+    const termCourseMap = new Map<number, Set<string>>();
+    const computedTerms: GraduationPlanTermView[] = [];
+
+    for (let i = 0; i < input.terms.length; i++) {
+      const termInput = input.terms[i]!;
+      const termCourses: GraduationCourse[] = [];
+      const termSet = new Set<string>();
+      termCourseMap.set(i, termSet);
+
+      let termHours = 0;
+
+      for (const rawCode of termInput.courseCodes) {
+        const code = rawCode.trim().toUpperCase();
+
+        if (exitExamCourseCode && code === exitExamCourseCode) {
+          throw new GraduationPlanValidationError(
+            `Course ${code} is covered by an approved exit exam and must not be assigned to a term.`,
+          );
+        }
+
+        const course = remainingCourseMap.get(code);
+        if (!course) {
+          if (completedCodes.has(code)) {
+            throw new GraduationPlanValidationError(
+              `Course ${code} is already completed by this student.`,
+            );
+          }
+          if (currentCodes.has(code)) {
+            throw new GraduationPlanValidationError(
+              `Course ${code} is already being taken in the current semester.`,
+            );
+          }
+          throw new GraduationPlanValidationError(
+            `Course ${code} is not among the remaining courses for this student's curriculum.`,
+          );
+        }
+
+        if (assignedCourseCodes.has(code)) {
+          throw new GraduationPlanValidationError(
+            `Course ${code} is assigned more than once in the graduation plan.`,
+          );
+        }
+
+        // Offering season check
+        if (!course.offeringSeasons.includes(termInput.season)) {
+          throw new GraduationPlanValidationError(
+            `Course ${code} (${course.name}) is not offered in ${termInput.season} term (offered in: ${course.offeringSeasons.join(", ")}).`,
+          );
+        }
+
+        assignedCourseCodes.add(code);
+        termSet.add(code);
+        termCourses.push(course);
+        termHours += course.creditHours ?? 0;
+      }
+
+      // Term credit-hour check
+      if (termHours > effectiveMaxHours) {
+        throw new GraduationPlanValidationError(
+          `Term ${termInput.season} ${termInput.academicYear} total credit hours (${termHours} hrs) exceeds the limit of ${effectiveMaxHours} credit hours.`,
+        );
+      }
+
+      computedTerms.push({
+        termId: termInput.termId ?? null,
+        season: termInput.season,
+        academicYear: termInput.academicYear,
+        courses: termCourses,
+        totalCreditHours: termHours,
+        maxCreditHours: effectiveMaxHours,
+      });
+    }
+
+    // 4. Prerequisite Order Check
+    for (let i = 0; i < input.terms.length; i++) {
+      const termInput = input.terms[i]!;
+      for (const rawCode of termInput.courseCodes) {
+        const code = rawCode.trim().toUpperCase();
+        const course = remainingCourseMap.get(code)!;
+
+        for (const rawPrereq of course.prerequisites) {
+          const prereq = rawPrereq.trim().toUpperCase();
+
+          // Satisfied if already completed or currently taking
+          if (completedCodes.has(prereq) || currentCodes.has(prereq)) {
+            continue;
+          }
+
+          // Check if assigned in an earlier term
+          let satisfiedInEarlierTerm = false;
+          let assignedInSameTerm = false;
+          let assignedInLaterTerm = false;
+
+          for (let j = 0; j < input.terms.length; j++) {
+            const earlierTermSet = termCourseMap.get(j);
+            if (earlierTermSet?.has(prereq)) {
+              if (j < i) {
+                satisfiedInEarlierTerm = true;
+              } else if (j === i) {
+                assignedInSameTerm = true;
+              } else {
+                assignedInLaterTerm = true;
+              }
+              break;
+            }
+          }
+
+          if (satisfiedInEarlierTerm) {
+            continue;
+          }
+
+          if (assignedInSameTerm) {
+            throw new GraduationPlanValidationError(
+              `Prerequisite violation: Course ${code} cannot be taken in the same term as its prerequisite ${prereq}.`,
+            );
+          }
+          if (assignedInLaterTerm) {
+            throw new GraduationPlanValidationError(
+              `Prerequisite violation: Course ${code} is scheduled before its prerequisite ${prereq}.`,
+            );
+          }
+
+          throw new GraduationPlanValidationError(
+            `Prerequisite violation: Course ${code} requires prerequisite ${prereq}, which has not been completed or scheduled in an earlier term.`,
+          );
+        }
+      }
+    }
+
+    // 5. Check that EVERY remaining course is assigned (unless covered by approved exit exam)
+    for (const [code, course] of remainingCourseMap.entries()) {
+      if (assignedCourseCodes.has(code)) continue;
+
+      if (exitExamCourseCode && code === exitExamCourseCode) {
+        // Replaced by approved exit exam
+        continue;
+      }
+
+      throw new GraduationPlanValidationError(
+        `Every remaining course must be assigned. Course ${code} (${course.name}) was not assigned to any term.`,
+      );
+    }
+
+    const totalPlanHours = computedTerms.reduce((sum, term) => sum + term.totalCreditHours, 0);
+
+    return {
+      identity,
+      profile,
+      history,
+      computedTerms,
+      totalPlanHours,
+      exitExamCourseCode,
+      effectiveMaxHours,
+      approvedExitExam,
+    };
+  }
+
+  async function createPlan(
+    advisorUserId: string,
+    input: CreateGraduationPlanInput,
+  ): Promise<GraduationPlanView> {
+    if (!Types.ObjectId.isValid(input.studentUserId)) {
+      throw new GraduationPlanValidationError("Invalid student identifier format.");
+    }
+
+    const advisor = await deps.getAccountIdentity(advisorUserId);
+    if (!advisor || advisor.role !== "advisor") {
+      throw new GraduationPlanValidationError(
+        "Only advisors are authorized to create graduation plans.",
+      );
+    }
+
+    const { computedTerms, totalPlanHours, exitExamCourseCode, history } =
+      await validateAndComputeTerms(input, input.studentUserId);
+
+    const termRecords = computedTerms.map((t) => ({
+      termId: t.termId,
+      season: t.season,
+      academicYear: t.academicYear,
+      courseCodes: t.courses.map((c) => c.code),
+      totalCreditHours: t.totalCreditHours,
+      maxCreditHours: t.maxCreditHours,
+    }));
+
+    const saved = await deps.savePlan({
+      studentUserId: input.studentUserId,
+      advisorUserId,
+      status: "draft",
+      terms: termRecords,
+      totalCreditHours: totalPlanHours,
+      exitExamCourseCode: exitExamCourseCode ?? null,
+      responseNote: null,
+      decidedAt: null,
+      decidedBy: null,
+    });
+
+    const exitCourse = exitExamCourseCode
+      ? (history.remainingCourses.find((c) => c.code.toUpperCase() === exitExamCourseCode) ?? null)
+      : null;
+
+    return {
+      id: saved._id?.toString() ?? "new",
+      studentUserId: input.studentUserId,
+      advisorUserId,
+      status: (saved.status as "draft" | "submitted" | "accepted" | "rejected") ?? "draft",
+      terms: computedTerms,
+      totalCreditHours: totalPlanHours,
+      exitExamCourseCode: exitExamCourseCode ?? null,
+      exitExamCourse: exitCourse,
+      responseNote: typeof saved.responseNote === "string" ? saved.responseNote : null,
+      decidedAt: saved.decidedAt ? new Date(saved.decidedAt).toISOString() : null,
+      decidedBy: typeof saved.decidedBy === "string" ? saved.decidedBy : null,
+      createdAt: saved.createdAt
+        ? new Date(saved.createdAt).toISOString()
+        : new Date().toISOString(),
+      updatedAt: saved.updatedAt
+        ? new Date(saved.updatedAt).toISOString()
+        : new Date().toISOString(),
+    };
+  }
+
+  async function getPlanContext(studentUserId: string): Promise<GraduationPlanContext> {
+    if (!Types.ObjectId.isValid(studentUserId)) {
+      throw new GraduationPlanValidationError("Invalid student identifier format.");
+    }
+
+    const [identity, profile, history, existingPlanDoc, academicTerms] = await Promise.all([
+      deps.getAccountIdentity(studentUserId),
+      deps.getStudentProfile(studentUserId),
+      deps.getAcademicHistory(studentUserId),
+      deps.findPlanByStudent(studentUserId),
+      deps.getAcademicTerms(),
+    ]);
+
+    if (!identity || identity.role !== "advising-student" || !profile) {
+      throw new GraduationPlanNotFoundError("Student not found or is not an advising student.");
+    }
+    if (!history) {
+      throw new GraduationPlanValidationError("Student academic history could not be retrieved.");
+    }
+
+    const allowance = calculateCreditHourAllowance(
+      profile.currentSemester,
+      profile.academicStanding,
+    );
+    const standardCreditHours = allowance?.standardHours ?? 24;
+    const allowedCreditHours = allowance?.allowedHours ?? 24;
+    const reductionPercent = allowance?.reductionPercent ?? 0;
+
+    const exitReq = await deps.getExitExamRequest(studentUserId);
+    const approvedExitExam =
+      exitReq && exitReq.status === "approved"
+        ? {
+            courseCode: exitReq.courseCode,
+            reason: exitReq.reason,
+            decidedAt: exitReq.decidedAt ? new Date(exitReq.decidedAt).toISOString() : null,
+          }
+        : null;
+
+    let existingPlan: GraduationPlanView | null = null;
+    if (existingPlanDoc) {
+      const allCourses = await deps.getCourses();
+      const courseMap = new Map(allCourses.map((c) => [c.code.toUpperCase(), c]));
+
+      existingPlan = {
+        id: existingPlanDoc._id?.toString() ?? "",
+        studentUserId: existingPlanDoc.studentUserId,
+        advisorUserId: existingPlanDoc.advisorUserId,
+        status: existingPlanDoc.status as "draft" | "submitted" | "accepted" | "rejected",
+        terms: existingPlanDoc.terms.map(
+          (t: {
+            termId?: string | null;
+            season: "winter" | "spring" | "summer";
+            academicYear: string;
+            courseCodes: string[];
+            totalCreditHours: number;
+            maxCreditHours: number;
+          }) => ({
+            termId: t.termId ?? null,
+            season: t.season,
+            academicYear: t.academicYear,
+            courses: t.courseCodes.map((cCode) => {
+              const course = courseMap.get(cCode.toUpperCase());
+              return {
+                code: cCode,
+                name: course?.name ?? cCode,
+                creditHours: course?.creditHours ?? null,
+                prerequisites: course?.prerequisites ?? [],
+                offeringSeasons: course?.offeringSeasons ?? [],
+              };
+            }),
+            totalCreditHours: t.totalCreditHours,
+            maxCreditHours: t.maxCreditHours,
+          }),
+        ),
+        totalCreditHours: existingPlanDoc.totalCreditHours,
+        exitExamCourseCode: existingPlanDoc.exitExamCourseCode ?? null,
+        exitExamCourse: existingPlanDoc.exitExamCourseCode
+          ? (() => {
+              const c = courseMap.get(existingPlanDoc.exitExamCourseCode.toUpperCase());
+              return c
+                ? {
+                    code: c.code,
+                    name: c.name,
+                    creditHours: c.creditHours ?? null,
+                    prerequisites: c.prerequisites,
+                    offeringSeasons: c.offeringSeasons,
+                  }
+                : null;
+            })()
+          : null,
+        responseNote: existingPlanDoc.responseNote ?? null,
+        decidedAt: existingPlanDoc.decidedAt
+          ? new Date(existingPlanDoc.decidedAt).toISOString()
+          : null,
+        decidedBy: existingPlanDoc.decidedBy ?? null,
+        createdAt: new Date(existingPlanDoc.createdAt).toISOString(),
+        updatedAt: new Date(existingPlanDoc.updatedAt).toISOString(),
+      };
+    }
+
+    const availableTerms = academicTerms.map((t) => ({
+      id: t._id?.toString(),
+      name: t.name,
+      academicYear: t.academicYear,
+      season: t.season as "winter" | "spring" | "summer",
+    }));
+
+    return {
+      student: {
+        id: identity.id,
+        fullName: identity.fullName,
+        studentId: profile.studentId,
+        advisor: history.student.advisor,
+        major: profile.major ?? null,
+        gpa: profile.gpa ?? null,
+        completedHours: history.student.completedHours,
+        currentSemester: profile.currentSemester,
+        academicStanding: profile.academicStanding ?? null,
+        standardCreditHours,
+        allowedCreditHours,
+        reductionPercent,
+      },
+      remainingCourses: history.remainingCourses,
+      completedCourses: history.completedCourses,
+      currentCourses: history.currentCourses,
+      approvedExitExam,
+      approvedCreditHourLimit: null,
+      existingPlan,
+      availableTerms,
+    };
+  }
+
+  async function getPlan(studentUserId: string): Promise<GraduationPlanView | null> {
+    const context = await getPlanContext(studentUserId);
+    return context.existingPlan;
+  }
+
+  return {
+    createPlan,
+    getPlanContext,
+    getPlan,
+    validateAndComputeTerms,
+  };
+}
+
+export const graduationPlanService = createGraduationPlanService();

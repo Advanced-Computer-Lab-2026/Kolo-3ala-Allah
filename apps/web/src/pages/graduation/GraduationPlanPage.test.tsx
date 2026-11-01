@@ -1,0 +1,198 @@
+// @vitest-environment happy-dom
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { GraduationPlanPage } from "./GraduationPlanPage";
+import type { GraduationPlanContext } from "./queries";
+
+const mockMutate = vi.fn();
+const mockContext: GraduationPlanContext = {
+  student: {
+    id: "student123",
+    fullName: "Mariam Advising",
+    studentId: "64-12345",
+    advisor: { id: "adv1", fullName: "Dr. Karim", email: "karim@guc.edu.eg" },
+    major: "CS",
+    gpa: 2.1,
+    completedHours: 112,
+    currentSemester: 8,
+    academicStanding: "good-academic-standing",
+    standardCreditHours: 24,
+    allowedCreditHours: 24,
+    reductionPercent: 0,
+  },
+  remainingCourses: [
+    {
+      code: "CSEN 601",
+      name: "Software Engineering",
+      creditHours: 4,
+      prerequisites: [],
+      offeringSeasons: ["winter", "spring"],
+    },
+    {
+      code: "CSEN 701",
+      name: "Distributed Systems",
+      creditHours: 4,
+      prerequisites: ["CSEN 601"],
+      offeringSeasons: ["spring"],
+    },
+  ],
+  completedCourses: [],
+  currentCourses: [],
+  approvedExitExam: {
+    courseCode: "CSEN 701",
+    reason: "Course not offered before graduation",
+    decidedAt: "2026-10-15T10:00:00.000Z",
+  },
+  approvedCreditHourLimit: null,
+  existingPlan: null,
+  availableTerms: [
+    { name: "Winter 2026", academicYear: "2026/2027", season: "winter" },
+    { name: "Spring 2027", academicYear: "2026/2027", season: "spring" },
+    { name: "Summer 2027", academicYear: "2026/2027", season: "summer" },
+  ],
+};
+
+vi.mock("../accounts/session", () => ({
+  useAccount: () => ({
+    data: { id: "adv1", role: "advisor", fullName: "Dr. Karim" },
+    isPending: false,
+    isError: false,
+  }),
+}));
+
+vi.mock("./queries", () => ({
+  useGraduationPlanContext: () => ({
+    data: mockContext,
+    isPending: false,
+    isError: false,
+    refetch: vi.fn(),
+  }),
+  useCreateGraduationPlan: () => ({
+    mutate: mockMutate,
+    isPending: false,
+  }),
+}));
+
+describe("GraduationPlanPage component - Requirement 103", () => {
+  beforeEach(() => {
+    cleanup();
+    mockMutate.mockClear();
+  });
+
+  it("renders student details, allowance and remaining courses", () => {
+    render(
+      <MemoryRouter initialEntries={["/graduation-plan?student=student123"]}>
+        <GraduationPlanPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Mariam Advising")).toBeDefined();
+    expect(screen.getByText(/GUC ID: 64-12345/)).toBeDefined();
+    expect(screen.getByText("Remaining courses")).toBeDefined();
+    expect(screen.getByText("CSEN 601")).toBeDefined();
+    expect(screen.getByText("Software Engineering")).toBeDefined();
+  });
+
+  it("shows approved exit exam notice and checkbox", () => {
+    render(
+      <MemoryRouter initialEntries={["/graduation-plan?student=student123"]}>
+        <GraduationPlanPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText(/Approved Exit Exam: CSEN 701/)).toBeDefined();
+    expect(screen.getByLabelText("Replace with Exit Exam")).toBeDefined();
+  });
+
+  it("allows assigning a course to a term and submittng the plan", () => {
+    render(
+      <MemoryRouter initialEntries={["/graduation-plan?student=student123"]}>
+        <GraduationPlanPage />
+      </MemoryRouter>,
+    );
+
+    // Select course CSEN 601 in Term 1 (Winter)
+    const select = screen.getByLabelText(/Select course to assign to Winter 2026\/2027/);
+    fireEvent.change(select, { target: { value: "CSEN 601" } });
+
+    // Since CSEN 701 is covered by the exit exam, and CSEN 601 is in term 1,
+    // all remaining courses are assigned!
+    const createButton = screen.getByRole("button", { name: "Create graduation plan" });
+    expect(createButton).toBeDefined();
+
+    fireEvent.click(createButton);
+    expect(mockMutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        studentUserId: "student123",
+        exitExamCourseCode: "CSEN 701",
+        terms: expect.arrayContaining([
+          expect.objectContaining({
+            season: "winter",
+            courseCodes: ["CSEN 601"],
+          }),
+        ]),
+      }),
+      expect.anything(),
+    );
+  });
+
+  it("displays an error and prompts for appropriate limit when approved limit exceeds 34", () => {
+    render(
+      <MemoryRouter initialEntries={["/graduation-plan?student=student123"]}>
+        <GraduationPlanPage />
+      </MemoryRouter>,
+    );
+
+    const limitInput = screen.getByLabelText("Approved credit limit");
+    fireEvent.change(limitInput, { target: { value: "36" } });
+
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Approved credit limit cannot exceed 34 credit hours. Please enter an appropriate credit hour limit.",
+    );
+    expect(
+      screen.getAllByText(
+        "Approved credit limit cannot exceed 34 credit hours. Please enter an appropriate credit hour limit.",
+      ),
+    ).toHaveLength(2);
+
+    const createButton = screen.getByRole("button", { name: "Create graduation plan" });
+    expect((createButton as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("filters assignable courses by term season and excludes already selected courses", () => {
+    render(
+      <MemoryRouter initialEntries={["/graduation-plan?student=student123"]}>
+        <GraduationPlanPage />
+      </MemoryRouter>,
+    );
+
+    // Uncheck exit exam so CSEN 701 (which is spring only) becomes a normal remaining candidate
+    const exitCheckbox = screen.getByLabelText("Replace with Exit Exam");
+    fireEvent.click(exitCheckbox);
+
+    // Term 1 is Winter: CSEN 601 is offered in winter and spring, CSEN 701 is spring-only
+    const winterSelect = screen.getByLabelText(/Select course to assign to Winter 2026\/2027/);
+    const winterOptions = Array.from(winterSelect.querySelectorAll("option")).map((o) => o.value);
+
+    // CSEN 601 (winter offering) must be present
+    expect(winterOptions).toContain("CSEN 601");
+    // CSEN 701 (spring offering only) must NOT be present in winter term
+    expect(winterOptions).not.toContain("CSEN 701");
+
+    // Assign CSEN 601 to Winter term
+    fireEvent.change(winterSelect, { target: { value: "CSEN 601" } });
+
+    // Once assigned, CSEN 601 must NO LONGER appear in the dropdown
+    const updatedWinterOptions = Array.from(winterSelect.querySelectorAll("option")).map(
+      (o) => o.value,
+    );
+    expect(updatedWinterOptions).not.toContain("CSEN 601");
+
+    // Term 2 is Spring: CSEN 701 is offered in spring, but CSEN 601 is already assigned so it must NOT appear
+    const springSelect = screen.getByLabelText(/Select course to assign to Spring 2026\/2027/);
+    const springOptions = Array.from(springSelect.querySelectorAll("option")).map((o) => o.value);
+    expect(springOptions).toContain("CSEN 701");
+    expect(springOptions).not.toContain("CSEN 601");
+  });
+});

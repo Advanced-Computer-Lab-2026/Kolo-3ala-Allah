@@ -159,6 +159,15 @@ export function StudentDetailsDrawer({
                   View academic history
                 </Link>
               )}
+            {student.studentType === "advising-student" &&
+              (account.data?.role === "advisor" || account.data?.role === "coordinator") && (
+                <Link
+                  className={glassButton}
+                  to={`/graduation-plan?student=${encodeURIComponent(student.id)}`}
+                >
+                  Graduation plan
+                </Link>
+              )}
           </div>
           {canManageStatus && (
             <div className="flex flex-col gap-3 border-t border-line pt-3 ">
