@@ -83,6 +83,34 @@ export const slotChangeRequestSchema = z.object({
 export type CreateSlotChangeRequest = z.infer<typeof createSlotChangeRequestSchema>;
 export type SlotChangeRequestView = z.infer<typeof slotChangeRequestSchema>;
 
+export const mySlotChangeRequestSchema = z
+  .object({
+    id: z.string(),
+    academicTermId: z.string(),
+    scheduleId: z.string(),
+    scheduleRevision: z.number().int().positive(),
+    course: z.object({ code: z.string(), name: z.string() }),
+    componentType: z.enum(["lecture", "tutorial", "lab"]),
+    currentSlot: calendarSessionSchema,
+    replacementSlot: calendarSessionSchema.nullable(),
+    preferenceNote: z.string(),
+    responseNote: z.string().nullable(),
+    submittedAt: z.iso.datetime(),
+    status: slotChangeRequestStatusSchema,
+  })
+  .superRefine((request, context) => {
+    if (request.status === "Approved" && !request.replacementSlot) {
+      context.addIssue({
+        code: "custom",
+        path: ["replacementSlot"],
+        message: "Approved slot-change requests must identify their replacement slot.",
+      });
+    }
+  });
+
+export const mySlotChangeRequestsSchema = z.array(mySlotChangeRequestSchema);
+export type MySlotChangeRequestView = z.infer<typeof mySlotChangeRequestSchema>;
+
 export const swapRequestScheduleSnapshotSchema = z.object({
   scheduleId: z.string(),
   revision: z.number().int().positive(),
@@ -213,6 +241,25 @@ export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
         description: "The schedule is not ready for student review",
         content: message,
       },
+      500: { description: "Service unavailable" },
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/requests/slot-change-requests/mine",
+    summary: "View the authenticated advising student's slot-change requests and responses",
+    responses: {
+      200: {
+        description: "The student's slot-change requests, statuses, and staff responses",
+        content: json(mySlotChangeRequestsSchema),
+      },
+      401: { description: "Authentication required" },
+      403: {
+        description: "Only advising students may view their slot-change requests",
+        content: message,
+      },
+      404: { description: "Student profile not found", content: message },
       500: { description: "Service unavailable" },
     },
   });

@@ -38,6 +38,17 @@ export function requestsRouter(
     res.status(201).json(await service.createSlotChangeRequest(res.locals.user, parsed.data));
   });
 
+  router.get("/requests/slot-change-requests/mine", async (_req, res) => {
+    if (res.locals.user.role !== "advising-student") {
+      res
+        .status(403)
+        .json({ message: "Only advising students may view their slot-change requests." });
+      return;
+    }
+
+    res.json(await service.getMySlotChangeRequests(res.locals.user));
+  });
+
   router.get("/requests/swap-destinations", async (req, res) => {
     const studentId = typeof req.query.studentId === "string" ? req.query.studentId : undefined;
     res.json(await service.getSwapDestinations(res.locals.user, studentId));

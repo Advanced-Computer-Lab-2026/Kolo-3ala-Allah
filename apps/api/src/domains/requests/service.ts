@@ -7,9 +7,11 @@ import { ScheduleWorkflow, StandardScheduleTemplate, StudentSchedule } from "../
 import { scheduleStage } from "../schedules/visibility.js";
 import { acquireOfferingTermMutation, prepareOfferingTermMutation } from "../offerings/mutation.js";
 import { getAcademicTerm, isBeforeTermDeadline } from "../terms/service.js";
+import "../courses/model.js";
 import { SlotChangeRequest, SwapRequest } from "./model.js";
 import {
   type CreateSlotChangeRequest,
+  slotChangeRequestStatusSchema,
   swapRequestStatusSchema,
   type CompleteSwapRequestView,
   type CreateSwapRequest,
@@ -17,6 +19,7 @@ import {
   type MySwapRequestView,
   type SwapRequestView,
   type SlotChangeRequestView,
+  type MySlotChangeRequestView,
   type WithdrawSwapRequestView,
 } from "./contract.js";
 
@@ -68,6 +71,24 @@ type CreateSlotChangeRequestRecord = {
   currentSlot: SlotChangeRequestView["currentSlot"];
   preferenceNote: string;
   status: "Pending";
+};
+
+type PopulatedSlotChangeCourse = { code: string; name: string };
+
+type MySlotChangeRequestRecord = {
+  _id: Types.ObjectId;
+  academicTermId: string;
+  scheduleId: string;
+  scheduleRevision: number;
+  courseCode: string;
+  course: PopulatedSlotChangeCourse | null;
+  componentType: string;
+  currentSlot: MySlotChangeRequestView["currentSlot"];
+  replacementSlot: MySlotChangeRequestView["replacementSlot"] | undefined;
+  preferenceNote?: string;
+  responseNote?: string | null;
+  status: string;
+  createdAt: Date;
 };
 
 type PopulatedGroupTemplate = {
@@ -245,6 +266,16 @@ const defaultDependencies = {
       status: request.status as SlotChangeRequestView["status"],
     };
   },
+  findMySlotChangeRequests: async (
+    requester: Types.ObjectId,
+  ): Promise<MySlotChangeRequestRecord[]> =>
+    (await SlotChangeRequest.find({ requester })
+      .select(
+        "academicTermId scheduleId scheduleRevision courseCode componentType currentSlot replacementSlot preferenceNote responseNote status createdAt",
+      )
+      .sort({ createdAt: -1, _id: -1 })
+      .populate<{ course: PopulatedSlotChangeCourse | null }>("course", "code name")
+      .lean()) as unknown as MySlotChangeRequestRecord[],
   now: () => new Date(),
 };
 
@@ -1307,6 +1338,44 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
         currentSlot: { ...currentSlot },
         preferenceNote: input.preferenceNote ?? "",
         status: "Pending",
+      });
+    },
+
+    async getMySlotChangeRequests(caller: CurrentAccount): Promise<MySlotChangeRequestView[]> {
+      if (caller.role !== "advising-student") {
+        throw new SlotChangeRequestError(
+          403,
+          "Only advising students may view their slot-change requests.",
+        );
+      }
+
+      const profile = await deps.getStudentProfile(caller.id);
+      if (!profile?._id || !Types.ObjectId.isValid(profile._id.toString())) {
+        throw new SlotChangeRequestError(404, "Student profile not found.");
+      }
+
+      const requests = await deps.findMySlotChangeRequests(
+        new Types.ObjectId(profile._id.toString()),
+      );
+      return requests.map((request) => {
+        const currentSlot = request.currentSlot;
+        return {
+          id: request._id.toString(),
+          academicTermId: request.academicTermId,
+          scheduleId: request.scheduleId,
+          scheduleRevision: request.scheduleRevision,
+          course: {
+            code: request.course?.code ?? request.courseCode,
+            name: request.course?.name ?? currentSlot.courseName,
+          },
+          componentType: request.componentType as MySlotChangeRequestView["componentType"],
+          currentSlot,
+          replacementSlot: request.replacementSlot ?? null,
+          preferenceNote: request.preferenceNote ?? "",
+          responseNote: request.responseNote ?? null,
+          submittedAt: request.createdAt.toISOString(),
+          status: slotChangeRequestStatusSchema.parse(request.status),
+        };
       });
     },
   };

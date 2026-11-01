@@ -21,6 +21,27 @@ export type CreateSlotChangeRequestInput = NonNullable<
 >["content"]["application/json"];
 export type SlotChangeRequestView =
   paths["/api/requests/slot-change-requests"]["post"]["responses"][201]["content"]["application/json"];
+export type MySlotChangeRequestView =
+  paths["/api/requests/slot-change-requests/mine"]["get"]["responses"][200]["content"]["application/json"][number];
+
+export function useMySlotChangeRequests(enabled: boolean = true, refreshKey = 0) {
+  return useQuery({
+    queryKey: ["my-slot-change-requests", refreshKey],
+    enabled,
+    queryFn: async () => {
+      const result = await apiClient.GET("/api/requests/slot-change-requests/mine");
+      if (!result.data || !result.response.ok) {
+        const responseError = result.error;
+        const message =
+          responseError && typeof responseError === "object" && "message" in responseError
+            ? String(responseError.message)
+            : "Could not load your slot-change requests. Please try again.";
+        throw new Error(message);
+      }
+      return result.data;
+    },
+  });
+}
 
 export async function createSlotChangeRequest(input: CreateSlotChangeRequestInput) {
   const result = await apiClient.POST("/api/requests/slot-change-requests", {
