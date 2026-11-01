@@ -67,6 +67,11 @@ const AdvisingStudentsPage = lazy(() =>
 const AcademicHistoryPage = lazy(() =>
   import("../pages/advising/AcademicHistoryPage").then((m) => ({ default: m.AcademicHistoryPage })),
 );
+const GraduationPlanPage = lazy(() =>
+  import("../pages/graduation/GraduationPlanPage").then((m) => ({
+    default: m.GraduationPlanPage,
+  })),
+);
 const WalletPage = lazy(() =>
   import("../pages/finance/WalletPage").then((m) => ({ default: m.WalletPage })),
 );
@@ -141,6 +146,7 @@ export function App() {
               <Route path="/advising" element={<AdvisingStudentsPage />} />
               <Route path="/scheduling-preferences" element={<SchedulingPreferencesPage />} />
               <Route path="/academic-history" element={<AcademicHistoryPage />} />
+              <Route path="/graduation-plan" element={<GraduationPlanPage />} />
               <Route path="/wallet" element={<WalletPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>

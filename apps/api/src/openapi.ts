@@ -11,6 +11,7 @@ import { registerTranscriptsOpenApi } from "./domains/transcripts/contract.js";
 import { registerRequestsOpenApi } from "./domains/requests/contract.js";
 import { registerAdvisingOpenApi } from "./domains/advising/contract.js";
 import { registerFinanceOpenApi } from "./domains/finance/contract.js";
+import { registerGraduationOpenApi } from "./domains/graduation/contract.js";
 
 import { registerSchedulingPreferencesOpenApi } from "./domains/advising/preferences-contract.js";
 
@@ -28,6 +29,7 @@ registerRequestsOpenApi(registry);
 registerAdvisingOpenApi(registry);
 registerSchedulingPreferencesOpenApi(registry);
 registerFinanceOpenApi(registry);
+registerGraduationOpenApi(registry);
 
 export function generateOpenApiDocument() {
   return new OpenApiGeneratorV31(registry.definitions).generateDocument({

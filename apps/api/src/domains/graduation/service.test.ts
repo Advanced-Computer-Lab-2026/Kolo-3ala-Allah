@@ -1,0 +1,689 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  createGraduationPlanService,
+  GraduationPlanValidationError,
+  GraduationPlanNotFoundError,
+} from "./service.js";
+import type { AcademicHistory } from "../advising/contract.js";
+import type { getStudentProfile } from "../accounts/service.js";
+
+const studentUserId = "631000000000000000000001";
+const advisorUserId = "631000000000000000000002";
+
+function createMockDeps(overrides: Record<string, unknown> = {}) {
+  const defaultHistory: AcademicHistory = {
+    student: {
+      id: studentUserId,
+      fullName: "Test Advising Student",
+      studentId: "64-12345",
+      advisor: {
+        id: advisorUserId,
+        fullName: "Test Advisor",
+        email: "advisor@guc.edu.eg",
+      },
+      major: "CS",
+      gpa: 2.3,
+      completedHours: 110,
+      currentSemester: 8,
+    },
+    completedCourses: [
+      { code: "CSEN 101", name: "Intro to CS", creditHours: 4, grade: "A" },
+      { code: "MATH 101", name: "Calculus I", creditHours: 4, grade: "B" },
+    ],
+    currentCourses: [{ code: "CSEN 501", name: "Databases", creditHours: 4 }],
+    remainingCourses: [
+      {
+        code: "CSEN 601",
+        name: "Software Engineering",
+        creditHours: 4,
+        offeringSeasons: ["winter", "spring"],
+        prerequisites: ["CSEN 101"],
+      },
+      {
+        code: "CSEN 602",
+        name: "Operating Systems",
+        creditHours: 4,
+        offeringSeasons: ["spring"],
+        prerequisites: ["CSEN 101"],
+      },
+      {
+        code: "CSEN 701",
+        name: "Distributed Systems",
+        creditHours: 4,
+        offeringSeasons: ["summer"],
+        prerequisites: ["CSEN 602"],
+      },
+    ],
+  };
+
+  const defaultProfile = {
+    userId: studentUserId,
+    studentId: "64-12345",
+    currentSemester: 8,
+    academicStanding: "good-academic-standing" as const,
+    major: "CS",
+  } as unknown as NonNullable<Awaited<ReturnType<typeof getStudentProfile>>>;
+
+  const savedPlans: Record<string, unknown>[] = [];
+
+  return {
+    getAccountIdentity: vi.fn(async (id: string) => {
+      if (id === advisorUserId) {
+        return {
+          id,
+          fullName: "Test Advisor",
+          email: "advisor@guc.edu.eg",
+          role: "advisor" as const,
+          active: true,
+        };
+      }
+      if (id === studentUserId) {
+        return {
+          id,
+          fullName: "Test Advising Student",
+          email: "student@guc.edu.eg",
+          role: "advising-student" as const,
+          active: true,
+        };
+      }
+      return null;
+    }),
+    getStudentProfile: vi.fn(async () => defaultProfile),
+    getAcademicHistory: vi.fn(async () => defaultHistory),
+    getExitExamRequest: vi.fn(async () => null),
+    hasFailedCourseRecord: vi.fn(async () => false),
+    getAcademicTerms: vi.fn(async () => [
+      { _id: "t1", name: "Winter 2026", academicYear: "2026/2027", season: "winter" as const },
+      { _id: "t2", name: "Spring 2027", academicYear: "2026/2027", season: "spring" as const },
+      { _id: "t3", name: "Summer 2027", academicYear: "2026/2027", season: "summer" as const },
+    ]),
+    getCourses: vi.fn(async () => []),
+    savePlan: vi.fn(async (doc: Record<string, unknown>) => {
+      const saved = { ...doc, _id: "plan123", createdAt: new Date(), updatedAt: new Date() };
+      savedPlans.push(saved);
+      return saved;
+    }),
+    findPlanByStudent: vi.fn(async () => null),
+    ...overrides,
+  };
+}
+
+describe("Graduation plan service - Requirement 103", () => {
+  it("successfully creates a graduation plan when all remaining courses are assigned respecting prerequisites and seasons", async () => {
+    const deps = createMockDeps();
+    const service = createGraduationPlanService(deps);
+
+    const plan = await service.createPlan(advisorUserId, {
+      studentUserId,
+      terms: [
+        {
+          season: "winter",
+          academicYear: "2026/2027",
+          courseCodes: ["CSEN 601"],
+        },
+        {
+          season: "spring",
+          academicYear: "2026/2027",
+          courseCodes: ["CSEN 602"],
+        },
+        {
+          season: "summer",
+          academicYear: "2026/2027",
+          courseCodes: ["CSEN 701"],
+        },
+      ],
+    });
+
+    expect(plan.id).toBe("plan123");
+    expect(plan.studentUserId).toBe(studentUserId);
+    expect(plan.status).toBe("draft");
+    expect(plan.terms).toHaveLength(3);
+    expect(plan.totalCreditHours).toBe(12);
+    expect(plan.terms[0]!.courses[0]!.code).toBe("CSEN 601");
+    expect(plan.terms[1]!.courses[0]!.code).toBe("CSEN 602");
+    expect(plan.terms[2]!.courses[0]!.code).toBe("CSEN 701");
+  });
+
+  it("fails if a remaining course is not assigned to any term", async () => {
+    const deps = createMockDeps();
+    const service = createGraduationPlanService(deps);
+
+    await expect(
+      service.createPlan(advisorUserId, {
+        studentUserId,
+        terms: [
+          {
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601"],
+          },
+          {
+            season: "spring",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 602"],
+          },
+          // CSEN 701 is missing!
+        ],
+      }),
+    ).rejects.toThrow(GraduationPlanValidationError);
+
+    await expect(
+      service.createPlan(advisorUserId, {
+        studentUserId,
+        terms: [
+          {
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601"],
+          },
+          {
+            season: "spring",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 602"],
+          },
+        ],
+      }),
+    ).rejects.toThrow(/Every remaining course must be assigned/);
+  });
+
+  it("fails if a course not in remaining courses is assigned", async () => {
+    const deps = createMockDeps();
+    const service = createGraduationPlanService(deps);
+
+    await expect(
+      service.createPlan(advisorUserId, {
+        studentUserId,
+        terms: [
+          {
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601", "NON_EXISTENT"],
+          },
+          {
+            season: "spring",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 602"],
+          },
+          {
+            season: "summer",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 701"],
+          },
+        ],
+      }),
+    ).rejects.toThrow(/not among the remaining courses/);
+  });
+
+  it("fails if an already completed course is assigned to a term", async () => {
+    const deps = createMockDeps();
+    const service = createGraduationPlanService(deps);
+
+    await expect(
+      service.createPlan(advisorUserId, {
+        studentUserId,
+        terms: [
+          {
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601", "CSEN 101"],
+          },
+          {
+            season: "spring",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 602"],
+          },
+          {
+            season: "summer",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 701"],
+          },
+        ],
+      }),
+    ).rejects.toThrow(/already completed/);
+  });
+
+  it("fails if a course is assigned to multiple terms", async () => {
+    const deps = createMockDeps();
+    const service = createGraduationPlanService(deps);
+
+    await expect(
+      service.createPlan(advisorUserId, {
+        studentUserId,
+        terms: [
+          {
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601"],
+          },
+          {
+            season: "spring",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601", "CSEN 602"],
+          },
+          {
+            season: "summer",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 701"],
+          },
+        ],
+      }),
+    ).rejects.toThrow(/assigned more than once/);
+  });
+
+  it("fails if a course is assigned to a term whose season is not offered", async () => {
+    const deps = createMockDeps();
+    const service = createGraduationPlanService(deps);
+
+    // CSEN 602 is offered only in spring, but assigned to winter
+    await expect(
+      service.createPlan(advisorUserId, {
+        studentUserId,
+        terms: [
+          {
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601", "CSEN 602"],
+          },
+          {
+            season: "summer",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 701"],
+          },
+        ],
+      }),
+    ).rejects.toThrow(/not offered in winter term/);
+  });
+
+  it("fails if prerequisite is scheduled in the same term", async () => {
+    const deps = createMockDeps();
+
+    // CSEN 701 requires CSEN 602; if both are in summer (suppose 602 had summer)
+    const historyWithFlexibleSeasons: AcademicHistory = {
+      ...((await deps.getAcademicHistory()) as AcademicHistory),
+      remainingCourses: [
+        {
+          code: "CSEN 601",
+          name: "Software Engineering",
+          creditHours: 4,
+          offeringSeasons: ["winter", "spring"],
+          prerequisites: ["CSEN 101"],
+        },
+        {
+          code: "CSEN 602",
+          name: "Operating Systems",
+          creditHours: 4,
+          offeringSeasons: ["spring", "summer"],
+          prerequisites: ["CSEN 101"],
+        },
+        {
+          code: "CSEN 701",
+          name: "Distributed Systems",
+          creditHours: 4,
+          offeringSeasons: ["summer"],
+          prerequisites: ["CSEN 602"],
+        },
+      ],
+    };
+
+    const flexibleDeps = createMockDeps({
+      getAcademicHistory: vi.fn(async () => historyWithFlexibleSeasons),
+    });
+    const flexibleService = createGraduationPlanService(flexibleDeps);
+
+    await expect(
+      flexibleService.createPlan(advisorUserId, {
+        studentUserId,
+        terms: [
+          {
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601"],
+          },
+          {
+            season: "summer",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 602", "CSEN 701"],
+          },
+        ],
+      }),
+    ).rejects.toThrow(/cannot be taken in the same term as its prerequisite CSEN 602/);
+  });
+
+  it("fails if prerequisite is scheduled in a later term than the dependent course", async () => {
+    const historyWithFlexibleSeasons: AcademicHistory = {
+      ...((await createMockDeps().getAcademicHistory()) as AcademicHistory),
+      remainingCourses: [
+        {
+          code: "CSEN 601",
+          name: "Software Engineering",
+          creditHours: 4,
+          offeringSeasons: ["winter", "spring"],
+          prerequisites: ["CSEN 101"],
+        },
+        {
+          code: "CSEN 602",
+          name: "Operating Systems",
+          creditHours: 4,
+          offeringSeasons: ["spring", "summer"],
+          prerequisites: ["CSEN 101"],
+        },
+        {
+          code: "CSEN 701",
+          name: "Distributed Systems",
+          creditHours: 4,
+          offeringSeasons: ["spring", "summer"],
+          prerequisites: ["CSEN 602"],
+        },
+      ],
+    };
+
+    const deps = createMockDeps({
+      getAcademicHistory: vi.fn(async () => historyWithFlexibleSeasons),
+    });
+    const service = createGraduationPlanService(deps);
+
+    // CSEN 701 in Spring, but CSEN 602 in Summer!
+    await expect(
+      service.createPlan(advisorUserId, {
+        studentUserId,
+        terms: [
+          {
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601"],
+          },
+          {
+            season: "spring",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 701"],
+          },
+          {
+            season: "summer",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 602"],
+          },
+        ],
+      }),
+    ).rejects.toThrow(/scheduled before its prerequisite CSEN 602/);
+  });
+
+  it("fails if a term's credit hours exceed the credit-hour limit", async () => {
+    // Semester 8 standard allowance is 24 hours.
+    // If a term has 28 hours without approved extra limit:
+    const heavyHistory: AcademicHistory = {
+      ...((await createMockDeps().getAcademicHistory()) as AcademicHistory),
+      remainingCourses: [
+        { code: "C1", name: "C1", creditHours: 10, offeringSeasons: ["winter"], prerequisites: [] },
+        { code: "C2", name: "C2", creditHours: 10, offeringSeasons: ["winter"], prerequisites: [] },
+        { code: "C3", name: "C3", creditHours: 8, offeringSeasons: ["winter"], prerequisites: [] },
+      ],
+    };
+
+    const deps = createMockDeps({
+      getAcademicHistory: vi.fn(async () => heavyHistory),
+    });
+    const service = createGraduationPlanService(deps);
+
+    await expect(
+      service.createPlan(advisorUserId, {
+        studentUserId,
+        terms: [
+          {
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["C1", "C2", "C3"], // 28 hours > 24 hours
+          },
+        ],
+      }),
+    ).rejects.toThrow(/exceeds the limit of 24 credit hours/);
+  });
+
+  it("enforces 25% probation reduction for students on academic probation", async () => {
+    // Semester 8 on probation: 24 * 0.75 = 18 hours max
+    const probationProfile = {
+      userId: studentUserId,
+      studentId: "64-12345",
+      currentSemester: 8,
+      academicStanding: "probation" as const,
+      major: "CS",
+    } as unknown as NonNullable<Awaited<ReturnType<typeof getStudentProfile>>>;
+
+    const heavyHistory: AcademicHistory = {
+      ...((await createMockDeps().getAcademicHistory()) as AcademicHistory),
+      remainingCourses: [
+        { code: "C1", name: "C1", creditHours: 10, offeringSeasons: ["winter"], prerequisites: [] },
+        { code: "C2", name: "C2", creditHours: 10, offeringSeasons: ["winter"], prerequisites: [] },
+      ],
+    };
+
+    const deps = createMockDeps({
+      getStudentProfile: vi.fn(async () => probationProfile),
+      getAcademicHistory: vi.fn(async () => heavyHistory),
+    });
+    const service = createGraduationPlanService(deps);
+
+    // 20 hours exceeds probation limit of 18 hours
+    await expect(
+      service.createPlan(advisorUserId, {
+        studentUserId,
+        terms: [
+          {
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["C1", "C2"],
+          },
+        ],
+      }),
+    ).rejects.toThrow(/exceeds the limit of 18 credit hours/);
+  });
+
+  it("allows higher credit-hour limit when separately approved", async () => {
+    const heavyHistory: AcademicHistory = {
+      ...((await createMockDeps().getAcademicHistory()) as AcademicHistory),
+      remainingCourses: [
+        { code: "C1", name: "C1", creditHours: 10, offeringSeasons: ["winter"], prerequisites: [] },
+        { code: "C2", name: "C2", creditHours: 10, offeringSeasons: ["winter"], prerequisites: [] },
+        { code: "C3", name: "C3", creditHours: 8, offeringSeasons: ["winter"], prerequisites: [] },
+      ],
+    };
+
+    const deps = createMockDeps({
+      getAcademicHistory: vi.fn(async () => heavyHistory),
+    });
+    const service = createGraduationPlanService(deps);
+
+    const plan = await service.createPlan(advisorUserId, {
+      studentUserId,
+      approvedCreditHourLimit: 30, // Separately approved limit
+      terms: [
+        {
+          season: "winter",
+          academicYear: "2026/2027",
+          courseCodes: ["C1", "C2", "C3"], // 28 hours <= 30 approved hours
+        },
+      ],
+    });
+
+    expect(plan.terms[0]!.totalCreditHours).toBe(28);
+    expect(plan.terms[0]!.maxCreditHours).toBe(30);
+  });
+
+  it("allows an approved exit exam to replace a single failed course", async () => {
+    const exitExamCourse = "CSEN 701";
+    const deps = createMockDeps({
+      getExitExamRequest: vi.fn(async (_sid: string, cCode?: string) => {
+        if (!cCode || cCode === exitExamCourse) {
+          return {
+            studentUserId,
+            advisorUserId,
+            courseCode: exitExamCourse,
+            status: "approved",
+            reason: "Course not offered before scheduled graduation.",
+            decidedAt: new Date("2026-10-01"),
+          };
+        }
+        return null;
+      }),
+      hasFailedCourseRecord: vi.fn(async (_sid: string, cCode: string) => {
+        return cCode === exitExamCourse;
+      }),
+    });
+    const service = createGraduationPlanService(deps);
+
+    // Notice: CSEN 701 is NOT assigned in terms, but replaced by the approved exit exam!
+    const plan = await service.createPlan(advisorUserId, {
+      studentUserId,
+      exitExamCourseCode: exitExamCourse,
+      terms: [
+        {
+          season: "winter",
+          academicYear: "2026/2027",
+          courseCodes: ["CSEN 601"],
+        },
+        {
+          season: "spring",
+          academicYear: "2026/2027",
+          courseCodes: ["CSEN 602"],
+        },
+      ],
+    });
+
+    expect(plan.exitExamCourseCode).toBe("CSEN 701");
+    expect(plan.exitExamCourse?.name).toBe("Distributed Systems");
+    expect(plan.terms).toHaveLength(2);
+    expect(plan.totalCreditHours).toBe(8);
+  });
+
+  it("rejects exit exam replacement if the exit exam request was not approved", async () => {
+    const exitExamCourse = "CSEN 701";
+    const deps = createMockDeps({
+      getExitExamRequest: vi.fn(async () => ({
+        studentUserId,
+        advisorUserId,
+        courseCode: exitExamCourse,
+        status: "pending", // Still pending!
+        reason: "Test reason",
+      })),
+      hasFailedCourseRecord: vi.fn(async () => true),
+    });
+    const service = createGraduationPlanService(deps);
+
+    await expect(
+      service.createPlan(advisorUserId, {
+        studentUserId,
+        exitExamCourseCode: exitExamCourse,
+        terms: [
+          {
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601"],
+          },
+          {
+            season: "spring",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 602"],
+          },
+        ],
+      }),
+    ).rejects.toThrow(/does not have an approved exit-exam request/);
+  });
+
+  it("rejects exit exam replacement if course has no failed attempt", async () => {
+    const exitExamCourse = "CSEN 701";
+    const deps = createMockDeps({
+      getExitExamRequest: vi.fn(async () => ({
+        studentUserId,
+        advisorUserId,
+        courseCode: exitExamCourse,
+        status: "approved",
+        reason: "Test reason",
+      })),
+      hasFailedCourseRecord: vi.fn(async () => false), // Not failed!
+    });
+    const service = createGraduationPlanService(deps);
+
+    await expect(
+      service.createPlan(advisorUserId, {
+        studentUserId,
+        exitExamCourseCode: exitExamCourse,
+        terms: [
+          {
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601"],
+          },
+          {
+            season: "spring",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 602"],
+          },
+        ],
+      }),
+    ).rejects.toThrow(
+      /cannot be replaced by an exit exam because it has no recorded failed attempt/,
+    );
+  });
+
+  it("rejects non-advisor from creating a graduation plan", async () => {
+    const deps = createMockDeps({
+      getAccountIdentity: vi.fn(async (id: string) => ({
+        id,
+        fullName: "Coordinator User",
+        email: "coord@guc.edu.eg",
+        role: "coordinator" as const,
+        active: true,
+      })),
+    });
+    const service = createGraduationPlanService(deps);
+
+    await expect(
+      service.createPlan("some-coord-id", {
+        studentUserId,
+        terms: [
+          {
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601"],
+          },
+        ],
+      }),
+    ).rejects.toThrow(/Only advisors are authorized/);
+  });
+
+  it("throws not found when student is not an advising student", async () => {
+    const deps = createMockDeps({
+      getAccountIdentity: vi.fn(async (id: string) => {
+        if (id === advisorUserId) {
+          return {
+            id,
+            fullName: "Advisor",
+            email: "adv@guc.edu.eg",
+            role: "advisor" as const,
+            active: true,
+          };
+        }
+        return {
+          id,
+          fullName: "Normal Student",
+          email: "norm@guc.edu.eg",
+          role: "normal-student" as const,
+          active: true,
+        };
+      }),
+    });
+    const service = createGraduationPlanService(deps);
+
+    await expect(
+      service.createPlan(advisorUserId, {
+        studentUserId,
+        terms: [
+          {
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601"],
+          },
+        ],
+      }),
+    ).rejects.toThrow(GraduationPlanNotFoundError);
+  });
+});
