@@ -17,9 +17,12 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Stop runner MongoDB service
+        run: sudo systemctl stop mongod || true
       - name: Start disposable MongoDB replica set
         run: |
           docker run -d --name chronos-test-mongo -p 127.0.0.1:27017:27017 mongo:8.0 --replSet rs0 --bind_ip_all
+          sleep 5
           for attempt in {1..60}; do
             if docker exec chronos-test-mongo mongosh --quiet --eval 'db.adminCommand({ ping: 1 })' >/dev/null 2>&1; then break; fi
             sleep 1
