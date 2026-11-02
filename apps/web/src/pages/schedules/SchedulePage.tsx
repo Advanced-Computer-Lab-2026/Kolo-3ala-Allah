@@ -1,7 +1,11 @@
 import { useState } from "react";
 import { useMySchedule } from "./queries";
-import { useWeeklySchedule } from "../../shared/api/schedules";
+import { useWeeklySchedule, type CalendarSession } from "../../shared/api/schedules";
+import { createSlotChangeRequest } from "../../shared/api/requests";
 import { glassPanel, pageIntro, pageTitle, glassButton } from "../../shared/ui/styles";
+import { SlotChangeRequestDialog } from "./components/SlotChangeRequestDialog";
+import { SlotChangeRequestsPanel } from "./components/SlotChangeRequestsPanel";
+import { canRequestSlotChange, findCurrentSlotReference } from "./slot-change";
 import type { RegisteredCourse, ScheduleSlot } from "./queries";
 
 const components = ["lecture", "tutorial", "lab"] as const;
@@ -11,7 +15,13 @@ const componentMarkers = {
   lab: "bg-amber-700",
 };
 
-function SlotDetails({ slot }: { slot: ScheduleSlot }) {
+function SlotDetails({
+  slot,
+  onRequestChange,
+}: {
+  slot: ScheduleSlot;
+  onRequestChange?: () => void;
+}) {
   const title = slot.type[0]!.toUpperCase() + slot.type.slice(1);
   const instructorLabel =
     slot.type === "lecture"
@@ -30,6 +40,11 @@ function SlotDetails({ slot }: { slot: ScheduleSlot }) {
           {title} · Session {slot.sessionNumber}
         </h3>
         <span className="text-xs text-muted">Group {slot.groupNumber}</span>
+        {onRequestChange && (
+          <button type="button" className={glassButton} onClick={onRequestChange}>
+            Request Change
+          </button>
+        )}
       </div>
       <dl className="mt-3 grid gap-3 sm:grid-cols-2 [&_dd]:mt-1 [&_dd]:text-sm [&_dd]:font-medium [&_dt]:text-xs [&_dt]:text-muted">
         <div>
@@ -55,10 +70,46 @@ export function SchedulePage() {
   const scheduleQuery = useMySchedule();
   const weeklyQuery = useWeeklySchedule(null, true);
   const [selectedCourseCode, setSelectedCourseCode] = useState<string | null>(null);
+  const [slotChangeTarget, setSlotChangeTarget] = useState<{
+    courseTitle: string;
+    slot: CalendarSession;
+  } | null>(null);
+  const [slotChangeNotice, setSlotChangeNotice] = useState("");
+  const [slotChangePending, setSlotChangePending] = useState(false);
+  const [slotChangeError, setSlotChangeError] = useState<string | null>(null);
+  const [slotChangeRequestsRefreshKey, setSlotChangeRequestsRefreshKey] = useState(0);
   const schedule = scheduleQuery.data;
   const courses: RegisteredCourse[] = schedule?.registeredCourses ?? [];
   const activeCourseCode = selectedCourseCode ?? courses[0]?.courseCode ?? null;
   const activeCourse = courses.find((course) => course.courseCode === activeCourseCode) ?? null;
+  const canRequestChange = canRequestSlotChange(schedule?.studentRole ?? "", weeklyQuery.data);
+
+  async function submitSlotChangeRequest(preferenceNote: string) {
+    if (!slotChangeTarget) return;
+    setSlotChangePending(true);
+    setSlotChangeError(null);
+    try {
+      await createSlotChangeRequest({
+        courseCode: slotChangeTarget.slot.courseCode,
+        componentType: slotChangeTarget.slot.component,
+        currentSlotId: slotChangeTarget.slot.id,
+        ...(preferenceNote ? { preferenceNote } : {}),
+      });
+      setSlotChangeRequestsRefreshKey((version) => version + 1);
+      setSlotChangeNotice(
+        `Your change request for ${slotChangeTarget.slot.courseCode} was submitted. Your schedule is unchanged.`,
+      );
+      setSlotChangeTarget(null);
+    } catch (error) {
+      setSlotChangeError(
+        error instanceof Error
+          ? error.message
+          : "Could not submit your slot-change request. Please try again.",
+      );
+    } finally {
+      setSlotChangePending(false);
+    }
+  }
 
   return (
     <div className="mx-auto w-full max-w-[1280px]">
@@ -105,6 +156,11 @@ export function SchedulePage() {
       )}
       {schedule && (
         <div className="space-y-6">
+          {slotChangeNotice && (
+            <p className={`${glassPanel} p-4 text-sm text-emerald-800`} role="status">
+              {slotChangeNotice}
+            </p>
+          )}
           <section className={`${glassPanel} p-5`} aria-label="Schedule overview">
             <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div>
@@ -141,6 +197,11 @@ export function SchedulePage() {
               </div>
             </dl>
           </section>
+          {schedule.studentRole === "advising-student" &&
+            weeklyQuery.data?.availability === "available" &&
+            weeklyQuery.data.schedule?.kind === "advising" && (
+              <SlotChangeRequestsPanel refreshKey={slotChangeRequestsRefreshKey} />
+            )}
           <div className="grid items-start gap-6 lg:grid-cols-12">
             <section className="lg:col-span-5" aria-labelledby="registered-courses-title">
               <h2 id="registered-courses-title" className="mb-3 font-editorial text-2xl">
@@ -206,12 +267,33 @@ export function SchedulePage() {
                         .filter((slot) => slot.type === type)
                         .sort((a, b) => a.sessionNumber - b.sessionNumber);
                       return slots.length ? (
-                        slots.map((slot) => (
-                          <SlotDetails
-                            key={`${type}-${slot.sessionNumber}-${slot.groupNumber}`}
-                            slot={slot}
-                          />
-                        ))
+                        slots.map((slot) => {
+                          const currentSlot = canRequestChange
+                            ? findCurrentSlotReference(
+                                weeklyQuery.data?.schedule?.sessions,
+                                activeCourse.courseCode,
+                                slot,
+                              )
+                            : undefined;
+                          return (
+                            <SlotDetails
+                              key={`${type}-${slot.sessionNumber}-${slot.groupNumber}`}
+                              slot={slot}
+                              {...(currentSlot
+                                ? {
+                                    onRequestChange: () => {
+                                      setSlotChangeNotice("");
+                                      setSlotChangeError(null);
+                                      setSlotChangeTarget({
+                                        courseTitle: activeCourse.courseTitle,
+                                        slot: currentSlot,
+                                      });
+                                    },
+                                  }
+                                : {})}
+                            />
+                          );
+                        })
                       ) : (
                         <p key={type} className="py-4 text-sm text-muted">
                           No {type} session is required for this course.
@@ -228,6 +310,16 @@ export function SchedulePage() {
             </section>
           </div>
         </div>
+      )}
+      {slotChangeTarget && (
+        <SlotChangeRequestDialog
+          courseTitle={slotChangeTarget.courseTitle}
+          slot={slotChangeTarget.slot}
+          pending={slotChangePending}
+          error={slotChangeError}
+          onClose={() => setSlotChangeTarget(null)}
+          onSubmit={submitSlotChangeRequest}
+        />
       )}
     </div>
   );

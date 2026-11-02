@@ -1,0 +1,162 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiClient } from "../../shared/api/client";
+import type { paths } from "../../shared/api/schema";
+
+export type GraduationPlanContext =
+  paths["/api/graduation/students/{studentUserId}/plan-context"]["get"]["responses"][200]["content"]["application/json"];
+
+export type GraduationPlanView =
+  paths["/api/graduation/plans"]["post"]["responses"][201]["content"]["application/json"];
+
+export function graduationPlanContextQueryKey(studentUserId: string | null) {
+  return ["graduation-plan-context", studentUserId] as const;
+}
+
+export function graduationPlanQueryKey(studentUserId: string | null) {
+  return ["graduation-plan", studentUserId] as const;
+}
+
+export function useGraduationPlanContext(studentUserId: string | null) {
+  return useQuery({
+    queryKey: graduationPlanContextQueryKey(studentUserId),
+    enabled: Boolean(studentUserId),
+    queryFn: async () => {
+      if (!studentUserId) return null;
+      const { data, error, response } = await apiClient.GET(
+        "/api/graduation/students/{studentUserId}/plan-context",
+        {
+          params: { path: { studentUserId } },
+        },
+      );
+      if (!response.ok || !data) {
+        throw new Error(
+          (error as { message?: string })?.message ?? "Could not load graduation plan context.",
+        );
+      }
+      return data;
+    },
+  });
+}
+
+export function useGraduationPlan(studentUserId: string | null) {
+  return useQuery({
+    queryKey: graduationPlanQueryKey(studentUserId),
+    enabled: Boolean(studentUserId),
+    queryFn: async () => {
+      if (!studentUserId) return null;
+      const { data, error, response } = await apiClient.GET(
+        "/api/graduation/students/{studentUserId}/plan",
+        {
+          params: { path: { studentUserId } },
+        },
+      );
+      if (!response.ok) {
+        throw new Error(
+          (error as { message?: string })?.message ?? "Could not load graduation plan.",
+        );
+      }
+      return data ?? null;
+    },
+  });
+}
+
+export function useCreateGraduationPlan() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      studentUserId: string;
+      terms: Array<{
+        termId?: string | null;
+        season: "winter" | "spring" | "summer";
+        academicYear: string;
+        courseCodes: string[];
+      }>;
+      exitExamCourseCode?: string | null;
+      approvedCreditHourLimit?: number | null;
+    }) => {
+      const { data, error, response } = await apiClient.POST("/api/graduation/plans", {
+        body: input,
+      });
+      if (!response.ok || !data) {
+        throw new Error(
+          (error as { message?: string })?.message ?? "Could not create graduation plan.",
+        );
+      }
+      return data;
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({
+        queryKey: graduationPlanContextQueryKey(data.studentUserId),
+      });
+      queryClient.invalidateQueries({
+        queryKey: graduationPlanQueryKey(data.studentUserId),
+      });
+    },
+  });
+}
+
+export function useUpdateGraduationPlan() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      planId,
+      input,
+    }: {
+      planId: string;
+      input: {
+        terms: Array<{
+          termId?: string | null;
+          season: "winter" | "spring" | "summer";
+          academicYear: string;
+          courseCodes: string[];
+        }>;
+        exitExamCourseCode?: string | null;
+        approvedCreditHourLimit?: number | null;
+      };
+    }) => {
+      const { data, error, response } = await apiClient.PUT("/api/graduation/plans/{planId}", {
+        params: { path: { planId } },
+        body: input,
+      });
+      if (!response.ok || !data) {
+        throw new Error(
+          (error as { message?: string })?.message ?? "Could not update graduation plan.",
+        );
+      }
+      return data;
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({
+        queryKey: graduationPlanContextQueryKey(data.studentUserId),
+      });
+      queryClient.invalidateQueries({
+        queryKey: graduationPlanQueryKey(data.studentUserId),
+      });
+    },
+  });
+}
+
+export function useDeleteGraduationPlan() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ planId, studentUserId }: { planId: string; studentUserId: string }) => {
+      const { data, error, response } = await apiClient.DELETE("/api/graduation/plans/{planId}", {
+        params: { path: { planId } },
+      });
+      if (!response.ok || !data) {
+        throw new Error(
+          (error as { message?: string })?.message ?? "Could not delete graduation plan.",
+        );
+      }
+      return { ...data, studentUserId };
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({
+        queryKey: graduationPlanContextQueryKey(data.studentUserId),
+      });
+      queryClient.invalidateQueries({
+        queryKey: graduationPlanQueryKey(data.studentUserId),
+      });
+    },
+  });
+}

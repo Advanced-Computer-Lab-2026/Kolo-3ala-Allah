@@ -3,11 +3,18 @@ import type { Auth } from "../../infrastructure/auth.js";
 import { requireAuth } from "../../infrastructure/auth-middleware.js";
 import {
   requestsService,
+  SlotChangeRequestError,
   SwapDestinationError,
   SwapRequestError,
   type createRequestsService,
 } from "./service.js";
-import { createSwapRequestSchema, withdrawSwapRequestParamsSchema } from "./contract.js";
+import {
+  createSlotChangeRequestSchema,
+  createSwapRequestSchema,
+  staffSlotChangeRequestQuerySchema,
+  withdrawSlotChangeRequestParamsSchema,
+  withdrawSwapRequestParamsSchema,
+} from "./contract.js";
 
 export function requestsRouter(
   auth: Auth,
@@ -15,6 +22,93 @@ export function requestsRouter(
 ) {
   const router = Router();
   router.use("/requests", requireAuth(auth));
+
+  router.post("/requests/slot-change-requests", async (req, res) => {
+    if (res.locals.user.role !== "advising-student") {
+      res.status(403).json({ message: "Only advising students may request a slot change." });
+      return;
+    }
+
+    const parsed = createSlotChangeRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        message: parsed.error.issues[0]?.message ?? "Invalid slot-change request.",
+      });
+      return;
+    }
+
+    res.status(201).json(await service.createSlotChangeRequest(res.locals.user, parsed.data));
+  });
+
+  router.get("/requests/slot-change-requests", async (req, res) => {
+    if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
+      res.status(403).json({
+        message: "Only Advisors and Coordinators may view advising-student slot-change requests.",
+      });
+      return;
+    }
+
+    const parsed = staffSlotChangeRequestQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({
+        message: parsed.error.issues[0]?.message ?? "Invalid search or filter parameters.",
+      });
+      return;
+    }
+
+    const hasFilters = Object.values(parsed.data).some((value) => value !== undefined);
+    res.json(
+      hasFilters
+        ? await service.getSlotChangeRequestsForStaff(res.locals.user, parsed.data)
+        : await service.getSlotChangeRequestsForStaff(res.locals.user),
+    );
+  });
+
+  router.get("/requests/slot-change-requests/mine", async (_req, res) => {
+    if (res.locals.user.role !== "advising-student") {
+      res
+        .status(403)
+        .json({ message: "Only advising students may view their slot-change requests." });
+      return;
+    }
+
+    res.json(await service.getMySlotChangeRequests(res.locals.user));
+  });
+
+  router.get("/requests/slot-change-requests/:id", async (req, res) => {
+    if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
+      res.status(403).json({
+        message:
+          "Only Advisors and Coordinators may view advising-student slot-change request details.",
+      });
+      return;
+    }
+
+    const parsed = withdrawSlotChangeRequestParamsSchema.safeParse(req.params);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid slot-change request identifier." });
+      return;
+    }
+
+    res.json(await service.getStaffSlotChangeRequestById(res.locals.user, parsed.data.id));
+  });
+
+  router.patch("/requests/slot-change-requests/:id/withdraw", async (req, res) => {
+    if (res.locals.user.role !== "advising-student") {
+      res
+        .status(403)
+        .json({ message: "Only advising students may withdraw slot-change requests." });
+      return;
+    }
+
+    const parsed = withdrawSlotChangeRequestParamsSchema.safeParse(req.params);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid slot-change request identifier." });
+      return;
+    }
+
+    res.json(await service.withdrawSlotChangeRequest(res.locals.user, parsed.data.id));
+  });
 
   router.get("/requests/swap-destinations", async (req, res) => {
     const studentId = typeof req.query.studentId === "string" ? req.query.studentId : undefined;
@@ -64,6 +158,21 @@ export function requestsRouter(
     res.json(await service.getEligibleSwapRequests(res.locals.user));
   });
 
+  router.post("/requests/swap-requests/:id/complete", async (req, res) => {
+    if (res.locals.user.role !== "normal-student") {
+      res.status(403).json({ message: "Only normal students may complete swap requests." });
+      return;
+    }
+
+    const parsed = withdrawSwapRequestParamsSchema.safeParse(req.params);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid swap request identifier." });
+      return;
+    }
+
+    res.json(await service.completeSwapRequest(res.locals.user, parsed.data.id));
+  });
+
   router.patch("/requests/swap-requests/:id/withdraw", async (req, res) => {
     if (res.locals.user.role !== "normal-student") {
       res.status(403).json({ message: "Only normal students may withdraw their swap requests." });
@@ -91,6 +200,10 @@ export function requestsRouter(
         return;
       }
       if (error instanceof SwapRequestError) {
+        res.status(error.status).json({ message: error.message });
+        return;
+      }
+      if (error instanceof SlotChangeRequestError) {
         res.status(error.status).json({ message: error.message });
         return;
       }

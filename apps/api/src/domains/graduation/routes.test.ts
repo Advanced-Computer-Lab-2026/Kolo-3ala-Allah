@@ -1,0 +1,335 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Server } from "node:http";
+import type { Auth } from "../../infrastructure/auth.js";
+import { createApp } from "../../app.js";
+import { GraduationPlanValidationError, GraduationPlanNotFoundError } from "./service.js";
+import type { GraduationPlanView, GraduationPlanContext } from "./contract.js";
+
+let server: Server | undefined;
+afterEach(async () => {
+  if (server) await new Promise<void>((resolve) => server!.close(() => resolve()));
+});
+
+const studentUserId = "631000000000000000000001";
+const advisorUserId = "631000000000000000000002";
+
+const mockPlanView: GraduationPlanView = {
+  id: "plan123",
+  studentUserId,
+  advisorUserId,
+  status: "draft",
+  terms: [
+    {
+      termId: null,
+      season: "winter",
+      academicYear: "2026/2027",
+      courses: [
+        {
+          code: "CSEN 601",
+          name: "Software Engineering",
+          creditHours: 4,
+          prerequisites: [],
+          offeringSeasons: ["winter"],
+        },
+      ],
+      totalCreditHours: 4,
+      maxCreditHours: 24,
+    },
+  ],
+  totalCreditHours: 4,
+  exitExamCourseCode: null,
+  exitExamCourse: null,
+  responseNote: null,
+  decidedAt: null,
+  decidedBy: null,
+  createdAt: "2026-11-01T12:00:00.000Z",
+  updatedAt: "2026-11-01T12:00:00.000Z",
+};
+
+const mockContext: GraduationPlanContext = {
+  student: {
+    id: studentUserId,
+    fullName: "Advising Student",
+    studentId: "64-12345",
+    advisor: { id: advisorUserId, fullName: "Advisor User", email: "adv@guc.edu.eg" },
+    major: "CS",
+    gpa: 2.5,
+    completedHours: 100,
+    currentSemester: 8,
+    academicStanding: "good-academic-standing",
+    standardCreditHours: 24,
+    allowedCreditHours: 24,
+    reductionPercent: 0,
+  },
+  remainingCourses: [
+    {
+      code: "CSEN 601",
+      name: "Software Engineering",
+      creditHours: 4,
+      prerequisites: [],
+      offeringSeasons: ["winter"],
+    },
+  ],
+  completedCourses: [],
+  currentCourses: [],
+  approvedExitExam: null,
+  approvedCreditHourLimit: null,
+  existingPlan: null,
+  availableTerms: [
+    {
+      id: "term1",
+      name: "Winter 2026",
+      academicYear: "2026/2027",
+      season: "winter",
+    },
+  ],
+};
+
+async function setup(role: string | null = "advisor") {
+  const domain = role?.endsWith("student") ? "student.guc.edu.eg" : "guc.edu.eg";
+  const user = role
+    ? {
+        id: role === "advisor" ? advisorUserId : studentUserId,
+        name: role === "advisor" ? "Advisor User" : "Advising Student",
+        email: `${role}@${domain}`,
+        role,
+        active: true,
+      }
+    : null;
+
+  const auth = { api: { getSession: async () => (user ? { user } : null) } } as unknown as Auth;
+
+  const service = {
+    createPlan: vi.fn(async () => mockPlanView),
+    updatePlan: vi.fn(async () => mockPlanView),
+    deletePlan: vi.fn(async () => ({
+      message: "Graduation plan deleted successfully.",
+      id: "631000000000000000000099",
+    })),
+    getPlanContext: vi.fn(async () => mockContext),
+    getPlan: vi.fn(async () => mockPlanView),
+    validateAndComputeTerms: vi.fn(),
+  };
+
+  server = createApp(auth, { graduation: service }).listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server!.once("listening", resolve));
+  const baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  return { service, baseUrl };
+}
+
+describe("Graduation plan routes - Requirement 103", () => {
+  it("allows an advisor to create a graduation plan (201)", async () => {
+    const { baseUrl, service } = await setup("advisor");
+
+    const response = await fetch(`${baseUrl}/graduation/plans`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        studentUserId,
+        terms: [
+          {
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601"],
+          },
+        ],
+      }),
+    });
+
+    expect(response.status).toBe(201);
+    const data = await response.json();
+    expect(data.id).toBe("plan123");
+    expect(service.createPlan).toHaveBeenCalledWith(
+      advisorUserId,
+      expect.objectContaining({ studentUserId }),
+    );
+  });
+
+  it("blocks non-advisors from creating a graduation plan (403)", async () => {
+    const { baseUrl, service } = await setup("coordinator");
+
+    const response = await fetch(`${baseUrl}/graduation/plans`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        studentUserId,
+        terms: [
+          {
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601"],
+          },
+        ],
+      }),
+    });
+
+    expect(response.status).toBe(403);
+    expect(service.createPlan).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 when request body fails validation", async () => {
+    const { baseUrl } = await setup("advisor");
+
+    const response = await fetch(`${baseUrl}/graduation/plans`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        studentUserId: "invalid-id",
+        terms: [],
+      }),
+    });
+
+    expect(response.status).toBe(400);
+  });
+
+  it("returns 400 with message when service throws GraduationPlanValidationError", async () => {
+    const { baseUrl, service } = await setup("advisor");
+    service.createPlan.mockRejectedValueOnce(
+      new GraduationPlanValidationError("Every remaining course must be assigned."),
+    );
+
+    const response = await fetch(`${baseUrl}/graduation/plans`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        studentUserId,
+        terms: [
+          {
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601"],
+          },
+        ],
+      }),
+    });
+
+    expect(response.status).toBe(400);
+    const data = await response.json();
+    expect(data.message).toBe("Every remaining course must be assigned.");
+  });
+
+  it("returns 404 when service throws GraduationPlanNotFoundError", async () => {
+    const { baseUrl, service } = await setup("advisor");
+    service.createPlan.mockRejectedValueOnce(
+      new GraduationPlanNotFoundError("Student not found or is not an advising student."),
+    );
+
+    const response = await fetch(`${baseUrl}/graduation/plans`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        studentUserId,
+        terms: [
+          {
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601"],
+          },
+        ],
+      }),
+    });
+
+    expect(response.status).toBe(404);
+    const data = await response.json();
+    expect(data.message).toBe("Student not found or is not an advising student.");
+  });
+
+  it("allows retrieving graduation plan context", async () => {
+    const { baseUrl, service } = await setup("advisor");
+
+    const response = await fetch(`${baseUrl}/graduation/students/${studentUserId}/plan-context`);
+    expect(response.status).toBe(200);
+    const data = await response.json();
+    expect(data.student.studentId).toBe("64-12345");
+    expect(service.getPlanContext).toHaveBeenCalledWith(studentUserId);
+  });
+
+  it("allows retrieving an existing plan", async () => {
+    const { baseUrl, service } = await setup("advisor");
+
+    const response = await fetch(`${baseUrl}/graduation/students/${studentUserId}/plan`);
+    expect(response.status).toBe(200);
+    const data = await response.json();
+    expect(data.id).toBe("plan123");
+    expect(service.getPlan).toHaveBeenCalledWith(studentUserId);
+  });
+
+  describe("Requirement 104 - Update graduation plan", () => {
+    it("allows an advisor to update a draft plan (200)", async () => {
+      const { baseUrl, service } = await setup("advisor");
+
+      const response = await fetch(`${baseUrl}/graduation/plans/631000000000000000000099`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          terms: [
+            {
+              season: "winter",
+              academicYear: "2026/2027",
+              courseCodes: ["CSEN 601"],
+            },
+          ],
+        }),
+      });
+
+      expect(response.status).toBe(200);
+      expect(service.updatePlan).toHaveBeenCalledWith(
+        advisorUserId,
+        "631000000000000000000099",
+        expect.objectContaining({
+          terms: [
+            expect.objectContaining({
+              season: "winter",
+              courseCodes: ["CSEN 601"],
+            }),
+          ],
+        }),
+      );
+    });
+
+    it("returns 403 when a non-advisor attempts to update a plan", async () => {
+      const { baseUrl } = await setup("advising-student");
+
+      const response = await fetch(`${baseUrl}/graduation/plans/631000000000000000000099`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          terms: [
+            {
+              season: "winter",
+              academicYear: "2026/2027",
+              courseCodes: ["CSEN 601"],
+            },
+          ],
+        }),
+      });
+
+      expect(response.status).toBe(403);
+    });
+  });
+
+  describe("Requirement 105 - Delete graduation plan", () => {
+    it("allows an advisor to delete a draft plan (200)", async () => {
+      const { baseUrl, service } = await setup("advisor");
+
+      const response = await fetch(`${baseUrl}/graduation/plans/631000000000000000000099`, {
+        method: "DELETE",
+      });
+
+      expect(response.status).toBe(200);
+      const data = await response.json();
+      expect(data.id).toBe("631000000000000000000099");
+      expect(service.deletePlan).toHaveBeenCalledWith(advisorUserId, "631000000000000000000099");
+    });
+
+    it("returns 403 when a non-advisor attempts to delete a plan", async () => {
+      const { baseUrl } = await setup("advising-student");
+
+      const response = await fetch(`${baseUrl}/graduation/plans/631000000000000000000099`, {
+        method: "DELETE",
+      });
+
+      expect(response.status).toBe(403);
+    });
+  });
+});

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { request, type Server } from "node:http";
 import type { Auth } from "../../infrastructure/auth.js";
+import { requestLocal as fetch } from "../../test-utils/local-http.js";
 import { createApp } from "../../app.js";
 import { roles } from "./policy.js";
 import { AdvisorServiceError, type CurrentAccount } from "./service.js";

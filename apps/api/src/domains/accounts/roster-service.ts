@@ -201,6 +201,82 @@ export async function findStudentUserIdsByProfile(filter: StudentProfileFilter):
   return profiles.map((profile) => profile.userId);
 }
 
+/** Profile ObjectIds for advising students assigned to one Advisor account. */
+export async function findAssignedAdvisingStudentProfileIds(
+  advisorUserId: string,
+): Promise<Types.ObjectId[]> {
+  const profiles = await StudentProfile.find({ assignedAdvisorId: advisorUserId })
+    .select("_id userId")
+    .lean();
+  if (profiles.length === 0) return [];
+
+  const profilesWithValidUserIds = profiles.filter((profile) =>
+    Types.ObjectId.isValid(profile.userId),
+  );
+  if (profilesWithValidUserIds.length === 0) return [];
+
+  const advisingStudentUserIds = new Set(
+    (
+      await AccountIdentity.find({
+        _id: { $in: profilesWithValidUserIds.map((profile) => profile.userId) },
+        role: "advising-student",
+      })
+        .select("_id")
+        .lean()
+    ).map((user) => user._id.toString()),
+  );
+
+  return profilesWithValidUserIds
+    .filter((profile) => advisingStudentUserIds.has(profile.userId))
+    .map((profile) => profile._id);
+}
+
+/** Profile ObjectIds for advising students matching a request-list search term. */
+export async function findAdvisingStudentProfileIdsBySearch(
+  search: string,
+): Promise<Types.ObjectId[]> {
+  const term = search.trim();
+  if (!term) return [];
+
+  const match = new RegExp(escapeRegex(term), "i");
+  const [profiles, identities] = await Promise.all([
+    StudentProfile.find({ studentId: match }).select("_id userId").lean(),
+    AccountIdentity.find({ role: "advising-student", name: match }).select("_id").lean(),
+  ]);
+  const matchedUserIds = new Set(
+    [
+      ...profiles.map((profile) => profile.userId),
+      ...identities.map((identity) => identity._id.toString()),
+    ]
+      .filter((userId) => /^[a-f\d]{24}$/i.test(userId))
+      .map((userId) => userId.toString()),
+  );
+  const advisingUserIds = new Set(
+    matchedUserIds.size
+      ? (
+          await AccountIdentity.find({
+            _id: { $in: [...matchedUserIds] },
+            role: "advising-student",
+          })
+            .select("_id")
+            .lean()
+        ).map((identity) => identity._id.toString())
+      : [],
+  );
+  const profilesByMatchedUser = advisingUserIds.size
+    ? await StudentProfile.find({ userId: { $in: [...advisingUserIds] } })
+        .select("_id userId")
+        .lean()
+    : [];
+  const matchedProfiles = [...profiles, ...profilesByMatchedUser];
+  const profileIds = new Map<string, Types.ObjectId>();
+  for (const profile of matchedProfiles) {
+    if (!advisingUserIds.has(profile.userId)) continue;
+    profileIds.set(profile._id.toString(), profile._id);
+  }
+  return [...profileIds.values()];
+}
+
 export async function listAdvisingStudentMajors(): Promise<string[]> {
   const users = await AccountIdentity.find({ role: "advising-student" }).select("_id").lean();
   const majors: (string | null)[] = await StudentProfile.distinct("major", {

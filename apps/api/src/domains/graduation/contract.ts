@@ -1,0 +1,278 @@
+import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
+import { z } from "zod";
+import { seasons } from "../terms/contract.js";
+import { json } from "../accounts/contract-responses.js";
+
+export const planTermInputSchema = z.object({
+  termId: z.string().optional().nullable(),
+  season: z.enum(seasons),
+  academicYear: z
+    .string()
+    .trim()
+    .regex(/^\d{4}\/\d{4}$/, "Academic year must look like 2026/2027."),
+  courseCodes: z
+    .array(z.string().trim().min(1, "Course code cannot be empty."))
+    .min(1, "Each planned term must contain at least one course."),
+});
+export type PlanTermInput = z.infer<typeof planTermInputSchema>;
+
+export const createGraduationPlanSchema = z.object({
+  studentUserId: z.string().regex(/^[a-f\d]{24}$/i, "Invalid student identifier."),
+  terms: z
+    .array(planTermInputSchema)
+    .min(1, "A graduation plan must contain at least one term.")
+    .max(
+      3,
+      "A graduation plan can contain at most three terms (the next Winter, Spring or Summer terms).",
+    ),
+  exitExamCourseCode: z.string().trim().min(1).optional().nullable(),
+  approvedCreditHourLimit: z
+    .number()
+    .int("Please enter an appropriate credit hour limit.")
+    .positive("Please enter an appropriate credit hour limit.")
+    .max(
+      34,
+      "Approved credit limit cannot exceed 34 credit hours. Please enter an appropriate credit hour limit.",
+    )
+    .optional()
+    .nullable(),
+});
+export type CreateGraduationPlanInput = z.infer<typeof createGraduationPlanSchema>;
+
+export const updateGraduationPlanSchema = z.object({
+  terms: z
+    .array(planTermInputSchema)
+    .min(1, "A graduation plan must contain at least one term.")
+    .max(
+      3,
+      "A graduation plan can contain at most three terms (the next Winter, Spring or Summer terms).",
+    ),
+  exitExamCourseCode: z.string().trim().min(1).optional().nullable(),
+  approvedCreditHourLimit: z
+    .number()
+    .int("Please enter an appropriate credit hour limit.")
+    .positive("Please enter an appropriate credit hour limit.")
+    .max(
+      34,
+      "Approved credit limit cannot exceed 34 credit hours. Please enter an appropriate credit hour limit.",
+    )
+    .optional()
+    .nullable(),
+});
+export type UpdateGraduationPlanInput = z.infer<typeof updateGraduationPlanSchema>;
+
+export const graduationCourseSchema = z.object({
+  code: z.string(),
+  name: z.string(),
+  creditHours: z.number().nullable(),
+  prerequisites: z.array(z.string()),
+  offeringSeasons: z.array(z.enum(seasons)),
+});
+export type GraduationCourse = z.infer<typeof graduationCourseSchema>;
+
+export const graduationPlanTermViewSchema = z.object({
+  termId: z.string().nullable(),
+  season: z.enum(seasons),
+  academicYear: z.string(),
+  courses: z.array(graduationCourseSchema),
+  totalCreditHours: z.number(),
+  maxCreditHours: z.number(),
+});
+export type GraduationPlanTermView = z.infer<typeof graduationPlanTermViewSchema>;
+
+export const graduationPlanViewSchema = z.object({
+  id: z.string(),
+  studentUserId: z.string(),
+  advisorUserId: z.string(),
+  status: z.enum(["draft", "submitted", "accepted", "rejected"]),
+  terms: z.array(graduationPlanTermViewSchema),
+  totalCreditHours: z.number(),
+  exitExamCourseCode: z.string().nullable(),
+  exitExamCourse: graduationCourseSchema.nullable().optional(),
+  responseNote: z.string().nullable(),
+  decidedAt: z.string().nullable(),
+  decidedBy: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type GraduationPlanView = z.infer<typeof graduationPlanViewSchema>;
+
+export const graduationPlanContextSchema = z.object({
+  student: z.object({
+    id: z.string(),
+    fullName: z.string(),
+    studentId: z.string(),
+    advisor: z.object({ id: z.string(), fullName: z.string(), email: z.email() }).nullable(),
+    major: z.string().nullable(),
+    gpa: z.number().nullable(),
+    completedHours: z.number(),
+    currentSemester: z.number().int().positive(),
+    academicStanding: z.enum(["good-academic-standing", "probation"]).nullable(),
+    standardCreditHours: z.number(),
+    allowedCreditHours: z.number(),
+    reductionPercent: z.number(),
+  }),
+  remainingCourses: z.array(graduationCourseSchema),
+  completedCourses: z.array(
+    z.object({
+      code: z.string(),
+      name: z.string(),
+      creditHours: z.number().nullable(),
+      grade: z.string(),
+    }),
+  ),
+  currentCourses: z.array(
+    z.object({
+      code: z.string(),
+      name: z.string(),
+      creditHours: z.number().nullable(),
+    }),
+  ),
+  approvedExitExam: z
+    .object({
+      courseCode: z.string(),
+      reason: z.string(),
+      decidedAt: z.string().nullable(),
+    })
+    .nullable(),
+  approvedCreditHourLimit: z.number().nullable(),
+  existingPlan: graduationPlanViewSchema.nullable(),
+  availableTerms: z.array(
+    z.object({
+      id: z.string().optional(),
+      name: z.string(),
+      academicYear: z.string(),
+      season: z.enum(seasons),
+    }),
+  ),
+});
+export type GraduationPlanContext = z.infer<typeof graduationPlanContextSchema>;
+
+export function registerGraduationOpenApi(registry: OpenAPIRegistry) {
+  const message = json(z.object({ message: z.string() }));
+
+  registry.registerPath({
+    method: "post",
+    path: "/api/graduation/plans",
+    summary: "Create a graduation plan for an advising student (Requirement 103)",
+    request: { body: { required: true, content: json(createGraduationPlanSchema) } },
+    responses: {
+      201: {
+        description: "Graduation plan created successfully",
+        content: json(graduationPlanViewSchema),
+      },
+      400: { description: "Validation issue with the graduation plan", content: message },
+      401: { description: "Unauthenticated" },
+      403: { description: "Advisor role required", content: message },
+      404: { description: "Student not found or not an advising student", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
+
+  registry.registerPath({
+    method: "put",
+    path: "/api/graduation/plans/{planId}",
+    summary: "Update a graduation plan in draft status created by this advisor (Requirement 104)",
+    parameters: [
+      {
+        name: "planId",
+        in: "path",
+        required: true,
+        schema: { type: "string" },
+      },
+    ],
+    request: { body: { required: true, content: json(updateGraduationPlanSchema) } },
+    responses: {
+      200: {
+        description: "Graduation plan updated successfully",
+        content: json(graduationPlanViewSchema),
+      },
+      400: { description: "Validation issue or plan cannot be updated", content: message },
+      401: { description: "Unauthenticated" },
+      403: {
+        description: "Only the creating advisor can update a draft plan",
+        content: message,
+      },
+      404: { description: "Graduation plan not found", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/graduation/students/{studentUserId}/plan-context",
+    summary: "Get graduation plan context, remaining courses, and terms for an advising student",
+    parameters: [
+      {
+        name: "studentUserId",
+        in: "path",
+        required: true,
+        schema: { type: "string" },
+      },
+    ],
+    responses: {
+      200: { description: "Graduation plan context", content: json(graduationPlanContextSchema) },
+      401: { description: "Unauthenticated" },
+      403: { description: "Advisor or Coordinator role required", content: message },
+      404: { description: "Student not found", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/graduation/students/{studentUserId}/plan",
+    summary: "Get existing graduation plan for an advising student",
+    parameters: [
+      {
+        name: "studentUserId",
+        in: "path",
+        required: true,
+        schema: { type: "string" },
+      },
+    ],
+    responses: {
+      200: {
+        description: "Graduation plan view or null",
+        content: json(graduationPlanViewSchema.nullable()),
+      },
+      401: { description: "Unauthenticated" },
+      403: { description: "Forbidden", content: message },
+      404: { description: "Student or plan not found", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
+
+  registry.registerPath({
+    method: "delete",
+    path: "/api/graduation/plans/{planId}",
+    summary: "Delete a graduation plan draft created by the advisor",
+    parameters: [
+      {
+        name: "planId",
+        in: "path",
+        required: true,
+        schema: { type: "string" },
+      },
+    ],
+    responses: {
+      200: {
+        description: "Graduation plan deleted successfully",
+        content: json(
+          z.object({
+            message: z.string(),
+            id: z.string(),
+          }),
+        ),
+      },
+      400: { description: "Validation issue or plan cannot be deleted", content: message },
+      401: { description: "Unauthenticated" },
+      403: {
+        description: "Only the creating advisor can delete a draft plan",
+        content: message,
+      },
+      404: { description: "Graduation plan not found", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
+}

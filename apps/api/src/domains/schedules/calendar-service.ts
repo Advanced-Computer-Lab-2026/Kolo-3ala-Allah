@@ -144,6 +144,9 @@ export function createCalendarService(
             academicYear: term.academicYear,
             season: term.season,
             timezone: "Africa/Cairo",
+            ...(term.advisingDeadline
+              ? { advisingDeadline: term.advisingDeadline.toISOString() }
+              : {}),
           },
           sessions: inspected.sessions,
           daysOff: inspected.daysOff,

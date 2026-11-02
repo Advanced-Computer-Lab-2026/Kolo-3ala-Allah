@@ -41,6 +41,7 @@ export const weeklyScheduleSchema = z.object({
         academicYear: z.string(),
         season: z.string(),
         timezone: z.literal("Africa/Cairo"),
+        advisingDeadline: z.iso.datetime().optional(),
       }),
       sessions: z.array(calendarSessionSchema),
       daysOff: z.array(z.number().int().min(0).max(6)),

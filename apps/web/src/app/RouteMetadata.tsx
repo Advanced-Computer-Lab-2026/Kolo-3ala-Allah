@@ -18,6 +18,7 @@ const titles: Record<string, string> = {
   "/terms": "Academic terms",
   "/courses": "Course catalogue",
   "/requests": "Schedule swaps",
+  "/slot-change-requests": "Slot-change requests",
   "/swaps": "Schedule swaps",
   "/advising": "Advisees",
   "/academic-history": "Academic history",

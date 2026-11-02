@@ -6,8 +6,8 @@ on:
 
 jobs:
   check:
-    # MongoDB 8.0 crashes at startup on Linux kernels 6.19 through 7.0.13.
-    # The moving ubuntu-latest runner has moved onto that kernel range.
+    # MongoDB 8.0 refuses to start on kernels 6.19 through 7.0.13.
+    # Keep CI on Ubuntu 22.04 until the MongoDB/kernel compatibility issue is resolved.
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -52,6 +52,13 @@ jobs:
         env:
           MONGODB_TEST_URI: mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true
       - run: docker compose config --quiet
+      - name: Show failed MongoDB startup diagnostics
+        if: failure()
+        run: |
+          uname -a
+          docker version
+          docker inspect --format '{{json .State}}' chronos-test-mongo || true
+          docker logs chronos-test-mongo || true
       - name: Stop disposable MongoDB
         if: always()
         run: docker rm -f chronos-test-mongo

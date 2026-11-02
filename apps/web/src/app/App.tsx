@@ -54,6 +54,11 @@ const TranscriptPage = lazy(() =>
 const RequestsPage = lazy(() =>
   import("../pages/requests/RequestsPage").then((m) => ({ default: m.RequestsPage })),
 );
+const StaffSlotChangeRequestsPage = lazy(() =>
+  import("../pages/requests/StaffSlotChangeRequestsPage").then((m) => ({
+    default: m.StaffSlotChangeRequestsPage,
+  })),
+);
 const AdvisingStudentsPage = lazy(() =>
   import("../pages/advising/AdvisingStudentsPage").then((m) => ({
     default: m.AdvisingStudentsPage,
@@ -61,6 +66,11 @@ const AdvisingStudentsPage = lazy(() =>
 );
 const AcademicHistoryPage = lazy(() =>
   import("../pages/advising/AcademicHistoryPage").then((m) => ({ default: m.AcademicHistoryPage })),
+);
+const GraduationPlanPage = lazy(() =>
+  import("../pages/graduation/GraduationPlanPage").then((m) => ({
+    default: m.GraduationPlanPage,
+  })),
 );
 const WalletPage = lazy(() =>
   import("../pages/finance/WalletPage").then((m) => ({ default: m.WalletPage })),
@@ -131,10 +141,12 @@ export function App() {
               <Route path="/terms" element={<TermsPage />} />
               <Route path="/courses" element={<CoursesPage />} />
               <Route path="/requests" element={<RequestsPage />} />
+              <Route path="/slot-change-requests" element={<StaffSlotChangeRequestsPage />} />
               <Route path="/swaps" element={<RequestsPage />} />
               <Route path="/advising" element={<AdvisingStudentsPage />} />
               <Route path="/scheduling-preferences" element={<SchedulingPreferencesPage />} />
               <Route path="/academic-history" element={<AcademicHistoryPage />} />
+              <Route path="/graduation-plan" element={<GraduationPlanPage />} />
               <Route path="/wallet" element={<WalletPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>

@@ -2,6 +2,7 @@ import type { Server } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Auth } from "../../infrastructure/auth.js";
 import { createApp } from "../../app.js";
+import { requestLocal as fetch } from "../../test-utils/local-http.js";
 import type { CreateOfferingInput, OfferingDetailView, OfferingListItemView } from "./contract.js";
 import {
   DuplicateOfferingError,
@@ -557,9 +558,10 @@ describe("course offering deletion (REQ-26)", () => {
     origin: string | null = "http://localhost:5173",
     offering = offeringId,
   ) {
-    const init: RequestInit = { method: "DELETE" };
-    if (origin) init.headers = { Origin: origin };
-    return fetch(`${url}/${offering}`, init);
+    return fetch(`${url}/${offering}`, {
+      method: "DELETE",
+      headers: origin ? { Origin: origin } : {},
+    });
   }
 
   async function removeSlot(
@@ -568,9 +570,10 @@ describe("course offering deletion (REQ-26)", () => {
     origin: string | null = "http://localhost:5173",
     offering = offeringId,
   ) {
-    const init: RequestInit = { method: "DELETE" };
-    if (origin) init.headers = { Origin: origin };
-    return fetch(`${url}/${offering}/slots/${slot}`, init);
+    return fetch(`${url}/${offering}/slots/${slot}`, {
+      method: "DELETE",
+      headers: origin ? { Origin: origin } : {},
+    });
   }
 
   it("lets an administrator delete an unassigned offering", async () => {

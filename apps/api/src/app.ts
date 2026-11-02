@@ -14,6 +14,7 @@ import { transcriptsRouter } from "./domains/transcripts/routes.js";
 import { requestsRouter } from "./domains/requests/routes.js";
 import { advisingRouter } from "./domains/advising/routes.js";
 import { financeRouter } from "./domains/finance/routes.js";
+import { graduationRouter } from "./domains/graduation/routes.js";
 
 export function createApp(
   auth: Auth,
@@ -31,6 +32,7 @@ export function createApp(
     advising?: Parameters<typeof advisingRouter>[1];
     schedulingPreferences?: ReturnType<typeof createSchedulingPreferencesService>;
     finance?: Parameters<typeof financeRouter>[1];
+    graduation?: Parameters<typeof graduationRouter>[1];
     scheduleHelpers?: Parameters<typeof schedulesRouter>[5];
   } = {},
 ) {
@@ -77,6 +79,7 @@ export function createApp(
   app.use("/api", advisingRouter(auth, services.advising));
   app.use("/api", schedulingPreferencesRouter(auth, services.schedulingPreferences));
   app.use("/api", financeRouter(auth, services.finance));
+  app.use("/api", graduationRouter(auth, services.graduation));
 
   app.use("/api", systemRouter);
 

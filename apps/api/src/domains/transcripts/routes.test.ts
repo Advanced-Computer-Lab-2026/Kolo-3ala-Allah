@@ -1,6 +1,7 @@
 import type { Server } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Auth } from "../../infrastructure/auth.js";
+import { requestLocal as fetch } from "../../test-utils/local-http.js";
 import { createApp } from "../../app.js";
 import type { Transcript } from "./contract.js";
 
