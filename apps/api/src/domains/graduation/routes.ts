@@ -87,6 +87,39 @@ export function graduationRouter(
     }
   });
 
+  router.delete("/graduation/plans/:planId", requireAuth(auth), async (req, res) => {
+    const actor = res.locals.user;
+    if (actor.role !== "advisor") {
+      res.status(403).json({ message: "Only advisors can delete graduation plans." });
+      return;
+    }
+
+    const planId = typeof req.params.planId === "string" ? req.params.planId : "";
+    if (!planId) {
+      res.status(400).json({ message: "Plan ID is required." });
+      return;
+    }
+
+    try {
+      const result = await service.deletePlan(actor.id, planId);
+      res.status(200).json(result);
+    } catch (error) {
+      if (error instanceof GraduationPlanValidationError) {
+        res.status(400).json({ message: error.message });
+        return;
+      }
+      if (error instanceof GraduationPlanNotFoundError) {
+        res.status(404).json({ message: error.message });
+        return;
+      }
+      if (error instanceof GraduationPlanForbiddenError) {
+        res.status(403).json({ message: error.message });
+        return;
+      }
+      throw error;
+    }
+  });
+
   router.get(
     "/graduation/students/:studentUserId/plan-context",
     requireAuth(auth),

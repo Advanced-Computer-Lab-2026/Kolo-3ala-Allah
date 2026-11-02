@@ -7,6 +7,7 @@ import type { GraduationPlanContext } from "./queries";
 
 const mockMutate = vi.fn();
 const mockUpdateMutate = vi.fn();
+const mockDeleteMutate = vi.fn();
 
 const mockContext: GraduationPlanContext = {
   student: {
@@ -80,6 +81,10 @@ vi.mock("./queries", () => ({
     mutate: mockUpdateMutate,
     isPending: false,
   }),
+  useDeleteGraduationPlan: () => ({
+    mutate: mockDeleteMutate,
+    isPending: false,
+  }),
 }));
 
 describe("GraduationPlanPage component - Requirement 103", () => {
@@ -87,6 +92,7 @@ describe("GraduationPlanPage component - Requirement 103", () => {
     cleanup();
     mockMutate.mockClear();
     mockUpdateMutate.mockClear();
+    mockDeleteMutate.mockClear();
     currentMockContext = { ...mockContext };
   });
 
@@ -341,6 +347,105 @@ describe("GraduationPlanPage component - Requirement 103", () => {
       ).toBeDefined();
       const disabledBtn = screen.getByRole("button", { name: "Created by another advisor" });
       expect((disabledBtn as HTMLButtonElement).disabled).toBe(true);
+    });
+  });
+
+  describe("Requirement 105 - Delete graduation plan", () => {
+    it("renders Delete draft plan button when plan is draft and created by user", () => {
+      currentMockContext = {
+        ...mockContext,
+        existingPlan: {
+          id: "plan-abc-123",
+          studentUserId: "student123",
+          advisorUserId: "adv1", // Same advisor
+          status: "draft",
+          terms: [],
+          totalCreditHours: 0,
+          exitExamCourseCode: null,
+          responseNote: null,
+          decidedAt: null,
+          decidedBy: null,
+          createdAt: "2026-10-20T10:00:00.000Z",
+          updatedAt: "2026-10-20T10:00:00.000Z",
+        },
+      };
+
+      window.confirm = vi.fn(() => true);
+
+      render(
+        <MemoryRouter initialEntries={["/graduation-plan?student=student123"]}>
+          <GraduationPlanPage />
+        </MemoryRouter>,
+      );
+
+      const deleteBtn = screen.getByRole("button", { name: "Delete draft plan" });
+      expect(deleteBtn).toBeDefined();
+
+      fireEvent.click(deleteBtn);
+      expect(window.confirm).toHaveBeenCalled();
+      expect(mockDeleteMutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          planId: "plan-abc-123",
+          studentUserId: "student123",
+        }),
+        expect.anything(),
+      );
+    });
+
+    it("does not render Delete draft plan button when plan is submitted", () => {
+      currentMockContext = {
+        ...mockContext,
+        existingPlan: {
+          id: "plan-abc-123",
+          studentUserId: "student123",
+          advisorUserId: "adv1",
+          status: "submitted",
+          terms: [],
+          totalCreditHours: 4,
+          exitExamCourseCode: null,
+          responseNote: null,
+          decidedAt: null,
+          decidedBy: null,
+          createdAt: "2026-10-20T10:00:00.000Z",
+          updatedAt: "2026-10-20T10:00:00.000Z",
+        },
+      };
+
+      render(
+        <MemoryRouter initialEntries={["/graduation-plan?student=student123"]}>
+          <GraduationPlanPage />
+        </MemoryRouter>,
+      );
+
+      expect(screen.queryByRole("button", { name: "Delete draft plan" })).toBeNull();
+    });
+
+    it("does not render Delete draft plan button when created by another advisor", () => {
+      currentMockContext = {
+        ...mockContext,
+        existingPlan: {
+          id: "plan-abc-123",
+          studentUserId: "student123",
+          advisorUserId: "adv-other-999",
+          status: "draft",
+          terms: [],
+          totalCreditHours: 0,
+          exitExamCourseCode: null,
+          responseNote: null,
+          decidedAt: null,
+          decidedBy: null,
+          createdAt: "2026-10-20T10:00:00.000Z",
+          updatedAt: "2026-10-20T10:00:00.000Z",
+        },
+      };
+
+      render(
+        <MemoryRouter initialEntries={["/graduation-plan?student=student123"]}>
+          <GraduationPlanPage />
+        </MemoryRouter>,
+      );
+
+      expect(screen.queryByRole("button", { name: "Delete draft plan" })).toBeNull();
     });
   });
 });

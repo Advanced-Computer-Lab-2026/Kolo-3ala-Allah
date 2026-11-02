@@ -135,3 +135,28 @@ export function useUpdateGraduationPlan() {
     },
   });
 }
+
+export function useDeleteGraduationPlan() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ planId, studentUserId }: { planId: string; studentUserId: string }) => {
+      const { data, error, response } = await apiClient.DELETE("/api/graduation/plans/{planId}", {
+        params: { path: { planId } },
+      });
+      if (!response.ok || !data) {
+        throw new Error(
+          (error as { message?: string })?.message ?? "Could not delete graduation plan.",
+        );
+      }
+      return { ...data, studentUserId };
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({
+        queryKey: graduationPlanContextQueryKey(data.studentUserId),
+      });
+      queryClient.invalidateQueries({
+        queryKey: graduationPlanQueryKey(data.studentUserId),
+      });
+    },
+  });
+}

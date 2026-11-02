@@ -102,6 +102,10 @@ async function setup(role: string | null = "advisor") {
   const service = {
     createPlan: vi.fn(async () => mockPlanView),
     updatePlan: vi.fn(async () => mockPlanView),
+    deletePlan: vi.fn(async () => ({
+      message: "Graduation plan deleted successfully.",
+      id: "631000000000000000000099",
+    })),
     getPlanContext: vi.fn(async () => mockContext),
     getPlan: vi.fn(async () => mockPlanView),
     validateAndComputeTerms: vi.fn(),
@@ -298,6 +302,31 @@ describe("Graduation plan routes - Requirement 103", () => {
             },
           ],
         }),
+      });
+
+      expect(response.status).toBe(403);
+    });
+  });
+
+  describe("Requirement 105 - Delete graduation plan", () => {
+    it("allows an advisor to delete a draft plan (200)", async () => {
+      const { baseUrl, service } = await setup("advisor");
+
+      const response = await fetch(`${baseUrl}/graduation/plans/631000000000000000000099`, {
+        method: "DELETE",
+      });
+
+      expect(response.status).toBe(200);
+      const data = await response.json();
+      expect(data.id).toBe("631000000000000000000099");
+      expect(service.deletePlan).toHaveBeenCalledWith(advisorUserId, "631000000000000000000099");
+    });
+
+    it("returns 403 when a non-advisor attempts to delete a plan", async () => {
+      const { baseUrl } = await setup("advising-student");
+
+      const response = await fetch(`${baseUrl}/graduation/plans/631000000000000000000099`, {
+        method: "DELETE",
       });
 
       expect(response.status).toBe(403);

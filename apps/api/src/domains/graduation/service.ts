@@ -132,6 +132,10 @@ export function createGraduationPlanService(
       if (!Types.ObjectId.isValid(planId)) return null;
       return GraduationPlan.findByIdAndUpdate(planId, { $set: doc }, { new: true }).lean();
     },
+    deletePlanById: async (planId: string) => {
+      if (!Types.ObjectId.isValid(planId)) return null;
+      return GraduationPlan.findByIdAndDelete(planId).lean();
+    },
   },
 ) {
   async function validateAndComputeTerms(input: CreateGraduationPlanInput, studentUserId: string) {
@@ -681,9 +685,48 @@ export function createGraduationPlanService(
     return context.existingPlan;
   }
 
+  async function deletePlan(
+    advisorUserId: string,
+    planId: string,
+  ): Promise<{ message: string; id: string }> {
+    if (!Types.ObjectId.isValid(planId)) {
+      throw new GraduationPlanValidationError("Invalid graduation plan identifier format.");
+    }
+
+    const advisor = await deps.getAccountIdentity(advisorUserId);
+    if (!advisor || advisor.role !== "advisor") {
+      throw new GraduationPlanForbiddenError(
+        "Only advisors are authorized to delete graduation plans.",
+      );
+    }
+
+    const existingPlan = await deps.findPlanById(planId);
+    if (!existingPlan) {
+      throw new GraduationPlanNotFoundError("Graduation plan not found.");
+    }
+
+    if (existingPlan.advisorUserId !== advisorUserId) {
+      throw new GraduationPlanForbiddenError(
+        "You can only delete graduation plans that you created.",
+      );
+    }
+
+    if (existingPlan.status !== "draft") {
+      throw new GraduationPlanValidationError("A submitted plan cannot be deleted.");
+    }
+
+    await deps.deletePlanById(planId);
+
+    return {
+      message: "Graduation plan deleted successfully.",
+      id: planId,
+    };
+  }
+
   return {
     createPlan,
     updatePlan,
+    deletePlan,
     getPlanContext,
     getPlan,
     validateAndComputeTerms,
