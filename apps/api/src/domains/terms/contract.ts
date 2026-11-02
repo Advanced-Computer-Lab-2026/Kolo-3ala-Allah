@@ -4,16 +4,18 @@ import { z } from "zod";
 export const seasons = ["winter", "spring", "summer"] as const;
 const instant = z.iso.datetime({ offset: true });
 
+export const academicYearSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}\/\d{4}$/, "Academic year must look like 2026/2027.")
+  .refine(
+    (value) => Number(value.slice(5)) === Number(value.slice(0, 4)) + 1,
+    "Academic year must span two consecutive years.",
+  );
+
 const termFieldsSchema = z.object({
   name: z.string().trim().min(1, "Term name is required.").max(100),
-  academicYear: z
-    .string()
-    .trim()
-    .regex(/^\d{4}\/\d{4}$/, "Academic year must look like 2026/2027.")
-    .refine(
-      (value) => Number(value.slice(5)) === Number(value.slice(0, 4)) + 1,
-      "Academic year must span two consecutive years.",
-    ),
+  academicYear: academicYearSchema,
   season: z.enum(seasons),
   startsAt: instant,
   endsAt: instant,
