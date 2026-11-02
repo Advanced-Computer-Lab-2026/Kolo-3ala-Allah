@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Server } from "node:http";
 import type { Auth } from "../../infrastructure/auth.js";
+import { requestLocal as fetch } from "../../test-utils/local-http.js";
 import { createApp } from "../../app.js";
 
 let server: Server | undefined;
@@ -95,4 +96,72 @@ describe("REQ-89 wallet authorization", () => {
     expect(response.status).toBe(401);
     expect(getOwnWallet).not.toHaveBeenCalled();
   });
+});
+
+describe("REQ-92 deferred installment confirmation", () => {
+  it("allows an advising student to list and confirm their approved request", async () => {
+    const user = {
+      id: "student-92",
+      name: "Student",
+      email: "s@student.guc.edu.eg",
+      role: "advising-student" as const,
+      active: true,
+    };
+    const auth = { api: { getSession: async () => ({ user }) } } as unknown as Auth;
+    const getApprovedExtraHours = vi.fn(async () => []);
+    const confirmDeferredExtraHours = vi.fn(async () => ({
+      requestId: "aaaaaaaaaaaaaaaaaaaaaaaa",
+      chargeId: "bbbbbbbbbbbbbbbbbbbbbbbb",
+      installmentId: "cccccccccccccccccccccccc",
+      installmentDueAt: "2026-12-15T00:00:00.000Z",
+      amount: 1200,
+      confirmedAt: "2026-10-31T10:00:00.000Z",
+      activatedCourses: ["CSEN 501"],
+    }));
+    server = createApp(auth, {
+      finance: { getApprovedExtraHours, confirmDeferredExtraHours },
+    }).listen(0, "127.0.0.1");
+    await new Promise<void>((resolve) => server!.once("listening", resolve));
+    const address = server.address() as { port: number };
+    const listResponse = await fetch(
+      `http://127.0.0.1:${address.port}/api/finance/extra-hours/approved`,
+    );
+    const confirmResponse = await fetch(
+      `http://127.0.0.1:${address.port}/api/finance/extra-hours/aaaaaaaaaaaaaaaaaaaaaaaa/defer`,
+      { method: "POST" },
+    );
+    expect(listResponse.status).toBe(200);
+    expect(await confirmResponse.json()).toMatchObject({
+      amount: 1200,
+      activatedCourses: ["CSEN 501"],
+    });
+    expect(confirmDeferredExtraHours).toHaveBeenCalledWith(
+      "student-92",
+      "aaaaaaaaaaaaaaaaaaaaaaaa",
+    );
+  });
+
+  it.each(["normal-student", "advisor", "coordinator", "administrator"] as const)(
+    "forbids %s from confirming a deferred amount",
+    async (role) => {
+      const user = {
+        id: "user-92",
+        name: "Wrong Role",
+        email: `user@${role.endsWith("student") ? "student.guc.edu.eg" : "guc.edu.eg"}`,
+        role,
+        active: true,
+      };
+      const auth = { api: { getSession: async () => ({ user }) } } as unknown as Auth;
+      const confirmDeferredExtraHours = vi.fn();
+      server = createApp(auth, { finance: { confirmDeferredExtraHours } }).listen(0, "127.0.0.1");
+      await new Promise<void>((resolve) => server!.once("listening", resolve));
+      const address = server.address() as { port: number };
+      const response = await fetch(
+        `http://127.0.0.1:${address.port}/api/finance/extra-hours/aaaaaaaaaaaaaaaaaaaaaaaa/defer`,
+        { method: "POST" },
+      );
+      expect(response.status).toBe(403);
+      expect(confirmDeferredExtraHours).not.toHaveBeenCalled();
+    },
+  );
 });

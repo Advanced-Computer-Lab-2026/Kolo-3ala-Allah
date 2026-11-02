@@ -1,7 +1,13 @@
 import type { Auth } from "../../infrastructure/auth.js";
 import { demoSeedTag } from "../../infrastructure/demo-fixtures.js";
 import { getTaggedDemoUsers } from "../../infrastructure/demo-users.js";
-import { WalletTransaction } from "./model.js";
+import {
+  DeferredCharge,
+  ExtraHoursRequest,
+  UniversityInstallment,
+  WalletTransaction,
+} from "./model.js";
+import { demoTermId } from "../terms/demo-terms.js";
 
 export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete") {
   const demoUsers = await getTaggedDemoUsers(auth);
@@ -10,6 +16,9 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
 
     if (mode === "delete") {
       await WalletTransaction.deleteMany({ userId: user.id, seedTag: demoSeedTag });
+      await DeferredCharge.deleteMany({ studentUserId: user.id, seedTag: demoSeedTag });
+      await ExtraHoursRequest.deleteMany({ studentUserId: user.id, seedTag: demoSeedTag });
+      await UniversityInstallment.deleteMany({ studentUserId: user.id, seedTag: demoSeedTag });
       continue;
     }
 
@@ -49,6 +58,56 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
           "related.id": transaction.related.id,
         },
         { $setOnInsert: transaction },
+        { upsert: true, runValidators: true },
+      );
+    }
+
+    if (fixture.key === "advising-student") {
+      await Promise.all([
+        ExtraHoursRequest.init(),
+        UniversityInstallment.init(),
+        DeferredCharge.init(),
+      ]);
+      const installments = [
+        { demoKey: "next", dueAt: new Date("2026-12-15T00:00:00.000Z") },
+        { demoKey: "following", dueAt: new Date("2027-03-15T00:00:00.000Z") },
+      ];
+      for (const installment of installments) {
+        await UniversityInstallment.updateOne(
+          { studentUserId: user.id, seedTag: demoSeedTag, demoKey: installment.demoKey },
+          { $setOnInsert: { ...installment, studentUserId: user.id, seedTag: demoSeedTag } },
+          { upsert: true, runValidators: true },
+        );
+      }
+      await ExtraHoursRequest.updateOne(
+        { studentUserId: user.id, seedTag: demoSeedTag, demoKey: "approved-deferred-choice" },
+        {
+          $setOnInsert: {
+            studentUserId: user.id,
+            seedTag: demoSeedTag,
+            demoKey: "approved-deferred-choice",
+            academicTermId: demoTermId,
+            status: "awaiting-payment-choice",
+            courses: [
+              {
+                courseCode: "CSEN 501",
+                courseName: "Data Base I",
+                creditHours: 6,
+                pricePerHour: 100,
+                subtotal: 600,
+              },
+              {
+                courseCode: "MATH 501",
+                courseName: "Mathematics V (Discrete Math)",
+                creditHours: 4,
+                pricePerHour: 100,
+                subtotal: 400,
+              },
+            ],
+            totalCost: 1000,
+            approvedAt: new Date("2026-10-30T10:00:00.000Z"),
+          },
+        },
         { upsert: true, runValidators: true },
       );
     }
