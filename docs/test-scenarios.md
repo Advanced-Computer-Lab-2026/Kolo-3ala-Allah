@@ -147,7 +147,7 @@ All rows use the local password chosen during the first `pnpm demo:init`. There 
 
 ## Tests by requirement
 
-Each requirement has its own section and test IDs (`REQ-<three-digit requirement>-<case>`). Results are independent: a shared setup or passing neighboring requirement does not mark another requirement passed. All Sprint 1 requirements appear below. Req58 has an implemented staff read view in the selected student's schedule context; full draft creation and editing remain unavailable. Req 35 is included because its submission flow is already implemented, and Req 24 explicitly records that duplication is deferred.
+Each requirement has its own section and test IDs (`REQ-<three-digit requirement>-<case>`). Results are independent: a shared setup or passing neighboring requirement does not mark another requirement passed. All Sprint 1 requirements appear below. Req58 has an implemented staff read view in the selected student's schedule context; full draft creation and editing remain unavailable. Req 35 is included because its submission flow is already implemented. Req 24 duplication is implemented for administrators; its automated coverage is recorded in that section, and the manual browser pass remains pending.
 
 For API steps, use the user ID returned by the roster, not the displayed university student ID. Use each requirement's workbook link to review its full rules before recording a result. Controlled setup and precise-clock/concurrency cases are identified in the relevant sections and automated coverage table.
 
@@ -403,11 +403,15 @@ Workbook behavior: [Req. 23](../.agent/requirements/requirements.md#requirement-
 
 ### Req 24 — Duplicate offerings between terms
 
-Workbook behavior: [Req. 24](../.agent/requirements/requirements.md#requirement-24) — copy offerings and slot structures from a prior season into an existing target term as unpublished drafts, skip existing target offerings, recalculate capacity, flag conflicts, and exclude enrollment/schedule/request/history state.
+Workbook behavior: [Req. 24](../.agent/requirements/requirements.md#requirement-24) — depends on Req 16 and Req 23. An Administrator chooses a source academic year and Winter, Spring or Summer season, plus an existing target term. The source must be an existing term whose `startsAt` is strictly earlier than the target. The system copies course, instructor, eligible major/semester and lecture/tutorial/lab structure into new unpublished drafts, recalculates remaining capacity from the copied maximum, flags room and instructor conflicts, and skips courses that already exist in the target. Enrolled students, assigned counts, schedules, swap and slot-change requests, publication and revision history are not copied. Scheduling continues to ignore the drafts until the existing publish action is used.
 
-| ID         | Steps                                                                                            | Expected outcome                                                             | Result   |
-| ---------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- | -------- |
-| REQ-024-01 | Duplication is listed as Sprint 2 and no offering-duplication route or UI action is implemented. | Deferred; do not attempt to treat manual recreation as duplication coverage. | Deferred |
+| ID         | Steps                                                                                                                         | Expected outcome                                                                                                                                                        | Result  |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| REQ-024-01 | As Administrator at `/offerings`, choose a previous source year and season and an existing later target term, then duplicate. | Copied courses appear as unpublished drafts in the target term. The summary states what was copied. Nothing is published automatically.                                 | Pending |
+| REQ-024-02 | Repeat the duplication, including a course that already exists in the target, and inspect room or instructor overlaps.        | Existing target offerings are skipped and unchanged. Other courses still copy. Room and instructor conflicts are described in text and the copied times and rooms stay. | Pending |
+| REQ-024-03 | Try the same term, a later source, a missing year or season, and a non-administrator account.                                 | The backend rejects the request. Advisors, coordinators, students and anonymous callers cannot duplicate offerings.                                                     | Pending |
+
+Automated coverage on 2 November 2026 passed against the local replica set: `corepack pnpm --filter @chronos/api exec vitest run src/domains/offerings/duplication.integration.test.ts src/domains/offerings/routes.test.ts` and `corepack pnpm --filter @chronos/web exec vitest run src/pages/offerings/components/DuplicateOfferingsPanel.test.tsx src/pages/offerings/OfferingsPage.duplication.test.tsx`. The manual browser cases above remain Pending. A refreshed offerings screenshot was not captured.
 
 ### Req 25 — Update an offering or slot
 
@@ -806,7 +810,7 @@ The isolated REQ-46 service/route tests cover role checks, Advisor ObjectId scop
 
 ## Other requirements — deferred workflows
 
-These remaining workbook requirements are outside the currently available end-to-end workflows. Each is listed individually for traceability; none is marked Passed. Create executable test cases when its routes, UI and relevant fixtures ship. Req 24 has its own deferred section above.
+These remaining workbook requirements are outside the currently available end-to-end workflows. Each is listed individually for traceability; none is marked Passed. Create executable test cases when its routes, UI and relevant fixtures ship. Req 24 is implemented and has its own section above; its manual browser result is still pending.
 
 | Requirement                                                       | Workbook behavior                                                                                                                                                                                                                                                             | Result / scope                                                                                                                                                                           |
 | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

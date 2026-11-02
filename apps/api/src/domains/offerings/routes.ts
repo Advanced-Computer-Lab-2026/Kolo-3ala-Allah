@@ -4,6 +4,7 @@ import { requireAuth } from "../../infrastructure/auth-middleware.js";
 import { isTrustedRequestOrigin } from "../../infrastructure/request-origin.js";
 import {
   createOfferingSchema,
+  duplicateOfferingsSchema,
   offeringParameterSchema,
   offeringPublicationSchema,
   offeringSlotParameterSchema,
@@ -72,6 +73,28 @@ export function offeringsRouter(
       }
       if (error instanceof DuplicateOfferingError) {
         res.status(409).json({ message: error.message });
+        return;
+      }
+      throw error;
+    }
+  });
+  router.post("/offerings/duplications", async (req, res) => {
+    if (!isTrustedRequestOrigin(req.get("origin"))) {
+      res.status(403).json({ message: "Untrusted request origin." });
+      return;
+    }
+    const parsed = duplicateOfferingsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res
+        .status(400)
+        .json({ message: parsed.error.issues[0]?.message ?? "Invalid duplication request." });
+      return;
+    }
+    try {
+      res.json(await service.duplicateOfferings(parsed.data));
+    } catch (error) {
+      if (error instanceof InvalidOfferingError || error instanceof OfferingReferenceError) {
+        res.status(400).json({ message: error.message });
         return;
       }
       throw error;

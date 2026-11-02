@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { CourseOffering } from "./model.js";
 import { getCoursesByCodes } from "../courses/service.js";
 import {
@@ -5,12 +6,18 @@ import {
   findStudentScheduleReferencesForOffering,
   type OfferingScheduleReference,
 } from "../schedules/offering-references.js";
-import { getAcademicTerm } from "../terms/service.js";
+import {
+  academicTermPrecedes,
+  findAcademicTermByYearAndSeason,
+  getAcademicTerm,
+} from "../terms/service.js";
 import { findReleasedScheduleStageForCourse } from "../schedules/service.js";
 import { inspectAssignments, type CalendarOffering } from "../schedules/validation.js";
 import type {
   CreateOfferingInput,
   CreateOfferingSlotInput,
+  DuplicateOfferingsInput,
+  DuplicateOfferingsResult,
   OfferingDetailView,
   OfferingListItemView,
   SlotComponent,
@@ -419,6 +426,55 @@ function overlaps(
   return a.day === b.day && a.startTime < b.endTime && b.startTime < a.endTime;
 }
 
+type ClashParticipant = {
+  courseCode: string;
+  instructors: readonly string[];
+  slot: {
+    id: string;
+    component: string;
+    groupNumber: string;
+    day: number;
+    startTime: string;
+    endTime: string;
+    room: string;
+    instructor?: string | null;
+  };
+};
+
+function resourceClash(left: ClashParticipant, right: ClashParticipant) {
+  if (left.courseCode === right.courseCode && left.slot.id === right.slot.id) return null;
+  if (!overlaps(left.slot, right.slot)) return null;
+  const room = left.slot.room.trim().toLowerCase() === right.slot.room.trim().toLowerCase();
+  const candidateInstructors = new Set(
+    [...left.instructors, ...(left.slot.instructor ? [left.slot.instructor] : [])].map((name) =>
+      name.trim().toLowerCase(),
+    ),
+  );
+  const otherInstructors = [
+    ...right.instructors,
+    ...(right.slot.instructor ? [right.slot.instructor] : []),
+  ].map((name) => name.trim().toLowerCase());
+  const instructor = otherInstructors.find((name) => candidateInstructors.has(name));
+  const group =
+    right.courseCode === left.courseCode &&
+    left.slot.component === right.slot.component &&
+    left.slot.groupNumber === right.slot.groupNumber;
+  if (!room && !instructor && !group) return null;
+  return { room, instructor, group };
+}
+
+function clashMessage(
+  left: ClashParticipant,
+  right: ClashParticipant,
+  clash: { room: boolean; instructor: string | undefined; group: boolean },
+) {
+  if (clash.room)
+    return `${left.courseCode} ${left.slot.component} group ${left.slot.groupNumber}: room ${left.slot.room} is already scheduled at this time (${right.courseCode}, ${right.slot.startTime}-${right.slot.endTime}). Choose a different time or room.`;
+  if (clash.instructor)
+    return `${left.courseCode} has instructor ${clash.instructor} already scheduled at this time (${right.courseCode}, ${right.slot.startTime}-${right.slot.endTime}). Choose a different time.`;
+  return `${left.courseCode} ${left.slot.component} group ${left.slot.groupNumber}: another session in this group is already scheduled at this time (${right.courseCode}, ${right.slot.startTime}-${right.slot.endTime}). Choose a different time.`;
+}
+
 function scheduleClashes(sessions: ReturnType<typeof inspectAssignments>["sessions"]) {
   return new Map(
     sessions.flatMap((a, index) =>
@@ -458,40 +514,22 @@ async function assertNoResourceConflicts(
       offering,
       ...others.filter((other) => other._id.toString() !== offering._id.toString()),
     ];
-    const slots = all.flatMap((item) =>
-      item.slots.map((slot) => ({ slot, course: item.courseCode, instructors: item.instructors })),
+    const slots: ClashParticipant[] = all.flatMap((item) =>
+      item.slots.map((slot) => ({
+        courseCode: item.courseCode,
+        instructors: item.instructors,
+        slot,
+      })),
     );
-    for (const a of offering.slots) {
-      for (const b of slots) {
-        if (b.course === offering.courseCode && b.slot.id === a.id) continue;
-        if (!overlaps(a, b.slot)) continue;
-        const room = a.room.trim().toLowerCase() === b.slot.room.trim().toLowerCase();
-        const candidateInstructors = new Set(
-          [...offering.instructors, ...(a.instructor ? [a.instructor] : [])].map((name) =>
-            name.trim().toLowerCase(),
-          ),
-        );
-        const otherInstructors = [
-          ...b.instructors,
-          ...(b.slot.instructor ? [b.slot.instructor] : []),
-        ].map((name) => name.trim().toLowerCase());
-        const instructor = otherInstructors.find((name) => candidateInstructors.has(name));
-        const group =
-          b.course === offering.courseCode &&
-          a.component === b.slot.component &&
-          a.groupNumber === b.slot.groupNumber;
-        if (!room && !instructor && !group) continue;
+    for (const slot of offering.slots) {
+      const left = { courseCode: offering.courseCode, instructors: offering.instructors, slot };
+      for (const right of slots) {
+        const clash = resourceClash(left, right);
+        if (!clash) continue;
         const key = JSON.stringify(
-          [`${offering.courseCode}:${a.id}`, `${b.course}:${b.slot.id}`].sort(),
+          [`${left.courseCode}:${left.slot.id}`, `${right.courseCode}:${right.slot.id}`].sort(),
         );
-        found.set(
-          key,
-          room
-            ? `${offering.courseCode} ${a.component} group ${a.groupNumber}: room ${a.room} is already scheduled at this time (${b.course}, ${b.slot.startTime}-${b.slot.endTime}). Choose a different time or room.`
-            : instructor
-              ? `${offering.courseCode} has instructor ${instructor} already scheduled at this time (${b.course}, ${b.slot.startTime}-${b.slot.endTime}). Choose a different time.`
-              : `${offering.courseCode} ${a.component} group ${a.groupNumber}: another session in this group is already scheduled at this time (${b.course}, ${b.slot.startTime}-${b.slot.endTime}). Choose a different time.`,
-        );
+        found.set(key, clashMessage(left, right, clash));
       }
     }
     return found;
@@ -882,6 +920,175 @@ export async function createOffering(input: CreateOfferingInput): Promise<Offeri
   }
 }
 
+function termSummary(term: TermRecord) {
+  return {
+    id: term._id.toString(),
+    name: term.name,
+    academicYear: term.academicYear,
+    season: term.season,
+  };
+}
+
+function buildDuplicatedOffering(source: OfferingRecord, academicTermId: string) {
+  return {
+    academicTermId,
+    courseCode: source.courseCode,
+    revision: 1,
+    published: false,
+    instructors: [...source.instructors],
+    eligibleGroups: source.eligibleGroups.flatMap((group) =>
+      group.major && group.semester ? [{ major: group.major, semester: group.semester }] : [],
+    ),
+    slots: source.slots.map((slot) => ({
+      id: randomUUID(),
+      component: slot.component,
+      groupNumber: slot.groupNumber,
+      sessionNumber: slot.sessionNumber,
+      day: slot.day,
+      startTime: slot.startTime,
+      endTime: slot.endTime,
+      room: slot.room,
+      instructor: slot.instructor ?? null,
+      maximumCapacity: slot.maximumCapacity,
+      assignedStudentCount: 0,
+    })),
+  };
+}
+
+function listResourceConflicts(
+  offering: OfferingRecord,
+  termOfferings: readonly OfferingRecord[],
+): DuplicateOfferingsResult["copied"][number]["conflicts"] {
+  const found: DuplicateOfferingsResult["copied"][number]["conflicts"] = [];
+  const seen = new Set<string>();
+  const participants: ClashParticipant[] = termOfferings.flatMap((item) =>
+    item.slots.map((slot) => ({
+      courseCode: item.courseCode,
+      instructors: item.instructors,
+      slot,
+    })),
+  );
+  for (const slot of offering.slots) {
+    const left = { courseCode: offering.courseCode, instructors: offering.instructors, slot };
+    for (const right of participants) {
+      const clash = resourceClash(left, right);
+      if (!clash) continue;
+      const kinds = [
+        clash.room ? ("room" as const) : null,
+        clash.instructor ? ("instructor" as const) : null,
+        clash.group ? ("group" as const) : null,
+      ].filter((kind) => kind !== null);
+      for (const kind of kinds) {
+        const key = JSON.stringify([
+          kind,
+          [`${left.courseCode}:${left.slot.id}`, `${right.courseCode}:${right.slot.id}`].sort(),
+        ]);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        found.push({
+          kind,
+          message: clashMessage(left, right, {
+            room: kind === "room",
+            instructor: kind === "instructor" ? clash.instructor : undefined,
+            group: kind === "group",
+          }),
+          courseCode: left.courseCode,
+          slotId: left.slot.id,
+          component: left.slot.component as SlotComponent,
+          groupNumber: left.slot.groupNumber,
+          conflictingCourseCode: right.courseCode,
+          conflictingSlotId: right.slot.id,
+          conflictingComponent: right.slot.component as SlotComponent,
+          conflictingGroupNumber: right.slot.groupNumber,
+        });
+      }
+    }
+  }
+  return found;
+}
+
+function duplicateKeyFrom(error: unknown): boolean {
+  if (isDuplicateKeyError(error)) return true;
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "cause" in error &&
+    duplicateKeyFrom((error as { cause?: unknown }).cause)
+  );
+}
+
+export async function duplicateOfferings(
+  input: DuplicateOfferingsInput,
+): Promise<DuplicateOfferingsResult> {
+  const source = await findAcademicTermByYearAndSeason(
+    input.sourceAcademicYear,
+    input.sourceSeason,
+  );
+  if (!source) throw new OfferingReferenceError("The selected source term does not exist.");
+  const target = await getAcademicTerm(input.targetAcademicTermId);
+  if (!target) throw new OfferingReferenceError("The selected target term does not exist.");
+  if (source._id.toString() === target._id.toString())
+    throw new InvalidOfferingError(
+      "Choose a different target term. Offerings cannot be duplicated into the same term.",
+    );
+  if (!academicTermPrecedes(source, target))
+    throw new InvalidOfferingError(
+      "Choose a previous term. The source term must start before the target term.",
+    );
+
+  const sourceTermId = source._id.toString();
+  const targetTermId = target._id.toString();
+  const sources = await CourseOffering.find({ academicTermId: sourceTermId })
+    .sort({ courseCode: 1 })
+    .lean();
+  const copies = sources.map((sourceOffering) => ({
+    courseCode: sourceOffering.courseCode,
+    document: buildDuplicatedOffering(sourceOffering, targetTermId),
+  }));
+  for (const copy of copies) await validateOfferingState(copy.document as OfferingRecord);
+
+  const copied: { id: string; courseCode: string }[] = [];
+  const skipped: DuplicateOfferingsResult["skipped"] = [];
+  // Each copy is one new document. The term+course unique index rejects a concurrent
+  // insert; that course is skipped. This does not take the offering-term mutation lock,
+  // because that lock reconciles seat counts and would rewrite offerings that must be skipped.
+  for (const copy of copies) {
+    const existing = await CourseOffering.exists({
+      academicTermId: targetTermId,
+      courseCode: copy.courseCode,
+    });
+    if (existing) {
+      skipped.push({ courseCode: copy.courseCode, reason: "already-exists" });
+      continue;
+    }
+    try {
+      const created = await CourseOffering.create(copy.document);
+      copied.push({ id: created._id.toString(), courseCode: copy.courseCode });
+    } catch (error) {
+      if (duplicateKeyFrom(error)) {
+        skipped.push({ courseCode: copy.courseCode, reason: "already-exists" });
+        continue;
+      }
+      throw error;
+    }
+  }
+
+  const targetOfferings = await CourseOffering.find({ academicTermId: targetTermId }).lean();
+  return {
+    sourceTerm: termSummary(source),
+    targetTerm: termSummary(target),
+    copied: copied.map((item) => {
+      const offering = targetOfferings.find((candidate) => candidate._id.toString() === item.id);
+      return {
+        offeringId: item.id,
+        courseCode: item.courseCode,
+        conflicts: offering ? listResourceConflicts(offering, targetOfferings) : [],
+      };
+    }),
+    skipped,
+  };
+}
+
 export function createOfferingService() {
   return {
     listOfferingsForTerm,
@@ -891,6 +1098,7 @@ export function createOfferingService() {
     deleteOffering,
     deleteOfferingSlot,
     setOfferingPublication,
+    duplicateOfferings,
   };
 }
 
