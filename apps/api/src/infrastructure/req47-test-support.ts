@@ -1,5 +1,5 @@
 import type { Auth } from "./auth.js";
-import { demoUsers, demoEmail, demoSeedTag, type DemoUser } from "./demo-fixtures.js";
+import { demoUsers, demoEmail, demoSeedTag, comparisonDemoStudent } from "./demo-fixtures.js";
 import { getTaggedDemoUsers, provisionDemoUsers } from "./demo-users.js";
 import { provisionDemoProfiles } from "../domains/accounts/demo-profiles.js";
 import { getStudentProfile, getAccountIdentity } from "../domains/accounts/service.js";
@@ -12,14 +12,9 @@ import { provisionDemoSchedules } from "../domains/schedules/demo-schedules.js";
 import { calendarService } from "../domains/schedules/calendar-service.js";
 import { inspectAssignments } from "../domains/schedules/validation.js";
 
-export const req47DemoStudent: DemoUser = {
-  key: "advising-student-11",
-  role: "advising-student",
-  name: "Salma Req47 Demo",
-  scheduleScenario: "review-ready",
-};
+export { comparisonDemoStudent as req47DemoStudent } from "./demo-fixtures.js";
 
-/** Test-only fixture setup for isolated REQ-47 integration tests; no CLI is exposed. */
+/** Isolated regression fixture; the normal initializer uses standard provisioning. */
 export async function prepareReq47TestFixture(auth: Auth, apply = false, password?: string) {
   if (process.env.NODE_ENV !== "test")
     throw new Error("REQ-47 fixture setup is restricted to automated tests.");
@@ -59,7 +54,7 @@ export async function prepareReq47TestFixture(auth: Auth, apply = false, passwor
   if (inspected.issues.length)
     throw new Error(`Demo Group 1 is invalid: ${inspected.issues.join(" ")}`);
   const context = await auth.$context;
-  const email = demoEmail(req47DemoStudent);
+  const email = demoEmail(comparisonDemoStudent);
   const existing = await context.internalAdapter.findUserByEmail(email);
   const existingIdentity = existing ? await getAccountIdentity(existing.user.id) : null;
   if (
@@ -112,7 +107,7 @@ export async function prepareReq47TestFixture(auth: Auth, apply = false, passwor
     throw new Error("A required Group 1 meeting is full. No account or schedule was created.");
   const report = {
     mode: apply ? "apply" : "preview",
-    student: { email, fullName: req47DemoStudent.name, studentId: "64-10012" },
+    student: { email, fullName: comparisonDemoStudent.name, studentId: "64-10012" },
     advisor: advisor.email,
     coordinator: coordinator.email,
     term: term.name,
@@ -127,11 +122,11 @@ export async function prepareReq47TestFixture(auth: Auth, apply = false, passwor
     throw new Error(
       "Set SEED_USER_PASSWORD to 8–128 characters. Existing passwords are never reset.",
     );
-  await provisionDemoUsers(auth, "create", password, [req47DemoStudent]);
-  const fixtures = [...staffFixtures, req47DemoStudent];
+  await provisionDemoUsers(auth, "create", password, [comparisonDemoStudent]);
+  const fixtures = [...staffFixtures, comparisonDemoStudent];
   await provisionDemoProfiles(auth, "create", fixtures);
   await provisionDemoSchedules(auth, "create", demoTermId, offerings, fixtures);
-  const [entry] = await getTaggedDemoUsers(auth, [req47DemoStudent]);
+  const [entry] = await getTaggedDemoUsers(auth, [comparisonDemoStudent]);
   if (!entry) throw new Error("Dedicated demo identity could not be resolved.");
   const weekly = await calendarService.getWeeklySchedule(
     { id: entry.user.id, role: "advising-student", name: entry.user.name, email },

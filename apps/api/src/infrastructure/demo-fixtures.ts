@@ -8,6 +8,13 @@ export type DemoUser = {
   scheduleScenario?: "review-ready";
 };
 
+export const comparisonDemoStudent: DemoUser = {
+  key: "advising-student-11",
+  role: "advising-student",
+  name: "Salma Req47 Demo",
+  scheduleScenario: "review-ready",
+};
+
 export const demoUsers: DemoUser[] = [
   { key: "normal-student", role: "normal-student", name: "Omar Ahmed" },
   ...(process.env.CHRONOS_DEMO_SWAP_FIXTURES === "true"
@@ -32,6 +39,7 @@ export const demoUsers: DemoUser[] = [
     role: "advising-student" as const,
     name,
   })),
+  comparisonDemoStudent,
   ...["Dr. Amr Farouk", "Dr. Manal Youssef", "Dr. Hany Adel", "Dr. Tamer Ibrahim"].map(
     (name, i) => ({ key: `advisor-${i + 2}`, role: "advisor" as const, name }),
   ),

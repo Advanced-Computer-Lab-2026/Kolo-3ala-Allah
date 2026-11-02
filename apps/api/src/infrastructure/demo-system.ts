@@ -1,3 +1,4 @@
+import { provisionDemoSlotChangeRequests } from "../domains/requests/demo-requests.js";
 import type { Auth } from "./auth.js";
 import { provisionDemoUsers } from "./demo-users.js";
 import { provisionDemoProfiles } from "../domains/accounts/demo-profiles.js";
@@ -48,6 +49,7 @@ export async function provisionDemoSystem(
     const offerings = await provisionDemoOfferings(mode, term?._id.toString());
     await provisionDemoSchedules(auth, mode, term?._id.toString(), offerings);
     await provisionDemoTranscripts(auth);
+    await provisionDemoSlotChangeRequests(auth);
   } else {
     await provisionDemoSchedules(auth, mode);
     const protectedReferences = await getProtectedDemoReferences();

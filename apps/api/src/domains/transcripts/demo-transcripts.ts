@@ -207,7 +207,7 @@ export async function provisionDemoTranscripts(auth: Auth) {
     CourseAttemptResult.init(),
   ]);
   const students = (await getTaggedDemoUsers(auth)).filter(
-    (entry) => entry.fixture.role === "advising-student",
+    (entry) => entry.fixture.role === "advising-student" && !entry.fixture.scheduleScenario,
   );
   if (students.length === 0) return;
 
