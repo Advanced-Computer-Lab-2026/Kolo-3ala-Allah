@@ -86,11 +86,12 @@ const mockContext: GraduationPlanContext = {
 };
 
 async function setup(role: string | null = "advisor") {
+  const domain = role?.endsWith("student") ? "student.guc.edu.eg" : "guc.edu.eg";
   const user = role
     ? {
         id: role === "advisor" ? advisorUserId : studentUserId,
         name: role === "advisor" ? "Advisor User" : "Advising Student",
-        email: `${role}@guc.edu.eg`,
+        email: `${role}@${domain}`,
         role,
         active: true,
       }
