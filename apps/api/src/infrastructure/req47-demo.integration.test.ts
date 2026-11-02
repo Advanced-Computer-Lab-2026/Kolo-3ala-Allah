@@ -13,7 +13,7 @@ import { requestsService } from "../domains/requests/service.js";
 import { SlotChangeRequest } from "../domains/requests/model.js";
 import { calendarService } from "../domains/schedules/calendar-service.js";
 
-describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-47 opt-in demo provisioning", () => {
+describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-47 isolated fixture regression", () => {
   const databaseName = `chronos_req47_demo_test_${randomUUID().replaceAll("-", "")}`;
   const password = "IsolatedReq47Only123!";
   let auth: Auth;
@@ -36,6 +36,15 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-47 opt-in demo provisioning"
     await mongoose.connect(process.env.MONGODB_TEST_URI!, { dbName: databaseName });
     auth = createAuth(mongoose.connection, async () => {});
     await provisionDemoSystem(auth, "create", password);
+    const [salma] = await getTaggedDemoUsers(auth, [req47DemoStudent]);
+    const salmaProfile = await StudentProfile.findOne({ userId: salma!.user.id });
+    await SlotChangeRequest.deleteMany({ requester: salmaProfile!._id });
+    await StudentSchedule.deleteMany({ studentUserId: salma!.user.id });
+    await ScheduleWorkflow.deleteMany({ studentUserId: salma!.user.id });
+    await StudentProfile.deleteOne({ userId: salma!.user.id });
+    await mongoose.connection
+      .db!.collection("user")
+      .deleteOne({ email: demoEmail(req47DemoStudent) });
     // Simulate an already edited offering: old demo assignments must remain stale and untouched.
     await CourseOffering.updateOne(
       { courseCode: "CSEN 501", academicTermId: "c31000000000000000000001" },

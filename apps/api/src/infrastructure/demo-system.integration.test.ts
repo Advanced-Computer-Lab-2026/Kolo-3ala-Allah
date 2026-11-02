@@ -83,7 +83,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
             expect(profile.student?.assignedAdvisor?.email).toBe("chronos.advisor@guc.edu.eg");
         } else expect(profile.student).toBeNull();
       }
-      expect(await StudentProfile.countDocuments()).toBe(11);
+      expect(await StudentProfile.countDocuments()).toBe(12);
       expect(await Notification.countDocuments()).toBe(
         demoUsers.length + demoPaginationEventIds.length,
       );
@@ -91,14 +91,14 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         await mongoose.connection
           .db!.collection("user")
           .countDocuments({ role: "advising-student" }),
-      ).toBe(10);
+      ).toBe(11);
       expect(
         await mongoose.connection.db!.collection("user").countDocuments({ role: "advisor" }),
       ).toBe(5);
       expect(await Course.countDocuments({ courseType: "elective" })).toBe(10);
       expect(await Course.countDocuments()).toBe(75);
       expect(await AcademicTerm.countDocuments()).toBe(5);
-      expect(await StudentSchedule.countDocuments()).toBe(10);
+      expect(await StudentSchedule.countDocuments()).toBe(11);
       expect(await StudentTermAttendance.countDocuments({ seedTag: demoSeedTag })).toBe(33);
       expect(await CourseAttemptResult.countDocuments({ seedTag: demoSeedTag })).toBe(30);
       const emptyYear = await AcademicTerm.findOne({ academicYear: "2024/2025", season: "winter" });
@@ -163,7 +163,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
           .sort()
           .join("|"),
       );
-      expect(new Set(signatures).size).toBe(10);
+      expect(new Set(signatures).size).toBe(11);
     });
 
     it("serves selectable years and original-term makeup results to students and any advisor", async () => {
@@ -515,7 +515,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
     it("searches GUC students in the provisioned roster by ID, name, or email", async () => {
       await provisionDemoSystem(auth, "create", "DemoPassword123!");
       const all = await getAllStudents();
-      expect(all).toHaveLength(11);
+      expect(all).toHaveLength(12);
 
       const byId = await getAllStudents({ search: "64-10001" });
       expect(byId).toHaveLength(1);
@@ -585,7 +585,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       expect(await mongoose.connection.db!.collection("account").find().toArray()).toEqual(
         credentials,
       );
-      expect(await StudentProfile.countDocuments()).toBe(11);
+      expect(await StudentProfile.countDocuments()).toBe(12);
       expect((await StudentProfile.findOne({ userId: user.id }))?.major).toBe("DMET");
       expect(await Notification.countDocuments()).toBe(
         demoUsers.length + demoPaginationEventIds.length,
@@ -698,7 +698,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       );
       expect(draft.schedule?.stage).toBe("draft");
       expect(draft.schedule?.blockingIssues.length).toBeGreaterThan(0);
-      expect(await calendarService.listStudents({ ...advisor, role: "advisor" })).toHaveLength(10);
+      expect(await calendarService.listStudents({ ...advisor, role: "advisor" })).toHaveLength(11);
       await expect(
         calendarService.getWeeklySchedule({ ...advisor, role: "advisor" }, normal.id),
       ).rejects.toMatchObject({ status: 403 });
