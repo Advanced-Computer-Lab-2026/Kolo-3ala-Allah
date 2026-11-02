@@ -81,6 +81,29 @@ describe("REQ-46 staff slot-change request details", () => {
       },
     };
     const get = vi.spyOn(apiClient, "GET").mockImplementation((path) => {
+      if (path === "/api/requests/slot-change-requests/{id}/comparison") {
+        const meeting = { ...currentSlot, slotId: "lec-1", capacity: details.currentSlot.capacity };
+        return Promise.resolve({
+          data: {
+            requestId,
+            academicTermId: "2026-winter",
+            scheduleRevision: 4,
+            observedAt: "2026-11-02T10:00:00Z",
+            course: list[0]!.course,
+            componentType: "lecture",
+            requestedSlotSnapshot: currentSlot,
+            current: {
+              groupNumber: "1",
+              slotIds: ["lec-1"],
+              meetings: [meeting],
+              remainingSeats: 6,
+              hasCapacity: true,
+            },
+            alternatives: [],
+          },
+          response: new Response(),
+        } as never);
+      }
       if (path === "/api/requests/slot-change-requests/{id}") {
         return Promise.resolve({ data: details, response: new Response() } as never);
       }
@@ -91,11 +114,11 @@ describe("REQ-46 staff slot-change request details", () => {
     });
 
     renderPage();
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: "Open request from Student Example, CSEN 501, Pending",
-      }),
-    );
+    const trigger = await screen.findByRole("button", {
+      name: "Open request from Student Example, CSEN 501, Pending",
+    });
+    trigger.focus();
+    fireEvent.click(trigger);
 
     expect(await screen.findByRole("heading", { name: "Request details" })).toBeTruthy();
     const detailsDialog = within(screen.getByRole("dialog"));
@@ -108,10 +131,28 @@ describe("REQ-46 staff slot-change request details", () => {
     expect(
       detailsDialog.getByText("Approve and reject actions will be available here."),
     ).toBeTruthy();
+    expect(
+      await detailsDialog.findByRole("heading", { name: "Compare replacement groups" }),
+    ).toBeTruthy();
+    expect(
+      await detailsDialog.findByText(
+        "No complete alternative groups are available for this component.",
+      ),
+    ).toBeTruthy();
     await waitFor(() =>
       expect(get).toHaveBeenCalledWith("/api/requests/slot-change-requests/{id}", {
         params: { path: { id: requestId } },
       }),
     );
+    expect(document.activeElement).toBe(detailsDialog.getByRole("button", { name: "Close" }));
+    const refresh = detailsDialog.getByRole("button", { name: "Refresh comparison" });
+    refresh.focus();
+    fireEvent.keyDown(refresh, { key: "Tab" });
+    expect(document.activeElement).toBe(detailsDialog.getByRole("button", { name: "Close" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(refresh);
+    fireEvent.keyDown(refresh, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(trigger);
   });
 });

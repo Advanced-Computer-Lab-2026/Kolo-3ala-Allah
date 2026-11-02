@@ -1,3 +1,4 @@
+import { SlotChangeComparison } from "./components/SlotChangeComparison";
 import { useEffect, useState } from "react";
 import { Link, Navigate } from "react-router";
 import { useAccount } from "../accounts/session";
@@ -472,7 +473,9 @@ export function StaffSlotChangeRequestsPage() {
                     </dd>
                   </div>
                   <div className="sm:col-span-2">
-                    <dt className="text-xs font-medium text-muted">Current assigned slot</dt>
+                    <dt className="text-xs font-medium text-muted">
+                      Requested slot (at submission)
+                    </dt>
                     <dd className="mt-1 break-words text-sm text-ink">
                       {calendarDays.find((day) => day.day === requestDetails.data.currentSlot.day)
                         ?.name ?? "Day unavailable"}
@@ -515,6 +518,8 @@ export function StaffSlotChangeRequestsPage() {
                   )}
                 </dl>
               </section>
+
+              <SlotChangeComparison key={selectedRequestId} requestId={selectedRequestId} />
 
               <section
                 className={`${glassPanel} border-dashed bg-surface p-4 sm:p-5`}

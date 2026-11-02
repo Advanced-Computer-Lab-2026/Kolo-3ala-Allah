@@ -31,6 +31,14 @@ export type CalendarOffering = {
   }[];
 };
 
+/** Recurring weekly meetings use Cairo local wall times; touching boundaries do not overlap. */
+export function sessionsOverlap(
+  a: { day: number; startTime: string; endTime: string },
+  b: { day: number; startTime: string; endTime: string },
+) {
+  return a.day === b.day && a.startTime < b.endTime && b.startTime < a.endTime;
+}
+
 export function inspectAssignments(
   termId: string,
   requiredCourseCodes: readonly string[],
@@ -111,7 +119,7 @@ export function inspectAssignments(
   for (let i = 0; i < sessions.length; i++) {
     const a = sessions[i]!;
     for (const b of sessions.slice(i + 1)) {
-      if (a.day === b.day && a.startTime < b.endTime && b.startTime < a.endTime)
+      if (sessionsOverlap(a, b))
         issues.push(`${a.courseCode} and ${b.courseCode}: timetable clash.`);
     }
   }
