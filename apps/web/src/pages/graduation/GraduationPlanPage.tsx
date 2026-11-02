@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { Link, Navigate, useSearchParams } from "react-router";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { useAccount } from "../accounts/session";
 import {
   glassPanel,
@@ -14,6 +14,7 @@ import {
   useGraduationPlanContext,
   useCreateGraduationPlan,
   useUpdateGraduationPlan,
+  useDeleteGraduationPlan,
 } from "./queries";
 
 type TermDraft = {
@@ -25,6 +26,7 @@ type TermDraft = {
 
 export function GraduationPlanPage() {
   const account = useAccount();
+  const navigate = useNavigate();
   const [params] = useSearchParams();
   const studentId = params.get("student")?.trim() || null;
 
@@ -35,6 +37,7 @@ export function GraduationPlanPage() {
   const contextQuery = useGraduationPlanContext(studentId);
   const createMutation = useCreateGraduationPlan();
   const updateMutation = useUpdateGraduationPlan();
+  const deleteMutation = useDeleteGraduationPlan();
 
   const [terms, setTerms] = useState<TermDraft[]>([]);
   const [approvedCreditLimit, setApprovedCreditLimit] = useState<number | "">("");
@@ -336,6 +339,43 @@ export function GraduationPlanPage() {
   };
 
   const isSaving = createMutation.isPending || updateMutation.isPending;
+  const isDeleting = deleteMutation.isPending;
+
+  const handleDeletePlan = () => {
+    if (!existingPlan) return;
+    if (!isDraft) {
+      notify.error("A submitted plan cannot be deleted.");
+      return;
+    }
+    if (!isCreator) {
+      notify.error("You can only delete graduation plans that you created.");
+      return;
+    }
+
+    if (
+      !window.confirm(
+        "Are you sure you want to delete this draft graduation plan? This action cannot be undone.",
+      )
+    ) {
+      return;
+    }
+
+    deleteMutation.mutate(
+      {
+        planId: existingPlan.id,
+        studentUserId: student.id,
+      },
+      {
+        onSuccess: () => {
+          notify.success("Draft graduation plan deleted successfully.");
+          navigate("/advising");
+        },
+        onError: (err) => {
+          notify.error(err.message);
+        },
+      },
+    );
+  };
 
   const handleSavePlan = () => {
     if (creditLimitError) {
@@ -381,6 +421,7 @@ export function GraduationPlanPage() {
         {
           onSuccess: () => {
             notify.success("Graduation plan updated successfully.");
+            navigate("/advising");
           },
           onError: (err) => {
             notify.error(err.message);
@@ -396,6 +437,7 @@ export function GraduationPlanPage() {
         {
           onSuccess: () => {
             notify.success("Graduation plan created successfully as draft.");
+            navigate("/advising");
           },
           onError: (err) => {
             notify.error(err.message);
@@ -838,30 +880,48 @@ export function GraduationPlanPage() {
 
       {/* Action Footer */}
       {isAdvisor && (
-        <div className="flex items-center justify-end gap-4 border-t border-line pt-4">
-          <Link className={glassButton} to="/advising">
-            Cancel
-          </Link>
-          <button
-            type="button"
-            onClick={handleSavePlan}
-            disabled={
-              !canEdit || isSaving || validationIssues.length > 0 || Boolean(creditLimitError)
-            }
-            className={primaryButton}
-          >
-            {isSaving
-              ? existingPlan
-                ? "Updating plan…"
-                : "Creating plan…"
-              : !isDraft
-                ? "Plan submitted"
-                : existingPlan && !isCreator
-                  ? "Created by another advisor"
-                  : existingPlan
-                    ? "Update graduation plan"
-                    : "Create graduation plan"}
-          </button>
+        <div className="flex items-center justify-between gap-4 border-t border-line pt-4">
+          <div>
+            {existingPlan && isDraft && isCreator && (
+              <button
+                type="button"
+                onClick={handleDeletePlan}
+                disabled={isDeleting || isSaving}
+                className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-50 cursor-pointer"
+              >
+                {isDeleting ? "Deleting plan…" : "Delete draft plan"}
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-4">
+            <Link className={glassButton} to="/advising">
+              Cancel
+            </Link>
+            <button
+              type="button"
+              onClick={handleSavePlan}
+              disabled={
+                !canEdit ||
+                isSaving ||
+                isDeleting ||
+                validationIssues.length > 0 ||
+                Boolean(creditLimitError)
+              }
+              className={primaryButton}
+            >
+              {isSaving
+                ? existingPlan
+                  ? "Updating plan…"
+                  : "Creating plan…"
+                : !isDraft
+                  ? "Plan submitted"
+                  : existingPlan && !isCreator
+                    ? "Created by another advisor"
+                    : existingPlan
+                      ? "Update graduation plan"
+                      : "Create graduation plan"}
+            </button>
+          </div>
         </div>
       )}
     </div>

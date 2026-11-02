@@ -119,6 +119,12 @@ function createMockDeps(overrides: Record<string, unknown> = {}) {
       savedPlans[idx] = { ...savedPlans[idx], ...doc, updatedAt: new Date() };
       return savedPlans[idx] as any;
     }),
+    deletePlanById: vi.fn(async (id: string) => {
+      const idx = savedPlans.findIndex((p) => p._id === id);
+      if (idx === -1) return null;
+      const [removed] = savedPlans.splice(idx, 1);
+      return removed as any;
+    }),
     ...overrides,
   };
 }
@@ -854,6 +860,94 @@ describe("Graduation plan service - Requirement 103", () => {
           terms: [],
         }),
       ).rejects.toThrow(GraduationPlanNotFoundError);
+    });
+  });
+
+  describe("Requirement 105 - Delete graduation plan draft", () => {
+    it("successfully deletes a draft graduation plan created by the advisor", async () => {
+      const deletePlanById = vi.fn(async () => ({ _id: "631000000000000000000123" }));
+      const deps = createMockDeps({
+        findPlanById: vi.fn(async () => ({
+          _id: "631000000000000000000123",
+          studentUserId,
+          advisorUserId,
+          status: "draft",
+          terms: [],
+          totalCreditHours: 12,
+        })),
+        deletePlanById,
+      });
+      const service = createGraduationPlanService(deps);
+
+      const result = await service.deletePlan(advisorUserId, "631000000000000000000123");
+      expect(result.id).toBe("631000000000000000000123");
+      expect(result.message).toContain("deleted successfully");
+      expect(deletePlanById).toHaveBeenCalledWith("631000000000000000000123");
+    });
+
+    it("rejects deleting a submitted graduation plan", async () => {
+      const deps = createMockDeps({
+        findPlanById: vi.fn(async () => ({
+          _id: "631000000000000000000123",
+          studentUserId,
+          advisorUserId,
+          status: "submitted",
+          terms: [],
+          totalCreditHours: 12,
+        })),
+      });
+      const service = createGraduationPlanService(deps);
+
+      await expect(service.deletePlan(advisorUserId, "631000000000000000000123")).rejects.toThrow(
+        /A submitted plan cannot be deleted/,
+      );
+    });
+
+    it("rejects deleting a graduation plan created by another advisor", async () => {
+      const otherAdvisorId = "631000000000000000000999";
+      const deps = createMockDeps({
+        findPlanById: vi.fn(async () => ({
+          _id: "631000000000000000000123",
+          studentUserId,
+          advisorUserId: otherAdvisorId,
+          status: "draft",
+          terms: [],
+          totalCreditHours: 12,
+        })),
+      });
+      const service = createGraduationPlanService(deps);
+
+      await expect(service.deletePlan(advisorUserId, "631000000000000000000123")).rejects.toThrow(
+        /You can only delete graduation plans that you created/,
+      );
+    });
+
+    it("rejects non-advisor from deleting a graduation plan", async () => {
+      const deps = createMockDeps({
+        getAccountIdentity: vi.fn(async (id: string) => ({
+          id,
+          fullName: "Student",
+          email: "student@guc.edu.eg",
+          role: "advising-student" as const,
+          active: true,
+        })),
+      });
+      const service = createGraduationPlanService(deps);
+
+      await expect(service.deletePlan("student-id", "631000000000000000000123")).rejects.toThrow(
+        /Only advisors are authorized/,
+      );
+    });
+
+    it("throws not found when deleting non-existent graduation plan", async () => {
+      const deps = createMockDeps({
+        findPlanById: vi.fn(async () => null),
+      });
+      const service = createGraduationPlanService(deps);
+
+      await expect(service.deletePlan(advisorUserId, "631000000000000000000123")).rejects.toThrow(
+        GraduationPlanNotFoundError,
+      );
     });
   });
 });

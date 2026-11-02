@@ -242,4 +242,37 @@ export function registerGraduationOpenApi(registry: OpenAPIRegistry) {
       500: { description: "Service unavailable" },
     },
   });
+
+  registry.registerPath({
+    method: "delete",
+    path: "/api/graduation/plans/{planId}",
+    summary: "Delete a graduation plan draft created by the advisor",
+    parameters: [
+      {
+        name: "planId",
+        in: "path",
+        required: true,
+        schema: { type: "string" },
+      },
+    ],
+    responses: {
+      200: {
+        description: "Graduation plan deleted successfully",
+        content: json(
+          z.object({
+            message: z.string(),
+            id: z.string(),
+          }),
+        ),
+      },
+      400: { description: "Validation issue or plan cannot be deleted", content: message },
+      401: { description: "Unauthenticated" },
+      403: {
+        description: "Only the creating advisor can delete a draft plan",
+        content: message,
+      },
+      404: { description: "Graduation plan not found", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
 }
