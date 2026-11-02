@@ -99,11 +99,26 @@ function createMockDeps(overrides: Record<string, unknown> = {}) {
     ]),
     getCourses: vi.fn(async () => []),
     savePlan: vi.fn(async (doc: Record<string, unknown>) => {
-      const saved = { ...doc, _id: "plan123", createdAt: new Date(), updatedAt: new Date() };
+      const saved = {
+        ...doc,
+        _id: "631000000000000000000099",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
       savedPlans.push(saved);
       return saved;
     }),
     findPlanByStudent: vi.fn(async () => null),
+    findPlanById: vi.fn(async (id: string) => {
+      const p = savedPlans.find((plan) => plan._id === id);
+      return (p as any) ?? null;
+    }),
+    updatePlanById: vi.fn(async (id: string, doc: Record<string, unknown>) => {
+      const idx = savedPlans.findIndex((p) => p._id === id);
+      if (idx === -1) return null;
+      savedPlans[idx] = { ...savedPlans[idx], ...doc, updatedAt: new Date() };
+      return savedPlans[idx] as any;
+    }),
     ...overrides,
   };
 }
@@ -134,7 +149,7 @@ describe("Graduation plan service - Requirement 103", () => {
       ],
     });
 
-    expect(plan.id).toBe("plan123");
+    expect(plan.id).toBe("631000000000000000000099");
     expect(plan.studentUserId).toBe(studentUserId);
     expect(plan.status).toBe("draft");
     expect(plan.terms).toHaveLength(3);
@@ -706,5 +721,139 @@ describe("Graduation plan service - Requirement 103", () => {
         ],
       }),
     ).rejects.toThrow(GraduationPlanNotFoundError);
+  });
+
+  describe("Update graduation plan - Requirement 104", () => {
+    it("successfully updates a draft graduation plan created by the advisor", async () => {
+      const deps = createMockDeps();
+      const service = createGraduationPlanService(deps);
+
+      // Create an initial draft plan
+      const plan = await service.createPlan(advisorUserId, {
+        studentUserId,
+        terms: [
+          {
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601"],
+          },
+          {
+            season: "spring",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 602"],
+          },
+          {
+            season: "summer",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 701"],
+          },
+        ],
+      });
+
+      // Update the plan: move CSEN 601 to spring with CSEN 602, and CSEN 701 in summer
+      const updated = await service.updatePlan(advisorUserId, plan.id, {
+        terms: [
+          {
+            season: "spring",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601", "CSEN 602"],
+          },
+          {
+            season: "summer",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 701"],
+          },
+        ],
+      });
+
+      expect(updated.id).toBe(plan.id);
+      expect(updated.status).toBe("draft");
+      expect(updated.terms).toHaveLength(2);
+    });
+
+    it("rejects updating a graduation plan that has been submitted", async () => {
+      const deps = createMockDeps({
+        findPlanById: vi.fn(async () => ({
+          _id: "plan123",
+          studentUserId,
+          advisorUserId,
+          status: "submitted", // Already submitted!
+          terms: [],
+          totalCreditHours: 12,
+        })),
+      });
+      const service = createGraduationPlanService(deps);
+
+      await expect(
+        service.updatePlan(advisorUserId, "631000000000000000000123", {
+          terms: [
+            {
+              season: "winter",
+              academicYear: "2026/2027",
+              courseCodes: ["CSEN 601"],
+            },
+          ],
+        }),
+      ).rejects.toThrow(/A submitted plan cannot be updated/);
+    });
+
+    it("rejects updating a graduation plan created by another advisor", async () => {
+      const otherAdvisorId = "631000000000000000000999";
+      const deps = createMockDeps({
+        findPlanById: vi.fn(async () => ({
+          _id: "plan123",
+          studentUserId,
+          advisorUserId: otherAdvisorId, // Created by someone else!
+          status: "draft",
+          terms: [],
+          totalCreditHours: 12,
+        })),
+      });
+      const service = createGraduationPlanService(deps);
+
+      await expect(
+        service.updatePlan(advisorUserId, "631000000000000000000123", {
+          terms: [
+            {
+              season: "winter",
+              academicYear: "2026/2027",
+              courseCodes: ["CSEN 601"],
+            },
+          ],
+        }),
+      ).rejects.toThrow(/You can only update graduation plans that you created/);
+    });
+
+    it("rejects non-advisor from updating a graduation plan", async () => {
+      const deps = createMockDeps({
+        getAccountIdentity: vi.fn(async (id: string) => ({
+          id,
+          fullName: "Student",
+          email: "student@guc.edu.eg",
+          role: "advising-student" as const,
+          active: true,
+        })),
+      });
+      const service = createGraduationPlanService(deps);
+
+      await expect(
+        service.updatePlan("student-id", "631000000000000000000123", {
+          terms: [],
+        }),
+      ).rejects.toThrow(/Only advisors are authorized/);
+    });
+
+    it("throws not found when updating non-existent graduation plan", async () => {
+      const deps = createMockDeps({
+        findPlanById: vi.fn(async () => null),
+      });
+      const service = createGraduationPlanService(deps);
+
+      await expect(
+        service.updatePlan(advisorUserId, "631000000000000000000123", {
+          terms: [],
+        }),
+      ).rejects.toThrow(GraduationPlanNotFoundError);
+    });
   });
 });

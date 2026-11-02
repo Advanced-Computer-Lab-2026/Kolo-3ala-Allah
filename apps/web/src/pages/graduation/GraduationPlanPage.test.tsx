@@ -6,6 +6,8 @@ import { GraduationPlanPage } from "./GraduationPlanPage";
 import type { GraduationPlanContext } from "./queries";
 
 const mockMutate = vi.fn();
+const mockUpdateMutate = vi.fn();
+
 const mockContext: GraduationPlanContext = {
   student: {
     id: "student123",
@@ -53,6 +55,8 @@ const mockContext: GraduationPlanContext = {
   ],
 };
 
+let currentMockContext: GraduationPlanContext = { ...mockContext };
+
 vi.mock("../accounts/session", () => ({
   useAccount: () => ({
     data: { id: "adv1", role: "advisor", fullName: "Dr. Karim" },
@@ -63,7 +67,7 @@ vi.mock("../accounts/session", () => ({
 
 vi.mock("./queries", () => ({
   useGraduationPlanContext: () => ({
-    data: mockContext,
+    data: currentMockContext,
     isPending: false,
     isError: false,
     refetch: vi.fn(),
@@ -72,12 +76,18 @@ vi.mock("./queries", () => ({
     mutate: mockMutate,
     isPending: false,
   }),
+  useUpdateGraduationPlan: () => ({
+    mutate: mockUpdateMutate,
+    isPending: false,
+  }),
 }));
 
 describe("GraduationPlanPage component - Requirement 103", () => {
   beforeEach(() => {
     cleanup();
     mockMutate.mockClear();
+    mockUpdateMutate.mockClear();
+    currentMockContext = { ...mockContext };
   });
 
   it("renders student details, allowance and remaining courses", () => {
@@ -194,5 +204,143 @@ describe("GraduationPlanPage component - Requirement 103", () => {
     const springOptions = Array.from(springSelect.querySelectorAll("option")).map((o) => o.value);
     expect(springOptions).toContain("CSEN 701");
     expect(springOptions).not.toContain("CSEN 601");
+  });
+
+  describe("Requirement 104 - Update draft graduation plan", () => {
+    it("renders 'Update graduation plan' and invokes update mutation for existing draft plan", () => {
+      currentMockContext = {
+        ...mockContext,
+        existingPlan: {
+          id: "plan-abc-123",
+          studentUserId: "student123",
+          advisorUserId: "adv1", // Same as current user adv1
+          status: "draft",
+          terms: [
+            {
+              termId: null,
+              season: "winter",
+              academicYear: "2026/2027",
+              courses: [
+                {
+                  code: "CSEN 601",
+                  name: "Software Engineering",
+                  creditHours: 4,
+                  prerequisites: [],
+                  offeringSeasons: ["winter", "spring"],
+                },
+              ],
+              totalCreditHours: 4,
+              maxCreditHours: 24,
+            },
+          ],
+          totalCreditHours: 4,
+          exitExamCourseCode: "CSEN 701",
+          responseNote: null,
+          decidedAt: null,
+          decidedBy: null,
+          createdAt: "2026-10-20T10:00:00.000Z",
+          updatedAt: "2026-10-20T10:00:00.000Z",
+        },
+      };
+
+      render(
+        <MemoryRouter initialEntries={["/graduation-plan?student=student123"]}>
+          <GraduationPlanPage />
+        </MemoryRouter>,
+      );
+
+      const updateButton = screen.getByRole("button", { name: "Update graduation plan" });
+      expect(updateButton).toBeDefined();
+
+      fireEvent.click(updateButton);
+      expect(mockUpdateMutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          planId: "plan-abc-123",
+          input: expect.objectContaining({
+            exitExamCourseCode: "CSEN 701",
+          }),
+        }),
+        expect.anything(),
+      );
+    });
+
+    it("disables editing and submit button when plan is already submitted", () => {
+      currentMockContext = {
+        ...mockContext,
+        existingPlan: {
+          id: "plan-abc-123",
+          studentUserId: "student123",
+          advisorUserId: "adv1",
+          status: "submitted", // Submitted!
+          terms: [
+            {
+              termId: null,
+              season: "winter",
+              academicYear: "2026/2027",
+              courses: [
+                {
+                  code: "CSEN 601",
+                  name: "Software Engineering",
+                  creditHours: 4,
+                  prerequisites: [],
+                  offeringSeasons: ["winter", "spring"],
+                },
+              ],
+              totalCreditHours: 4,
+              maxCreditHours: 24,
+            },
+          ],
+          totalCreditHours: 4,
+          exitExamCourseCode: "CSEN 701",
+          responseNote: null,
+          decidedAt: null,
+          decidedBy: null,
+          createdAt: "2026-10-20T10:00:00.000Z",
+          updatedAt: "2026-10-20T10:00:00.000Z",
+        },
+      };
+
+      render(
+        <MemoryRouter initialEntries={["/graduation-plan?student=student123"]}>
+          <GraduationPlanPage />
+        </MemoryRouter>,
+      );
+
+      expect(screen.getByText("A submitted plan cannot be updated.")).toBeDefined();
+      const planSubmittedBtn = screen.getByRole("button", { name: "Plan submitted" });
+      expect((planSubmittedBtn as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it("disables editing when draft plan was created by another advisor", () => {
+      currentMockContext = {
+        ...mockContext,
+        existingPlan: {
+          id: "plan-abc-123",
+          studentUserId: "student123",
+          advisorUserId: "adv-other-999", // Different advisor!
+          status: "draft",
+          terms: [],
+          totalCreditHours: 0,
+          exitExamCourseCode: null,
+          responseNote: null,
+          decidedAt: null,
+          decidedBy: null,
+          createdAt: "2026-10-20T10:00:00.000Z",
+          updatedAt: "2026-10-20T10:00:00.000Z",
+        },
+      };
+
+      render(
+        <MemoryRouter initialEntries={["/graduation-plan?student=student123"]}>
+          <GraduationPlanPage />
+        </MemoryRouter>,
+      );
+
+      expect(
+        screen.getByText("This draft plan was created by another advisor and cannot be updated."),
+      ).toBeDefined();
+      const disabledBtn = screen.getByRole("button", { name: "Created by another advisor" });
+      expect((disabledBtn as HTMLButtonElement).disabled).toBe(true);
+    });
   });
 });

@@ -1,11 +1,12 @@
 import { Router } from "express";
 import type { Auth } from "../../infrastructure/auth.js";
 import { requireAuth } from "../../infrastructure/auth-middleware.js";
-import { createGraduationPlanSchema } from "./contract.js";
+import { createGraduationPlanSchema, updateGraduationPlanSchema } from "./contract.js";
 import {
   graduationPlanService,
   GraduationPlanValidationError,
   GraduationPlanNotFoundError,
+  GraduationPlanForbiddenError,
 } from "./service.js";
 
 export function graduationRouter(
@@ -39,6 +40,47 @@ export function graduationRouter(
       }
       if (error instanceof GraduationPlanNotFoundError) {
         res.status(404).json({ message: error.message });
+        return;
+      }
+      throw error;
+    }
+  });
+
+  router.put("/graduation/plans/:planId", requireAuth(auth), async (req, res) => {
+    const actor = res.locals.user;
+    if (actor.role !== "advisor") {
+      res.status(403).json({ message: "Only advisors can update graduation plans." });
+      return;
+    }
+
+    const planId = typeof req.params.planId === "string" ? req.params.planId : "";
+    if (!planId) {
+      res.status(400).json({ message: "Plan ID is required." });
+      return;
+    }
+
+    const parsed = updateGraduationPlanSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        message: parsed.error.issues[0]?.message ?? "Invalid graduation plan data.",
+      });
+      return;
+    }
+
+    try {
+      const plan = await service.updatePlan(actor.id, planId, parsed.data);
+      res.status(200).json(plan);
+    } catch (error) {
+      if (error instanceof GraduationPlanValidationError) {
+        res.status(400).json({ message: error.message });
+        return;
+      }
+      if (error instanceof GraduationPlanNotFoundError) {
+        res.status(404).json({ message: error.message });
+        return;
+      }
+      if (error instanceof GraduationPlanForbiddenError) {
+        res.status(403).json({ message: error.message });
         return;
       }
       throw error;
