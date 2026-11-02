@@ -10,7 +10,11 @@ import {
 } from "../../shared/ui/styles";
 import { humanize } from "../../shared/ui/labels";
 import { notify } from "../../shared/ui/messages";
-import { useGraduationPlanContext, useCreateGraduationPlan } from "./queries";
+import {
+  useGraduationPlanContext,
+  useCreateGraduationPlan,
+  useUpdateGraduationPlan,
+} from "./queries";
 
 type TermDraft = {
   tempId: string;
@@ -30,12 +34,17 @@ export function GraduationPlanPage() {
 
   const contextQuery = useGraduationPlanContext(studentId);
   const createMutation = useCreateGraduationPlan();
+  const updateMutation = useUpdateGraduationPlan();
 
   const [terms, setTerms] = useState<TermDraft[]>([]);
   const [approvedCreditLimit, setApprovedCreditLimit] = useState<number | "">("");
   const [selectedExitExamCourse, setSelectedExitExamCourse] = useState<string | null>(null);
 
   const context = contextQuery.data;
+  const existingPlan = context?.existingPlan ?? null;
+  const isDraft = existingPlan ? existingPlan.status === "draft" : true;
+  const isCreator = existingPlan ? existingPlan.advisorUserId === account.data?.id : true;
+  const canEdit = isAdvisor && (!existingPlan || (isDraft && isCreator));
 
   // Initialize terms once context loads
   useEffect(() => {
@@ -326,9 +335,21 @@ export function GraduationPlanPage() {
     setTerms((prev) => prev.filter((_, i) => i !== termIndex));
   };
 
-  const handleCreatePlan = () => {
+  const isSaving = createMutation.isPending || updateMutation.isPending;
+
+  const handleSavePlan = () => {
     if (creditLimitError) {
       notify.error(creditLimitError);
+      return;
+    }
+
+    if (existingPlan && !isDraft) {
+      notify.error("A submitted plan cannot be updated.");
+      return;
+    }
+
+    if (existingPlan && isDraft && !isCreator) {
+      notify.error("You can only update graduation plans that you created.");
       return;
     }
 
@@ -338,29 +359,50 @@ export function GraduationPlanPage() {
       return;
     }
 
-    createMutation.mutate(
-      {
-        studentUserId: student.id,
-        terms: activeTerms.map((t) => ({
-          season: t.season,
-          academicYear: t.academicYear,
-          courseCodes: t.courseCodes,
-        })),
-        exitExamCourseCode: selectedExitExamCourse || null,
-        approvedCreditHourLimit:
-          typeof approvedCreditLimit === "number" && approvedCreditLimit > 0
-            ? approvedCreditLimit
-            : null,
-      },
-      {
-        onSuccess: () => {
-          notify.success("Graduation plan created successfully as draft.");
+    const payload = {
+      terms: activeTerms.map((t) => ({
+        season: t.season,
+        academicYear: t.academicYear,
+        courseCodes: t.courseCodes,
+      })),
+      exitExamCourseCode: selectedExitExamCourse || null,
+      approvedCreditHourLimit:
+        typeof approvedCreditLimit === "number" && approvedCreditLimit > 0
+          ? approvedCreditLimit
+          : null,
+    };
+
+    if (existingPlan) {
+      updateMutation.mutate(
+        {
+          planId: existingPlan.id,
+          input: payload,
         },
-        onError: (err) => {
-          notify.error(err.message);
+        {
+          onSuccess: () => {
+            notify.success("Graduation plan updated successfully.");
+          },
+          onError: (err) => {
+            notify.error(err.message);
+          },
         },
-      },
-    );
+      );
+    } else {
+      createMutation.mutate(
+        {
+          studentUserId: student.id,
+          ...payload,
+        },
+        {
+          onSuccess: () => {
+            notify.success("Graduation plan created successfully as draft.");
+          },
+          onError: (err) => {
+            notify.error(err.message);
+          },
+        },
+      );
+    }
   };
 
   const unassignedCourses = remainingCourses.filter(
@@ -451,7 +493,7 @@ export function GraduationPlanPage() {
                 ? "border-red-500 focus:border-red-500 focus:ring-red-500 bg-red-50/20"
                 : ""
             }`}
-            disabled={!isAdvisor}
+            disabled={!canEdit}
             aria-invalid={Boolean(creditLimitError)}
             aria-describedby={creditLimitError ? "approved-limit-error" : undefined}
           />
@@ -492,6 +534,7 @@ export function GraduationPlanPage() {
                 onChange={(e) =>
                   setSelectedExitExamCourse(e.target.checked ? approvedExitExam.courseCode : null)
                 }
+                disabled={!canEdit}
                 className="size-4 rounded text-accent"
               />
               Replace with Exit Exam
@@ -501,17 +544,27 @@ export function GraduationPlanPage() {
       )}
 
       {/* Existing Plan Status Notice */}
-      {context.existingPlan && (
+      {existingPlan && (
         <section className={`${glassPanel} flex items-center justify-between p-4 bg-surface/50`}>
           <div>
             <p className="text-xs font-medium text-muted">Current Plan Status</p>
             <p className="text-sm font-semibold text-ink">
-              Status: <span className="capitalize">{context.existingPlan.status}</span> ·{" "}
-              {context.existingPlan.totalCreditHours} total credit hours
+              Status: <span className="capitalize font-bold">{existingPlan.status}</span> ·{" "}
+              {existingPlan.totalCreditHours} total credit hours
             </p>
+            {!isDraft && (
+              <p className="mt-1 text-xs text-amber-800 font-semibold">
+                A submitted plan cannot be updated.
+              </p>
+            )}
+            {isDraft && !isCreator && (
+              <p className="mt-1 text-xs text-amber-800 font-semibold">
+                This draft plan was created by another advisor and cannot be updated.
+              </p>
+            )}
           </div>
           <span className="text-xs text-muted">
-            Created: {new Date(context.existingPlan.createdAt).toLocaleDateString()}
+            Created: {new Date(existingPlan.createdAt).toLocaleDateString()}
           </span>
         </section>
       )}
@@ -596,7 +649,7 @@ export function GraduationPlanPage() {
         <section className="lg:col-span-2 flex flex-col gap-4">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold text-ink">Planned terms</h2>
-            {isAdvisor && terms.length < 3 && (
+            {isAdvisor && canEdit && terms.length < 3 && (
               <button type="button" onClick={addTerm} className={glassButton}>
                 + Add term
               </button>
@@ -641,7 +694,7 @@ export function GraduationPlanPage() {
                           )
                         }
                         className="rounded-lg border border-line bg-white px-2.5 py-1 text-sm font-semibold capitalize text-ink"
-                        disabled={!isAdvisor}
+                        disabled={!canEdit}
                       >
                         <option value="winter">Winter</option>
                         <option value="spring">Spring</option>
@@ -660,7 +713,7 @@ export function GraduationPlanPage() {
                         }
                         className="w-28 rounded-lg border border-line bg-white px-2.5 py-1 text-sm font-semibold text-ink"
                         placeholder="2026/2027"
-                        disabled={!isAdvisor}
+                        disabled={!canEdit}
                       />
                     </div>
 
@@ -675,7 +728,7 @@ export function GraduationPlanPage() {
                         {termHours} / {effectiveLimit} credit hrs
                       </span>
 
-                      {isAdvisor && terms.length > 1 && (
+                      {isAdvisor && canEdit && terms.length > 1 && (
                         <button
                           type="button"
                           onClick={() => removeTerm(termIdx)}
@@ -688,14 +741,14 @@ export function GraduationPlanPage() {
                   </div>
 
                   {/* Course Assignment Dropdown */}
-                  {isAdvisor && (
+                  {isAdvisor && canEdit && (
                     <div className="flex gap-2">
                       <select
                         id={`select-course-term-${termIdx}`}
                         aria-label={`Select course to assign to ${humanize(term.season)} ${term.academicYear}`}
                         className={`${fieldInput} text-sm`}
                         defaultValue=""
-                        disabled={!isAdvisor || candidateCourses.length === 0}
+                        disabled={!canEdit || candidateCourses.length === 0}
                         onChange={(e) => {
                           if (e.target.value) {
                             addCourseToTerm(termIdx, e.target.value);
@@ -747,7 +800,7 @@ export function GraduationPlanPage() {
                               )}
                             </div>
 
-                            {isAdvisor && (
+                            {isAdvisor && canEdit && (
                               <button
                                 type="button"
                                 onClick={() => removeCourseFromTerm(termIdx, code)}
@@ -791,13 +844,23 @@ export function GraduationPlanPage() {
           </Link>
           <button
             type="button"
-            onClick={handleCreatePlan}
+            onClick={handleSavePlan}
             disabled={
-              createMutation.isPending || validationIssues.length > 0 || Boolean(creditLimitError)
+              !canEdit || isSaving || validationIssues.length > 0 || Boolean(creditLimitError)
             }
             className={primaryButton}
           >
-            {createMutation.isPending ? "Creating plan…" : "Create graduation plan"}
+            {isSaving
+              ? existingPlan
+                ? "Updating plan…"
+                : "Creating plan…"
+              : !isDraft
+                ? "Plan submitted"
+                : existingPlan && !isCreator
+                  ? "Created by another advisor"
+                  : existingPlan
+                    ? "Update graduation plan"
+                    : "Create graduation plan"}
           </button>
         </div>
       )}

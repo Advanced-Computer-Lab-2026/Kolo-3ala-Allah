@@ -39,6 +39,28 @@ export const createGraduationPlanSchema = z.object({
 });
 export type CreateGraduationPlanInput = z.infer<typeof createGraduationPlanSchema>;
 
+export const updateGraduationPlanSchema = z.object({
+  terms: z
+    .array(planTermInputSchema)
+    .min(1, "A graduation plan must contain at least one term.")
+    .max(
+      3,
+      "A graduation plan can contain at most three terms (the next Winter, Spring or Summer terms).",
+    ),
+  exitExamCourseCode: z.string().trim().min(1).optional().nullable(),
+  approvedCreditHourLimit: z
+    .number()
+    .int("Please enter an appropriate credit hour limit.")
+    .positive("Please enter an appropriate credit hour limit.")
+    .max(
+      34,
+      "Approved credit limit cannot exceed 34 credit hours. Please enter an appropriate credit hour limit.",
+    )
+    .optional()
+    .nullable(),
+});
+export type UpdateGraduationPlanInput = z.infer<typeof updateGraduationPlanSchema>;
+
 export const graduationCourseSchema = z.object({
   code: z.string(),
   name: z.string(),
@@ -143,6 +165,35 @@ export function registerGraduationOpenApi(registry: OpenAPIRegistry) {
       401: { description: "Unauthenticated" },
       403: { description: "Advisor role required", content: message },
       404: { description: "Student not found or not an advising student", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
+
+  registry.registerPath({
+    method: "put",
+    path: "/api/graduation/plans/{planId}",
+    summary: "Update a graduation plan in draft status created by this advisor (Requirement 104)",
+    parameters: [
+      {
+        name: "planId",
+        in: "path",
+        required: true,
+        schema: { type: "string" },
+      },
+    ],
+    request: { body: { required: true, content: json(updateGraduationPlanSchema) } },
+    responses: {
+      200: {
+        description: "Graduation plan updated successfully",
+        content: json(graduationPlanViewSchema),
+      },
+      400: { description: "Validation issue or plan cannot be updated", content: message },
+      401: { description: "Unauthenticated" },
+      403: {
+        description: "Only the creating advisor can update a draft plan",
+        content: message,
+      },
+      404: { description: "Graduation plan not found", content: message },
       500: { description: "Service unavailable" },
     },
   });

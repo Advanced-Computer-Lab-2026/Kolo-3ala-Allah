@@ -94,3 +94,44 @@ export function useCreateGraduationPlan() {
     },
   });
 }
+
+export function useUpdateGraduationPlan() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      planId,
+      input,
+    }: {
+      planId: string;
+      input: {
+        terms: Array<{
+          termId?: string | null;
+          season: "winter" | "spring" | "summer";
+          academicYear: string;
+          courseCodes: string[];
+        }>;
+        exitExamCourseCode?: string | null;
+        approvedCreditHourLimit?: number | null;
+      };
+    }) => {
+      const { data, error, response } = await apiClient.PUT("/api/graduation/plans/{planId}", {
+        params: { path: { planId } },
+        body: input,
+      });
+      if (!response.ok || !data) {
+        throw new Error(
+          (error as { message?: string })?.message ?? "Could not update graduation plan.",
+        );
+      }
+      return data;
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({
+        queryKey: graduationPlanContextQueryKey(data.studentUserId),
+      });
+      queryClient.invalidateQueries({
+        queryKey: graduationPlanQueryKey(data.studentUserId),
+      });
+    },
+  });
+}

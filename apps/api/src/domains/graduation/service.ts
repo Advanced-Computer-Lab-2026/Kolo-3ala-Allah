@@ -8,6 +8,7 @@ import { calculateCreditHourAllowance } from "../accounts/academic-policy.js";
 import { courseService } from "../courses/service.js";
 import type {
   CreateGraduationPlanInput,
+  UpdateGraduationPlanInput,
   GraduationPlanView,
   GraduationPlanContext,
   GraduationCourse,
@@ -25,6 +26,13 @@ export class GraduationPlanNotFoundError extends Error {
   constructor(message = "Graduation plan not found.") {
     super(message);
     this.name = "GraduationPlanNotFoundError";
+  }
+}
+
+export class GraduationPlanForbiddenError extends Error {
+  constructor(message = "Forbidden.") {
+    super(message);
+    this.name = "GraduationPlanForbiddenError";
   }
 }
 
@@ -75,6 +83,54 @@ export function createGraduationPlanService(
     },
     findPlanByStudent: async (studentUserId: string) => {
       return GraduationPlan.findOne({ studentUserId }).sort({ updatedAt: -1 }).lean();
+    },
+    findPlanById: async (
+      planId: string,
+    ): Promise<{
+      _id?: unknown;
+      studentUserId: string;
+      advisorUserId: string;
+      status: "draft" | "submitted" | "accepted" | "rejected" | string;
+      terms: Array<{
+        termId?: string | null;
+        season: "winter" | "spring" | "summer";
+        academicYear: string;
+        courseCodes: string[];
+        totalCreditHours: number;
+        maxCreditHours: number;
+      }>;
+      totalCreditHours: number;
+      exitExamCourseCode?: string | null;
+      responseNote?: string | null;
+      decidedAt?: Date | string | null;
+      decidedBy?: string | null;
+      createdAt?: Date | string;
+      updatedAt?: Date | string;
+      [key: string]: unknown;
+    } | null> => {
+      if (!Types.ObjectId.isValid(planId)) return null;
+      return GraduationPlan.findById(planId).lean();
+    },
+    updatePlanById: async (
+      planId: string,
+      doc: Record<string, unknown>,
+    ): Promise<{
+      _id?: unknown;
+      studentUserId?: string;
+      advisorUserId?: string;
+      status?: "draft" | "submitted" | "accepted" | "rejected" | string;
+      terms?: unknown[];
+      totalCreditHours?: number;
+      exitExamCourseCode?: string | null;
+      responseNote?: string | null;
+      decidedAt?: Date | string | null;
+      decidedBy?: string | null;
+      createdAt?: Date | string;
+      updatedAt?: Date | string;
+      [key: string]: unknown;
+    } | null> => {
+      if (!Types.ObjectId.isValid(planId)) return null;
+      return GraduationPlan.findByIdAndUpdate(planId, { $set: doc }, { new: true }).lean();
     },
   },
 ) {
@@ -401,6 +457,93 @@ export function createGraduationPlanService(
     };
   }
 
+  async function updatePlan(
+    advisorUserId: string,
+    planId: string,
+    input: UpdateGraduationPlanInput,
+  ): Promise<GraduationPlanView> {
+    if (!Types.ObjectId.isValid(planId)) {
+      throw new GraduationPlanValidationError("Invalid graduation plan identifier format.");
+    }
+
+    const advisor = await deps.getAccountIdentity(advisorUserId);
+    if (!advisor || advisor.role !== "advisor") {
+      throw new GraduationPlanForbiddenError(
+        "Only advisors are authorized to update graduation plans.",
+      );
+    }
+
+    const existingPlan = await deps.findPlanById(planId);
+    if (!existingPlan) {
+      throw new GraduationPlanNotFoundError("Graduation plan not found.");
+    }
+
+    if (existingPlan.advisorUserId !== advisorUserId) {
+      throw new GraduationPlanForbiddenError(
+        "You can only update graduation plans that you created.",
+      );
+    }
+
+    if (existingPlan.status !== "draft") {
+      throw new GraduationPlanValidationError("A submitted plan cannot be updated.");
+    }
+
+    const { computedTerms, totalPlanHours, exitExamCourseCode, history } =
+      await validateAndComputeTerms(
+        {
+          studentUserId: existingPlan.studentUserId,
+          terms: input.terms,
+          exitExamCourseCode: input.exitExamCourseCode,
+          approvedCreditHourLimit: input.approvedCreditHourLimit,
+        },
+        existingPlan.studentUserId,
+      );
+
+    const termRecords = computedTerms.map((t) => ({
+      termId: t.termId,
+      season: t.season,
+      academicYear: t.academicYear,
+      courseCodes: t.courses.map((c) => c.code),
+      totalCreditHours: t.totalCreditHours,
+      maxCreditHours: t.maxCreditHours,
+    }));
+
+    const updated = await deps.updatePlanById(planId, {
+      terms: termRecords,
+      totalCreditHours: totalPlanHours,
+      exitExamCourseCode: exitExamCourseCode ?? null,
+      updatedAt: new Date(),
+    });
+
+    if (!updated) {
+      throw new GraduationPlanNotFoundError("Graduation plan could not be updated.");
+    }
+
+    const exitCourse = exitExamCourseCode
+      ? (history.remainingCourses.find((c) => c.code.toUpperCase() === exitExamCourseCode) ?? null)
+      : null;
+
+    return {
+      id: planId,
+      studentUserId: existingPlan.studentUserId,
+      advisorUserId,
+      status: "draft",
+      terms: computedTerms,
+      totalCreditHours: totalPlanHours,
+      exitExamCourseCode: exitExamCourseCode ?? null,
+      exitExamCourse: exitCourse,
+      responseNote: typeof updated.responseNote === "string" ? updated.responseNote : null,
+      decidedAt: updated.decidedAt ? new Date(updated.decidedAt).toISOString() : null,
+      decidedBy: typeof updated.decidedBy === "string" ? updated.decidedBy : null,
+      createdAt: updated.createdAt
+        ? new Date(updated.createdAt).toISOString()
+        : new Date().toISOString(),
+      updatedAt: updated.updatedAt
+        ? new Date(updated.updatedAt).toISOString()
+        : new Date().toISOString(),
+    };
+  }
+
   async function getPlanContext(studentUserId: string): Promise<GraduationPlanContext> {
     if (!Types.ObjectId.isValid(studentUserId)) {
       throw new GraduationPlanValidationError("Invalid student identifier format.");
@@ -540,6 +683,7 @@ export function createGraduationPlanService(
 
   return {
     createPlan,
+    updatePlan,
     getPlanContext,
     getPlan,
     validateAndComputeTerms,

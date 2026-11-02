@@ -100,6 +100,7 @@ async function setup(role: string | null = "advisor") {
 
   const service = {
     createPlan: vi.fn(async () => mockPlanView),
+    updatePlan: vi.fn(async () => mockPlanView),
     getPlanContext: vi.fn(async () => mockContext),
     getPlan: vi.fn(async () => mockPlanView),
     validateAndComputeTerms: vi.fn(),
@@ -246,5 +247,59 @@ describe("Graduation plan routes - Requirement 103", () => {
     const data = await response.json();
     expect(data.id).toBe("plan123");
     expect(service.getPlan).toHaveBeenCalledWith(studentUserId);
+  });
+
+  describe("Requirement 104 - Update graduation plan", () => {
+    it("allows an advisor to update a draft plan (200)", async () => {
+      const { baseUrl, service } = await setup("advisor");
+
+      const response = await fetch(`${baseUrl}/graduation/plans/631000000000000000000099`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          terms: [
+            {
+              season: "winter",
+              academicYear: "2026/2027",
+              courseCodes: ["CSEN 601"],
+            },
+          ],
+        }),
+      });
+
+      expect(response.status).toBe(200);
+      expect(service.updatePlan).toHaveBeenCalledWith(
+        advisorUserId,
+        "631000000000000000000099",
+        expect.objectContaining({
+          terms: [
+            expect.objectContaining({
+              season: "winter",
+              courseCodes: ["CSEN 601"],
+            }),
+          ],
+        }),
+      );
+    });
+
+    it("returns 403 when a non-advisor attempts to update a plan", async () => {
+      const { baseUrl } = await setup("advising-student");
+
+      const response = await fetch(`${baseUrl}/graduation/plans/631000000000000000000099`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          terms: [
+            {
+              season: "winter",
+              academicYear: "2026/2027",
+              courseCodes: ["CSEN 601"],
+            },
+          ],
+        }),
+      });
+
+      expect(response.status).toBe(403);
+    });
   });
 });
