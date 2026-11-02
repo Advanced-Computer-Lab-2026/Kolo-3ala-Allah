@@ -13,9 +13,11 @@ import { getEligibleDestinationGroups, getStoredStudentSchedule } from "../sched
 import { ScheduleWorkflow, StandardScheduleTemplate, StudentSchedule } from "../schedules/model.js";
 import { scheduleStage } from "../schedules/visibility.js";
 import { acquireOfferingTermMutation, prepareOfferingTermMutation } from "../offerings/mutation.js";
-import { getOfferingSlotCapacity } from "../offerings/service.js";
+import { getOfferingSlotCapacity, getTermOfferings, slotCapacity } from "../offerings/service.js";
 import { getAcademicTerm, isBeforeTermDeadline } from "../terms/service.js";
 import "../courses/model.js";
+import { inspectAssignments, sessionsOverlap } from "../schedules/validation.js";
+import { getCoursesByCodes } from "../courses/service.js";
 import { getCourseCodeById } from "../courses/service.js";
 import { SlotChangeRequest, SwapRequest } from "./model.js";
 import {
@@ -33,6 +35,8 @@ import {
   type StaffSlotChangeRequestDetailView,
   type StaffSlotChangeRequestFilters,
   staffSlotChangeRequestDetailSchema,
+  slotChangeComparisonSchema,
+  type SlotChangeComparison,
   type WithdrawSwapRequestView,
   type WithdrawSlotChangeRequestView,
 } from "./contract.js";
@@ -404,6 +408,8 @@ const defaultDependencies = {
       .lean()) as unknown as StaffSlotChangeRequestDetailRecord | null;
   },
   getOfferingSlotCapacity,
+  getComparisonOfferings: getTermOfferings,
+  getComparisonCourses: getCoursesByCodes,
   findFilteredStaffSlotChangeRequests: async (
     filters: StaffSlotChangeQuery,
   ): Promise<StaffSlotChangeRequestRecord[]> => {
@@ -514,6 +520,38 @@ function sameNumberSet(left: readonly number[], right: readonly number[]) {
 
 export function createRequestsService(overrides: Partial<typeof defaultDependencies> = {}) {
   const deps = { ...defaultDependencies, ...overrides };
+
+  // One authorization boundary for details and comparison, including masked scope failures.
+  async function staffRequest(caller: CurrentAccount, requestId: string) {
+    if (caller.role !== "advisor" && caller.role !== "coordinator") {
+      throw new SlotChangeRequestError(
+        403,
+        "Only Advisors and Coordinators may view advising-student slot-change request details.",
+      );
+    }
+    if (!/^[a-f\d]{24}$/i.test(requestId)) {
+      throw new SlotChangeRequestError(400, "Invalid slot-change request identifier.");
+    }
+
+    const requesterIds =
+      caller.role === "advisor"
+        ? await deps.findAssignedAdvisingStudentProfileIds(caller.id)
+        : null;
+    const request = await deps.findStaffSlotChangeRequestById(
+      new Types.ObjectId(requestId),
+      requesterIds,
+    );
+    if (!request) throw new SlotChangeRequestError(404, "Slot-change request not found.");
+
+    const profile = request.requester;
+    const identity = profile
+      ? (await deps.getAdvisingStudentIdentityMap([profile.userId])).get(profile.userId)
+      : undefined;
+    if (!profile || !identity) {
+      throw new SlotChangeRequestError(404, "Slot-change request not found.");
+    }
+    return { request, identity, profile };
+  }
 
   return {
     async withdrawSwapRequest(
@@ -1665,37 +1703,10 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
       caller: CurrentAccount,
       requestId: string,
     ): Promise<StaffSlotChangeRequestDetailView> {
-      if (caller.role !== "advisor" && caller.role !== "coordinator") {
-        throw new SlotChangeRequestError(
-          403,
-          "Only Advisors and Coordinators may view advising-student slot-change request details.",
-        );
-      }
-      if (!/^[a-f\d]{24}$/i.test(requestId)) {
-        throw new SlotChangeRequestError(400, "Invalid slot-change request identifier.");
-      }
-
-      const requesterIds =
-        caller.role === "advisor"
-          ? await deps.findAssignedAdvisingStudentProfileIds(caller.id)
-          : null;
-      const request = await deps.findStaffSlotChangeRequestById(
-        new Types.ObjectId(requestId),
-        requesterIds,
-      );
-      if (!request) throw new SlotChangeRequestError(404, "Slot-change request not found.");
-
-      const profile = request.requester;
-      const identity = profile
-        ? (await deps.getAdvisingStudentIdentityMap([profile.userId])).get(profile.userId)
-        : undefined;
-      if (!profile || !identity) {
-        throw new SlotChangeRequestError(404, "Slot-change request not found.");
-      }
+      const { request, identity, profile } = await staffRequest(caller, requestId);
       if (!request.course) {
         throw new SlotChangeRequestError(404, "Course details for this request were not found.");
       }
-
       const capacity = await deps.getOfferingSlotCapacity(
         request.academicTermId,
         request.course.code,
@@ -1728,6 +1739,194 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
         responseNote: request.responseNote ?? null,
         submittedAt: request.createdAt.toISOString(),
         status: slotChangeRequestStatusSchema.parse(request.status),
+      });
+    },
+
+    async getSlotChangeComparison(
+      caller: CurrentAccount,
+      requestId: string,
+    ): Promise<SlotChangeComparison> {
+      const { request, profile } = await staffRequest(caller, requestId);
+      const stale = () =>
+        new SlotChangeRequestError(
+          409,
+          "This request no longer matches a complete current schedule. Refresh the request and timetable before comparing alternatives.",
+        );
+      const schedule = await deps.getStudentSchedule(profile.userId, request.academicTermId);
+      if (
+        !schedule ||
+        schedule._id.toString() !== request.scheduleId ||
+        schedule.studentUserId !== profile.userId ||
+        schedule.academicTermId !== request.academicTermId ||
+        schedule.kind !== "advising" ||
+        schedule.revision !== request.scheduleRevision ||
+        request.course?.code !== request.courseCode ||
+        request.currentSlot.courseCode !== request.courseCode ||
+        request.currentSlot.component !== request.componentType
+      )
+        throw stale();
+      const codes = schedule.assignments.map((a) => a.courseCode);
+      const [courses, offerings] = await Promise.all([
+        deps.getComparisonCourses(codes),
+        deps.getComparisonOfferings(request.academicTermId, codes),
+      ]);
+      const baseline = inspectAssignments(
+        request.academicTermId,
+        schedule.requiredCourseCodes,
+        schedule.assignments,
+        courses,
+        offerings,
+      );
+      if (baseline.issues.length) throw stale();
+      const course = courses.find((c) => c.code === request.courseCode);
+      const offering = offerings.find(
+        (o) => o.courseCode === request.courseCode && o.academicTermId === request.academicTermId,
+      );
+      const meeting = baseline.sessions.find(
+        (s) =>
+          s.id === request.currentSlot.id &&
+          s.courseCode === request.courseCode &&
+          s.component === request.componentType &&
+          s.groupNumber === request.currentSlot.groupNumber &&
+          s.sessionNumber === request.currentSlot.sessionNumber,
+      );
+      if (
+        !course ||
+        !offering ||
+        !meeting ||
+        !course.requiredSessions ||
+        meeting.day !== request.currentSlot.day ||
+        meeting.startTime !== request.currentSlot.startTime ||
+        meeting.endTime !== request.currentSlot.endTime ||
+        meeting.room !== request.currentSlot.room
+      )
+        throw stale();
+      const component = meeting.component;
+      const required = course.requiredSessions[component];
+      const currentSessions = baseline.sessions.filter(
+        (s) => s.courseCode === course.code && s.component === component,
+      );
+      const retained = baseline.sessions.filter(
+        (s) => !(s.courseCode === course.code && s.component === component),
+      );
+      const groupView = (groupNumber: string) => {
+        const slots = offering.slots
+          .filter((s) => s.component === component && s.groupNumber === groupNumber)
+          .sort((a, b) => a.sessionNumber - b.sessionNumber);
+        // A complete group has each required meeting exactly once and no internal overlaps.
+        if (
+          !required ||
+          slots.length !== required ||
+          slots.some(
+            (s, i) =>
+              s.sessionNumber !== i + 1 ||
+              !Number.isInteger(s.maximumCapacity) ||
+              s.maximumCapacity < 1 ||
+              !Number.isInteger(s.assignedStudentCount) ||
+              s.assignedStudentCount < 0,
+          ) ||
+          slots.some((s, i) => slots.slice(i + 1).some((other) => sessionsOverlap(s, other)))
+        )
+          return null;
+        const meetings = slots.map((slot) => ({
+          id: `${course.code}:${slot.id}`,
+          slotId: slot.id,
+          courseCode: course.code,
+          courseName: course.name,
+          component,
+          groupNumber,
+          sessionNumber: slot.sessionNumber,
+          day: slot.day,
+          startTime: slot.startTime,
+          endTime: slot.endTime,
+          room: slot.room,
+          instructor: slot.instructor ?? null,
+          capacity: slotCapacity(slot),
+        }));
+        // Reuse structural validation so malformed candidate data never appears usable.
+        const candidateInspection = inspectAssignments(
+          request.academicTermId,
+          [course.code],
+          [
+            {
+              courseCode: course.code,
+              offeringRevision: offering.revision,
+              slotIds: slots.map((s) => s.id),
+            },
+          ],
+          [
+            {
+              ...course,
+              requiredSessions: { lecture: 0, tutorial: 0, lab: 0, [component]: required },
+            },
+          ],
+          [offering],
+        );
+        if (
+          candidateInspection.issues.length ||
+          new Set(slots.map((s) => s.id)).size !== slots.length
+        )
+          return null;
+        const remainingSeats = Math.min(...meetings.map((m) => m.capacity.remainingCapacity));
+        return {
+          groupNumber,
+          slotIds: slots.map((s) => s.id),
+          meetings,
+          remainingSeats,
+          hasCapacity: remainingSeats > 0,
+        };
+      };
+      const current = groupView(meeting.groupNumber);
+      if (
+        !current ||
+        current.meetings.some((m) => m.capacity.assignedStudentCount < 1) ||
+        currentSessions.length !== current.meetings.length ||
+        current.meetings.some((m) => !currentSessions.some((s) => s.id === m.id))
+      )
+        throw stale();
+      const alternatives = [
+        ...new Set(
+          offering.slots.filter((s) => s.component === component).map((s) => s.groupNumber),
+        ),
+      ]
+        .filter((group) => group !== current.groupNumber)
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+        .flatMap((groupNumber) => {
+          const group = groupView(groupNumber);
+          if (!group) return [];
+          const clashes = group.meetings.flatMap((candidate) =>
+            retained
+              .filter((other) => sessionsOverlap(candidate, other))
+              .map((conflictingSession) => ({
+                candidateSlotId: candidate.slotId,
+                candidate,
+                conflictingSession,
+              })),
+          );
+          const hasClashes = clashes.length > 0;
+          const unavailableReasons: ("full" | "timetable-clash")[] = [];
+          if (!group.hasCapacity) unavailableReasons.push("full");
+          if (hasClashes) unavailableReasons.push("timetable-clash");
+          return [
+            {
+              ...group,
+              hasClashes,
+              clashes,
+              usable: group.hasCapacity && !hasClashes,
+              unavailableReasons,
+            },
+          ];
+        });
+      return slotChangeComparisonSchema.parse({
+        requestId,
+        academicTermId: request.academicTermId,
+        scheduleRevision: schedule.revision,
+        observedAt: deps.now().toISOString(),
+        course: { code: course.code, name: course.name },
+        componentType: component,
+        requestedSlotSnapshot: request.currentSlot,
+        current,
+        alternatives,
       });
     },
 

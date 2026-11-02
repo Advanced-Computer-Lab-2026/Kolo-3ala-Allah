@@ -66,6 +66,14 @@ export async function getTermOfferings(
     .lean();
 }
 
+export function slotCapacity(slot: { maximumCapacity: number; assignedStudentCount: number }) {
+  return {
+    maximumCapacity: slot.maximumCapacity,
+    assignedStudentCount: slot.assignedStudentCount,
+    remainingCapacity: Math.max(0, slot.maximumCapacity - slot.assignedStudentCount),
+  };
+}
+
 export async function getOfferingSlotCapacity(
   academicTermId: string,
   courseCode: string,
@@ -80,11 +88,7 @@ export async function getOfferingSlotCapacity(
     : calendarSlotId;
   const slot = offering?.slots.find((candidate) => candidate.id === offeringSlotId);
   if (!slot) return null;
-  return {
-    maximumCapacity: slot.maximumCapacity,
-    assignedStudentCount: slot.assignedStudentCount,
-    remainingCapacity: Math.max(0, slot.maximumCapacity - slot.assignedStudentCount),
-  };
+  return slotCapacity(slot);
 }
 
 export async function getPublishedScheduleOfferings(

@@ -92,3 +92,22 @@ export function useStaffSlotChangeRequestDetails(requestId: string | null, enabl
     },
   });
 }
+
+export type SlotChangeComparison =
+  paths["/api/requests/slot-change-requests/{id}/comparison"]["get"]["responses"][200]["content"]["application/json"];
+
+export function useSlotChangeComparison(requestId: string) {
+  return useQuery({
+    queryKey: ["staff-slot-change-comparison", requestId],
+    enabled: Boolean(requestId),
+    queryFn: async () => {
+      const result = await apiClient.GET("/api/requests/slot-change-requests/{id}/comparison", {
+        params: { path: { id: requestId } },
+      });
+      if (!result.data || !result.response.ok) {
+        throw new Error(result.error?.message ?? "Could not compare slots. Please try again.");
+      }
+      return result.data;
+    },
+  });
+}

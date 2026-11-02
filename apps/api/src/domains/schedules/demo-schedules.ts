@@ -1,11 +1,12 @@
 import mongoose from "mongoose";
 import type { Auth } from "../../infrastructure/auth.js";
 import { getTaggedDemoUsers } from "../../infrastructure/demo-users.js";
-import { demoSeedTag } from "../../infrastructure/demo-fixtures.js";
+import { demoSeedTag, demoUsers, type DemoUser } from "../../infrastructure/demo-fixtures.js";
 import { attachDemoTerm } from "../accounts/demo-profiles.js";
 import { getStudentDetails, getScheduleStudent } from "../accounts/service.js";
 import { getCoursesByCodes } from "../courses/service.js";
-import type { getTermOfferings } from "../offerings/service.js";
+import { getTermOfferings } from "../offerings/service.js";
+import { acquireOfferingTermMutation, prepareOfferingTermMutation } from "../offerings/mutation.js";
 import { synchronizeDemoSlotCounts } from "../offerings/demo-offerings.js";
 import { StudentSchedule, ScheduleWorkflow, StandardScheduleTemplate } from "./model.js";
 import { inspectAssignments } from "./validation.js";
@@ -29,16 +30,16 @@ export async function provisionDemoSchedules(
   mode: "create" | "delete",
   termId?: string,
   offerings: Awaited<ReturnType<typeof getTermOfferings>> = [],
+  fixtures: readonly DemoUser[] = demoUsers,
 ) {
   await Promise.all([
     StudentSchedule.init(),
     ScheduleWorkflow.init(),
     StandardScheduleTemplate.init(),
   ]);
-  const entries = await getTaggedDemoUsers(auth);
+  const entries = await getTaggedDemoUsers(auth, fixtures);
   const coordinator = entries.find((entry) => entry.fixture.role === "coordinator")?.user;
-  const courses =
-    mode === "create" ? await getCoursesByCodes(offerings.map((o) => o.courseCode)) : [];
+  if (mode === "create" && termId) await prepareOfferingTermMutation(termId);
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
@@ -58,6 +59,17 @@ export async function provisionDemoSchedules(
           { session },
         );
       } else if (termId && coordinator) {
+        await acquireOfferingTermMutation(termId, session);
+        // Read revisions under the same lock/transaction as assignments and seat accounting.
+        const currentOfferings = await getTermOfferings(
+          termId,
+          offerings.map((o) => o.courseCode),
+          session,
+        );
+        const courses = await getCoursesByCodes(
+          currentOfferings.map((o) => o.courseCode),
+          session,
+        );
         for (const { fixture, user } of entries.filter((e) => e.fixture.role.endsWith("student"))) {
           const profile = await getStudentDetails(user.id);
           if (!profile) continue;
@@ -78,7 +90,9 @@ export async function provisionDemoSchedules(
             continue;
           const number =
             fixture.key === "advising-student" ? 1 : Number(fixture.key.split("-").at(-1));
-          const scenario = fixture.role === "normal-student" ? "processed" : scenarios[number - 1]!;
+          const scenario =
+            fixture.scheduleScenario ??
+            (fixture.role === "normal-student" ? "processed" : scenarios[number - 1]!);
           if (scenario === "not-started") continue;
           const normal = fixture.role === "normal-student";
           const normalGroupNumber = fixture.key === "normal-student-2" ? "2" : normal ? "1" : null;
@@ -88,7 +102,7 @@ export async function provisionDemoSchedules(
               ? ["MATH 501", "DMET 501", "CSEN 501", "CSEN 503", "CSEN 605", majorCourse]
               : ["MATH 501", "DMET 501", "CSEN 501", majorCourse];
           const selected = requiredCourseCodes.map((code) =>
-            offerings.find((o) => o.courseCode === code),
+            currentOfferings.find((o) => o.courseCode === code),
           );
           if (selected.some((o) => !o)) continue;
           const completeAssignments = selected.map((o) => ({
@@ -161,8 +175,29 @@ export async function provisionDemoSchedules(
             requiredCourseCodes,
             assignments,
             courses,
-            offerings,
+            currentOfferings,
           );
+          if (fixture.scheduleScenario) {
+            if (inspected.issues.length)
+              throw new Error(
+                `Refusing to provision ${fixture.key}: ${inspected.issues.join(" ")}`,
+              );
+            for (const assignment of assignments) {
+              const offering = currentOfferings.find(
+                (o) => o.courseCode === assignment.courseCode,
+              )!;
+              if (
+                offering.slots.some(
+                  (s) =>
+                    assignment.slotIds.includes(s.id) &&
+                    s.assignedStudentCount >= s.maximumCapacity,
+                )
+              )
+                throw new Error(
+                  `No seat remains for ${assignment.courseCode}. No schedule/workflow was created.`,
+                );
+            }
+          }
           const [record] = await StudentSchedule.create(
             [
               {

@@ -75,6 +75,23 @@ export function requestsRouter(
     res.json(await service.getMySlotChangeRequests(res.locals.user));
   });
 
+  router.get("/requests/slot-change-requests/:id/comparison", async (req, res) => {
+    const parsed = withdrawSlotChangeRequestParamsSchema.safeParse(req.params);
+    // Service shares the REQ-46 role and assignment checks.
+    if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
+      res
+        .status(403)
+        .json({ message: "Only Advisors and Coordinators may compare slot-change requests." });
+      return;
+    }
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid slot-change request identifier." });
+      return;
+    }
+    res.set("Cache-Control", "no-store");
+    res.json(await service.getSlotChangeComparison(res.locals.user, parsed.data.id));
+  });
+
   router.get("/requests/slot-change-requests/:id", async (req, res) => {
     if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
       res.status(403).json({

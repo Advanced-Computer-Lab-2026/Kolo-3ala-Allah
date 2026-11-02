@@ -1,7 +1,13 @@
 import type { roles } from "../domains/accounts/policy.js";
 
 export const demoSeedTag = "chronos-auth-demo-v1";
-export type DemoUser = { key: string; role: (typeof roles)[number]; name: string };
+export type DemoUser = {
+  key: string;
+  role: (typeof roles)[number];
+  name: string;
+  scheduleScenario?: "review-ready";
+};
+
 export const demoUsers: DemoUser[] = [
   { key: "normal-student", role: "normal-student", name: "Omar Ahmed" },
   ...(process.env.CHRONOS_DEMO_SWAP_FIXTURES === "true"

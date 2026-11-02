@@ -151,6 +151,43 @@ export const staffSlotChangeRequestDetailSchema = staffSlotChangeRequestSchema.s
 });
 export type StaffSlotChangeRequestDetailView = z.infer<typeof staffSlotChangeRequestDetailSchema>;
 
+const comparisonMeetingSchema = calendarSessionSchema.extend({
+  slotId: z.string(),
+  capacity: slotCapacitySchema,
+});
+const comparisonGroupSchema = z.object({
+  groupNumber: z.string(),
+  slotIds: z.array(z.string()).min(1),
+  meetings: z.array(comparisonMeetingSchema).min(1),
+  remainingSeats: z.number().int().nonnegative(),
+  hasCapacity: z.boolean(),
+});
+export const slotChangeComparisonSchema = z.object({
+  requestId: z.string(),
+  academicTermId: z.string(),
+  scheduleRevision: z.number().int().positive(),
+  observedAt: z.iso.datetime(),
+  course: z.object({ code: z.string(), name: z.string() }),
+  componentType: z.enum(["lecture", "tutorial", "lab"]),
+  requestedSlotSnapshot: calendarSessionSchema,
+  current: comparisonGroupSchema,
+  alternatives: z.array(
+    comparisonGroupSchema.extend({
+      hasClashes: z.boolean(),
+      clashes: z.array(
+        z.object({
+          candidateSlotId: z.string(),
+          candidate: calendarSessionSchema,
+          conflictingSession: calendarSessionSchema,
+        }),
+      ),
+      usable: z.boolean(),
+      unavailableReasons: z.array(z.enum(["full", "timetable-clash"])),
+    }),
+  ),
+});
+export type SlotChangeComparison = z.infer<typeof slotChangeComparisonSchema>;
+
 const cairoDateSchema = z.iso.date();
 export const staffSlotChangeRequestQuerySchema = z
   .object({
@@ -351,6 +388,29 @@ export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
         content: message,
       },
       400: { description: "Invalid search or filter parameters", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/requests/slot-change-requests/{id}/comparison",
+    summary: "Compare complete replacement component groups without reserving seats (REQ-47)",
+    request: { params: withdrawSlotChangeRequestParamsSchema },
+    responses: {
+      200: {
+        description:
+          "Observed live assignment, historical snapshot, seats and clashes. Availability is not reserved.",
+        content: json(slotChangeComparisonSchema),
+      },
+      400: { description: "Invalid request identifier", content: message },
+      401: { description: "Authentication required" },
+      403: { description: "Advisor or Coordinator access required", content: message },
+      404: { description: "Request missing or outside assigned students", content: message },
+      409: {
+        description: "Stale request or inconsistent schedule/offering data",
+        content: message,
+      },
       500: { description: "Service unavailable" },
     },
   });

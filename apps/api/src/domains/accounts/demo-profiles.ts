@@ -1,13 +1,17 @@
 import type { Auth } from "../../infrastructure/auth.js";
 import { getTaggedDemoUsers } from "../../infrastructure/demo-users.js";
-import { demoSeedTag } from "../../infrastructure/demo-fixtures.js";
+import { demoSeedTag, demoUsers, type DemoUser } from "../../infrastructure/demo-fixtures.js";
 import type { ClientSession } from "mongoose";
 import { StudentProfile } from "./model.js";
 
 const seedTag = demoSeedTag;
-export async function provisionDemoProfiles(auth: Auth, mode: "create" | "delete") {
+export async function provisionDemoProfiles(
+  auth: Auth,
+  mode: "create" | "delete",
+  fixtures: readonly DemoUser[] = demoUsers,
+) {
   if (mode === "create") await StudentProfile.init();
-  const entries = await getTaggedDemoUsers(auth);
+  const entries = await getTaggedDemoUsers(auth, fixtures);
   const advisors = entries.filter((entry) => entry.fixture.role === "advisor");
   const students = entries.filter((entry) => entry.fixture.role.endsWith("student"));
   for (const { fixture, user } of students) {
