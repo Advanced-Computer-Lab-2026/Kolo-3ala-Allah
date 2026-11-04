@@ -4,7 +4,11 @@ import { getScheduleSummary } from "../schedules/service.js";
 import { getAccountIdentity } from "./identity-service.js";
 import { studentAcademicFields, advisorView } from "./student-mappers.js";
 import { Types } from "mongoose";
-import { calculateCreditHourAllowance } from "./academic-policy.js";
+import {
+  calculateCreditHourAllowance,
+  calculateAcademicStanding,
+  calculateBachelorProjectEligibility,
+} from "./academic-policy.js";
 import type { AdvisingReason } from "./contract.js";
 
 export type RosterStudent = z.infer<typeof import("./contract.js").rosterStudentSchema>;
@@ -251,6 +255,7 @@ export async function findAdvisingStudentProfileIdsBySearch(
       .filter((userId) => /^[a-f\d]{24}$/i.test(userId))
       .map((userId) => userId.toString()),
   );
+
   const advisingUserIds = new Set(
     matchedUserIds.size
       ? (
@@ -263,11 +268,13 @@ export async function findAdvisingStudentProfileIdsBySearch(
         ).map((identity) => identity._id.toString())
       : [],
   );
+
   const profilesByMatchedUser = advisingUserIds.size
     ? await StudentProfile.find({ userId: { $in: [...advisingUserIds] } })
         .select("_id userId")
         .lean()
     : [];
+
   const matchedProfiles = [...profiles, ...profilesByMatchedUser];
   const profileIds = new Map<string, Types.ObjectId>();
   for (const profile of matchedProfiles) {
@@ -321,7 +328,11 @@ export async function getStudentDetails(identifier: string): Promise<StudentDeta
     faculty: profile?.faculty ?? null,
     creditHourAllowance: calculateCreditHourAllowance(
       profile?.currentSemester,
-      profile?.academicStanding,
+      profile?.gpa == null ? profile?.academicStanding : calculateAcademicStanding(profile.gpa),
+    ),
+    bachelorProjectEligibility: calculateBachelorProjectEligibility(
+      profile?.major,
+      profile?.completedCourses ?? [],
     ),
     gpa: profile?.gpa ?? null,
     studyGroup: profile?.studyGroup ?? null,

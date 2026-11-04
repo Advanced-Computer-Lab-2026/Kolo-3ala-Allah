@@ -397,6 +397,7 @@ describe("profile authorization boundary", () => {
         allowedHours: 23,
         reductionPercent: 25 as const,
       },
+      bachelorProjectEligibility: null,
       studyGroup: "CS-G12",
       enrollmentStatus: "active" as const,
       assignedAdvisor: {
