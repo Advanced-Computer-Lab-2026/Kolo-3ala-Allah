@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useAccount } from "../accounts/session";
 import { QueryState } from "../../shared/ui/QueryState";
+import { ConfirmDialog } from "../../shared/ui/Dialog";
 import { Icon } from "../../shared/ui/Icon";
 import { glassPanel, pageIntro, pageTitle, glassButton, fieldInput } from "../../shared/ui/styles";
 import { humanize, formatInstant } from "../../shared/ui/labels";
@@ -13,6 +15,7 @@ import { ScheduleSummaryCard } from "./components/ScheduleSummaryCard";
 import { WeeklyCalendar } from "./components/WeeklyCalendar";
 import { ScheduleExportActions } from "./components/ScheduleExportActions";
 import { StudentPreferencesCard } from "../advising/components/StudentPreferencesCard";
+import { useRemoveAdvisingDraftCourse } from "./queries";
 
 export function SchedulesPage() {
   const account = useAccount();
@@ -24,6 +27,11 @@ export function SchedulesPage() {
   const studentId = staff ? params.get("student") : null;
   const students = useScheduleStudents(staff);
   const weekly = useWeeklySchedule(studentId, own);
+  const removeCourse = useRemoveAdvisingDraftCourse(studentId);
+  const [courseToRemove, setCourseToRemove] = useState<{
+    courseCode: string;
+    courseName: string;
+  } | null>(null);
   const result = weekly.data;
   const schedule = result?.schedule;
   const selectedStudent =
@@ -31,6 +39,22 @@ export function SchedulesPage() {
   const isAdvisingStudent =
     selectedStudent?.studentType === "advising-student" ||
     result?.student.studentType === "advising-student";
+  const canEditDraft =
+    (account.data?.role === "advisor" || account.data?.role === "coordinator") &&
+    isAdvisingStudent &&
+    schedule?.kind === "advising" &&
+    schedule.stage === "draft" &&
+    schedule.courses !== undefined;
+
+  function confirmRemoval() {
+    if (!courseToRemove || !schedule) return;
+    removeCourse.mutate(
+      { courseCode: courseToRemove.courseCode, expectedRevision: schedule.revision },
+      {
+        onSuccess: () => setCourseToRemove(null),
+      },
+    );
+  }
   return (
     <div className="mx-auto w-full max-w-[1600px]">
       <div className={pageIntro}>
@@ -116,6 +140,58 @@ export function SchedulesPage() {
                   {own && " Download and printing become available after processing."}
                 </p>
               )}
+              {canEditDraft && schedule.courses && (
+                <section className={`${glassPanel} mb-5 p-5`} aria-label="Draft courses">
+                  <h2 className="text-sm font-semibold">Draft courses</h2>
+                  <p className="mt-1 text-xs text-muted">
+                    Mandatory courses stay on this draft. A non-mandatory course can be removed.
+                  </p>
+                  {schedule.courses.length === 0 ? (
+                    <p className="mt-3 text-sm text-muted">
+                      No courses remain on this draft schedule.
+                    </p>
+                  ) : (
+                    <ul className="mt-3">
+                      {schedule.courses.map((course) => (
+                        <li
+                          key={course.courseCode}
+                          className="flex flex-wrap items-center justify-between gap-3 border-t border-line py-3 first:border-t-0"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold">
+                              {course.courseCode}
+                              <span className="font-medium text-muted"> · {course.courseName}</span>
+                            </p>
+                            <p className="mt-1 text-xs text-muted">
+                              {course.mandatory
+                                ? "Mandatory — cannot be removed"
+                                : "Non-mandatory course"}
+                            </p>
+                          </div>
+                          {course.mandatory ? (
+                            <span className="text-xs font-semibold text-muted">Protected</span>
+                          ) : (
+                            <button
+                              type="button"
+                              className={glassButton}
+                              disabled={removeCourse.isPending}
+                              aria-label={`Remove ${course.courseCode} ${course.courseName}`}
+                              onClick={() =>
+                                setCourseToRemove({
+                                  courseCode: course.courseCode,
+                                  courseName: course.courseName,
+                                })
+                              }
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              )}
               {staff && schedule.blockingIssues.length > 0 && (
                 <section
                   className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-5"
@@ -136,6 +212,31 @@ export function SchedulesPage() {
             </>
           )}
         </>
+      )}
+      {courseToRemove && (
+        <ConfirmDialog
+          title={`Remove ${courseToRemove.courseCode}?`}
+          description={
+            <>
+              <p>
+                Remove {courseToRemove.courseCode} {courseToRemove.courseName} from this advising
+                student's draft schedule. Other courses stay on the draft.
+              </p>
+              {removeCourse.isError && (
+                <p role="alert" className="mt-3 text-sm text-red-800">
+                  {removeCourse.error.message}
+                </p>
+              )}
+            </>
+          }
+          confirmLabel={removeCourse.isPending ? "Removing course…" : "Remove course"}
+          danger
+          pending={removeCourse.isPending}
+          onCancel={() => {
+            if (!removeCourse.isPending) setCourseToRemove(null);
+          }}
+          onConfirm={confirmRemoval}
+        />
       )}
     </div>
   );

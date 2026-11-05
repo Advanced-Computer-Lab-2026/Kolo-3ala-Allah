@@ -186,3 +186,36 @@ export function useAssignStandardScheduleGroup() {
     },
   });
 }
+
+function removalMessage(error: unknown) {
+  if (
+    error &&
+    typeof error === "object" &&
+    "message" in error &&
+    typeof error.message === "string" &&
+    error.message
+  )
+    return error.message;
+  return "Could not remove this course from the draft schedule.";
+}
+
+export function useRemoveAdvisingDraftCourse(studentId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { courseCode: string; expectedRevision: number }) => {
+      if (!studentId) throw new Error("Select an advising student first.");
+      const { data, error, response } = await apiClient.DELETE(
+        "/api/schedules/students/{studentId}/draft-courses/{courseCode}",
+        {
+          params: { path: { studentId, courseCode: input.courseCode } },
+          body: { expectedRevision: input.expectedRevision },
+        },
+      );
+      if (!data || !response.ok) throw new Error(removalMessage(error));
+      return data;
+    },
+    onSuccess: (schedule) => {
+      queryClient.setQueryData(["weekly-schedule", studentId], schedule);
+    },
+  });
+}

@@ -86,7 +86,8 @@ export async function getAdvisingStudentFilterOptions(): Promise<AdvisingStudent
   };
 }
 
-function normalizeCourseCode(courseCode: string) {
+/** Identity used for mandatory-course candidates. Failed and unattended courses stay mandatory unless an approved removal matches this code. */
+export function normalizeCourseCode(courseCode: string) {
   return courseCode.trim().toUpperCase().replace(/\s+/g, " ");
 }
 

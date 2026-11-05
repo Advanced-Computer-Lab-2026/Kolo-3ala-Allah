@@ -47,8 +47,30 @@ export const weeklyScheduleSchema = z.object({
       daysOff: z.array(z.number().int().min(0).max(6)),
       blockingIssues: z.array(z.string()),
       updatedAt: z.iso.datetime(),
+      // Present only for an Advisor or Coordinator viewing an advising draft.
+      courses: z
+        .array(
+          z.object({
+            courseCode: z.string(),
+            courseName: z.string(),
+            mandatory: z.boolean(),
+          }),
+        )
+        .optional(),
     })
     .nullable(),
+});
+export const removeDraftCourseParamsSchema = z.object({
+  studentId: z.string().regex(/^[a-f\d]{24}$/i, "Invalid student identifier."),
+  courseCode: z
+    .string()
+    .trim()
+    .min(1, "Course code is required.")
+    .max(30, "Course code must be at most 30 characters.")
+    .regex(/^[A-Za-z0-9][A-Za-z0-9 .+/&-]*$/, "Course code is invalid."),
+});
+export const removeDraftCourseBodySchema = z.object({
+  expectedRevision: z.number().int().positive(),
 });
 export type WeeklySchedule = z.infer<typeof weeklyScheduleSchema>;
 export const processedScheduleSchema = weeklyScheduleSchema.extend({
@@ -112,6 +134,32 @@ export function registerSchedulesOpenApi(registry: OpenAPIRegistry) {
         content: json(weeklyScheduleSchema),
       },
       ...errors,
+    },
+  });
+  registry.registerPath({
+    method: "delete",
+    path: "/api/schedules/students/{studentId}/draft-courses/{courseCode}",
+    summary: "Remove a non-mandatory course from an advising student's draft schedule",
+    request: {
+      params: removeDraftCourseParamsSchema,
+      body: { content: json(removeDraftCourseBodySchema) },
+    },
+    responses: {
+      200: {
+        description: "Updated advising draft schedule",
+        content: json(weeklyScheduleSchema),
+      },
+      400: {
+        description: "Invalid student, course code, revision, or a student who is not advising",
+      },
+      401: { description: "Authentication required" },
+      403: { description: "Advisor or Coordinator access required" },
+      404: { description: "Advising student, draft schedule, or course was not found" },
+      409: {
+        description:
+          "Mandatory course, schedule is not a draft, stale revision, or assigned seat cannot be released",
+      },
+      500: { description: "Service unavailable" },
     },
   });
 }

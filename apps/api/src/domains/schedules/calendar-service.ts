@@ -22,21 +22,36 @@ export class ScheduleAccessError extends Error {
   }
 }
 
-export function createCalendarService(
-  deps = {
-    getStudent: getScheduleStudent,
-    listStudents: getScheduleStudents,
-    getTerm: getAcademicTerm,
-    getCourses: getCoursesByCodes,
-    getOfferings: getTermOfferings,
-    getSchedule: async (studentUserId: string, academicTermId: string) =>
-      StudentSchedule.findOne({ studentUserId, academicTermId }).lean(),
-    getWorkflow: async (studentUserId: string, academicTermId: string) =>
-      ScheduleWorkflow.findOne({ studentUserId, academicTermId }).lean(),
-    getTemplate: async (id: string) =>
-      Types.ObjectId.isValid(id) ? StandardScheduleTemplate.findById(id).lean() : null,
-  },
-) {
+type GetMandatoryCourseCandidates =
+  typeof import("../advising/service.js").getMandatoryCourseCandidates;
+
+// advising/service also imports the accounts service. A static import here is
+// evaluated while accounts/service is still inside its mock factory, so tests
+// that replace account lookups keep the real database functions.
+async function loadAdvisingCourseRules() {
+  return import("../advising/service.js");
+}
+
+const defaultCalendarDeps = {
+  getStudent: getScheduleStudent,
+  listStudents: getScheduleStudents,
+  getTerm: getAcademicTerm,
+  getCourses: getCoursesByCodes,
+  getOfferings: getTermOfferings,
+  getMandatoryCandidates: (async (studentUserId: string) =>
+    (await loadAdvisingCourseRules()).getMandatoryCourseCandidates(
+      studentUserId,
+    )) satisfies GetMandatoryCourseCandidates,
+  getSchedule: async (studentUserId: string, academicTermId: string) =>
+    StudentSchedule.findOne({ studentUserId, academicTermId }).lean(),
+  getWorkflow: async (studentUserId: string, academicTermId: string) =>
+    ScheduleWorkflow.findOne({ studentUserId, academicTermId }).lean(),
+  getTemplate: async (id: string) =>
+    Types.ObjectId.isValid(id) ? StandardScheduleTemplate.findById(id).lean() : null,
+};
+
+export function createCalendarService(overrides: Partial<typeof defaultCalendarDeps> = {}) {
+  const deps = { ...defaultCalendarDeps, ...overrides };
   return {
     async listStudents(caller: CurrentAccount) {
       if (!["advisor", "coordinator", "administrator"].includes(caller.role))
@@ -128,6 +143,14 @@ export function createCalendarService(
           issues.push("The standard schedule does not match its published group template.");
       }
       if (isStudent && issues.length) return { ...base, availability: "not-released" };
+      const showDraftCourses =
+        (caller.role === "advisor" || caller.role === "coordinator") &&
+        student.studentType === "advising-student" &&
+        record.kind === "advising" &&
+        stage === "draft";
+      const draftCourses = showDraftCourses
+        ? await advisingDraftCourses(deps.getCourses, deps.getMandatoryCandidates, record)
+        : null;
       return {
         student: base.student,
         availability: "available",
@@ -143,7 +166,7 @@ export function createCalendarService(
             name: term.name,
             academicYear: term.academicYear,
             season: term.season,
-            timezone: "Africa/Cairo",
+            timezone: "Africa/Cairo" as const,
             ...(term.advisingDeadline
               ? { advisingDeadline: term.advisingDeadline.toISOString() }
               : {}),
@@ -152,9 +175,47 @@ export function createCalendarService(
           daysOff: inspected.daysOff,
           blockingIssues: [...new Set(issues)],
           updatedAt: record.updatedAt.toISOString(),
+          ...(draftCourses ? { courses: draftCourses } : {}),
         },
       };
     },
   };
 }
+async function advisingDraftCourses(
+  getCourses: typeof getCoursesByCodes,
+  getMandatoryCandidates: GetMandatoryCourseCandidates,
+  record: {
+    studentUserId: string;
+    assignments: { courseCode: string }[];
+    requiredCourseCodes: string[];
+  },
+) {
+  const { normalizeCourseCode } = await loadAdvisingCourseRules();
+  const candidates = await getMandatoryCandidates(record.studentUserId);
+  if (!candidates) return null;
+  const ordered: string[] = [];
+  const seen = new Set<string>();
+  for (const code of [
+    ...record.assignments.map((assignment) => assignment.courseCode),
+    ...record.requiredCourseCodes,
+  ]) {
+    const key = normalizeCourseCode(code);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    ordered.push(code.trim().replace(/\s+/g, " "));
+  }
+  const catalogue = await getCourses(ordered);
+  const names = new Map(
+    catalogue.map((course) => [normalizeCourseCode(course.code), course.name] as const),
+  );
+  const mandatory = new Set(
+    candidates.candidates.map((candidate) => normalizeCourseCode(candidate.courseCode)),
+  );
+  return ordered.map((courseCode) => ({
+    courseCode,
+    courseName: names.get(normalizeCourseCode(courseCode)) || courseCode,
+    mandatory: mandatory.has(normalizeCourseCode(courseCode)),
+  }));
+}
+
 export const calendarService = createCalendarService();
