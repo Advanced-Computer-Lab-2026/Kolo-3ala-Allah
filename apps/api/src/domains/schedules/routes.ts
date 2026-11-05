@@ -36,6 +36,8 @@ import {
   getTemplateCreationOptions,
   StandardTemplateCreationError,
 } from "./standard-template-creation.js";
+import { removeDraftCourseBodySchema, removeDraftCourseParamsSchema } from "./calendar-contract.js";
+import { DraftCourseRemovalError, removeAdvisingDraftCourse } from "./draft-course-removal.js";
 import { isTrustedRequestOrigin } from "../../infrastructure/request-origin.js";
 
 export function schedulesRouter(
@@ -52,6 +54,7 @@ export function schedulesRouter(
   scheduleHelpers: {
     getStudentSchedule?: typeof getStudentSchedule;
     getRegisteredCourseDetails?: typeof getRegisteredCourseDetails;
+    removeAdvisingDraftCourse?: typeof removeAdvisingDraftCourse;
   } = {},
 ) {
   const resolvedTemplates = {
@@ -64,6 +67,8 @@ export function schedulesRouter(
     getStudentSchedule: scheduleHelpers.getStudentSchedule ?? getStudentSchedule,
     getRegisteredCourseDetails:
       scheduleHelpers.getRegisteredCourseDetails ?? getRegisteredCourseDetails,
+    removeAdvisingDraftCourse:
+      scheduleHelpers.removeAdvisingDraftCourse ?? removeAdvisingDraftCourse,
   };
   const router = Router();
   router.use("/schedules", requireAuth(auth));
@@ -136,6 +141,36 @@ export function schedulesRouter(
     }
 
     res.json(await service.getWeeklySchedule(res.locals.user, parsed.data.studentId));
+  });
+
+  router.delete("/schedules/students/:studentId/draft-courses/:courseCode", async (req, res) => {
+    if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
+      res.status(403).json({ message: "Advisor or Coordinator access required." });
+      return;
+    }
+    if (!isTrustedRequestOrigin(req.get("origin"))) {
+      res.status(403).json({ message: "Untrusted request origin." });
+      return;
+    }
+    const params = removeDraftCourseParamsSchema.safeParse(req.params);
+    const body = removeDraftCourseBodySchema.safeParse(req.body);
+    if (!params.success) {
+      res.status(400).json({
+        message: params.error.issues[0]?.message ?? "Invalid draft course removal.",
+      });
+      return;
+    }
+    if (!body.success) {
+      res.status(400).json({ message: "A positive schedule revision is required." });
+      return;
+    }
+    const schedule = await resolvedSchedule.removeAdvisingDraftCourse(
+      res.locals.user,
+      params.data.studentId,
+      params.data.courseCode,
+      body.data.expectedRevision,
+    );
+    res.json(schedule);
   });
   router.get("/schedules/swap-destinations", async (req, res) => {
     const studentId = typeof req.query.studentId === "string" ? req.query.studentId : undefined;
@@ -238,7 +273,8 @@ export function schedulesRouter(
         error instanceof ScheduleAssignmentError ||
         error instanceof StandardTemplateUpdateError ||
         error instanceof ScheduleExportError ||
-        error instanceof StandardTemplateCreationError
+        error instanceof StandardTemplateCreationError ||
+        error instanceof DraftCourseRemovalError
       ) {
         res.status(error.status).json({ message: error.message });
         return;

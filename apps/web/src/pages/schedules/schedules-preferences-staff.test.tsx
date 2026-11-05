@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { SchedulesPage } from "./SchedulesPage";
@@ -97,12 +98,17 @@ function setSelectedStudent(
 }
 
 function renderSchedule(studentId = "student-adv-1") {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
   return render(
-    <MemoryRouter initialEntries={[`/timetable?student=${studentId}`]}>
-      <Routes>
-        <Route path="/timetable" element={<SchedulesPage />} />
-      </Routes>
-    </MemoryRouter>,
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[`/timetable?student=${studentId}`]}>
+        <Routes>
+          <Route path="/timetable" element={<SchedulesPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 }
 

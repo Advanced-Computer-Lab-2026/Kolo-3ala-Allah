@@ -97,6 +97,10 @@ function setup() {
     getWorkflow: vi.fn(async () => workflow),
     getCourses: vi.fn(async () => [course]),
     getOfferings: vi.fn(async () => [offering]),
+    getMandatoryCandidates: vi.fn(async () => ({
+      studentId: caller.id,
+      candidates: [],
+    })),
     getTemplate: vi.fn(async () => template),
   };
   return {
