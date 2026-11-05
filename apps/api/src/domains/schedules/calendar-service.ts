@@ -6,7 +6,6 @@ import {
 import { getAcademicTerm } from "../terms/service.js";
 import { getCoursesByCodes } from "../courses/service.js";
 import { getTermOfferings } from "../offerings/service.js";
-import { getMandatoryCourseCandidates, normalizeCourseCode } from "../advising/service.js";
 import { StudentSchedule, ScheduleWorkflow, StandardScheduleTemplate } from "./model.js";
 import { canViewScheduleStudent, scheduleStage } from "./visibility.js";
 import { inspectAssignments } from "./validation.js";
@@ -23,13 +22,26 @@ export class ScheduleAccessError extends Error {
   }
 }
 
+type GetMandatoryCourseCandidates =
+  typeof import("../advising/service.js").getMandatoryCourseCandidates;
+
+// advising/service also imports the accounts service. A static import here is
+// evaluated while accounts/service is still inside its mock factory, so tests
+// that replace account lookups keep the real database functions.
+async function loadAdvisingCourseRules() {
+  return import("../advising/service.js");
+}
+
 const defaultCalendarDeps = {
   getStudent: getScheduleStudent,
   listStudents: getScheduleStudents,
   getTerm: getAcademicTerm,
   getCourses: getCoursesByCodes,
   getOfferings: getTermOfferings,
-  getMandatoryCandidates: getMandatoryCourseCandidates,
+  getMandatoryCandidates: (async (studentUserId: string) =>
+    (await loadAdvisingCourseRules()).getMandatoryCourseCandidates(
+      studentUserId,
+    )) satisfies GetMandatoryCourseCandidates,
   getSchedule: async (studentUserId: string, academicTermId: string) =>
     StudentSchedule.findOne({ studentUserId, academicTermId }).lean(),
   getWorkflow: async (studentUserId: string, academicTermId: string) =>
@@ -171,13 +183,14 @@ export function createCalendarService(overrides: Partial<typeof defaultCalendarD
 }
 async function advisingDraftCourses(
   getCourses: typeof getCoursesByCodes,
-  getMandatoryCandidates: typeof getMandatoryCourseCandidates,
+  getMandatoryCandidates: GetMandatoryCourseCandidates,
   record: {
     studentUserId: string;
     assignments: { courseCode: string }[];
     requiredCourseCodes: string[];
   },
 ) {
+  const { normalizeCourseCode } = await loadAdvisingCourseRules();
   const candidates = await getMandatoryCandidates(record.studentUserId);
   if (!candidates) return null;
   const ordered: string[] = [];
