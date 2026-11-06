@@ -38,6 +38,10 @@ import {
 } from "./standard-template-creation.js";
 import { removeDraftCourseBodySchema, removeDraftCourseParamsSchema } from "./calendar-contract.js";
 import { DraftCourseRemovalError, removeAdvisingDraftCourse } from "./draft-course-removal.js";
+import {
+  DraftScheduleCreationError,
+  createAdvisingDraftSchedule,
+} from "./draft-schedule-creation.js";
 import { isTrustedRequestOrigin } from "../../infrastructure/request-origin.js";
 
 export function schedulesRouter(
@@ -55,6 +59,7 @@ export function schedulesRouter(
     getStudentSchedule?: typeof getStudentSchedule;
     getRegisteredCourseDetails?: typeof getRegisteredCourseDetails;
     removeAdvisingDraftCourse?: typeof removeAdvisingDraftCourse;
+    createAdvisingDraftSchedule?: typeof createAdvisingDraftSchedule;
   } = {},
 ) {
   const resolvedTemplates = {
@@ -69,6 +74,8 @@ export function schedulesRouter(
       scheduleHelpers.getRegisteredCourseDetails ?? getRegisteredCourseDetails,
     removeAdvisingDraftCourse:
       scheduleHelpers.removeAdvisingDraftCourse ?? removeAdvisingDraftCourse,
+    createAdvisingDraftSchedule:
+      scheduleHelpers.createAdvisingDraftSchedule ?? createAdvisingDraftSchedule,
   };
   const router = Router();
   router.use("/schedules", requireAuth(auth));
@@ -172,6 +179,28 @@ export function schedulesRouter(
     );
     res.json(schedule);
   });
+  router.post("/schedules/students/:studentId/draft", async (req, res) => {
+    if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
+      res.status(403).json({ message: "Advisor or Coordinator access required." });
+      return;
+    }
+    if (!isTrustedRequestOrigin(req.get("origin"))) {
+      res.status(403).json({ message: "Untrusted request origin." });
+      return;
+    }
+    const params = studentParameterSchema.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({
+        message: params.error.issues[0]?.message ?? "Invalid student identifier.",
+      });
+      return;
+    }
+    const schedule = await resolvedSchedule.createAdvisingDraftSchedule(
+      res.locals.user,
+      params.data.studentId,
+    );
+    res.status(201).json(schedule);
+  });
   router.get("/schedules/swap-destinations", async (req, res) => {
     const studentId = typeof req.query.studentId === "string" ? req.query.studentId : undefined;
     res.json(await reqService.getSwapDestinations(res.locals.user, studentId));
@@ -274,7 +303,8 @@ export function schedulesRouter(
         error instanceof StandardTemplateUpdateError ||
         error instanceof ScheduleExportError ||
         error instanceof StandardTemplateCreationError ||
-        error instanceof DraftCourseRemovalError
+        error instanceof DraftCourseRemovalError ||
+        error instanceof DraftScheduleCreationError
       ) {
         res.status(error.status).json({ message: error.message });
         return;

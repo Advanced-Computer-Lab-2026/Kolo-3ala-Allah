@@ -15,7 +15,7 @@ import { ScheduleSummaryCard } from "./components/ScheduleSummaryCard";
 import { WeeklyCalendar } from "./components/WeeklyCalendar";
 import { ScheduleExportActions } from "./components/ScheduleExportActions";
 import { StudentPreferencesCard } from "../advising/components/StudentPreferencesCard";
-import { useRemoveAdvisingDraftCourse } from "./queries";
+import { useCreateAdvisingDraftSchedule, useRemoveAdvisingDraftCourse } from "./queries";
 
 export function SchedulesPage() {
   const account = useAccount();
@@ -28,6 +28,7 @@ export function SchedulesPage() {
   const students = useScheduleStudents(staff);
   const weekly = useWeeklySchedule(studentId, own);
   const removeCourse = useRemoveAdvisingDraftCourse(studentId);
+  const createDraft = useCreateAdvisingDraftSchedule(studentId);
   const [courseToRemove, setCourseToRemove] = useState<{
     courseCode: string;
     courseName: string;
@@ -45,6 +46,10 @@ export function SchedulesPage() {
     schedule?.kind === "advising" &&
     schedule.stage === "draft" &&
     schedule.courses !== undefined;
+  const canCreateDraft =
+    (account.data?.role === "advisor" || account.data?.role === "coordinator") &&
+    isAdvisingStudent &&
+    result?.availability === "no-schedule";
 
   function confirmRemoval() {
     if (!courseToRemove || !schedule) return;
@@ -130,6 +135,31 @@ export function SchedulesPage() {
             <div role="status" className={`${glassPanel} p-6 text-sm text-muted`}>
               {scheduleUnavailableMessages[result.availability]}
             </div>
+          )}
+          {canCreateDraft && (
+            <section className={`${glassPanel} mt-4 p-5`} aria-label="Create draft schedule">
+              <h2 className="text-sm font-semibold text-ink">Create open draft schedule</h2>
+              <p className="mt-1 text-xs text-muted">
+                Create an initial open draft schedule for this advising student. Any submitted
+                scheduling preferences are shown above for reference; preferences are optional and
+                their absence does not block schedule creation.
+              </p>
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  className={glassButton}
+                  disabled={createDraft.isPending}
+                  onClick={() => createDraft.mutate()}
+                >
+                  {createDraft.isPending ? "Creating draft schedule…" : "Create draft schedule"}
+                </button>
+                {createDraft.isError && (
+                  <p role="alert" className="text-xs text-red-700">
+                    {createDraft.error.message}
+                  </p>
+                )}
+              </div>
+            </section>
           )}
           {schedule && (
             <>

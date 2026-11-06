@@ -550,3 +550,8 @@ export async function getRegisteredCourseDetails(
   );
   return course ?? null;
 }
+
+export {
+  createAdvisingDraftSchedule,
+  DraftScheduleCreationError,
+} from "./draft-schedule-creation.js";
