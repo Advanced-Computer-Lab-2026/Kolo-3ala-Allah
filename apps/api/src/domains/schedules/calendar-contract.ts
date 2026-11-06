@@ -162,4 +162,32 @@ export function registerSchedulesOpenApi(registry: OpenAPIRegistry) {
       500: { description: "Service unavailable" },
     },
   });
+  registry.registerPath({
+    method: "post",
+    path: "/api/schedules/students/{studentId}/draft",
+    summary: "Create an open draft schedule for an advising student",
+    request: {
+      params: studentParameterSchema,
+    },
+    responses: {
+      201: {
+        description: "Created open draft schedule",
+        content: json(weeklyScheduleSchema),
+      },
+      400: {
+        description: "Invalid student identifier or student is not an advising student",
+      },
+      401: { description: "Authentication required" },
+      403: {
+        description: "Advisor or Coordinator access required or student outside permitted scope",
+      },
+      404: {
+        description: "Advising student not found or no current academic term assigned",
+      },
+      409: {
+        description: "A schedule already exists for this student in the current term",
+      },
+      500: { description: "Service unavailable" },
+    },
+  });
 }
