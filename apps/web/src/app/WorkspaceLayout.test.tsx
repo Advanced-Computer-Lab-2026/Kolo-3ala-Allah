@@ -41,23 +41,27 @@ describe("role navigation", () => {
     [
       "normal-student",
       ["/timetable", "/schedule", "/requests"],
-      ["/wallet", "/roster", "/courses"],
+      ["/wallet", "/roster", "/courses", "/extra-hours"],
     ],
     [
       "advising-student",
       ["/schedule", "/academic-history", "/transcript", "/scheduling-preferences", "/wallet"],
-      ["/requests", "/roster", "/courses"],
+      ["/requests", "/roster", "/courses", "/extra-hours"],
     ],
-    ["advisor", ["/roster", "/advising"], ["/schedule", "/courses", "/schedule-templates"]],
+    [
+      "advisor",
+      ["/roster", "/advising"],
+      ["/schedule", "/courses", "/schedule-templates", "/extra-hours"],
+    ],
     [
       "coordinator",
-      ["/roster", "/requests", "/schedule-templates", "/accounts/advisors"],
+      ["/roster", "/requests", "/schedule-templates", "/accounts/advisors", "/extra-hours"],
       ["/advising", "/courses", "/wallet"],
     ],
     [
       "administrator",
       ["/roster", "/requests", "/courses", "/offerings", "/terms"],
-      ["/advising", "/schedule-templates", "/wallet"],
+      ["/advising", "/schedule-templates", "/wallet", "/extra-hours"],
     ],
   ])("shows the expected destinations for %s", (role, present, absent) => {
     const paths = workspaceNavigation(role).map((item) => item.to);

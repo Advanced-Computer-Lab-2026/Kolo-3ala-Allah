@@ -68,6 +68,22 @@ export function useRequestExtraCreditHours(studentId: string) {
   });
 }
 
+export function useExtraHoursSearch(studentId: string | null) {
+  return useQuery({
+    queryKey: ["finance", "extra-hours", "search", studentId],
+    enabled: Boolean(studentId),
+    queryFn: async () => {
+      const { data, error, response } = await apiClient.GET("/api/finance/extra-hours", {
+        params: { query: { studentId: studentId! } },
+      });
+      if (!data || !response.ok) {
+        throw new Error(apiErrorMessage(error, "Could not search extra-hours requests."));
+      }
+      return data;
+    },
+  });
+}
+
 export function useConfirmDeferredExtraHours() {
   const queryClient = useQueryClient();
   return useMutation({

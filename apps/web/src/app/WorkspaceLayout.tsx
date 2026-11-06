@@ -57,6 +57,7 @@ export function workspaceNavigation(role?: string): NavigationItem[] {
     items.push(
       { to: "/schedule-templates", label: "Templates", icon: "layers", group: "Administration" },
       { to: "/accounts/advisors", label: "Advisors", icon: "person", group: "Administration" },
+      { to: "/extra-hours", label: "Extra hours", icon: "search", group: "Academic work" },
     );
   return [...items, { to: "/profile", label: "My profile", icon: "person", group: "My account" }];
 }

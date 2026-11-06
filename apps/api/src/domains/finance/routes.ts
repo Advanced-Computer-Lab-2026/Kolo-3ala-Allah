@@ -11,6 +11,7 @@ import {
   createExtraCreditHoursRequestSchema,
   deferExtraHoursParamsSchema,
   extraCreditHoursContextQuerySchema,
+  extraCreditHoursSearchQuerySchema,
 } from "./contract.js";
 import { extraCreditHoursService, ExtraCreditHoursRequestError } from "./extra-credit-hours.js";
 
@@ -22,6 +23,7 @@ export function financeRouter(
     confirmDeferredExtraHours?: typeof confirmDeferredExtraHours;
     getExtraCreditHoursContext?: typeof extraCreditHoursService.getContext;
     createExtraCreditHoursRequest?: typeof extraCreditHoursService.createRequest;
+    searchExtraHoursByStudentId?: typeof extraCreditHoursService.searchByStudentId;
   } = {},
 ) {
   const resolvedService = {
@@ -32,6 +34,8 @@ export function financeRouter(
       service.getExtraCreditHoursContext ?? extraCreditHoursService.getContext,
     createExtraCreditHoursRequest:
       service.createExtraCreditHoursRequest ?? extraCreditHoursService.createRequest,
+    searchExtraHoursByStudentId:
+      service.searchExtraHoursByStudentId ?? extraCreditHoursService.searchByStudentId,
   };
   const router = Router();
 
@@ -76,6 +80,25 @@ export function financeRouter(
     res
       .status(201)
       .json(await resolvedService.createExtraCreditHoursRequest(res.locals.user, parsed.data));
+  });
+
+  router.get("/finance/extra-hours", async (req, res) => {
+    if (res.locals.user.role !== "coordinator") {
+      res.status(403).json({ message: "Coordinator access required." });
+      return;
+    }
+    if (Array.isArray(req.query.studentId)) {
+      res.status(400).json({ message: "Provide one student ID." });
+      return;
+    }
+    const parsed = extraCreditHoursSearchQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({
+        message: parsed.error.issues[0]?.message ?? "Enter a student ID.",
+      });
+      return;
+    }
+    res.json(await resolvedService.searchExtraHoursByStudentId(parsed.data.studentId));
   });
 
   router.get("/finance/extra-hours/approved", async (_req, res) => {

@@ -189,6 +189,27 @@ export async function searchAdvisingStudents(query: string): Promise<RosterStude
   });
 }
 
+/** Exact GUC student ID lookup used by REQ-51. Returns advising students only. */
+export async function findAdvisingStudentsByStudentId(
+  studentId: string,
+): Promise<{ id: string; fullName: string; studentId: string }[]> {
+  const term = studentId.trim();
+  if (!/^\d{2}-\d{4,5}$/.test(term)) return [];
+
+  const profiles = await StudentProfile.find({ studentId: term }).select("userId").lean();
+  const userIds = profiles
+    .map((profile) => profile.userId)
+    .filter((userId) => Types.ObjectId.isValid(userId));
+  if (userIds.length === 0) return [];
+
+  const users = await AccountIdentity.find({ _id: { $in: userIds }, role: "advising-student" })
+    .select("name")
+    .lean();
+  return users.flatMap((user) =>
+    user.name ? [{ id: user._id.toString(), fullName: user.name, studentId: term }] : [],
+  );
+}
+
 export type StudentProfileFilter = {
   assignedAdvisorId?: string | undefined;
   major?: string | undefined;

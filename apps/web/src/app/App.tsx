@@ -75,6 +75,11 @@ const GraduationPlanPage = lazy(() =>
 const WalletPage = lazy(() =>
   import("../pages/finance/WalletPage").then((m) => ({ default: m.WalletPage })),
 );
+const ExtraHoursSearchPage = lazy(() =>
+  import("../pages/finance/ExtraHoursSearchPage").then((m) => ({
+    default: m.ExtraHoursSearchPage,
+  })),
+);
 const StandardScheduleTemplatesPage = lazy(() =>
   import("../pages/schedules/StandardScheduleTemplatesPage").then((m) => ({
     default: m.StandardScheduleTemplatesPage,
@@ -148,6 +153,7 @@ export function App() {
               <Route path="/academic-history" element={<AcademicHistoryPage />} />
               <Route path="/graduation-plan" element={<GraduationPlanPage />} />
               <Route path="/wallet" element={<WalletPage />} />
+              <Route path="/extra-hours" element={<ExtraHoursSearchPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Route>
