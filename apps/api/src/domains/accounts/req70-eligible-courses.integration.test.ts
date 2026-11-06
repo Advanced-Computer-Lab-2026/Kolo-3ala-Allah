@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
 import { Course } from "../courses/model.js";
-import { StudentProfile } from "../model.js";
+import { StudentProfile } from "./model.js";
 import { AcademicTerm } from "../terms/model.js";
 import { CourseOffering } from "../offerings/model.js";
 import { getEligibleCourses } from "./service.js";
@@ -17,6 +17,11 @@ describe("REQ-70 Eligible Courses", () => {
     await StudentProfile.deleteMany({});
     await AcademicTerm.deleteMany({});
     await CourseOffering.deleteMany({});
+  }, 30000);
+
+  afterEach(async () => {
+    await mongoose.disconnect();
+    await mongoServer.stop();
   });
 
   async function setupTerm(season: "winter" | "spring" | "summer") {
@@ -47,14 +52,50 @@ describe("REQ-70 Eligible Courses", () => {
     });
 
     await Course.insertMany([
-      { code: "CSEN101", name: "Intro", courseType: "core", faculty: "MET", majors: ["CS"], recommendedSemesters: [1], offeringSeasons: ["spring"], prerequisites: [] },
-      { code: "CSEN201", name: "DS", courseType: "core", faculty: "MET", majors: ["CS"], recommendedSemesters: [3], offeringSeasons: ["spring"], prerequisites: ["CSEN101"] },
-      { code: "CSEN301", name: "Algo", courseType: "core", faculty: "MET", majors: ["CS"], recommendedSemesters: [5], offeringSeasons: ["spring"], prerequisites: ["CSEN201"] },
-      { code: "MATH101", name: "Math", courseType: "core", faculty: "MET", majors: ["CS"], recommendedSemesters: [1], offeringSeasons: ["winter"], prerequisites: [] },
+      {
+        code: "CSEN101",
+        name: "Intro",
+        courseType: "core",
+        faculty: "MET",
+        majors: ["CS"],
+        recommendedSemesters: [1],
+        offeringSeasons: ["spring"],
+        prerequisites: [],
+      },
+      {
+        code: "CSEN201",
+        name: "DS",
+        courseType: "core",
+        faculty: "MET",
+        majors: ["CS"],
+        recommendedSemesters: [3],
+        offeringSeasons: ["spring"],
+        prerequisites: ["CSEN101"],
+      },
+      {
+        code: "CSEN301",
+        name: "Algo",
+        courseType: "core",
+        faculty: "MET",
+        majors: ["CS"],
+        recommendedSemesters: [5],
+        offeringSeasons: ["spring"],
+        prerequisites: ["CSEN201"],
+      },
+      {
+        code: "MATH101",
+        name: "Math",
+        courseType: "core",
+        faculty: "MET",
+        majors: ["CS"],
+        recommendedSemesters: [1],
+        offeringSeasons: ["winter"],
+        prerequisites: [],
+      },
     ]);
 
     await CourseOffering.create({
-      academicTermId: term._id,
+      academicTermId: term._id.toString(),
       courseCode: "CSEN201",
       published: true,
       eligibleGroups: [{ major: "CS", semester: 3 }],
@@ -63,7 +104,7 @@ describe("REQ-70 Eligible Courses", () => {
 
     const eligible = await getEligibleCourses("student1", term._id.toString());
     expect(eligible).toHaveLength(1);
-    expect(eligible[0].code).toBe("CSEN201");
+    expect(eligible[0]?.code).toBe("CSEN201");
   });
 
   it("should handle student with no completed courses", async () => {
@@ -91,7 +132,7 @@ describe("REQ-70 Eligible Courses", () => {
     });
 
     await CourseOffering.create({
-      academicTermId: term._id,
+      academicTermId: term._id.toString(),
       courseCode: "CSEN101",
       published: true,
       eligibleGroups: [{ major: "CS", semester: 1 }],
@@ -100,7 +141,7 @@ describe("REQ-70 Eligible Courses", () => {
 
     const eligible = await getEligibleCourses("student_new", term._id.toString());
     expect(eligible).toHaveLength(1);
-    expect(eligible[0].code).toBe("CSEN101");
+    expect(eligible[0]?.code).toBe("CSEN101");
   });
 
   it("should exclude courses with multiple unmet prerequisites", async () => {
@@ -128,7 +169,7 @@ describe("REQ-70 Eligible Courses", () => {
     });
 
     await CourseOffering.create({
-      academicTermId: term._id,
+      academicTermId: term._id.toString(),
       courseCode: "CSEN501",
       published: true,
       eligibleGroups: [{ major: "CS", semester: 5 }],
@@ -164,7 +205,7 @@ describe("REQ-70 Eligible Courses", () => {
     });
 
     await CourseOffering.create({
-      academicTermId: term._id,
+      academicTermId: term._id.toString(),
       courseCode: "CSEN201",
       published: true,
       eligibleGroups: [{ major: "DMET", semester: 3 }],

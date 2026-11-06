@@ -1,7 +1,7 @@
-import { getAcademicTerm } from "../terms/service.js";
-import { CourseOffering } from "../offerings/model.js";
 import { Course } from "../courses/model.js";
-import { getCoursesByCodes } from "../courses/service.js";
+import { CourseOffering } from "../offerings/model.js";
+import { getAcademicTerm } from "../terms/service.js";
+import { StudentProfile } from "./model.js";
 
 export async function getEligibleCourses(studentUserId: string, academicTermId: string) {
   const profile = await StudentProfile.findOne({ userId: studentUserId }).lean();
@@ -14,19 +14,12 @@ export async function getEligibleCourses(studentUserId: string, academicTermId: 
   const courses = await Course.find().lean();
 
   const eligible = courses.filter((course) => {
-    // 1. Exclude completed courses
     if (completedCourseCodes.has(course.code)) return false;
-
-    // 2. Exclude courses not offered in selected season
     if (!course.offeringSeasons.includes(term.season)) return false;
-
-    // 3. Exclude courses with unmet prerequisites
     if (!course.prerequisites.every((p) => completedCourseCodes.has(p))) return false;
-
     return true;
   });
 
-  // 4. Final filter: must have a published offering for student's major/semester in this term
   const eligibleWithOfferings = [];
   for (const course of eligible) {
     const offering = await CourseOffering.findOne({

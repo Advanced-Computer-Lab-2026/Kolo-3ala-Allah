@@ -112,6 +112,7 @@ export const advisorHistoryEntrySchema = z.object({
   advisorId: z.string(),
   changedAt: z.iso.datetime(),
 });
+export const advisorOptionsSchema = z.array(z.object(identityFields));
 export const eligibleCourseSchema = z.object({
   code: z.string(),
   name: z.string(),

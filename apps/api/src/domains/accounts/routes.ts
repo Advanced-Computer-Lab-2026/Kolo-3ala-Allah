@@ -241,22 +241,26 @@ export function accountsRouter(
     res.json(student);
   });
 
-  router.get("/accounts/students/:id/eligible-courses", requireAuth(auth), async (req, res, next) => {
-    const studentId = req.params.id;
-    const termId = req.query.termId as string;
+  router.get(
+    "/accounts/students/:id/eligible-courses",
+    requireAuth(auth),
+    async (req, res, next) => {
+      const studentId = req.params.id;
+      const termIdQuery = req.query.termId;
 
-    if (!termId) {
-      res.status(400).json({ message: "termId query parameter is required" });
-      return;
-    }
+      if (typeof termIdQuery !== "string" || !termIdQuery) {
+        res.status(400).json({ message: "termId query parameter is required" });
+        return;
+      }
 
-    try {
-      const eligible = await getEligibleCourses(studentId, termId);
-      res.json(eligible);
-    } catch (error) {
-      next(error);
-    }
-  });
+      try {
+        const eligible = await getEligibleCourses(studentId as string, termIdQuery as string);
+        res.json(eligible);
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
 
   router.patch("/accounts/students/:id/advisor", async (req, res) => {
     if (!canManageAdvisors(res.locals.user.role)) {
