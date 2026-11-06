@@ -23,6 +23,51 @@ export function useApprovedExtraHours() {
   });
 }
 
+function apiErrorMessage(error: unknown, fallback: string) {
+  return error &&
+    typeof error === "object" &&
+    "message" in error &&
+    typeof error.message === "string"
+    ? error.message
+    : fallback;
+}
+
+export function useExtraCreditHoursContext(studentId: string | null) {
+  return useQuery({
+    queryKey: ["finance", "extra-hours", "context", studentId],
+    enabled: Boolean(studentId),
+    queryFn: async () => {
+      const { data, error, response } = await apiClient.GET("/api/finance/extra-hours/context", {
+        params: { query: { studentId: studentId! } },
+      });
+      if (!data || !response.ok) {
+        throw new Error(apiErrorMessage(error, "Could not load extra credit hours."));
+      }
+      return data;
+    },
+  });
+}
+
+export function useRequestExtraCreditHours(studentId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { courseCodes: string[]; requestedHours: number }) => {
+      const { data, error, response } = await apiClient.POST("/api/finance/extra-hours", {
+        body: { studentId, ...input },
+      });
+      if (!data || !response.ok) {
+        throw new Error(apiErrorMessage(error, "Could not request extra credit hours."));
+      }
+      return data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["finance", "extra-hours", "context", studentId],
+      });
+    },
+  });
+}
+
 export function useConfirmDeferredExtraHours() {
   const queryClient = useQueryClient();
   return useMutation({

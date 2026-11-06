@@ -129,6 +129,47 @@ export type ScheduleCourseCodeReference =
   | "student-schedule-assignments";
 
 /** Internal domain lookup; the calling workflow owns authorization and visibility. */
+/** Current-term selected load: assigned courses plus required codes, counted once. */
+export async function getCurrentTermCreditLoad(studentUserId: string): Promise<{
+  academicTermId: string | null;
+  totalCreditHours: number;
+  courseCodes: string[];
+}> {
+  const student = await getScheduleStudent(studentUserId);
+  if (!student?.currentAcademicTermId) {
+    return { academicTermId: null, totalCreditHours: 0, courseCodes: [] };
+  }
+  const record = await getStoredStudentSchedule(studentUserId, student.currentAcademicTermId);
+  const courseCodes = [
+    ...new Set([
+      ...(record?.assignments.map((assignment) => assignment.courseCode) ?? []),
+      ...(record?.requiredCourseCodes ?? []),
+    ]),
+  ];
+  if (courseCodes.length === 0) {
+    return {
+      academicTermId: student.currentAcademicTermId,
+      totalCreditHours: 0,
+      courseCodes: [],
+    };
+  }
+  const courses = await getCoursesByCodes(courseCodes);
+  const hours = new Map(courses.map((course) => [course.code, course.creditHours]));
+  let totalCreditHours = 0;
+  for (const courseCode of courseCodes) {
+    const creditHours = hours.get(courseCode);
+    if (creditHours == null || !Number.isInteger(creditHours) || creditHours < 1) {
+      throw new Error(`Current schedule course ${courseCode} has no catalogue credit hours.`);
+    }
+    totalCreditHours += creditHours;
+  }
+  return {
+    academicTermId: student.currentAcademicTermId,
+    totalCreditHours,
+    courseCodes,
+  };
+}
+
 export async function getStoredStudentSchedule(studentUserId: string, academicTermId: string) {
   return StudentSchedule.findOne({ studentUserId, academicTermId }).lean();
 }

@@ -51,6 +51,65 @@ export const deferredExtraHoursSchema = z.object({
 });
 export const deferExtraHoursParamsSchema = z.object({ id: z.string().regex(/^[a-f\d]{24}$/i) });
 
+export const extraCreditCourseQuoteSchema = z.object({
+  courseCode: z.string(),
+  courseName: z.string(),
+  creditHours: z.number().int().positive(),
+  classification: z.enum(["repeated", "new"]),
+  pricePerHour: z.number().int().nonnegative(),
+  subtotal: z.number().int().nonnegative(),
+});
+
+export const extraCreditHoursContextSchema = z.object({
+  studentId: z.string(),
+  academicStanding: z.enum(["good-academic-standing", "probation"]).nullable(),
+  currentCreditHours: z.number().int().nonnegative(),
+  standardAllowance: z.number().int().positive().nullable(),
+  graduatingWithinOneYear: z.boolean(),
+  maximumTotalHours: z.number().int().positive().nullable(),
+  blockedReason: z.string().nullable(),
+  courses: z.array(extraCreditCourseQuoteSchema),
+});
+
+export const createExtraCreditHoursRequestSchema = z
+  .strictObject({
+    studentId: z
+      .string()
+      .trim()
+      .regex(/^[a-f\d]{24}$/i, "Select an advising student."),
+    courseCodes: z.array(z.string().trim().min(1).max(32)).min(1),
+    requestedHours: z.number().int().positive(),
+  })
+  .refine(
+    (input) =>
+      new Set(input.courseCodes.map((code) => code.toUpperCase())).size ===
+      input.courseCodes.length,
+    {
+      message: "Selected courses must be unique.",
+    },
+  );
+
+export const extraCreditHoursRequestSchema = z.object({
+  id: z.string(),
+  studentId: z.string(),
+  advisorId: z.string(),
+  academicTermId: z.string(),
+  status: z.literal("pending"),
+  requestedHours: z.number().int().positive(),
+  courses: z.array(extraCreditCourseQuoteSchema),
+  totalCost: z.number().int().nonnegative(),
+  currentCreditHours: z.number().int().nonnegative(),
+  maximumTotalHours: z.number().int().positive(),
+  submittedAt: z.iso.datetime(),
+});
+
+export const extraCreditHoursContextQuerySchema = z.object({
+  studentId: z
+    .string()
+    .trim()
+    .regex(/^[a-f\d]{24}$/i, "Select an advising student."),
+});
+
 export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
   const message = json(z.object({ message: z.string() }));
@@ -78,6 +137,40 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
       401: { description: "Unauthenticated or inactive account" },
       403: { description: "Only advising students may view approved extra-hours requests" },
       500: { description: "Service unavailable" },
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/finance/extra-hours/context",
+    summary: "Advisor eligibility and course prices for an extra credit hours request",
+    request: { query: extraCreditHoursContextQuerySchema },
+    responses: {
+      200: {
+        description: "Current load, allowance and catalogue course prices",
+        content: json(extraCreditHoursContextSchema),
+      },
+      400: { description: "Invalid student or missing current term", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Only advisors may request extra credit hours", content: message },
+      404: { description: "Target is missing or is not an advising student", content: message },
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/finance/extra-hours",
+    summary: "Advisor requests extra credit hours for an advising student",
+    request: {
+      body: { content: json(createExtraCreditHoursRequestSchema) },
+    },
+    responses: {
+      201: {
+        description: "Pending extra credit hours request",
+        content: json(extraCreditHoursRequestSchema),
+      },
+      400: { description: "Invalid request or credit-hour rule", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Only advisors may request extra credit hours", content: message },
+      404: { description: "Target is missing or is not an advising student", content: message },
     },
   });
   registry.registerPath({

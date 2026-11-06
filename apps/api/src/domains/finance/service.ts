@@ -58,7 +58,7 @@ export async function getApprovedExtraHours(
     academicTermId: request.academicTermId,
     courses: request.courses.map((course) => ({ ...course })),
     totalCost: request.totalCost,
-    approvedAt: request.approvedAt.toISOString(),
+    approvedAt: (request.approvedAt as Date).toISOString(),
     nextInstallment: installment
       ? { id: installment._id.toString(), dueAt: installment.dueAt.toISOString() }
       : null,

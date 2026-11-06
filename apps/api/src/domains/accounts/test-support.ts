@@ -23,6 +23,8 @@ export async function createStudentFixture(input: {
   assignedAdvisorId?: string | null;
   advisingReasons?: AdvisingReason[];
   currentAcademicTermId?: string | null;
+  academicStanding?: "good-academic-standing" | "probation";
+  currentSemester?: number;
 }) {
   const role = input.role ?? "advising-student";
   const user = await AccountIdentity.create({
@@ -37,8 +39,8 @@ export async function createStudentFixture(input: {
     studentId: `64-${nextStudentNumber++}`,
     faculty: "MET",
     major: input.major ?? null,
-    currentSemester: 5,
-    academicStanding: "good-academic-standing",
+    currentSemester: input.currentSemester ?? 5,
+    academicStanding: input.academicStanding ?? "good-academic-standing",
     assignedAdvisorId: input.assignedAdvisorId ?? null,
     advisingReasons: input.advisingReasons ?? [],
     currentAcademicTermId: input.currentAcademicTermId ?? null,

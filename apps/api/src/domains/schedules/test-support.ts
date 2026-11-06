@@ -42,6 +42,27 @@ export async function initScheduleFixtureModels() {
   ]);
 }
 
+/** Test fixture only: current schedule state for an existing student. */
+export async function createExistingStudentScheduleFixture(input: {
+  studentUserId: string;
+  academicTermId: string;
+  courses: readonly { courseCode: string; slotIds?: readonly string[] }[];
+}) {
+  const schedule = await StudentSchedule.create({
+    studentUserId: input.studentUserId,
+    academicTermId: input.academicTermId,
+    kind: "advising",
+    revision: 1,
+    requiredCourseCodes: input.courses.map((course) => course.courseCode),
+    assignments: input.courses.map((course) => ({
+      courseCode: course.courseCode,
+      offeringRevision: 1,
+      slotIds: [...(course.slotIds ?? [])],
+    })),
+  });
+  return schedule._id.toString();
+}
+
 /** Test fixture only: one published standard template assigning a single course slot. */
 export async function createStandardTemplateFixture(input: {
   academicTermId: string;

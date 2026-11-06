@@ -163,6 +163,24 @@ export function buildMandatoryCourseCandidates(
   };
 }
 
+/** Course codes this advising student has already attempted or completed. */
+export async function listPriorCourseCodes(studentUserId: string): Promise<string[]> {
+  const [records, profile] = await Promise.all([
+    AcademicCourseRecord.find({ studentUserId }).select("courseCode").lean(),
+    getStudentProfile(studentUserId),
+  ]);
+  return [
+    ...new Set(
+      [
+        ...records.map((record) => record.courseCode),
+        ...(profile?.completedCourses ?? []).map((course) => course.courseCode),
+      ]
+        .map((courseCode) => normalizeCourseCode(courseCode))
+        .filter(Boolean),
+    ),
+  ];
+}
+
 export async function getMandatoryCourseCandidates(
   studentUserId: string,
 ): Promise<MandatoryCourseCandidates | null> {
