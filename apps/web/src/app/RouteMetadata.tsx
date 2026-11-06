@@ -23,6 +23,7 @@ const titles: Record<string, string> = {
   "/advising": "Advisees",
   "/academic-history": "Academic history",
   "/wallet": "Wallet",
+  "/extra-hours": "Extra hours",
   "/scheduling-preferences": "Scheduling preferences",
 };
 

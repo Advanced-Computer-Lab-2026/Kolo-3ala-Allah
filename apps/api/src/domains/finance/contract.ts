@@ -103,6 +103,41 @@ export const extraCreditHoursRequestSchema = z.object({
   submittedAt: z.iso.datetime(),
 });
 
+export const extraCreditHoursSearchQuerySchema = z.object({
+  studentId: z
+    .string({ error: "Enter a student ID." })
+    .trim()
+    .min(1, "Enter a student ID.")
+    .max(20, "Enter a student ID in the XX-XXXX format.")
+    .regex(/^\d{2}-\d{4,5}$/, "Enter a student ID in the XX-XXXX format."),
+});
+
+export const coordinatorExtraHoursRequestSchema = z.object({
+  id: z.string(),
+  student: z.object({
+    id: z.string(),
+    fullName: z.string(),
+    studentId: z.string(),
+  }),
+  advisor: z
+    .object({
+      id: z.string(),
+      fullName: z.string().nullable(),
+    })
+    .nullable(),
+  academicTermId: z.string(),
+  status: z.enum(["pending", "awaiting-payment-choice", "deferred"]),
+  requestedHours: z.number().int().positive(),
+  courses: z.array(
+    extraCreditCourseQuoteSchema.extend({
+      classification: z.enum(["repeated", "new"]).optional(),
+    }),
+  ),
+  totalCost: z.number().nonnegative(),
+  submittedAt: z.iso.datetime(),
+});
+export const coordinatorExtraHoursRequestsSchema = z.array(coordinatorExtraHoursRequestSchema);
+
 export const extraCreditHoursContextQuerySchema = z.object({
   studentId: z
     .string()
@@ -153,6 +188,21 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
       401: { description: "Unauthenticated or inactive account" },
       403: { description: "Only advisors may request extra credit hours", content: message },
       404: { description: "Target is missing or is not an advising student", content: message },
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/finance/extra-hours",
+    summary: "Coordinator search of extra-hours requests by GUC student ID",
+    request: { query: extraCreditHoursSearchQuerySchema },
+    responses: {
+      200: {
+        description: "Matching extra-hours requests, or an empty list",
+        content: json(coordinatorExtraHoursRequestsSchema),
+      },
+      400: { description: "Missing, blank, or malformed student ID", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Only coordinators may search extra-hours requests", content: message },
     },
   });
   registry.registerPath({

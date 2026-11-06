@@ -1,6 +1,10 @@
 import { calculateCreditHourAllowance } from "../accounts/academic-policy.js";
-import { getStudentProfile } from "../accounts/service.js";
-import { getScheduleStudent } from "../accounts/service.js";
+import {
+  findAdvisingStudentsByStudentId,
+  getAccountIdentity,
+  getScheduleStudent,
+  getStudentProfile,
+} from "../accounts/service.js";
 import { listPriorCourseCodes, normalizeCourseCode } from "../advising/service.js";
 import { courseService, getCoursesByCodes } from "../courses/service.js";
 import { hasAcceptedGraduationPlan } from "../graduation/service.js";
@@ -45,6 +49,22 @@ export type ExtraCreditHoursRequestView = {
   submittedAt: string;
 };
 
+export type CoordinatorExtraHoursRequest = {
+  id: string;
+  student: { id: string; fullName: string; studentId: string };
+  advisor: { id: string; fullName: string | null } | null;
+  academicTermId: string;
+  status: "pending" | "awaiting-payment-choice" | "deferred";
+  requestedHours: number;
+  courses: Array<
+    Omit<ExtraCreditCourseQuote, "classification"> & {
+      classification?: "repeated" | "new";
+    }
+  >;
+  totalCost: number;
+  submittedAt: string;
+};
+
 export type ExtraCreditHoursContext = {
   studentId: string;
   academicStanding: "good-academic-standing" | "probation" | null;
@@ -67,6 +87,40 @@ type CatalogueCourse = {
   name: string;
   creditHours?: number | null;
 };
+
+const extraHoursStatuses = ["pending", "awaiting-payment-choice", "deferred"] as const;
+
+async function listExtraHoursRequests(studentUserIds: readonly string[]) {
+  if (studentUserIds.length === 0) return [];
+  const requests = await ExtraHoursRequest.find({ studentUserId: { $in: [...studentUserIds] } })
+    .sort({ createdAt: 1, _id: 1 })
+    .lean();
+  return requests.flatMap((request) => {
+    if (!extraHoursStatuses.includes(request.status as (typeof extraHoursStatuses)[number])) {
+      return [];
+    }
+    return [
+      {
+        id: request._id.toString(),
+        studentUserId: request.studentUserId,
+        advisorUserId: request.advisorUserId ?? null,
+        academicTermId: request.academicTermId,
+        status: request.status as (typeof extraHoursStatuses)[number],
+        courses: request.courses.map((course) => ({
+          courseCode: course.courseCode,
+          courseName: course.courseName,
+          creditHours: course.creditHours,
+          classification: course.classification,
+          pricePerHour: course.pricePerHour,
+          subtotal: course.subtotal,
+        })),
+        requestedHours: request.requestedHours ?? null,
+        totalCost: request.totalCost,
+        submittedAt: request.createdAt ?? new Date(0),
+      },
+    ];
+  });
+}
 
 function defaultDeps() {
   return {
@@ -95,6 +149,20 @@ function defaultDeps() {
 }
 
 export type ExtraCreditHoursDeps = ReturnType<typeof defaultDeps>;
+
+type ExtraHoursSearchDeps = {
+  findStudentsByStudentId: typeof findAdvisingStudentsByStudentId;
+  getIdentity: typeof getAccountIdentity;
+  listRequests: typeof listExtraHoursRequests;
+};
+
+function defaultSearchDeps(): ExtraHoursSearchDeps {
+  return {
+    findStudentsByStudentId: findAdvisingStudentsByStudentId,
+    getIdentity: getAccountIdentity,
+    listRequests: listExtraHoursRequests,
+  };
+}
 
 export function maximumTotalHours(input: {
   semester: number | null | undefined;
@@ -142,8 +210,12 @@ function quoteCourses(
   });
 }
 
-export function createExtraCreditHoursService(overrides: Partial<ExtraCreditHoursDeps> = {}) {
+export function createExtraCreditHoursService(
+  overrides: Partial<ExtraCreditHoursDeps> = {},
+  searchOverrides: Partial<ExtraHoursSearchDeps> = {},
+) {
   const deps = { ...defaultDeps(), ...overrides };
+  const searchDeps = { ...defaultSearchDeps(), ...searchOverrides };
 
   async function loadStudent(studentId: string) {
     const student = await deps.getStudent(studentId);
@@ -329,6 +401,54 @@ export function createExtraCreditHoursService(overrides: Partial<ExtraCreditHour
         maximumTotalHours: policy.limit.maximumTotalHours,
         submittedAt: created.submittedAt.toISOString(),
       };
+    },
+
+    async searchByStudentId(studentId: string): Promise<CoordinatorExtraHoursRequest[]> {
+      const students = await searchDeps.findStudentsByStudentId(studentId);
+      if (students.length === 0) return [];
+      const studentsById = new Map(students.map((student) => [student.id, student]));
+      const records = await searchDeps.listRequests([...studentsById.keys()]);
+      const advisorNames = new Map<string, string | null>();
+      for (const record of records) {
+        if (!record.advisorUserId || advisorNames.has(record.advisorUserId)) continue;
+        const identity = await searchDeps.getIdentity(record.advisorUserId);
+        advisorNames.set(record.advisorUserId, identity?.fullName ?? null);
+      }
+      return records.flatMap((record) => {
+        const student = studentsById.get(record.studentUserId);
+        if (!student) return [];
+        const requestedHours =
+          record.requestedHours ??
+          record.courses.reduce((total, course) => total + course.creditHours, 0);
+        if (!Number.isInteger(requestedHours) || requestedHours < 1) return [];
+        return [
+          {
+            id: record.id,
+            student,
+            advisor: record.advisorUserId
+              ? {
+                  id: record.advisorUserId,
+                  fullName: advisorNames.get(record.advisorUserId) ?? null,
+                }
+              : null,
+            academicTermId: record.academicTermId,
+            status: record.status,
+            requestedHours,
+            courses: record.courses.map((course) => ({
+              courseCode: course.courseCode,
+              courseName: course.courseName,
+              creditHours: course.creditHours,
+              ...(course.classification === "repeated" || course.classification === "new"
+                ? { classification: course.classification }
+                : {}),
+              pricePerHour: course.pricePerHour,
+              subtotal: course.subtotal,
+            })),
+            totalCost: record.totalCost,
+            submittedAt: record.submittedAt.toISOString(),
+          },
+        ];
+      });
     },
   };
 }
