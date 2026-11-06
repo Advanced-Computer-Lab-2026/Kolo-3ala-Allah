@@ -4,13 +4,16 @@ import { AccountIdentity, StudentProfile } from "./model.js";
 
 let nextStudentNumber = 10000;
 
-/** Test fixture only: an active advisor account. */
-export async function createAdvisorFixture(name: string) {
+/** Test fixture only: an advisor account. Defaults to an active Advisor. */
+export async function createAdvisorFixture(
+  name: string,
+  options: { active?: boolean; role?: "advisor" | "coordinator" } = {},
+) {
   const advisor = await AccountIdentity.create({
     name,
     email: `advisor.${randomUUID().slice(0, 8)}@guc.edu.eg`,
-    role: "advisor",
-    active: true,
+    role: options.role ?? "advisor",
+    active: options.active ?? true,
   });
   return advisor._id.toString();
 }

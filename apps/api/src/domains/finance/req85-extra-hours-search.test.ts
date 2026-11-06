@@ -28,6 +28,7 @@ function record(input: {
     ],
     requestedHours: input.requestedHours === undefined ? 3 : input.requestedHours,
     totalCost: 2400,
+    settlementStatus: null,
     submittedAt: new Date("2026-11-06T08:00:00.000Z"),
   };
 }
@@ -68,7 +69,7 @@ describe("REQ-85 extra-hours search", () => {
 
     const results = await service.searchByStudentId("64-12345");
 
-    expect(listRequests).toHaveBeenCalledWith([studentA.id]);
+    expect(listRequests).toHaveBeenCalledWith([studentA.id], {});
     expect(results.map((result) => result.id)).toEqual(["pending", "deferred"]);
     expect(results.map((result) => result.status)).toEqual(["pending", "deferred"]);
     expect(results.every((result) => result.student.studentId === "64-12345")).toBe(true);

@@ -68,13 +68,39 @@ export function useRequestExtraCreditHours(studentId: string) {
   });
 }
 
-export function useExtraHoursSearch(studentId: string | null) {
+export type ExtraHoursSearchFilters = {
+  advisorId?: string;
+  decision?: "pending" | "approved";
+  settlementOption?: "next-installment";
+  settlementStatus?: "outstanding" | "settled" | "cancelled";
+};
+
+export function useExtraHoursRequestingAdvisors(studentId: string | null) {
   return useQuery({
-    queryKey: ["finance", "extra-hours", "search", studentId],
+    queryKey: ["finance", "extra-hours", "advisors", studentId],
+    enabled: Boolean(studentId),
+    queryFn: async () => {
+      const { data, error, response } = await apiClient.GET("/api/finance/extra-hours/advisors", {
+        params: { query: { studentId: studentId! } },
+      });
+      if (!data || !response.ok) {
+        throw new Error(apiErrorMessage(error, "Could not load requesting Advisors."));
+      }
+      return data;
+    },
+  });
+}
+
+export function useExtraHoursSearch(
+  studentId: string | null,
+  filters: ExtraHoursSearchFilters = {},
+) {
+  return useQuery({
+    queryKey: ["finance", "extra-hours", "search", studentId, filters],
     enabled: Boolean(studentId),
     queryFn: async () => {
       const { data, error, response } = await apiClient.GET("/api/finance/extra-hours", {
-        params: { query: { studentId: studentId! } },
+        params: { query: { studentId: studentId!, ...filters } },
       });
       if (!data || !response.ok) {
         throw new Error(apiErrorMessage(error, "Could not search extra-hours requests."));

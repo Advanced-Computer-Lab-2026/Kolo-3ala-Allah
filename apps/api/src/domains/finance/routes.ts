@@ -12,6 +12,7 @@ import {
   deferExtraHoursParamsSchema,
   extraCreditHoursContextQuerySchema,
   extraCreditHoursSearchQuerySchema,
+  extraHoursRequestingAdvisorsQuerySchema,
 } from "./contract.js";
 import { extraCreditHoursService, ExtraCreditHoursRequestError } from "./extra-credit-hours.js";
 
@@ -24,6 +25,7 @@ export function financeRouter(
     getExtraCreditHoursContext?: typeof extraCreditHoursService.getContext;
     createExtraCreditHoursRequest?: typeof extraCreditHoursService.createRequest;
     searchExtraHoursByStudentId?: typeof extraCreditHoursService.searchByStudentId;
+    listRequestingAdvisors?: typeof extraCreditHoursService.listRequestingAdvisors;
   } = {},
 ) {
   const resolvedService = {
@@ -36,6 +38,8 @@ export function financeRouter(
       service.createExtraCreditHoursRequest ?? extraCreditHoursService.createRequest,
     searchExtraHoursByStudentId:
       service.searchExtraHoursByStudentId ?? extraCreditHoursService.searchByStudentId,
+    listRequestingAdvisors:
+      service.listRequestingAdvisors ?? extraCreditHoursService.listRequestingAdvisors,
   };
   const router = Router();
 
@@ -82,7 +86,7 @@ export function financeRouter(
       .json(await resolvedService.createExtraCreditHoursRequest(res.locals.user, parsed.data));
   });
 
-  router.get("/finance/extra-hours", async (req, res) => {
+  router.get("/finance/extra-hours/advisors", async (req, res) => {
     if (res.locals.user.role !== "coordinator") {
       res.status(403).json({ message: "Coordinator access required." });
       return;
@@ -91,6 +95,34 @@ export function financeRouter(
       res.status(400).json({ message: "Provide one student ID." });
       return;
     }
+    const parsed = extraHoursRequestingAdvisorsQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({
+        message: parsed.error.issues[0]?.message ?? "Enter a student ID.",
+      });
+      return;
+    }
+    res.json(await resolvedService.listRequestingAdvisors(parsed.data.studentId));
+  });
+
+  router.get("/finance/extra-hours", async (req, res) => {
+    if (res.locals.user.role !== "coordinator") {
+      res.status(403).json({ message: "Coordinator access required." });
+      return;
+    }
+    const repeated = [
+      ["studentId", "Provide one student ID."],
+      ["advisorId", "Provide one requesting Advisor."],
+      ["decision", "Provide one Coordinator decision."],
+      ["settlementOption", "Provide one settlement option."],
+      ["settlementStatus", "Provide one settlement status."],
+    ] as const;
+    for (const [key, message] of repeated) {
+      if (Array.isArray(req.query[key])) {
+        res.status(400).json({ message });
+        return;
+      }
+    }
     const parsed = extraCreditHoursSearchQuerySchema.safeParse(req.query);
     if (!parsed.success) {
       res.status(400).json({
@@ -98,7 +130,13 @@ export function financeRouter(
       });
       return;
     }
-    res.json(await resolvedService.searchExtraHoursByStudentId(parsed.data.studentId));
+    const filters = {
+      ...(parsed.data.advisorId ? { advisorId: parsed.data.advisorId } : {}),
+      ...(parsed.data.decision ? { decision: parsed.data.decision } : {}),
+      ...(parsed.data.settlementOption ? { settlementOption: parsed.data.settlementOption } : {}),
+      ...(parsed.data.settlementStatus ? { settlementStatus: parsed.data.settlementStatus } : {}),
+    };
+    res.json(await resolvedService.searchExtraHoursByStudentId(parsed.data.studentId, filters));
   });
 
   router.get("/finance/extra-hours/approved", async (_req, res) => {

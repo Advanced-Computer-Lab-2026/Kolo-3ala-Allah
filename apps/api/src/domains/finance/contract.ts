@@ -103,6 +103,19 @@ export const extraCreditHoursRequestSchema = z.object({
   submittedAt: z.iso.datetime(),
 });
 
+const blankToUndefined = (value: unknown) =>
+  typeof value === "string" && value.trim() === "" ? undefined : value;
+
+export const extraHoursDecisionSchema = z.enum(["pending", "approved"], {
+  error: "Select a Coordinator decision.",
+});
+export const extraHoursSettlementOptionSchema = z.enum(["next-installment"], {
+  error: "Select a settlement option.",
+});
+export const extraHoursSettlementStatusSchema = z.enum(["outstanding", "settled", "cancelled"], {
+  error: "Select a settlement status.",
+});
+
 export const extraCreditHoursSearchQuerySchema = z.object({
   studentId: z
     .string({ error: "Enter a student ID." })
@@ -110,6 +123,17 @@ export const extraCreditHoursSearchQuerySchema = z.object({
     .min(1, "Enter a student ID.")
     .max(20, "Enter a student ID in the XX-XXXX format.")
     .regex(/^\d{2}-\d{4,5}$/, "Enter a student ID in the XX-XXXX format."),
+  advisorId: z.preprocess(
+    blankToUndefined,
+    z
+      .string()
+      .trim()
+      .regex(/^[a-f\d]{24}$/i, "Invalid advisor identifier.")
+      .optional(),
+  ),
+  decision: z.preprocess(blankToUndefined, extraHoursDecisionSchema.optional()),
+  settlementOption: z.preprocess(blankToUndefined, extraHoursSettlementOptionSchema.optional()),
+  settlementStatus: z.preprocess(blankToUndefined, extraHoursSettlementStatusSchema.optional()),
 });
 
 export const coordinatorExtraHoursRequestSchema = z.object({
@@ -127,6 +151,9 @@ export const coordinatorExtraHoursRequestSchema = z.object({
     .nullable(),
   academicTermId: z.string(),
   status: z.enum(["pending", "awaiting-payment-choice", "deferred"]),
+  decision: extraHoursDecisionSchema,
+  settlementOption: extraHoursSettlementOptionSchema.nullable(),
+  settlementStatus: extraHoursSettlementStatusSchema.nullable(),
   requestedHours: z.number().int().positive(),
   courses: z.array(
     extraCreditCourseQuoteSchema.extend({
@@ -137,6 +164,15 @@ export const coordinatorExtraHoursRequestSchema = z.object({
   submittedAt: z.iso.datetime(),
 });
 export const coordinatorExtraHoursRequestsSchema = z.array(coordinatorExtraHoursRequestSchema);
+
+export const extraHoursRequestingAdvisorSchema = z.object({
+  id: z.string(),
+  fullName: z.string().nullable(),
+});
+export const extraHoursRequestingAdvisorsSchema = z.array(extraHoursRequestingAdvisorSchema);
+export const extraHoursRequestingAdvisorsQuerySchema = extraCreditHoursSearchQuerySchema.pick({
+  studentId: true,
+});
 
 export const extraCreditHoursContextQuerySchema = z.object({
   studentId: z
@@ -192,6 +228,22 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
   });
   registry.registerPath({
     method: "get",
+    path: "/api/finance/extra-hours/advisors",
+    summary: "Requesting Advisors for a student's extra-hours requests",
+    request: { query: extraHoursRequestingAdvisorsQuerySchema },
+    responses: {
+      200: {
+        description:
+          "Advisors who requested extra hours for the student, including historical accounts",
+        content: json(extraHoursRequestingAdvisorsSchema),
+      },
+      400: { description: "Missing or malformed student ID", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Only coordinators may view requesting Advisors", content: message },
+    },
+  });
+  registry.registerPath({
+    method: "get",
     path: "/api/finance/extra-hours",
     summary: "Coordinator search of extra-hours requests by GUC student ID",
     request: { query: extraCreditHoursSearchQuerySchema },
@@ -200,7 +252,10 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
         description: "Matching extra-hours requests, or an empty list",
         content: json(coordinatorExtraHoursRequestsSchema),
       },
-      400: { description: "Missing, blank, or malformed student ID", content: message },
+      400: {
+        description: "Missing student ID or an unsupported filter value",
+        content: message,
+      },
       401: { description: "Unauthenticated or inactive account" },
       403: { description: "Only coordinators may search extra-hours requests", content: message },
     },
