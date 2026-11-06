@@ -113,6 +113,12 @@ export const advisorHistoryEntrySchema = z.object({
   changedAt: z.iso.datetime(),
 });
 export const advisorOptionsSchema = z.array(z.object(identityFields));
+export const eligibleCourseSchema = z.object({
+  code: z.string(),
+  name: z.string(),
+  creditHours: z.number().nullable(),
+});
+export const eligibleCoursesSchema = z.array(eligibleCourseSchema);
 export const advisorAssignmentResponseSchema = z.object({
   studentId: z.string(),
   assignedAdvisor: z.object(identityFields),
