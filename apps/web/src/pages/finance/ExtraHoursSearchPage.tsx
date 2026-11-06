@@ -1,11 +1,16 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Navigate } from "react-router";
 import { useAccount } from "../accounts/session";
-import { useExtraHoursSearch } from "../../shared/api/finance";
+import {
+  useExtraHoursRequestingAdvisors,
+  useExtraHoursSearch,
+  type ExtraHoursSearchFilters,
+} from "../../shared/api/finance";
 import { formatInstant, humanize } from "../../shared/ui/labels";
 import {
   detailLabel,
   fieldInput,
+  filterGrid,
   glassButton,
   glassPanel,
   pageIntro,
@@ -25,7 +30,32 @@ export function ExtraHoursSearchPage() {
   const [studentId, setStudentId] = useState("");
   const [submitted, setSubmitted] = useState<string | null>(null);
   const [inputError, setInputError] = useState<string | null>(null);
-  const search = useExtraHoursSearch(submitted);
+  const [advisorId, setAdvisorId] = useState("");
+  const [decision, setDecision] = useState<"" | NonNullable<ExtraHoursSearchFilters["decision"]>>(
+    "",
+  );
+  const [settlementOption, setSettlementOption] = useState<
+    "" | NonNullable<ExtraHoursSearchFilters["settlementOption"]>
+  >("");
+  const [settlementStatus, setSettlementStatus] = useState<
+    "" | NonNullable<ExtraHoursSearchFilters["settlementStatus"]>
+  >("");
+  const filters = useMemo<ExtraHoursSearchFilters>(
+    () => ({
+      ...(advisorId ? { advisorId } : {}),
+      ...(decision ? { decision } : {}),
+      ...(settlementOption ? { settlementOption } : {}),
+      ...(settlementStatus ? { settlementStatus } : {}),
+    }),
+    [advisorId, decision, settlementOption, settlementStatus],
+  );
+  const filtersActive = Object.keys(filters).length > 0;
+  const advisors = useExtraHoursRequestingAdvisors(submitted);
+  const search = useExtraHoursSearch(submitted, filters);
+  useEffect(() => {
+    if (!advisorId || !advisors.data) return;
+    if (!advisors.data.some((advisor) => advisor.id === advisorId)) setAdvisorId("");
+  }, [advisorId, advisors.data]);
 
   if (account.data && account.data.role !== "coordinator") return <Navigate to="/" replace />;
 
@@ -93,6 +123,107 @@ export function ExtraHoursSearchPage() {
         ) : null}
       </form>
 
+      <section
+        className={`${glassPanel} mt-4 grid gap-3 p-4`}
+        aria-label="Filter extra-hours requests"
+      >
+        <div className={filterGrid}>
+          <div className="min-w-0">
+            <label className={detailLabel} htmlFor="extra-hours-advisor">
+              Requesting Advisor
+            </label>
+            <select
+              id="extra-hours-advisor"
+              className={fieldInput}
+              value={advisorId}
+              onChange={(event) => setAdvisorId(event.target.value)}
+            >
+              <option value="">All Advisors</option>
+              {advisors.data?.map((advisor) => (
+                <option key={advisor.id} value={advisor.id}>
+                  {advisor.fullName}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="min-w-0">
+            <label className={detailLabel} htmlFor="extra-hours-decision">
+              Coordinator decision
+            </label>
+            <select
+              id="extra-hours-decision"
+              className={fieldInput}
+              value={decision}
+              onChange={(event) =>
+                setDecision(
+                  event.target.value as "" | NonNullable<ExtraHoursSearchFilters["decision"]>,
+                )
+              }
+            >
+              <option value="">All decisions</option>
+              <option value="pending">Pending</option>
+              <option value="approved">Approved</option>
+            </select>
+          </div>
+          <div className="min-w-0">
+            <label className={detailLabel} htmlFor="extra-hours-settlement-option">
+              Settlement option
+            </label>
+            <select
+              id="extra-hours-settlement-option"
+              className={fieldInput}
+              value={settlementOption}
+              onChange={(event) =>
+                setSettlementOption(
+                  event.target.value as
+                    | ""
+                    | NonNullable<ExtraHoursSearchFilters["settlementOption"]>,
+                )
+              }
+            >
+              <option value="">All settlement options</option>
+              <option value="next-installment">Add to next installment</option>
+            </select>
+          </div>
+          <div className="min-w-0">
+            <label className={detailLabel} htmlFor="extra-hours-settlement-status">
+              Settlement status
+            </label>
+            <select
+              id="extra-hours-settlement-status"
+              className={fieldInput}
+              value={settlementStatus}
+              onChange={(event) =>
+                setSettlementStatus(
+                  event.target.value as
+                    | ""
+                    | NonNullable<ExtraHoursSearchFilters["settlementStatus"]>,
+                )
+              }
+            >
+              <option value="">All settlement statuses</option>
+              <option value="outstanding">Outstanding</option>
+              <option value="settled">Settled</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <button
+            className={glassButton}
+            type="button"
+            onClick={() => {
+              setAdvisorId("");
+              setDecision("");
+              setSettlementOption("");
+              setSettlementStatus("");
+            }}
+          >
+            Clear filters
+          </button>
+        </div>
+      </section>
+
       <div className="mt-4" aria-live="polite">
         {search.isFetching ? (
           <p className="text-sm text-muted" role="status">
@@ -108,7 +239,9 @@ export function ExtraHoursSearchPage() {
         ) : null}
         {!search.isFetching && !search.isError && search.data?.length === 0 ? (
           <p className="text-sm text-muted" role="status">
-            No extra-hours requests found for this student ID.
+            {filtersActive
+              ? "No extra-hours requests match these filters."
+              : "No extra-hours requests found for this student ID."}
           </p>
         ) : null}
         {!search.isFetching && !search.isError && search.data && search.data.length > 0 ? (
@@ -127,6 +260,28 @@ export function ExtraHoursSearchPage() {
                   <div className="min-w-0">
                     <dt className="text-muted">Advisor</dt>
                     <dd className="text-ink">{request.advisor?.fullName ?? "Not recorded"}</dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-muted">Coordinator decision</dt>
+                    <dd className="text-ink">
+                      {request.decision === "approved" ? "Approved" : "Pending"}
+                    </dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-muted">Settlement option</dt>
+                    <dd className="text-ink">
+                      {request.settlementOption === "next-installment"
+                        ? "Add to next installment"
+                        : "Not selected"}
+                    </dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-muted">Settlement status</dt>
+                    <dd className="text-ink">
+                      {request.settlementStatus
+                        ? humanize(request.settlementStatus)
+                        : "Not recorded"}
+                    </dd>
                   </div>
                   <div className="min-w-0">
                     <dt className="text-muted">Requested hours</dt>

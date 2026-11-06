@@ -32,6 +32,9 @@ async function start(role: string | null, active = true) {
       advisor: { id: "advisor-1", fullName: "Dr. Nour" },
       academicTermId: "term-1",
       status: "pending" as const,
+      decision: "pending" as const,
+      settlementOption: null,
+      settlementStatus: null,
       requestedHours: 3,
       courses: [],
       totalCost: 2400,
@@ -56,7 +59,7 @@ describe("REQ-85 extra-hours search route", () => {
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject([{ id: "request-1", status: "pending" }]);
-    expect(searchExtraHoursByStudentId).toHaveBeenCalledWith("64-12345");
+    expect(searchExtraHoursByStudentId).toHaveBeenCalledWith("64-12345", {});
     expect(createExtraCreditHoursRequest).not.toHaveBeenCalled();
   });
 

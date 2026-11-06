@@ -9,7 +9,7 @@ import { listPriorCourseCodes, normalizeCourseCode } from "../advising/service.j
 import { courseService, getCoursesByCodes } from "../courses/service.js";
 import { hasAcceptedGraduationPlan } from "../graduation/service.js";
 import { getCurrentTermCreditLoad } from "../schedules/service.js";
-import { ExtraHoursRequest } from "./model.js";
+import { DeferredCharge, ExtraHoursRequest } from "./model.js";
 
 export const ABSOLUTE_MAXIMUM_HOURS = 34;
 export const NON_GRADUATING_EXTRA_HOURS = 3;
@@ -55,6 +55,9 @@ export type CoordinatorExtraHoursRequest = {
   advisor: { id: string; fullName: string | null } | null;
   academicTermId: string;
   status: "pending" | "awaiting-payment-choice" | "deferred";
+  decision: "pending" | "approved";
+  settlementOption: "next-installment" | null;
+  settlementStatus: "outstanding" | "settled" | "cancelled" | null;
   requestedHours: number;
   courses: Array<
     Omit<ExtraCreditCourseQuote, "classification"> & {
@@ -89,16 +92,73 @@ type CatalogueCourse = {
 };
 
 const extraHoursStatuses = ["pending", "awaiting-payment-choice", "deferred"] as const;
+const approvedExtraHoursStatuses = ["awaiting-payment-choice", "deferred"] as const;
+const settlementStatuses = ["outstanding", "settled", "cancelled"] as const;
 
-async function listExtraHoursRequests(studentUserIds: readonly string[]) {
-  if (studentUserIds.length === 0) return [];
-  const requests = await ExtraHoursRequest.find({ studentUserId: { $in: [...studentUserIds] } })
-    .sort({ createdAt: 1, _id: 1 })
-    .lean();
+export type ExtraHoursSearchFilters = {
+  advisorId?: string;
+  decision?: "pending" | "approved";
+  settlementOption?: "next-installment";
+  settlementStatus?: (typeof settlementStatuses)[number];
+};
+
+export function extraHoursSearchCriteria(filters: ExtraHoursSearchFilters = {}): {
+  statuses: (typeof extraHoursStatuses)[number][] | null;
+  advisorId?: string;
+  settlementStatus?: ExtraHoursSearchFilters["settlementStatus"];
+} {
+  let statuses = new Set<(typeof extraHoursStatuses)[number]>(extraHoursStatuses);
+  if (filters.decision === "pending") statuses = new Set(["pending"]);
+  if (filters.decision === "approved") statuses = new Set(approvedExtraHoursStatuses);
+  if (filters.settlementOption === "next-installment") {
+    statuses = new Set([...statuses].filter((status) => status === "deferred"));
+  }
+  return {
+    statuses: statuses.size === 0 ? null : [...statuses],
+    ...(filters.advisorId ? { advisorId: filters.advisorId } : {}),
+    ...(filters.settlementStatus ? { settlementStatus: filters.settlementStatus } : {}),
+  };
+}
+
+async function listExtraHoursRequests(
+  studentUserIds: readonly string[],
+  filters: ExtraHoursSearchFilters = {},
+) {
+  const criteria = extraHoursSearchCriteria(filters);
+  if (studentUserIds.length === 0 || !criteria.statuses) return [];
+  const studentIds = [...studentUserIds];
+  const query: Record<string, unknown> = {
+    studentUserId: { $in: studentIds },
+    status: { $in: criteria.statuses },
+  };
+  if (criteria.advisorId) query.advisorUserId = criteria.advisorId;
+  if (criteria.settlementStatus) {
+    const charges = await DeferredCharge.find({
+      studentUserId: { $in: studentIds },
+      status: criteria.settlementStatus,
+    })
+      .select("_id")
+      .lean();
+    query.deferredChargeId = { $in: charges.map((charge) => charge._id) };
+  }
+  const requests = await ExtraHoursRequest.find(query).sort({ createdAt: 1, _id: 1 }).lean();
+  const chargeIds = requests.flatMap((request) =>
+    request.deferredChargeId ? [request.deferredChargeId] : [],
+  );
+  const charges =
+    chargeIds.length === 0
+      ? []
+      : await DeferredCharge.find({ _id: { $in: chargeIds } })
+          .select("status")
+          .lean();
+  const chargeStatus = new Map(charges.map((charge) => [charge._id.toString(), charge.status]));
   return requests.flatMap((request) => {
     if (!extraHoursStatuses.includes(request.status as (typeof extraHoursStatuses)[number])) {
       return [];
     }
+    const settlementStatus = request.deferredChargeId
+      ? (chargeStatus.get(request.deferredChargeId.toString()) ?? null)
+      : null;
     return [
       {
         id: request._id.toString(),
@@ -106,6 +166,10 @@ async function listExtraHoursRequests(studentUserIds: readonly string[]) {
         advisorUserId: request.advisorUserId ?? null,
         academicTermId: request.academicTermId,
         status: request.status as (typeof extraHoursStatuses)[number],
+        settlementStatus:
+          settlementStatus && settlementStatuses.includes(settlementStatus)
+            ? settlementStatus
+            : null,
         courses: request.courses.map((course) => ({
           courseCode: course.courseCode,
           courseName: course.courseName,
@@ -150,10 +214,19 @@ function defaultDeps() {
 
 export type ExtraCreditHoursDeps = ReturnType<typeof defaultDeps>;
 
+async function listRequestingAdvisorIds(studentUserIds: readonly string[]) {
+  if (studentUserIds.length === 0) return [];
+  const ids = await ExtraHoursRequest.distinct("advisorUserId", {
+    studentUserId: { $in: [...studentUserIds] },
+  });
+  return [...new Set(ids.filter((id): id is string => typeof id === "string" && id.length > 0))];
+}
+
 type ExtraHoursSearchDeps = {
   findStudentsByStudentId: typeof findAdvisingStudentsByStudentId;
   getIdentity: typeof getAccountIdentity;
   listRequests: typeof listExtraHoursRequests;
+  listAdvisorIds: typeof listRequestingAdvisorIds;
 };
 
 function defaultSearchDeps(): ExtraHoursSearchDeps {
@@ -161,6 +234,7 @@ function defaultSearchDeps(): ExtraHoursSearchDeps {
     findStudentsByStudentId: findAdvisingStudentsByStudentId,
     getIdentity: getAccountIdentity,
     listRequests: listExtraHoursRequests,
+    listAdvisorIds: listRequestingAdvisorIds,
   };
 }
 
@@ -403,11 +477,29 @@ export function createExtraCreditHoursService(
       };
     },
 
-    async searchByStudentId(studentId: string): Promise<CoordinatorExtraHoursRequest[]> {
+    async listRequestingAdvisors(studentId: string) {
+      const students = await searchDeps.findStudentsByStudentId(studentId);
+      if (students.length === 0) return [];
+      const ids = await searchDeps.listAdvisorIds(students.map((student) => student.id));
+      const advisors = [];
+      for (const id of ids) {
+        const identity = await searchDeps.getIdentity(id);
+        advisors.push({ id, fullName: identity?.fullName ?? null });
+      }
+      return advisors.sort((left, right) =>
+        (left.fullName ?? "").localeCompare(right.fullName ?? ""),
+      );
+    },
+
+    async searchByStudentId(
+      studentId: string,
+      filters: ExtraHoursSearchFilters = {},
+    ): Promise<CoordinatorExtraHoursRequest[]> {
+      if (!extraHoursSearchCriteria(filters).statuses) return [];
       const students = await searchDeps.findStudentsByStudentId(studentId);
       if (students.length === 0) return [];
       const studentsById = new Map(students.map((student) => [student.id, student]));
-      const records = await searchDeps.listRequests([...studentsById.keys()]);
+      const records = await searchDeps.listRequests([...studentsById.keys()], filters);
       const advisorNames = new Map<string, string | null>();
       for (const record of records) {
         if (!record.advisorUserId || advisorNames.has(record.advisorUserId)) continue;
@@ -433,6 +525,9 @@ export function createExtraCreditHoursService(
               : null,
             academicTermId: record.academicTermId,
             status: record.status,
+            decision: record.status === "pending" ? "pending" : "approved",
+            settlementOption: record.status === "deferred" ? "next-installment" : null,
+            settlementStatus: record.settlementStatus,
             requestedHours,
             courses: record.courses.map((course) => ({
               courseCode: course.courseCode,
