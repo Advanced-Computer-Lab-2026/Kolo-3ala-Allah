@@ -220,6 +220,53 @@ export function useRemoveAdvisingDraftCourse(studentId: string | null) {
   });
 }
 
+export function useEligibleAdvisingDraftCourses(studentId: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: ["eligible-draft-courses", studentId],
+    enabled: enabled && Boolean(studentId),
+    queryFn: async () => {
+      const { data, response } = await apiClient.GET(
+        "/api/schedules/students/{studentId}/eligible-draft-courses",
+        { params: { path: { studentId: studentId! } } },
+      );
+      if (!data || !response.ok)
+        throw new Error("Could not load eligible courses. Please try again.");
+      return data;
+    },
+  });
+}
+
+export function useAddAdvisingDraftCourse(studentId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { courseCode: string; expectedRevision: number }) => {
+      if (!studentId) throw new Error("Select an advising student first.");
+      const { data, error, response } = await apiClient.POST(
+        "/api/schedules/students/{studentId}/draft-courses",
+        {
+          params: { path: { studentId } },
+          body: {
+            courseCode: input.courseCode,
+            expectedRevision: input.expectedRevision,
+          },
+        },
+      );
+      if (!data || !response.ok) {
+        const message =
+          error && typeof error === "object" && "message" in (error as object)
+            ? String((error as { message?: unknown }).message ?? "")
+            : "Could not add this course to the draft schedule.";
+        throw new Error(message || "Could not add this course to the draft schedule.");
+      }
+      return data;
+    },
+    onSuccess: (schedule) => {
+      queryClient.setQueryData(["weekly-schedule", studentId], schedule);
+      queryClient.invalidateQueries({ queryKey: ["eligible-draft-courses", studentId] });
+    },
+  });
+}
+
 function creationErrorMessage(error: unknown) {
   if (
     error &&

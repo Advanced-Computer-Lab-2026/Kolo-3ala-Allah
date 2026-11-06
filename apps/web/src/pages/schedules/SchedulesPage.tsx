@@ -15,7 +15,12 @@ import { ScheduleSummaryCard } from "./components/ScheduleSummaryCard";
 import { WeeklyCalendar } from "./components/WeeklyCalendar";
 import { ScheduleExportActions } from "./components/ScheduleExportActions";
 import { StudentPreferencesCard } from "../advising/components/StudentPreferencesCard";
-import { useCreateAdvisingDraftSchedule, useRemoveAdvisingDraftCourse } from "./queries";
+import {
+  useAddAdvisingDraftCourse,
+  useCreateAdvisingDraftSchedule,
+  useEligibleAdvisingDraftCourses,
+  useRemoveAdvisingDraftCourse,
+} from "./queries";
 
 export function SchedulesPage() {
   const account = useAccount();
@@ -29,10 +34,12 @@ export function SchedulesPage() {
   const weekly = useWeeklySchedule(studentId, own);
   const removeCourse = useRemoveAdvisingDraftCourse(studentId);
   const createDraft = useCreateAdvisingDraftSchedule(studentId);
+  const addCourse = useAddAdvisingDraftCourse(studentId);
   const [courseToRemove, setCourseToRemove] = useState<{
     courseCode: string;
     courseName: string;
   } | null>(null);
+  const [courseToAdd, setCourseToAdd] = useState("");
   const result = weekly.data;
   const schedule = result?.schedule;
   const selectedStudent =
@@ -50,6 +57,7 @@ export function SchedulesPage() {
     (account.data?.role === "advisor" || account.data?.role === "coordinator") &&
     isAdvisingStudent &&
     result?.availability === "no-schedule";
+  const eligibleCourses = useEligibleAdvisingDraftCourses(studentId, canEditDraft);
 
   function confirmRemoval() {
     if (!courseToRemove || !schedule) return;
@@ -219,6 +227,73 @@ export function SchedulesPage() {
                         </li>
                       ))}
                     </ul>
+                  )}
+                </section>
+              )}
+              {canEditDraft && schedule && (
+                <section className={`${glassPanel} mb-5 p-5`} aria-label="Add eligible course">
+                  <h2 className="text-sm font-semibold">Add an eligible course</h2>
+                  <p className="mt-1 text-xs text-muted">
+                    Add a published, prerequisite-eligible non-mandatory course to this draft.
+                  </p>
+                  <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
+                    <div className="min-w-0 flex-1">
+                      <label
+                        className="mb-1 block text-xs font-semibold"
+                        htmlFor="eligible-draft-course"
+                      >
+                        Eligible course
+                      </label>
+                      <select
+                        id="eligible-draft-course"
+                        className={fieldInput}
+                        value={courseToAdd}
+                        disabled={eligibleCourses.isPending || addCourse.isPending}
+                        onChange={(event) => setCourseToAdd(event.target.value)}
+                      >
+                        <option value="">Select a course</option>
+                        {eligibleCourses.data?.map((course) => (
+                          <option key={course.code} value={course.code}>
+                            {course.code} · {course.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <button
+                      type="button"
+                      className={glassButton}
+                      disabled={!courseToAdd || addCourse.isPending || eligibleCourses.isPending}
+                      onClick={() =>
+                        addCourse.mutate(
+                          { courseCode: courseToAdd, expectedRevision: schedule.revision },
+                          { onSuccess: () => setCourseToAdd("") },
+                        )
+                      }
+                    >
+                      {addCourse.isPending ? "Adding course…" : "Add course"}
+                    </button>
+                  </div>
+                  {eligibleCourses.isPending && (
+                    <p className="mt-2 text-xs text-muted" role="status">
+                      Loading eligible courses…
+                    </p>
+                  )}
+                  {eligibleCourses.isError && (
+                    <p className="mt-2 text-xs text-red-700" role="alert">
+                      {eligibleCourses.error.message}
+                    </p>
+                  )}
+                  {!eligibleCourses.isPending &&
+                    !eligibleCourses.isError &&
+                    eligibleCourses.data?.length === 0 && (
+                      <p className="mt-2 text-xs text-muted">
+                        No eligible non-mandatory courses are available to add.
+                      </p>
+                    )}
+                  {addCourse.isError && (
+                    <p className="mt-3 text-xs text-red-700" role="alert">
+                      {addCourse.error.message}
+                    </p>
                   )}
                 </section>
               )}

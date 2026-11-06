@@ -9,6 +9,7 @@ import type { WeeklySchedule } from "../../shared/api/schedules";
 const api = vi.hoisted(() => ({
   GET: vi.fn(),
   DELETE: vi.fn(),
+  POST: vi.fn(),
 }));
 const account = vi.hoisted(() => ({
   data: { role: "advisor", id: "advisor-1", name: "Advisor" } as {
@@ -87,6 +88,7 @@ describe("REQ-72 draft course removal", () => {
     cleanup();
     api.GET.mockReset();
     api.DELETE.mockReset();
+    api.POST.mockReset();
     account.data = { role: "advisor", id: "advisor-1", name: "Advisor" };
   });
 
@@ -102,6 +104,11 @@ describe("REQ-72 draft course removal", () => {
               studentType: "advising-student",
             },
           ],
+          response: { ok: true },
+        };
+      if (path === "/api/schedules/students/{studentId}/eligible-draft-courses")
+        return {
+          data: [{ code: "HUM 201", name: "Humanities", creditHours: 2 }],
           response: { ok: true },
         };
       return { data: result, response: { ok: true } };
@@ -205,5 +212,39 @@ describe("REQ-72 draft course removal", () => {
     renderPage();
     expect(await screen.findByRole("region", { name: "Weekly schedule" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Draft courses" })).toBeNull();
+  });
+
+  it("lets staff add an eligible non-mandatory course to the draft", async () => {
+    mockReads();
+    api.POST.mockResolvedValue({
+      data: schedule([
+        { courseCode: "CSEN 401", courseName: "Algorithms", mandatory: true },
+        { courseCode: "HUM 201", courseName: "Humanities", mandatory: false },
+      ]),
+      response: { ok: true },
+    });
+    renderPage();
+
+    expect(await screen.findByRole("region", { name: "Add eligible course" })).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("option", { name: "HUM 201 · Humanities" }).hasAttribute("disabled"),
+      ).toBe(false),
+    );
+    fireEvent.change(screen.getByRole("combobox", { name: "Eligible course" }), {
+      target: { value: "HUM 201" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add course" }));
+
+    await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(1));
+    expect(api.POST).toHaveBeenCalledWith("/api/schedules/students/{studentId}/draft-courses", {
+      params: { path: { studentId } },
+      body: { courseCode: "HUM 201", expectedRevision: 1 },
+    });
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("combobox", { name: "Eligible course" }) as HTMLSelectElement).value,
+      ).toBe(""),
+    );
   });
 });

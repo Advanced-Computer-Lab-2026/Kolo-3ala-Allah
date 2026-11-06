@@ -72,6 +72,21 @@ export const removeDraftCourseParamsSchema = z.object({
 export const removeDraftCourseBodySchema = z.object({
   expectedRevision: z.number().int().positive(),
 });
+export const eligibleDraftCourseSchema = z.object({
+  code: z.string(),
+  name: z.string(),
+  creditHours: z.number().nullable(),
+});
+export const addDraftCourseParamsSchema = removeDraftCourseParamsSchema;
+export const addDraftCourseBodySchema = z.object({
+  courseCode: z
+    .string()
+    .trim()
+    .min(1, "Course code is required.")
+    .max(30, "Course code must be at most 30 characters.")
+    .regex(/^[A-Za-z0-9][A-Za-z0-9 .+/&-]*$/, "Course code is invalid."),
+  expectedRevision: z.number().int().positive(),
+});
 export type WeeklySchedule = z.infer<typeof weeklyScheduleSchema>;
 export const processedScheduleSchema = weeklyScheduleSchema.extend({
   availability: z.literal("available"),
@@ -158,6 +173,37 @@ export function registerSchedulesOpenApi(registry: OpenAPIRegistry) {
       409: {
         description:
           "Mandatory course, schedule is not a draft, stale revision, or assigned seat cannot be released",
+      },
+      500: { description: "Service unavailable" },
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/schedules/students/{studentId}/eligible-draft-courses",
+    summary: "List eligible non-mandatory courses for an advising student's draft",
+    request: { params: studentParameterSchema },
+    responses: {
+      200: { description: "Eligible courses", content: json(z.array(eligibleDraftCourseSchema)) },
+      ...errors,
+      409: { description: "A draft advising schedule is not open" },
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/schedules/students/{studentId}/draft-courses",
+    summary: "Add an eligible non-mandatory course to an advising student's draft schedule",
+    request: {
+      params: studentParameterSchema,
+      body: { content: json(addDraftCourseBodySchema) },
+    },
+    responses: {
+      200: { description: "Updated advising draft schedule", content: json(weeklyScheduleSchema) },
+      400: { description: "Invalid student, course, or revision" },
+      401: { description: "Authentication required" },
+      403: { description: "Advisor or Coordinator access required or student outside scope" },
+      404: { description: "Student, draft, course, or offering not found" },
+      409: {
+        description: "Course is mandatory, already present, ineligible, stale, or unavailable",
       },
       500: { description: "Service unavailable" },
     },
