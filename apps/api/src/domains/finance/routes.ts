@@ -7,7 +7,12 @@ import {
   getApprovedExtraHours,
   getOwnWallet,
 } from "./service.js";
-import { deferExtraHoursParamsSchema } from "./contract.js";
+import {
+  createExtraCreditHoursRequestSchema,
+  deferExtraHoursParamsSchema,
+  extraCreditHoursContextQuerySchema,
+} from "./contract.js";
+import { extraCreditHoursService, ExtraCreditHoursRequestError } from "./extra-credit-hours.js";
 
 export function financeRouter(
   auth: Auth,
@@ -15,12 +20,18 @@ export function financeRouter(
     getOwnWallet?: typeof getOwnWallet;
     getApprovedExtraHours?: typeof getApprovedExtraHours;
     confirmDeferredExtraHours?: typeof confirmDeferredExtraHours;
+    getExtraCreditHoursContext?: typeof extraCreditHoursService.getContext;
+    createExtraCreditHoursRequest?: typeof extraCreditHoursService.createRequest;
   } = {},
 ) {
   const resolvedService = {
     getOwnWallet: service.getOwnWallet ?? getOwnWallet,
     getApprovedExtraHours: service.getApprovedExtraHours ?? getApprovedExtraHours,
     confirmDeferredExtraHours: service.confirmDeferredExtraHours ?? confirmDeferredExtraHours,
+    getExtraCreditHoursContext:
+      service.getExtraCreditHoursContext ?? extraCreditHoursService.getContext,
+    createExtraCreditHoursRequest:
+      service.createExtraCreditHoursRequest ?? extraCreditHoursService.createRequest,
   };
   const router = Router();
 
@@ -33,6 +44,38 @@ export function financeRouter(
     }
 
     res.json(await resolvedService.getOwnWallet(res.locals.user.id));
+  });
+
+  router.get("/finance/extra-hours/context", async (req, res) => {
+    if (res.locals.user.role !== "advisor") {
+      res.status(403).json({ message: "Advisor access required." });
+      return;
+    }
+    const parsed = extraCreditHoursContextQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Select an advising student." });
+      return;
+    }
+    res.json(
+      await resolvedService.getExtraCreditHoursContext(res.locals.user, parsed.data.studentId),
+    );
+  });
+
+  router.post("/finance/extra-hours", async (req, res) => {
+    if (res.locals.user.role !== "advisor") {
+      res.status(403).json({ message: "Advisor access required." });
+      return;
+    }
+    const parsed = createExtraCreditHoursRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        message: parsed.error.issues[0]?.message ?? "Invalid extra credit hours request.",
+      });
+      return;
+    }
+    res
+      .status(201)
+      .json(await resolvedService.createExtraCreditHoursRequest(res.locals.user, parsed.data));
   });
 
   router.get("/finance/extra-hours/approved", async (_req, res) => {
@@ -65,7 +108,10 @@ export function financeRouter(
       res: import("express").Response,
       next: import("express").NextFunction,
     ) => {
-      if (error instanceof ExtraHoursSettlementError) {
+      if (
+        error instanceof ExtraHoursSettlementError ||
+        error instanceof ExtraCreditHoursRequestError
+      ) {
         res.status(error.status).json({ message: error.message });
         return;
       }

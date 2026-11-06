@@ -734,3 +734,8 @@ export function createGraduationPlanService(
 }
 
 export const graduationPlanService = createGraduationPlanService();
+
+/** An accepted plan is the record that remaining requirements fit within one year. */
+export async function hasAcceptedGraduationPlan(studentUserId: string): Promise<boolean> {
+  return Boolean(await GraduationPlan.exists({ studentUserId, status: "accepted" }));
+}

@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import { useAccount } from "../session";
 import { notify } from "../../../shared/ui/messages";
 import { StudentPreferencesCard } from "../../advising/components/StudentPreferencesCard";
+import { canRequestExtraCreditHours, ExtraCreditHoursForm } from "./ExtraCreditHoursForm";
 import { Icon } from "../../../shared/ui/Icon";
 import { DialogClose } from "../../../shared/ui/Dialog";
 
@@ -260,6 +261,10 @@ export function StudentDetailsDrawer({
               )}
             </section>
           )}
+
+          {canRequestExtraCreditHours(account.data?.role, student?.studentType) ? (
+            <ExtraCreditHoursForm studentId={studentId} />
+          ) : null}
 
           {canViewMandatoryCandidates && (
             <div className="space-y-3">
