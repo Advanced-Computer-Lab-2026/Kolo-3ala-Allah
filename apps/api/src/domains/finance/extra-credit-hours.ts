@@ -9,6 +9,7 @@ import { listPriorCourseCodes, normalizeCourseCode } from "../advising/service.j
 import { courseService, getCoursesByCodes } from "../courses/service.js";
 import { hasAcceptedGraduationPlan } from "../graduation/service.js";
 import { getCurrentTermCreditLoad } from "../schedules/service.js";
+import { Types } from "mongoose";
 import { DeferredCharge, ExtraHoursRequest } from "./model.js";
 
 export const ABSOLUTE_MAXIMUM_HOURS = 34;
@@ -18,7 +19,7 @@ export const NEW_COURSE_HOUR_PRICE = 800;
 
 export class ExtraCreditHoursRequestError extends Error {
   constructor(
-    public readonly status: 400 | 403 | 404,
+    public readonly status: 400 | 403 | 404 | 409,
     message: string,
   ) {
     super(message);
@@ -54,8 +55,10 @@ export type CoordinatorExtraHoursRequest = {
   student: { id: string; fullName: string; studentId: string };
   advisor: { id: string; fullName: string | null } | null;
   academicTermId: string;
-  status: "pending" | "awaiting-payment-choice" | "deferred";
-  decision: "pending" | "approved";
+  status: "pending" | "awaiting-payment-choice" | "deferred" | "rejected";
+  decision: "pending" | "approved" | "rejected";
+  responseNote: string | null;
+  decidedAt: string | null;
   settlementOption: "next-installment" | null;
   settlementStatus: "outstanding" | "settled" | "cancelled" | null;
   requestedHours: number;
@@ -91,13 +94,13 @@ type CatalogueCourse = {
   creditHours?: number | null;
 };
 
-const extraHoursStatuses = ["pending", "awaiting-payment-choice", "deferred"] as const;
+const extraHoursStatuses = ["pending", "awaiting-payment-choice", "deferred", "rejected"] as const;
 const approvedExtraHoursStatuses = ["awaiting-payment-choice", "deferred"] as const;
 const settlementStatuses = ["outstanding", "settled", "cancelled"] as const;
 
 export type ExtraHoursSearchFilters = {
   advisorId?: string;
-  decision?: "pending" | "approved";
+  decision?: "pending" | "approved" | "rejected";
   settlementOption?: "next-installment";
   settlementStatus?: (typeof settlementStatuses)[number];
 };
@@ -110,6 +113,7 @@ export function extraHoursSearchCriteria(filters: ExtraHoursSearchFilters = {}):
   let statuses = new Set<(typeof extraHoursStatuses)[number]>(extraHoursStatuses);
   if (filters.decision === "pending") statuses = new Set(["pending"]);
   if (filters.decision === "approved") statuses = new Set(approvedExtraHoursStatuses);
+  if (filters.decision === "rejected") statuses = new Set(["rejected"]);
   if (filters.settlementOption === "next-installment") {
     statuses = new Set([...statuses].filter((status) => status === "deferred"));
   }
@@ -180,6 +184,8 @@ async function listExtraHoursRequests(
         })),
         requestedHours: request.requestedHours ?? null,
         totalCost: request.totalCost,
+        responseNote: request.responseNote ?? null,
+        decidedAt: request.decidedAt ?? null,
         submittedAt: request.createdAt ?? new Date(0),
       },
     ];
@@ -229,6 +235,103 @@ type ExtraHoursSearchDeps = {
   listAdvisorIds: typeof listRequestingAdvisorIds;
 };
 
+type StoredExtraHoursRequest = {
+  id: string;
+  studentUserId: string;
+  academicTermId: string;
+  status: (typeof extraHoursStatuses)[number];
+  courses: ExtraCreditCourseQuote[];
+  requestedHours: number | null;
+  totalCost: number;
+  responseNote: string | null;
+  decidedAt: Date | null;
+  approvedAt: Date | null;
+};
+
+type ExtraHoursDecisionWrite = {
+  status: "awaiting-payment-choice" | "rejected";
+  responseNote: string;
+  decidedAt: Date;
+  approvedAt?: Date;
+};
+
+function storedExtraHoursRequest(request: {
+  _id: { toString(): string };
+  studentUserId: string;
+  academicTermId: string;
+  status: string;
+  courses: Array<{
+    courseCode: string;
+    courseName: string;
+    creditHours: number;
+    classification?: "repeated" | "new" | null;
+    pricePerHour: number;
+    subtotal: number;
+  }>;
+  requestedHours?: number | null;
+  totalCost: number;
+  responseNote?: string | null;
+  decidedAt?: Date | null;
+  approvedAt?: Date | null;
+}): StoredExtraHoursRequest | null {
+  if (!extraHoursStatuses.includes(request.status as (typeof extraHoursStatuses)[number])) {
+    return null;
+  }
+  return {
+    id: request._id.toString(),
+    studentUserId: request.studentUserId,
+    academicTermId: request.academicTermId,
+    status: request.status as (typeof extraHoursStatuses)[number],
+    courses: request.courses.map((course) => ({
+      courseCode: course.courseCode,
+      courseName: course.courseName,
+      creditHours: course.creditHours,
+      classification: course.classification === "repeated" ? "repeated" : "new",
+      pricePerHour: course.pricePerHour,
+      subtotal: course.subtotal,
+    })),
+    requestedHours: request.requestedHours ?? null,
+    totalCost: request.totalCost,
+    responseNote: request.responseNote ?? null,
+    decidedAt: request.decidedAt ?? null,
+    approvedAt: request.approvedAt ?? null,
+  };
+}
+
+async function findExtraHoursRequest(id: string) {
+  if (!Types.ObjectId.isValid(id)) return null;
+  const request = await ExtraHoursRequest.findById(id).lean();
+  return request ? storedExtraHoursRequest(request) : null;
+}
+
+async function claimExtraHoursDecision(id: string, write: ExtraHoursDecisionWrite) {
+  const updated = await ExtraHoursRequest.findOneAndUpdate(
+    { _id: id, status: "pending" },
+    {
+      $set: {
+        status: write.status,
+        responseNote: write.responseNote,
+        decidedAt: write.decidedAt,
+        ...(write.approvedAt ? { approvedAt: write.approvedAt } : {}),
+      },
+    },
+    { returnDocument: "after", overwriteImmutable: true, runValidators: true },
+  ).lean();
+  return updated ? storedExtraHoursRequest(updated) : null;
+}
+
+type ExtraHoursDecisionDeps = {
+  findRequest: typeof findExtraHoursRequest;
+  claimDecision: typeof claimExtraHoursDecision;
+};
+
+function defaultDecisionDeps(): ExtraHoursDecisionDeps {
+  return {
+    findRequest: findExtraHoursRequest,
+    claimDecision: claimExtraHoursDecision,
+  };
+}
+
 function defaultSearchDeps(): ExtraHoursSearchDeps {
   return {
     findStudentsByStudentId: findAdvisingStudentsByStudentId,
@@ -265,6 +368,23 @@ export function maximumTotalHours(input: {
   };
 }
 
+function creditLimitMessage(input: {
+  graduatingWithinOneYear: boolean;
+  standardAllowance: number | null;
+  maximumTotalHours: number;
+}) {
+  const standardCap =
+    input.standardAllowance == null ? null : input.standardAllowance + NON_GRADUATING_EXTRA_HOURS;
+  const limitedByStandard =
+    !input.graduatingWithinOneYear &&
+    standardCap != null &&
+    standardCap < ABSOLUTE_MAXIMUM_HOURS &&
+    input.maximumTotalHours === standardCap;
+  return limitedByStandard
+    ? "Requested extra hours would exceed the standard allowance by more than 3 hours."
+    : "Requested extra hours would exceed 34 total hours.";
+}
+
 function quoteCourses(
   selected: { code: string; name: string; creditHours: number }[],
   priorCodes: ReadonlySet<string>,
@@ -287,9 +407,11 @@ function quoteCourses(
 export function createExtraCreditHoursService(
   overrides: Partial<ExtraCreditHoursDeps> = {},
   searchOverrides: Partial<ExtraHoursSearchDeps> = {},
+  decisionOverrides: Partial<ExtraHoursDecisionDeps> = {},
 ) {
   const deps = { ...defaultDeps(), ...overrides };
   const searchDeps = { ...defaultSearchDeps(), ...searchOverrides };
+  const decisionDeps = { ...defaultDecisionDeps(), ...decisionOverrides };
 
   async function loadStudent(studentId: string) {
     const student = await deps.getStudent(studentId);
@@ -331,6 +453,88 @@ export function createExtraCreditHoursService(
       priorCodes: new Set(priorCodes),
       limit,
     };
+  }
+
+  async function confirmPendingApproval(request: StoredExtraHoursRequest) {
+    const policy = await policyFor(request.studentUserId);
+    if (policy.load.academicTermId !== request.academicTermId) {
+      throw new ExtraCreditHoursRequestError(
+        409,
+        "This request no longer matches the student's current academic term.",
+      );
+    }
+    if ("blockedReason" in policy.limit) {
+      throw new ExtraCreditHoursRequestError(409, policy.limit.blockedReason);
+    }
+    const normalized = request.courses.map((course) => normalizeCourseCode(course.courseCode));
+    const scheduled = new Set(
+      policy.load.courseCodes.map((courseCode) => normalizeCourseCode(courseCode)),
+    );
+    const alreadyScheduled = normalized.find((courseCode) => scheduled.has(courseCode));
+    if (alreadyScheduled) {
+      throw new ExtraCreditHoursRequestError(
+        409,
+        `Course ${alreadyScheduled} is already on the current schedule.`,
+      );
+    }
+    const catalogue = await deps.getCourses(normalized);
+    const byCode = new Map(catalogue.map((course) => [normalizeCourseCode(course.code), course]));
+    const selected = normalized.map((courseCode) => {
+      const course = byCode.get(courseCode);
+      if (
+        !course ||
+        course.creditHours == null ||
+        !Number.isInteger(course.creditHours) ||
+        course.creditHours < 1
+      ) {
+        throw new ExtraCreditHoursRequestError(
+          409,
+          `Course ${courseCode} is no longer available for extra hours.`,
+        );
+      }
+      return { code: course.code, name: course.name, creditHours: course.creditHours };
+    });
+    const courseHours = selected.reduce((total, course) => total + course.creditHours, 0);
+    const requestedHours = request.requestedHours ?? courseHours;
+    if (courseHours !== requestedHours) {
+      throw new ExtraCreditHoursRequestError(
+        409,
+        "Requested hours no longer match the selected courses' credit hours.",
+      );
+    }
+    if (policy.load.totalCreditHours + requestedHours > policy.limit.maximumTotalHours) {
+      throw new ExtraCreditHoursRequestError(
+        409,
+        creditLimitMessage({
+          graduatingWithinOneYear: policy.graduatingWithinOneYear,
+          standardAllowance: policy.limit.standardAllowance,
+          maximumTotalHours: policy.limit.maximumTotalHours,
+        }),
+      );
+    }
+    const quoted = quoteCourses(selected, policy.priorCodes);
+    const storedMatches = request.courses.every((course) => {
+      const fresh = quoted.find(
+        (item) => normalizeCourseCode(item.courseCode) === normalizeCourseCode(course.courseCode),
+      );
+      return (
+        fresh?.classification === course.classification &&
+        fresh.creditHours === course.creditHours &&
+        fresh.pricePerHour === course.pricePerHour &&
+        fresh.subtotal === course.subtotal
+      );
+    });
+    const totalCost = quoted.reduce((total, course) => total + course.subtotal, 0);
+    if (
+      !storedMatches ||
+      quoted.length !== request.courses.length ||
+      totalCost !== request.totalCost
+    ) {
+      throw new ExtraCreditHoursRequestError(
+        409,
+        "The itemized cost no longer matches the current course history and catalogue.",
+      );
+    }
   }
 
   return {
@@ -435,20 +639,13 @@ export function createExtraCreditHoursService(
       }
       const projected = policy.load.totalCreditHours + input.requestedHours;
       if (projected > policy.limit.maximumTotalHours) {
-        const standardCap =
-          policy.limit.standardAllowance == null
-            ? null
-            : policy.limit.standardAllowance + NON_GRADUATING_EXTRA_HOURS;
-        const limitedByStandard =
-          !policy.graduatingWithinOneYear &&
-          standardCap != null &&
-          standardCap < ABSOLUTE_MAXIMUM_HOURS &&
-          policy.limit.maximumTotalHours === standardCap;
         throw new ExtraCreditHoursRequestError(
           400,
-          limitedByStandard
-            ? "Requested extra hours would exceed the standard allowance by more than 3 hours."
-            : "Requested extra hours would exceed 34 total hours.",
+          creditLimitMessage({
+            graduatingWithinOneYear: policy.graduatingWithinOneYear,
+            standardAllowance: policy.limit.standardAllowance,
+            maximumTotalHours: policy.limit.maximumTotalHours,
+          }),
         );
       }
       const courses = quoteCourses(selected, policy.priorCodes);
@@ -474,6 +671,62 @@ export function createExtraCreditHoursService(
         currentCreditHours: policy.load.totalCreditHours,
         maximumTotalHours: policy.limit.maximumTotalHours,
         submittedAt: created.submittedAt.toISOString(),
+      };
+    },
+
+    async decideRequest(
+      caller: Caller,
+      requestId: string,
+      input: { decision: "approved" | "rejected"; responseNote: string },
+    ) {
+      if (caller.role !== "coordinator") {
+        throw new ExtraCreditHoursRequestError(403, "Coordinator access required.");
+      }
+      if (!Types.ObjectId.isValid(requestId)) {
+        throw new ExtraCreditHoursRequestError(400, "Invalid extra-hours request identifier.");
+      }
+      const responseNote = input.responseNote.trim();
+      if (!responseNote || responseNote.length > 500) {
+        throw new ExtraCreditHoursRequestError(
+          400,
+          responseNote
+            ? "Enter a response note of at most 500 characters."
+            : "Enter a response note.",
+        );
+      }
+      const existing = await decisionDeps.findRequest(requestId);
+      if (!existing) {
+        throw new ExtraCreditHoursRequestError(404, "Extra-hours request not found.");
+      }
+      if (existing.status !== "pending") {
+        throw new ExtraCreditHoursRequestError(
+          409,
+          "This extra-hours request has already been decided.",
+        );
+      }
+      if (input.decision === "approved") await confirmPendingApproval(existing);
+
+      const decidedAt = new Date();
+      const claimed = await decisionDeps.claimDecision(requestId, {
+        status: input.decision === "approved" ? "awaiting-payment-choice" : "rejected",
+        responseNote,
+        decidedAt,
+        ...(input.decision === "approved" ? { approvedAt: decidedAt } : {}),
+      });
+      if (!claimed || claimed.status === "pending") {
+        throw new ExtraCreditHoursRequestError(
+          409,
+          "This extra-hours request has already been decided.",
+        );
+      }
+      return {
+        id: claimed.id,
+        status: claimed.status,
+        decision: input.decision,
+        responseNote,
+        decidedAt: decidedAt.toISOString(),
+        settlementOption: null,
+        settlementStatus: null,
       };
     },
 
@@ -525,7 +778,14 @@ export function createExtraCreditHoursService(
               : null,
             academicTermId: record.academicTermId,
             status: record.status,
-            decision: record.status === "pending" ? "pending" : "approved",
+            decision:
+              record.status === "pending"
+                ? "pending"
+                : record.status === "rejected"
+                  ? "rejected"
+                  : "approved",
+            responseNote: record.responseNote,
+            decidedAt: record.decidedAt ? record.decidedAt.toISOString() : null,
             settlementOption: record.status === "deferred" ? "next-installment" : null,
             settlementStatus: record.settlementStatus,
             requestedHours,

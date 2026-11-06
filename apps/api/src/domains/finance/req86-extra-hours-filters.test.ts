@@ -4,13 +4,13 @@ import { createExtraCreditHoursService, extraHoursSearchCriteria } from "./extra
 describe("REQ-86 extra-hours filter criteria", () => {
   it("keeps every stored status when no filter is active", () => {
     expect(extraHoursSearchCriteria()).toEqual({
-      statuses: ["pending", "awaiting-payment-choice", "deferred"],
+      statuses: ["pending", "awaiting-payment-choice", "deferred", "rejected"],
     });
   });
 
   it("filters by requesting Advisor without narrowing status", () => {
     expect(extraHoursSearchCriteria({ advisorId: "advisor-a" })).toEqual({
-      statuses: ["pending", "awaiting-payment-choice", "deferred"],
+      statuses: ["pending", "awaiting-payment-choice", "deferred", "rejected"],
       advisorId: "advisor-a",
     });
   });
@@ -21,6 +21,11 @@ describe("REQ-86 extra-hours filter criteria", () => {
       "awaiting-payment-choice",
       "deferred",
     ]);
+    expect(extraHoursSearchCriteria({ decision: "rejected" }).statuses).toEqual(["rejected"]);
+    expect(
+      extraHoursSearchCriteria({ decision: "rejected", settlementOption: "next-installment" })
+        .statuses,
+    ).toBeNull();
   });
 
   it("maps the stored next-installment choice and leaves an unchosen request unmatched", () => {
@@ -31,7 +36,7 @@ describe("REQ-86 extra-hours filter criteria", () => {
 
   it("keeps settlement status separate from the request status", () => {
     expect(extraHoursSearchCriteria({ settlementStatus: "outstanding" })).toEqual({
-      statuses: ["pending", "awaiting-payment-choice", "deferred"],
+      statuses: ["pending", "awaiting-payment-choice", "deferred", "rejected"],
       settlementStatus: "outstanding",
     });
     expect(extraHoursSearchCriteria({ settlementStatus: "settled" }).settlementStatus).toBe(
@@ -229,6 +234,8 @@ function stored(id: string, status: "pending" | "awaiting-payment-choice" | "def
     courses: [],
     requestedHours: 3,
     totalCost: 2400,
+    responseNote: null,
+    decidedAt: null,
     submittedAt: new Date("2026-11-06T08:00:00.000Z"),
   };
 }

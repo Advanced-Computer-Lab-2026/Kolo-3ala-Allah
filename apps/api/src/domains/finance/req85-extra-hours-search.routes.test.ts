@@ -35,6 +35,8 @@ async function start(role: string | null, active = true) {
       decision: "pending" as const,
       settlementOption: null,
       settlementStatus: null,
+      responseNote: null,
+      decidedAt: null,
       requestedHours: 3,
       courses: [],
       totalCost: 2400,

@@ -110,7 +110,7 @@ describe("REQ-86 extra-hours filter route", () => {
   it("rejects unsupported filter values, a malformed Advisor id, and repeated parameters", async () => {
     const { port, searchExtraHoursByStudentId } = await start("coordinator");
     const cases = [
-      "/api/finance/extra-hours?studentId=64-12345&decision=rejected",
+      "/api/finance/extra-hours?studentId=64-12345&decision=declined",
       "/api/finance/extra-hours?studentId=64-12345&settlementOption=pay-now",
       "/api/finance/extra-hours?studentId=64-12345&settlementOption=awaiting-payment-choice",
       "/api/finance/extra-hours?studentId=64-12345&settlementOption=deferred",
@@ -126,5 +126,11 @@ describe("REQ-86 extra-hours filter route", () => {
       expect(response.status).toBe(400);
     }
     expect(searchExtraHoursByStudentId).not.toHaveBeenCalled();
+
+    const accepted = await fetch(
+      `http://127.0.0.1:${port}/api/finance/extra-hours?studentId=64-12345&decision=rejected`,
+    );
+    expect(accepted.status).toBe(200);
+    expect(searchExtraHoursByStudentId).toHaveBeenCalledWith("64-12345", { decision: "rejected" });
   });
 });

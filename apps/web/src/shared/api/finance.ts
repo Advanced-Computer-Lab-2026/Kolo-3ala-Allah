@@ -70,7 +70,7 @@ export function useRequestExtraCreditHours(studentId: string) {
 
 export type ExtraHoursSearchFilters = {
   advisorId?: string;
-  decision?: "pending" | "approved";
+  decision?: "pending" | "approved" | "rejected";
   settlementOption?: "next-installment";
   settlementStatus?: "outstanding" | "settled" | "cancelled";
 };
@@ -106,6 +106,34 @@ export function useExtraHoursSearch(
         throw new Error(apiErrorMessage(error, "Could not search extra-hours requests."));
       }
       return data;
+    },
+  });
+}
+
+export function useDecideExtraHoursRequest(studentId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      id: string;
+      decision: "approved" | "rejected";
+      responseNote: string;
+    }) => {
+      const { data, error, response } = await apiClient.POST(
+        "/api/finance/extra-hours/{id}/decision",
+        {
+          params: { path: { id: input.id } },
+          body: { decision: input.decision, responseNote: input.responseNote },
+        },
+      );
+      if (!data || !response.ok) {
+        throw new Error(apiErrorMessage(error, "Could not save the extra-hours decision."));
+      }
+      return data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["finance", "extra-hours", "search", studentId],
+      });
     },
   });
 }
