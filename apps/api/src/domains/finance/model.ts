@@ -48,7 +48,7 @@ const extraHoursRequestSchema = new Schema(
     academicTermId: { type: String, required: true, immutable: true },
     status: {
       type: String,
-      enum: ["pending", "awaiting-payment-choice", "deferred"],
+      enum: ["pending", "awaiting-payment-choice", "deferred", "rejected"],
       required: true,
       default: "awaiting-payment-choice",
     },
@@ -59,9 +59,11 @@ const extraHoursRequestSchema = new Schema(
       type: Date,
       immutable: true,
       required: function (this: { status?: string }) {
-        return this.status !== "pending";
+        return this.status === "awaiting-payment-choice" || this.status === "deferred";
       },
     },
+    decidedAt: { type: Date, default: null, immutable: true },
+    responseNote: { type: String, default: null, maxlength: 500, immutable: true },
     activatedAt: { type: Date, default: null },
     activatedCreditHours: { type: Number, min: 0, default: 0 },
     activeCourseCodes: { type: [String], default: [] },

@@ -29,6 +29,8 @@ function record(input: {
     requestedHours: input.requestedHours === undefined ? 3 : input.requestedHours,
     totalCost: 2400,
     settlementStatus: null,
+    responseNote: null,
+    decidedAt: null,
     submittedAt: new Date("2026-11-06T08:00:00.000Z"),
   };
 }

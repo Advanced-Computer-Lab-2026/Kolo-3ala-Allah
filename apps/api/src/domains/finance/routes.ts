@@ -12,6 +12,8 @@ import {
   deferExtraHoursParamsSchema,
   extraCreditHoursContextQuerySchema,
   extraCreditHoursSearchQuerySchema,
+  extraHoursDecisionBodySchema,
+  extraHoursDecisionParamsSchema,
   extraHoursRequestingAdvisorsQuerySchema,
 } from "./contract.js";
 import { extraCreditHoursService, ExtraCreditHoursRequestError } from "./extra-credit-hours.js";
@@ -26,6 +28,7 @@ export function financeRouter(
     createExtraCreditHoursRequest?: typeof extraCreditHoursService.createRequest;
     searchExtraHoursByStudentId?: typeof extraCreditHoursService.searchByStudentId;
     listRequestingAdvisors?: typeof extraCreditHoursService.listRequestingAdvisors;
+    decideExtraHoursRequest?: typeof extraCreditHoursService.decideRequest;
   } = {},
 ) {
   const resolvedService = {
@@ -40,6 +43,8 @@ export function financeRouter(
       service.searchExtraHoursByStudentId ?? extraCreditHoursService.searchByStudentId,
     listRequestingAdvisors:
       service.listRequestingAdvisors ?? extraCreditHoursService.listRequestingAdvisors,
+    decideExtraHoursRequest:
+      service.decideExtraHoursRequest ?? extraCreditHoursService.decideRequest,
   };
   const router = Router();
 
@@ -137,6 +142,28 @@ export function financeRouter(
       ...(parsed.data.settlementStatus ? { settlementStatus: parsed.data.settlementStatus } : {}),
     };
     res.json(await resolvedService.searchExtraHoursByStudentId(parsed.data.studentId, filters));
+  });
+
+  router.post("/finance/extra-hours/:id/decision", async (req, res) => {
+    if (res.locals.user.role !== "coordinator") {
+      res.status(403).json({ message: "Coordinator access required." });
+      return;
+    }
+    const params = extraHoursDecisionParamsSchema.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ message: "Invalid extra-hours request identifier." });
+      return;
+    }
+    const body = extraHoursDecisionBodySchema.safeParse(req.body);
+    if (!body.success) {
+      res.status(400).json({
+        message: body.error.issues[0]?.message ?? "Enter a response note.",
+      });
+      return;
+    }
+    res.json(
+      await resolvedService.decideExtraHoursRequest(res.locals.user, params.data.id, body.data),
+    );
   });
 
   router.get("/finance/extra-hours/approved", async (_req, res) => {

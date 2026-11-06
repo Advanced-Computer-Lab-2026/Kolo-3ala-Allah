@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Navigate } from "react-router";
 import { useAccount } from "../accounts/session";
 import {
+  useDecideExtraHoursRequest,
   useExtraHoursRequestingAdvisors,
   useExtraHoursSearch,
   type ExtraHoursSearchFilters,
@@ -50,8 +51,26 @@ export function ExtraHoursSearchPage() {
     [advisorId, decision, settlementOption, settlementStatus],
   );
   const filtersActive = Object.keys(filters).length > 0;
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [noteErrors, setNoteErrors] = useState<Record<string, string>>({});
   const advisors = useExtraHoursRequestingAdvisors(submitted);
   const search = useExtraHoursSearch(submitted, filters);
+  const decisionMutation = useDecideExtraHoursRequest(submitted);
+  function saveDecision(requestId: string, action: "approved" | "rejected") {
+    const note = (notes[requestId] ?? "").trim();
+    if (!note || note.length > 500) {
+      setNoteErrors((current) => ({
+        ...current,
+        [requestId]: note
+          ? "Enter a response note of at most 500 characters."
+          : "Enter a response note.",
+      }));
+      return;
+    }
+    setNoteErrors((current) => ({ ...current, [requestId]: "" }));
+    decisionMutation.mutate({ id: requestId, decision: action, responseNote: note });
+  }
+
   useEffect(() => {
     if (!advisorId || !advisors.data) return;
     if (!advisors.data.some((advisor) => advisor.id === advisorId)) setAdvisorId("");
@@ -163,6 +182,7 @@ export function ExtraHoursSearchPage() {
               <option value="">All decisions</option>
               <option value="pending">Pending</option>
               <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
             </select>
           </div>
           <div className="min-w-0">
@@ -264,7 +284,11 @@ export function ExtraHoursSearchPage() {
                   <div className="min-w-0">
                     <dt className="text-muted">Coordinator decision</dt>
                     <dd className="text-ink">
-                      {request.decision === "approved" ? "Approved" : "Pending"}
+                      {request.decision === "approved"
+                        ? "Approved"
+                        : request.decision === "rejected"
+                          ? "Rejected"
+                          : "Pending"}
                     </dd>
                   </div>
                   <div className="min-w-0">
@@ -301,10 +325,69 @@ export function ExtraHoursSearchPage() {
                     <li key={course.courseCode} className="min-w-0">
                       {course.courseCode} · {course.courseName} · {course.creditHours} hours
                       {course.classification ? ` · ${humanize(course.classification)}` : ""} ·{" "}
-                      {money.format(course.subtotal)}
+                      {money.format(course.pricePerHour)} / hour · {money.format(course.subtotal)}
                     </li>
                   ))}
                 </ul>
+                {request.responseNote ? (
+                  <div className="min-w-0 text-sm">
+                    <p className="text-muted">Response note</p>
+                    <p className="text-ink">{request.responseNote}</p>
+                  </div>
+                ) : null}
+                {request.decidedAt ? (
+                  <p className="text-sm text-ink">Decided {formatInstant(request.decidedAt)}</p>
+                ) : null}
+                {request.status === "pending" ? (
+                  <div className="grid gap-3">
+                    <div className="min-w-0">
+                      <label className={detailLabel} htmlFor={`extra-hours-note-${request.id}`}>
+                        Response note
+                      </label>
+                      <textarea
+                        id={`extra-hours-note-${request.id}`}
+                        className={fieldInput}
+                        rows={3}
+                        maxLength={500}
+                        value={notes[request.id] ?? ""}
+                        aria-invalid={noteErrors[request.id] ? true : undefined}
+                        onChange={(event) =>
+                          setNotes((current) => ({ ...current, [request.id]: event.target.value }))
+                        }
+                      />
+                    </div>
+                    {noteErrors[request.id] ? (
+                      <p className="text-sm text-red-800" role="alert">
+                        {noteErrors[request.id]}
+                      </p>
+                    ) : null}
+                    {decisionMutation.isError && decisionMutation.variables?.id === request.id ? (
+                      <p className="text-sm text-red-800" role="alert">
+                        {decisionMutation.error instanceof Error
+                          ? decisionMutation.error.message
+                          : "Could not save the extra-hours decision."}
+                      </p>
+                    ) : null}
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        className={primaryButton}
+                        type="button"
+                        disabled={decisionMutation.isPending}
+                        onClick={() => saveDecision(request.id, "approved")}
+                      >
+                        Approve
+                      </button>
+                      <button
+                        className={glassButton}
+                        type="button"
+                        disabled={decisionMutation.isPending}
+                        onClick={() => saveDecision(request.id, "rejected")}
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>

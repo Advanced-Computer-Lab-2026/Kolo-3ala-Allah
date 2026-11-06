@@ -106,8 +106,23 @@ export const extraCreditHoursRequestSchema = z.object({
 const blankToUndefined = (value: unknown) =>
   typeof value === "string" && value.trim() === "" ? undefined : value;
 
-export const extraHoursDecisionSchema = z.enum(["pending", "approved"], {
+export const extraHoursDecisionSchema = z.enum(["pending", "approved", "rejected"], {
   error: "Select a Coordinator decision.",
+});
+export const extraHoursDecisionActionSchema = z.enum(["approved", "rejected"], {
+  error: "Select approve or reject.",
+});
+export const extraHoursResponseNoteSchema = z
+  .string()
+  .trim()
+  .min(1, "Enter a response note.")
+  .max(500, "Enter a response note of at most 500 characters.");
+export const extraHoursDecisionParamsSchema = z.object({
+  id: z.string().regex(/^[a-f\d]{24}$/i, "Invalid extra-hours request identifier."),
+});
+export const extraHoursDecisionBodySchema = z.strictObject({
+  decision: extraHoursDecisionActionSchema,
+  responseNote: extraHoursResponseNoteSchema,
 });
 export const extraHoursSettlementOptionSchema = z.enum(["next-installment"], {
   error: "Select a settlement option.",
@@ -150,8 +165,10 @@ export const coordinatorExtraHoursRequestSchema = z.object({
     })
     .nullable(),
   academicTermId: z.string(),
-  status: z.enum(["pending", "awaiting-payment-choice", "deferred"]),
+  status: z.enum(["pending", "awaiting-payment-choice", "deferred", "rejected"]),
   decision: extraHoursDecisionSchema,
+  responseNote: z.string().nullable(),
+  decidedAt: z.iso.datetime().nullable(),
   settlementOption: extraHoursSettlementOptionSchema.nullable(),
   settlementStatus: extraHoursSettlementStatusSchema.nullable(),
   requestedHours: z.number().int().positive(),
@@ -164,6 +181,16 @@ export const coordinatorExtraHoursRequestSchema = z.object({
   submittedAt: z.iso.datetime(),
 });
 export const coordinatorExtraHoursRequestsSchema = z.array(coordinatorExtraHoursRequestSchema);
+
+export const extraHoursDecisionResultSchema = z.object({
+  id: z.string(),
+  status: z.enum(["awaiting-payment-choice", "rejected"]),
+  decision: extraHoursDecisionActionSchema,
+  responseNote: z.string(),
+  decidedAt: z.iso.datetime(),
+  settlementOption: extraHoursSettlementOptionSchema.nullable(),
+  settlementStatus: extraHoursSettlementStatusSchema.nullable(),
+});
 
 export const extraHoursRequestingAdvisorSchema = z.object({
   id: z.string(),
@@ -258,6 +285,30 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
       },
       401: { description: "Unauthenticated or inactive account" },
       403: { description: "Only coordinators may search extra-hours requests", content: message },
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/finance/extra-hours/{id}/decision",
+    summary: "Coordinator approves or rejects a pending extra-hours request",
+    request: {
+      params: extraHoursDecisionParamsSchema,
+      body: { content: json(extraHoursDecisionBodySchema) },
+    },
+    responses: {
+      200: {
+        description:
+          "Stored Coordinator decision. Approval does not settle or activate the request.",
+        content: json(extraHoursDecisionResultSchema),
+      },
+      400: { description: "Invalid identifier or response note", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Only coordinators may decide extra-hours requests", content: message },
+      404: { description: "Extra-hours request not found", content: message },
+      409: {
+        description: "Request was already decided or is no longer eligible for approval",
+        content: message,
+      },
     },
   });
   registry.registerPath({

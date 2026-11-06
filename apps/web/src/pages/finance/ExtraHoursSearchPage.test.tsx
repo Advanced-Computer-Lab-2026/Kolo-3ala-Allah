@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { useState } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +14,10 @@ const mocks = vi.hoisted(() => ({
     settlementOption?: string;
     settlementStatus?: string;
   },
+  decisions: [] as Array<{ id: string; decision: string; responseNote: string }>,
+  decisionError: null as string | null,
+  deciding: false,
+  phase: "search" as "search" | "approved" | "rejected",
 }));
 
 const pendingRequest = {
@@ -24,6 +29,8 @@ const pendingRequest = {
   decision: "pending" as const,
   settlementOption: null,
   settlementStatus: null,
+  responseNote: null,
+  decidedAt: null,
   requestedHours: 3,
   courses: [
     {
@@ -65,6 +72,26 @@ vi.mock("../accounts/session", () => ({
 }));
 
 vi.mock("../../shared/api/finance", () => ({
+  useDecideExtraHoursRequest: () => {
+    const [, refresh] = useState(0);
+    return {
+      isPending: mocks.deciding,
+      isError: Boolean(mocks.decisionError),
+      error: mocks.decisionError ? new Error(mocks.decisionError) : null,
+      variables: mocks.decisions.at(-1) ?? null,
+      mutate: (input: { id: string; decision: string; responseNote: string }) => {
+        if (mocks.deciding) return;
+        mocks.decisions.push(input);
+        if (input.responseNote === "Not eligible.") {
+          mocks.decisionError = "Probation students cannot receive extra credit hours.";
+        } else {
+          mocks.decisionError = null;
+          mocks.phase = input.decision === "approved" ? "approved" : "rejected";
+        }
+        refresh((value) => value + 1);
+      },
+    };
+  },
   useExtraHoursRequestingAdvisors: (studentId: string | null) =>
     studentId
       ? {
@@ -87,6 +114,38 @@ vi.mock("../../shared/api/finance", () => ({
   ) => {
     mocks.searched = studentId;
     mocks.filters = filters;
+    if (studentId === "64-12345" && mocks.phase === "approved") {
+      return {
+        isFetching: false,
+        isError: false,
+        error: null,
+        data: [
+          {
+            ...pendingRequest,
+            status: "awaiting-payment-choice",
+            decision: "approved",
+            responseNote: "Eligibility and cost confirmed.",
+            decidedAt: "2026-11-06T10:00:00.000Z",
+          },
+        ],
+      };
+    }
+    if (studentId === "64-12345" && mocks.phase === "rejected") {
+      return {
+        isFetching: false,
+        isError: false,
+        error: null,
+        data: [
+          {
+            ...pendingRequest,
+            status: "rejected",
+            decision: "rejected",
+            responseNote: "The request is not approved.",
+            decidedAt: "2026-11-06T10:00:00.000Z",
+          },
+        ],
+      };
+    }
     if (studentId === "64-12345" && filters.advisorId === "advisor-2") {
       return { isFetching: false, isError: false, error: null, data: [] };
     }
@@ -132,6 +191,10 @@ afterEach(() => {
   mocks.role = "coordinator";
   mocks.searched = null;
   mocks.filters = {};
+  mocks.decisions = [];
+  mocks.decisionError = null;
+  mocks.deciding = false;
+  mocks.phase = "search";
 });
 
 describe("REQ-85 extra-hours search", () => {
@@ -277,5 +340,72 @@ describe("REQ-86 extra-hours filters", () => {
     expect(screen.getByText(/CSEN 401/)).toBeTruthy();
     expect(screen.getByText(/MATH 301/)).toBeTruthy();
     expect(mocks.filters).toEqual({});
+  });
+});
+
+describe("REQ-87 extra-hours decision", () => {
+  function searchStudent() {
+    fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "64-12345" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+  }
+
+  it("approves a pending request with a trimmed note and refreshes the same search", () => {
+    renderPage();
+    searchStudent();
+    expect(screen.getAllByRole("button", { name: "Approve" }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Reject" }).length).toBeGreaterThan(0);
+    expect(screen.getByText(/EGP\s?800/)).toBeTruthy();
+
+    fireEvent.change(screen.getAllByLabelText("Response note")[0]!, {
+      target: { value: "  Eligibility and cost confirmed.  " },
+    });
+    fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[0]!);
+
+    expect(mocks.decisions[0]).toEqual({
+      id: "request-pending",
+      decision: "approved",
+      responseNote: "Eligibility and cost confirmed.",
+    });
+    expect(screen.getByLabelText("Student ID").getAttribute("value")).toBe("64-12345");
+    expect(screen.getByText("Eligibility and cost confirmed.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.getByText("Not selected")).toBeTruthy();
+  });
+
+  it("rejects a pending request and keeps the current filters", () => {
+    renderPage();
+    searchStudent();
+    fireEvent.change(screen.getByLabelText("Coordinator decision"), {
+      target: { value: "rejected" },
+    });
+    fireEvent.change(screen.getAllByLabelText("Response note")[0]!, {
+      target: { value: "The request is not approved." },
+    });
+    fireEvent.click(screen.getAllByRole("button", { name: "Reject" })[0]!);
+
+    expect(mocks.decisions[0]).toMatchObject({ decision: "rejected" });
+    expect(mocks.filters.decision).toBe("rejected");
+    expect(screen.getByText("The request is not approved.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
+  });
+
+  it("requires a note, disables repeated clicks, and shows an eligibility conflict", () => {
+    renderPage();
+    searchStudent();
+    fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[0]!);
+    expect(screen.getByRole("alert").textContent).toContain("Enter a response note.");
+    expect(mocks.decisions).toEqual([]);
+
+    mocks.deciding = true;
+    renderPage();
+    fireEvent.click(screen.getAllByRole("button", { name: "Approve" }).at(-1)!);
+    expect(mocks.decisions).toEqual([]);
+    mocks.deciding = false;
+
+    fireEvent.change(screen.getAllByLabelText("Response note").at(-1)!, {
+      target: { value: "Not eligible." },
+    });
+    fireEvent.click(screen.getAllByRole("button", { name: "Approve" }).at(-1)!);
+    expect(screen.getByRole("alert").textContent).toContain("Probation");
   });
 });
