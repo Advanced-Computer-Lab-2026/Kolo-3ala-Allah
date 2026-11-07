@@ -126,6 +126,106 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
         },
         { upsert: true, runValidators: true },
       );
+
+      const paidTransaction = await WalletTransaction.findOne({
+        userId: user.id,
+        seedTag: demoSeedTag,
+        "related.id": `PAY-${fixture.key.toUpperCase()}`,
+      }).lean();
+      if (!paidTransaction)
+        throw new Error("REQ-97 demo paid request requires its linked wallet transaction.");
+      const paidRequest = await ExtraHoursRequest.findOneAndUpdate(
+        { studentUserId: user.id, seedTag: demoSeedTag, demoKey: "history-paid" },
+        {
+          $setOnInsert: {
+            studentUserId: user.id,
+            seedTag: demoSeedTag,
+            demoKey: "history-paid",
+            academicTermId: demoTermId,
+            status: "paid",
+            courses: [
+              {
+                courseCode: "CSEN 502",
+                courseName: "Theory of Computation",
+                creditHours: 5,
+                pricePerHour: 150,
+                subtotal: 750,
+              },
+            ],
+            totalCost: 750,
+            approvedAt: new Date("2026-09-30T09:00:00.000Z"),
+            activatedAt: new Date("2026-10-02T11:15:00.000Z"),
+            activatedCreditHours: 5,
+            activeCourseCodes: ["CSEN 502"],
+            paymentTransactionId: paidTransaction._id,
+            createdAt: new Date("2026-09-29T09:00:00.000Z"),
+          },
+        },
+        { upsert: true, returnDocument: "after", runValidators: true },
+      );
+      if (!paidRequest) throw new Error("REQ-97 paid demo request was not created.");
+      const nextInstallment = await UniversityInstallment.findOne({
+        studentUserId: user.id,
+        seedTag: demoSeedTag,
+        demoKey: "next",
+      }).lean();
+      if (!nextInstallment)
+        throw new Error("REQ-97 deferred demo request requires an upcoming installment.");
+
+      const deferredRequest = await ExtraHoursRequest.findOneAndUpdate(
+        { studentUserId: user.id, seedTag: demoSeedTag, demoKey: "history-deferred" },
+        {
+          $setOnInsert: {
+            studentUserId: user.id,
+            seedTag: demoSeedTag,
+            demoKey: "history-deferred",
+            academicTermId: demoTermId,
+            status: "deferred",
+            courses: [
+              {
+                courseCode: "MATH 501",
+                courseName: "Mathematics V (Discrete Math)",
+                creditHours: 6,
+                pricePerHour: 100,
+                subtotal: 600,
+              },
+            ],
+            totalCost: 600,
+            approvedAt: new Date("2026-10-04T09:00:00.000Z"),
+            activatedAt: new Date("2026-10-05T09:00:00.000Z"),
+            activatedCreditHours: 6,
+            activeCourseCodes: ["MATH 501"],
+            createdAt: new Date("2026-10-03T09:00:00.000Z"),
+          },
+        },
+        { upsert: true, returnDocument: "after", runValidators: true },
+      );
+      if (!deferredRequest) throw new Error("REQ-97 deferred demo request was not created.");
+      await DeferredCharge.updateOne(
+        { studentUserId: user.id, seedTag: demoSeedTag, requestId: deferredRequest._id },
+        {
+          $setOnInsert: {
+            studentUserId: user.id,
+            seedTag: demoSeedTag,
+            requestId: deferredRequest._id,
+            installmentId: nextInstallment._id,
+            amount: deferredRequest.totalCost,
+            status: "outstanding",
+            confirmedAt: new Date("2026-10-05T09:00:00.000Z"),
+          },
+        },
+        { upsert: true, runValidators: true },
+      );
+      const deferredCharge = await DeferredCharge.findOne({
+        studentUserId: user.id,
+        seedTag: demoSeedTag,
+        requestId: deferredRequest._id,
+      }).lean();
+      if (!deferredCharge) throw new Error("REQ-97 deferred demo charge was not found.");
+      await ExtraHoursRequest.updateOne(
+        { _id: deferredRequest._id, studentUserId: user.id },
+        { $set: { deferredChargeId: deferredCharge._id } },
+      );
     }
   }
 }

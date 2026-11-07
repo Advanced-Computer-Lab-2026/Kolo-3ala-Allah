@@ -30,6 +30,24 @@ const mocks = vi.hoisted(() => ({
     id: string;
     dueAt: string;
   },
+  history: [] as Array<{
+    id: string;
+    academicTermId: string;
+    status: "pending" | "awaiting-payment-choice" | "deferred" | "paid" | "rejected";
+    settlementOption: "pay-now" | "next-installment" | null;
+    settlementStatus: "outstanding" | "settled" | "cancelled" | null;
+    courses: Array<{
+      courseCode: string;
+      courseName: string;
+      creditHours: number;
+      subtotal: number;
+    }>;
+    totalCost: number;
+    submittedAt: string;
+  }>,
+  historyPending: false,
+  historyError: false,
+  historyRefetch: vi.fn(),
 }));
 
 vi.mock("../accounts/session", () => ({
@@ -73,6 +91,12 @@ vi.mock("../../shared/api/finance", () => ({
     isError: false,
     refetch: vi.fn(),
   }),
+  useMyExtraHoursHistory: () => ({
+    data: mocks.history,
+    isPending: mocks.historyPending,
+    isError: mocks.historyError,
+    refetch: mocks.historyRefetch,
+  }),
   useConfirmDeferredExtraHours: () => ({
     mutate: mocks.mutate,
     variables: mocks.isPending ? "approved-request-92" : undefined,
@@ -113,6 +137,10 @@ describe("REQ-90 wallet payment choice", () => {
     mocks.errorMessage = null;
     mocks.result = null;
     mocks.nextInstallment = { id: "installment-next", dueAt: "2026-12-15T00:00:00.000Z" };
+    mocks.history = [];
+    mocks.historyPending = false;
+    mocks.historyError = false;
+    mocks.historyRefetch.mockClear();
   });
 
   afterEach(cleanup);
@@ -216,5 +244,106 @@ describe("REQ-90 wallet payment choice", () => {
     renderWallet();
     expect(screen.queryByRole("button", { name: "Add to next installment" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Pay now with wallet" })).toBeNull();
+  });
+});
+
+describe("REQ-97 extra-hours settlement history", () => {
+  beforeEach(() => {
+    mocks.role = "advising-student";
+    mocks.history = [];
+    mocks.historyPending = false;
+    mocks.historyError = false;
+    mocks.historyRefetch.mockClear();
+  });
+
+  it("shows each record's request status, settlement option, settlement status and courses", () => {
+    mocks.history = [
+      {
+        id: "paid-history",
+        academicTermId: "winter-2026",
+        status: "paid",
+        settlementOption: "pay-now",
+        settlementStatus: "settled",
+        courses: [
+          {
+            courseCode: "CSEN 502",
+            courseName: "Theory of Computation",
+            creditHours: 5,
+            subtotal: 750,
+          },
+        ],
+        totalCost: 750,
+        submittedAt: "2026-09-29T09:00:00.000Z",
+      },
+      {
+        id: "deferred-history",
+        academicTermId: "winter-2026",
+        status: "deferred",
+        settlementOption: "next-installment",
+        settlementStatus: "outstanding",
+        courses: [
+          {
+            courseCode: "MATH 501",
+            courseName: "Mathematics V (Discrete Math)",
+            creditHours: 6,
+            subtotal: 600,
+          },
+        ],
+        totalCost: 600,
+        submittedAt: "2026-10-03T09:00:00.000Z",
+      },
+      {
+        id: "awaiting-history",
+        academicTermId: "winter-2026",
+        status: "awaiting-payment-choice",
+        settlementOption: null,
+        settlementStatus: null,
+        courses: [
+          {
+            courseCode: "CSEN 501",
+            courseName: "Data Base I",
+            creditHours: 6,
+            subtotal: 600,
+          },
+        ],
+        totalCost: 600,
+        submittedAt: "2026-10-30T09:00:00.000Z",
+      },
+    ];
+
+    renderWallet();
+
+    expect(screen.getByRole("heading", { name: "Extra-hours history" })).toBeDefined();
+    expect(screen.getByText("CSEN 502")).toBeDefined();
+    expect(screen.getByText("Theory of Computation · 5 credit hours")).toBeDefined();
+    expect(screen.getByText("Pay now from wallet")).toBeDefined();
+    expect(screen.getByText("Next university installment")).toBeDefined();
+    expect(screen.getByText("Settled")).toBeDefined();
+    expect(screen.getByText("Outstanding")).toBeDefined();
+    expect(screen.getByText("Awaiting payment choice")).toBeDefined();
+    expect(screen.getByText("Deferred")).toBeDefined();
+  });
+
+  it("shows an empty state and a retry action after an error", () => {
+    const empty = renderWallet();
+    expect(
+      screen.getByText("No extra-hours payment or deferred-charge records have been recorded."),
+    ).toBeDefined();
+    empty.unmount();
+
+    mocks.historyError = true;
+    renderWallet();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Your extra-hours history could not be loaded.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(mocks.historyRefetch).toHaveBeenCalledOnce();
+  });
+
+  it("keeps loading feedback close to the history list", () => {
+    mocks.historyPending = true;
+    renderWallet();
+
+    expect(screen.getByRole("status").textContent).toContain("Loading your extra-hours history");
   });
 });

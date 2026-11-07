@@ -6,6 +6,7 @@ import {
   confirmPaidExtraHours,
   ExtraHoursSettlementError,
   getApprovedExtraHours,
+  getOwnExtraHoursHistory,
   getOwnWallet,
 } from "./service.js";
 import {
@@ -24,6 +25,7 @@ export function financeRouter(
   auth: Auth,
   service: {
     getOwnWallet?: typeof getOwnWallet;
+    getOwnExtraHoursHistory?: typeof getOwnExtraHoursHistory;
     getApprovedExtraHours?: typeof getApprovedExtraHours;
     confirmDeferredExtraHours?: typeof confirmDeferredExtraHours;
     confirmPaidExtraHours?: typeof confirmPaidExtraHours;
@@ -36,6 +38,7 @@ export function financeRouter(
 ) {
   const resolvedService = {
     getOwnWallet: service.getOwnWallet ?? getOwnWallet,
+    getOwnExtraHoursHistory: service.getOwnExtraHoursHistory ?? getOwnExtraHoursHistory,
     getApprovedExtraHours: service.getApprovedExtraHours ?? getApprovedExtraHours,
     confirmDeferredExtraHours: service.confirmDeferredExtraHours ?? confirmDeferredExtraHours,
     confirmPaidExtraHours: service.confirmPaidExtraHours ?? confirmPaidExtraHours,
@@ -61,6 +64,17 @@ export function financeRouter(
     }
 
     res.json(await resolvedService.getOwnWallet(res.locals.user.id));
+  });
+
+  router.get("/finance/extra-hours/history", async (_req, res) => {
+    if (res.locals.user.role !== "advising-student") {
+      res
+        .status(403)
+        .json({ message: "Only advising students can view their extra-hours history." });
+      return;
+    }
+
+    res.json(await resolvedService.getOwnExtraHoursHistory(res.locals.user.id));
   });
 
   router.get("/finance/extra-hours/context", async (req, res) => {

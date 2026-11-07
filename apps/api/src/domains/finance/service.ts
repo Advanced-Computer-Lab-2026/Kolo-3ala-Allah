@@ -10,6 +10,7 @@ import {
 import type {
   approvedExtraHoursRequestSchema,
   deferredExtraHoursSchema,
+  myExtraHoursHistorySchema,
   paidExtraHoursSchema,
 } from "./contract.js";
 import type { z } from "zod";
@@ -67,6 +68,55 @@ export async function getOwnWallet(userId: string): Promise<WalletSummary> {
       resultingBalance: transaction.resultingBalance,
     })),
   };
+}
+
+export async function getOwnExtraHoursHistory(
+  userId: string,
+): Promise<z.infer<typeof myExtraHoursHistorySchema>> {
+  const requests = await ExtraHoursRequest.find({ studentUserId: userId })
+    .sort({ createdAt: -1, _id: -1 })
+    .lean();
+  const deferredChargeIds = requests.flatMap((request) =>
+    request.deferredChargeId ? [request.deferredChargeId] : [],
+  );
+  const charges =
+    deferredChargeIds.length === 0
+      ? []
+      : await DeferredCharge.find({ studentUserId: userId, _id: { $in: deferredChargeIds } })
+          .select("status")
+          .lean();
+  const statusByChargeId = new Map(charges.map((charge) => [charge._id.toString(), charge.status]));
+
+  return requests.map((request) => {
+    const status = request.status as z.infer<typeof myExtraHoursHistorySchema>[number]["status"];
+    const settlementStatus =
+      status === "paid"
+        ? "settled"
+        : request.deferredChargeId
+          ? (statusByChargeId.get(request.deferredChargeId.toString()) ?? null)
+          : null;
+    return {
+      id: request._id.toString(),
+      academicTermId: request.academicTermId,
+      status,
+      settlementOption:
+        status === "paid" ? "pay-now" : status === "deferred" ? "next-installment" : null,
+      settlementStatus:
+        settlementStatus === "outstanding" ||
+        settlementStatus === "settled" ||
+        settlementStatus === "cancelled"
+          ? settlementStatus
+          : null,
+      courses: request.courses.map((course) => ({
+        courseCode: course.courseCode,
+        courseName: course.courseName,
+        creditHours: course.creditHours,
+        subtotal: course.subtotal,
+      })),
+      totalCost: request.totalCost,
+      submittedAt: (request.createdAt ?? new Date(0)).toISOString(),
+    };
+  });
 }
 
 export async function confirmPaidExtraHours(

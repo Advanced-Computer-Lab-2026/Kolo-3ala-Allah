@@ -140,6 +140,25 @@ export const extraHoursSettlementStatusSchema = z.enum(["outstanding", "settled"
   error: "Select a settlement status.",
 });
 
+export const myExtraHoursHistoryRecordSchema = z.object({
+  id: z.string(),
+  academicTermId: z.string(),
+  status: z.enum(["pending", "awaiting-payment-choice", "deferred", "paid", "rejected"]),
+  settlementOption: extraHoursSettlementOptionSchema.nullable(),
+  settlementStatus: extraHoursSettlementStatusSchema.nullable(),
+  courses: z.array(
+    z.object({
+      courseCode: z.string(),
+      courseName: z.string(),
+      creditHours: z.number().positive(),
+      subtotal: z.number().nonnegative(),
+    }),
+  ),
+  totalCost: z.number().nonnegative(),
+  submittedAt: z.iso.datetime(),
+});
+export const myExtraHoursHistorySchema = z.array(myExtraHoursHistoryRecordSchema);
+
 export const extraCreditHoursSearchQuerySchema = z.object({
   studentId: z
     .string({ error: "Enter a student ID." })
@@ -243,6 +262,20 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
       },
       401: { description: "Unauthenticated or inactive account" },
       403: { description: "Only advising students may view approved extra-hours requests" },
+      500: { description: "Service unavailable" },
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/finance/extra-hours/history",
+    summary: "Authenticated advising student's extra-hours settlement history",
+    responses: {
+      200: {
+        description: "The student's own extra-hours records with settlement option and status",
+        content: json(myExtraHoursHistorySchema),
+      },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Only advising students can view their extra-hours history" },
       500: { description: "Service unavailable" },
     },
   });

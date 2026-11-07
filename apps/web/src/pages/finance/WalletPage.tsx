@@ -4,6 +4,7 @@ import {
   useApprovedExtraHours,
   useConfirmDeferredExtraHours,
   useConfirmPaidExtraHours,
+  useMyExtraHoursHistory,
   useWallet,
 } from "../../shared/api/finance";
 import { QueryState } from "../../shared/ui/QueryState";
@@ -26,10 +27,45 @@ function formatKind(type: "refund-credit" | "payment-debit") {
   return type === "refund-credit" ? "Refund credit" : "Payment debit";
 }
 
+function formatExtraHoursStatus(
+  status: "pending" | "awaiting-payment-choice" | "deferred" | "paid" | "rejected",
+) {
+  return (
+    {
+      pending: "Pending",
+      "awaiting-payment-choice": "Awaiting payment choice",
+      deferred: "Deferred",
+      paid: "Paid",
+      rejected: "Rejected",
+    }[status] ?? status
+  );
+}
+
+function formatSettlementOption(option: "pay-now" | "next-installment" | null) {
+  if (option === "pay-now") return "Pay now from wallet";
+  if (option === "next-installment") return "Next university installment";
+  return "Not selected";
+}
+
+function formatSettlementStatus(status: "outstanding" | "settled" | "cancelled" | null) {
+  if (status === "outstanding") return "Outstanding";
+  if (status === "settled") return "Settled";
+  if (status === "cancelled") return "Cancelled";
+  return "Not applicable";
+}
+
+function extraHoursStatusStyle(status: string) {
+  if (status === "paid") return "bg-emerald-500/15 text-emerald-900";
+  if (status === "deferred") return "bg-amber-500/15 text-amber-950";
+  if (status === "rejected") return "bg-slate-500/15 text-slate-900";
+  return "bg-wash text-secondary";
+}
+
 export function WalletPage() {
   const account = useAccount();
   const wallet = useWallet();
   const approvedExtraHours = useApprovedExtraHours();
+  const extraHoursHistory = useMyExtraHoursHistory(account.data?.id ?? null);
   const confirmDeferred = useConfirmDeferredExtraHours();
   const confirmPaid = useConfirmPaidExtraHours();
 
@@ -174,6 +210,92 @@ export function WalletPage() {
               )}
               . {confirmDeferred.data.activatedCourses.join(", ")} are active.
             </p>
+          )}
+        </section>
+        <section className={`${glassPanel} overflow-hidden`} aria-labelledby="extra-hours-history">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
+            <h2 id="extra-hours-history" className="text-base font-semibold text-ink">
+              Extra-hours history
+            </h2>
+            {extraHoursHistory.data && (
+              <span className="text-xs font-semibold text-muted">
+                {extraHoursHistory.data.length === 1
+                  ? "1 record"
+                  : `${extraHoursHistory.data.length} records`}
+              </span>
+            )}
+          </div>
+          <div className="px-5">
+            <QueryState
+              pending={extraHoursHistory.isPending}
+              error={extraHoursHistory.isError}
+              retry={() => extraHoursHistory.refetch()}
+              variant="compact"
+              pendingMessage="Loading your extra-hours history…"
+              errorMessage="Your extra-hours history could not be loaded. Your wallet remains available."
+            />
+          </div>
+          {extraHoursHistory.data?.length === 0 && (
+            <p className="px-5 py-8 text-sm text-muted">
+              No extra-hours payment or deferred-charge records have been recorded.
+            </p>
+          )}
+          {extraHoursHistory.data && extraHoursHistory.data.length > 0 && (
+            <ul
+              className="divide-y divide-line"
+              aria-label="Extra-hours payment and deferred-charge history"
+            >
+              {extraHoursHistory.data.map((record) => (
+                <li key={record.id} className="min-w-0 space-y-3 p-5">
+                  <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                    <div className="min-w-0">
+                      <h3 className="break-words font-semibold text-ink">
+                        {record.courses.map((course) => course.courseCode).join(", ") ||
+                          "Extra hours"}
+                      </h3>
+                      <p className="mt-1 text-sm text-muted">
+                        Submitted{" "}
+                        {formatCairoDate(record.submittedAt, { dateStyle: "medium" }, "en-EG")}
+                      </p>
+                    </div>
+                    <p className="font-semibold tabular-nums text-ink">
+                      {money.format(record.totalCost)}
+                    </p>
+                  </div>
+                  <ul className="space-y-1 text-sm text-muted">
+                    {record.courses.map((course) => (
+                      <li key={course.courseCode} className="break-words">
+                        {course.courseName} · {course.creditHours} credit hours
+                      </li>
+                    ))}
+                  </ul>
+                  <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
+                    <div className="min-w-0">
+                      <dt className="text-xs font-medium text-muted">Status</dt>
+                      <dd className="mt-1">
+                        <span
+                          className={`inline-flex min-h-6 items-center rounded-md px-2 py-0.5 text-xs font-semibold ${extraHoursStatusStyle(record.status)}`}
+                        >
+                          {formatExtraHoursStatus(record.status)}
+                        </span>
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-xs font-medium text-muted">Settlement option</dt>
+                      <dd className="mt-1 break-words text-ink">
+                        {formatSettlementOption(record.settlementOption)}
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-xs font-medium text-muted">Settlement status</dt>
+                      <dd className="mt-1 break-words text-ink">
+                        {formatSettlementStatus(record.settlementStatus)}
+                      </dd>
+                    </div>
+                  </dl>
+                </li>
+              ))}
+            </ul>
           )}
         </section>
         {wallet.data && (

@@ -14,6 +14,7 @@ import { createAuth, type Auth } from "../../infrastructure/auth.js";
 import { provisionDemoSystem } from "../../infrastructure/demo-system.js";
 import { demoSeedTag } from "../../infrastructure/demo-fixtures.js";
 import { provisionDemoWallets } from "./demo-wallet.js";
+import { getOwnExtraHoursHistory } from "./service.js";
 
 describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-92 seeded demo workflow", () => {
   const databaseName = `chronos_req92_demo_${randomUUID().replaceAll("-", "")}`;
@@ -116,6 +117,28 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-92 seeded demo workflow", ()
       activatedAt: null,
       activeCourseCodes: [],
     });
+    expect(await getOwnExtraHoursHistory(studentUserId)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          status: "paid",
+          settlementOption: "pay-now",
+          settlementStatus: "settled",
+          totalCost: 750,
+        }),
+        expect.objectContaining({
+          status: "deferred",
+          settlementOption: "next-installment",
+          settlementStatus: "outstanding",
+          totalCost: 600,
+        }),
+        expect.objectContaining({
+          status: "awaiting-payment-choice",
+          settlementOption: null,
+          settlementStatus: null,
+          totalCost: 1000,
+        }),
+      ]),
+    );
 
     const confirmation = await request(`/api/finance/extra-hours/${approved!.id}/defer`, {
       method: "POST",
@@ -152,11 +175,11 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-92 seeded demo workflow", ()
     ).toBe(409);
 
     await provisionDemoWallets(auth, "create");
-    expect(await ExtraHoursRequest.countDocuments({ studentUserId, seedTag: demoSeedTag })).toBe(1);
+    expect(await ExtraHoursRequest.countDocuments({ studentUserId, seedTag: demoSeedTag })).toBe(3);
     expect(
       await ExtraHoursRequest.countDocuments({ studentUserId, status: "awaiting-payment-choice" }),
     ).toBe(0);
-    expect(await DeferredCharge.countDocuments({ studentUserId, seedTag: demoSeedTag })).toBe(1);
+    expect(await DeferredCharge.countDocuments({ studentUserId, seedTag: demoSeedTag })).toBe(2);
 
     await provisionDemoWallets(auth, "delete");
     expect(await ExtraHoursRequest.countDocuments({ seedTag: demoSeedTag })).toBe(0);
