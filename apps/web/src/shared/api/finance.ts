@@ -23,6 +23,18 @@ export function useApprovedExtraHours() {
   });
 }
 
+export function useMyExtraHoursHistory(studentUserId: string | null) {
+  return useQuery({
+    queryKey: ["finance", "extra-hours", "history", studentUserId],
+    enabled: Boolean(studentUserId),
+    queryFn: async () => {
+      const { data, response } = await apiClient.GET("/api/finance/extra-hours/history");
+      if (!data || !response.ok) throw new Error("Could not load your extra-hours history.");
+      return data;
+    },
+  });
+}
+
 function apiErrorMessage(error: unknown, fallback: string) {
   return error &&
     typeof error === "object" &&
@@ -151,6 +163,7 @@ export function useConfirmDeferredExtraHours() {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "approved"] });
+      void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "history"] });
     },
   });
 }
@@ -169,6 +182,7 @@ export function useConfirmPaidExtraHours() {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "approved"] });
+      void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "history"] });
       void queryClient.invalidateQueries({ queryKey: ["finance", "wallet"] });
     },
   });
