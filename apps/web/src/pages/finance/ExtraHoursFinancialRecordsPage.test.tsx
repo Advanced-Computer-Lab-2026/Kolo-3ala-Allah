@@ -6,7 +6,16 @@ import { ExtraHoursFinancialRecordsPage } from "./ExtraHoursFinancialRecordsPage
 
 const mocks = vi.hoisted(() => ({
   role: "coordinator" as string,
-  search: null as null | { criterion: string; value: string },
+  search: null as null | {
+    criterion?: string;
+    value?: string;
+    filters?: {
+      dateFrom?: string;
+      dateTo?: string;
+      settlementOption?: string;
+      status?: string;
+    };
+  },
   phase: "idle" as "idle" | "loading" | "empty" | "error" | "results",
   refetch: vi.fn(),
 }));
@@ -16,7 +25,7 @@ vi.mock("../accounts/session", () => ({
 }));
 
 vi.mock("../../shared/api/finance", () => ({
-  useExtraHoursFinancialRecordSearch: (search: { criterion: string; value: string } | null) => {
+  useExtraHoursFinancialRecordSearch: (search: typeof mocks.search) => {
     mocks.search = search;
     if (!search) {
       return {
@@ -120,8 +129,8 @@ describe("REQ-99 extra-hours financial record search page", () => {
       screen.getAllByText(
         (_, element) =>
           element?.tagName === "H3" &&
-          element.textContent?.includes("Mariam Example") &&
-          element.textContent?.includes("64-12345"),
+          Boolean(element.textContent?.includes("Mariam Example")) &&
+          Boolean(element.textContent?.includes("64-12345")),
       ).length,
     ).toBe(2);
     expect(screen.getByText("507f1f77bcf86cd799439012")).toBeDefined();
@@ -182,7 +191,7 @@ describe("REQ-99 extra-hours financial record search page", () => {
   it("validates the selected identifier before searching", () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
-    expect(screen.getByRole("alert").textContent).toContain("Enter a student ID");
+    expect(screen.getByRole("alert").textContent).toMatch(/search identifier|student ID/i);
     expect(mocks.search).toBeNull();
 
     fireEvent.change(screen.getByLabelText("Search by"), { target: { value: "requestId" } });
@@ -205,7 +214,7 @@ describe("REQ-99 extra-hours financial record search page", () => {
     expect(screen.queryByText("507f1f77bcf86cd799439012")).toBeNull();
     expect(
       screen.getByText(
-        "Choose one identifier and search for paid or deferred extra-hours financial records.",
+        "Search by one identifier and/or filter by date, settlement option and status.",
       ),
     ).toBeDefined();
     expect((screen.getByLabelText("Student ID") as HTMLInputElement).value).toBe("64-99999");
@@ -220,13 +229,71 @@ describe("REQ-99 extra-hours financial record search page", () => {
     });
     expect(mocks.search).toBeNull();
     expect(screen.queryByText("507f1f77bcf86cd799439012")).toBeNull();
-    expect(
-      screen.getByText(
-        "Choose one identifier and search for paid or deferred extra-hours financial records.",
-      ),
-    ).toBeDefined();
     expect((screen.getByLabelText("Transaction reference") as HTMLInputElement).value).toBe(
       "64-12345",
     );
+  });
+});
+
+describe("REQ-100 extra-hours financial record filters", () => {
+  it.each(["coordinator", "administrator"])("lets %s submit date and status filters", (role) => {
+    mocks.role = role;
+    mocks.phase = "results";
+    renderPage();
+    expect(screen.getByLabelText("From date")).toBeDefined();
+    expect(screen.getByLabelText("To date")).toBeDefined();
+    expect(screen.getByLabelText("Settlement option")).toBeDefined();
+    expect(screen.getByLabelText("Status")).toBeDefined();
+
+    fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2026-11-01" } });
+    fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2026-11-07" } });
+    fireEvent.change(screen.getByLabelText("Settlement option"), {
+      target: { value: "next-installment" },
+    });
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "outstanding" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(mocks.search).toEqual({
+      filters: {
+        dateFrom: "2026-11-01",
+        dateTo: "2026-11-07",
+        settlementOption: "next-installment",
+        status: "outstanding",
+      },
+    });
+    expect(screen.getByText("507f1f77bcf86cd799439022")).toBeDefined();
+  });
+
+  it("composes student search with filters and clears stale results when filters change", () => {
+    mocks.phase = "results";
+    renderPage();
+    fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "64-12345" } });
+    fireEvent.change(screen.getByLabelText("Settlement option"), {
+      target: { value: "pay-now" },
+    });
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "settled" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(mocks.search).toEqual({
+      criterion: "studentId",
+      value: "64-12345",
+      filters: { settlementOption: "pay-now", status: "settled" },
+    });
+    expect(screen.getByText("507f1f77bcf86cd799439012")).toBeDefined();
+
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "cancelled" } });
+    expect(mocks.search).toBeNull();
+    expect(screen.queryByText("507f1f77bcf86cd799439012")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect((screen.getByLabelText("Status") as HTMLSelectElement).value).toBe("");
+    expect((screen.getByLabelText("Settlement option") as HTMLSelectElement).value).toBe("");
+  });
+
+  it("rejects a reversed date range before querying", () => {
+    renderPage();
+    fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2026-11-08" } });
+    fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2026-11-01" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(screen.getByRole("alert").textContent).toContain("from date");
+    expect(mocks.search).toBeNull();
   });
 });

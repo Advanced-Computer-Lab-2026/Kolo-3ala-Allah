@@ -3,12 +3,15 @@ import { Navigate } from "react-router";
 import { useAccount } from "../accounts/session";
 import {
   useExtraHoursFinancialRecordSearch,
+  type ExtraHoursFinancialRecordFilters,
+  type ExtraHoursFinancialRecordSearch,
   type ExtraHoursFinancialRecordSearchCriterion,
 } from "../../shared/api/finance";
 import { formatInstant, humanize } from "../../shared/ui/labels";
 import {
   detailLabel,
   fieldInput,
+  filterGrid,
   glassButton,
   glassPanel,
   pageIntro,
@@ -24,6 +27,7 @@ const money = new Intl.NumberFormat("en-EG", {
 
 const studentIdPattern = /^\d{2}-\d{4,5}$/;
 const objectIdPattern = /^[a-f\d]{24}$/i;
+const isoDatePattern = /^\d{4}-\d{2}-\d{2}$/;
 
 const criterionOptions: Array<{
   value: ExtraHoursFinancialRecordSearchCriterion;
@@ -44,15 +48,35 @@ const criterionOptions: Array<{
   },
 ];
 
-function validateValue(criterion: ExtraHoursFinancialRecordSearchCriterion, value: string) {
+function compactFilters(filters: {
+  dateFrom: string;
+  dateTo: string;
+  settlementOption: "" | NonNullable<ExtraHoursFinancialRecordFilters["settlementOption"]>;
+  status: "" | NonNullable<ExtraHoursFinancialRecordFilters["status"]>;
+}): ExtraHoursFinancialRecordFilters {
+  return {
+    ...(filters.dateFrom ? { dateFrom: filters.dateFrom } : {}),
+    ...(filters.dateTo ? { dateTo: filters.dateTo } : {}),
+    ...(filters.settlementOption ? { settlementOption: filters.settlementOption } : {}),
+    ...(filters.status ? { status: filters.status } : {}),
+  };
+}
+
+function validateValue(
+  criterion: ExtraHoursFinancialRecordSearchCriterion,
+  value: string,
+  requireValue: boolean,
+) {
   if (!value) {
-    return criterion === "studentId"
-      ? "Enter a student ID."
-      : criterion === "requestId"
-        ? "Enter a request ID."
-        : criterion === "transactionReference"
-          ? "Enter a transaction reference."
-          : "Enter a deferred-charge reference.";
+    return requireValue
+      ? criterion === "studentId"
+        ? "Enter a student ID."
+        : criterion === "requestId"
+          ? "Enter a request ID."
+          : criterion === "transactionReference"
+            ? "Enter a transaction reference."
+            : "Enter a deferred-charge reference."
+      : null;
   }
   if (criterion === "studentId" && !studentIdPattern.test(value)) {
     return "Enter a student ID in the XX-XXXX format.";
@@ -63,17 +87,35 @@ function validateValue(criterion: ExtraHoursFinancialRecordSearchCriterion, valu
   return null;
 }
 
+function validateDates(dateFrom: string, dateTo: string) {
+  if (dateFrom && !isoDatePattern.test(dateFrom)) return "Enter the from date as YYYY-MM-DD.";
+  if (dateTo && !isoDatePattern.test(dateTo)) return "Enter the to date as YYYY-MM-DD.";
+  if (dateFrom && dateTo && dateFrom > dateTo) {
+    return "The from date must be on or before the to date.";
+  }
+  return null;
+}
+
 export function ExtraHoursFinancialRecordsPage() {
   const account = useAccount();
   const [criterion, setCriterion] = useState<ExtraHoursFinancialRecordSearchCriterion>("studentId");
   const [value, setValue] = useState("");
-  const [submitted, setSubmitted] = useState<{
-    criterion: ExtraHoursFinancialRecordSearchCriterion;
-    value: string;
-  } | null>(null);
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [settlementOption, setSettlementOption] = useState<
+    "" | NonNullable<ExtraHoursFinancialRecordFilters["settlementOption"]>
+  >("");
+  const [status, setStatus] = useState<
+    "" | NonNullable<ExtraHoursFinancialRecordFilters["status"]>
+  >("");
+  const [submitted, setSubmitted] = useState<ExtraHoursFinancialRecordSearch | null>(null);
   const [inputError, setInputError] = useState<string | null>(null);
   const search = useExtraHoursFinancialRecordSearch(submitted);
   const criterionMeta = criterionOptions.find((option) => option.value === criterion)!;
+
+  function clearSubmitted() {
+    setSubmitted(null);
+  }
 
   if (
     account.data &&
@@ -90,88 +132,208 @@ export function ExtraHoursFinancialRecordsPage() {
       </div>
 
       <form
-        className={`${glassPanel} grid gap-3 p-4 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto_auto] sm:items-end`}
+        className={`${glassPanel} grid gap-4 p-4`}
         onSubmit={(event) => {
           event.preventDefault();
           const trimmed = value.trim();
-          const error = validateValue(criterion, trimmed);
-          if (error) {
-            setInputError(error);
+          const filters = compactFilters({
+            dateFrom,
+            dateTo,
+            settlementOption,
+            status,
+          });
+          const hasFilters = Object.keys(filters).length > 0;
+          const valueError = validateValue(criterion, trimmed, !hasFilters);
+          const dateError = validateDates(dateFrom, dateTo);
+          if (valueError || dateError) {
+            setInputError(valueError ?? dateError);
+            setSubmitted(null);
+            return;
+          }
+          if (!trimmed && !hasFilters) {
+            setInputError(
+              "Provide a search identifier or at least one of date, settlement option or status.",
+            );
             setSubmitted(null);
             return;
           }
           setInputError(null);
-          setSubmitted({ criterion, value: trimmed });
+          setSubmitted({
+            ...(trimmed ? { criterion, value: trimmed } : {}),
+            ...(hasFilters ? { filters } : {}),
+          });
         }}
       >
-        <div className="min-w-0">
-          <label className={detailLabel} htmlFor="financial-record-criterion">
-            Search by
-          </label>
-          <select
-            id="financial-record-criterion"
-            className={fieldInput}
-            value={criterion}
-            onChange={(event) => {
-              setCriterion(event.target.value as ExtraHoursFinancialRecordSearchCriterion);
-              setInputError(null);
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto_auto] sm:items-end">
+          <div className="min-w-0">
+            <label className={detailLabel} htmlFor="financial-record-criterion">
+              Search by
+            </label>
+            <select
+              id="financial-record-criterion"
+              className={fieldInput}
+              value={criterion}
+              onChange={(event) => {
+                setCriterion(event.target.value as ExtraHoursFinancialRecordSearchCriterion);
+                setInputError(null);
+                clearSubmitted();
+              }}
+            >
+              {criterionOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="min-w-0">
+            <label className={detailLabel} htmlFor="financial-record-value">
+              {criterionMeta.label}
+            </label>
+            <input
+              id="financial-record-value"
+              className={fieldInput}
+              value={value}
+              autoComplete="off"
+              spellCheck={false}
+              aria-invalid={inputError ? true : undefined}
+              aria-describedby={
+                inputError ? "financial-record-value-error" : "financial-record-value-help"
+              }
+              onChange={(event) => {
+                setValue(event.target.value);
+                clearSubmitted();
+              }}
+            />
+            <p id="financial-record-value-help" className="mt-1.5 text-xs text-muted">
+              {criterionMeta.help} Optional when filters are set.
+            </p>
+          </div>
+          <button className={primaryButton} type="submit" disabled={search.isFetching}>
+            Search
+          </button>
+          <button
+            className={glassButton}
+            type="button"
+            onClick={() => {
+              setValue("");
+              setDateFrom("");
+              setDateTo("");
+              setSettlementOption("");
+              setStatus("");
               setSubmitted(null);
+              setInputError(null);
+              setCriterion("studentId");
             }}
           >
-            {criterionOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+            Clear
+          </button>
         </div>
-        <div className="min-w-0">
-          <label className={detailLabel} htmlFor="financial-record-value">
-            {criterionMeta.label}
-          </label>
-          <input
-            id="financial-record-value"
-            className={fieldInput}
-            value={value}
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={inputError ? true : undefined}
-            aria-describedby={
-              inputError ? "financial-record-value-error" : "financial-record-value-help"
-            }
-            onChange={(event) => {
-              setValue(event.target.value);
-              setSubmitted(null);
-            }}
-          />
-          <p id="financial-record-value-help" className="mt-1.5 text-xs text-muted">
-            {criterionMeta.help}
+
+        <section className="grid gap-3" aria-label="Filter extra-hours financial records">
+          <div className={filterGrid}>
+            <div className="min-w-0">
+              <label className={detailLabel} htmlFor="financial-record-date-from">
+                From date
+              </label>
+              <input
+                id="financial-record-date-from"
+                type="date"
+                className={fieldInput}
+                value={dateFrom}
+                onChange={(event) => {
+                  setDateFrom(event.target.value);
+                  clearSubmitted();
+                }}
+              />
+            </div>
+            <div className="min-w-0">
+              <label className={detailLabel} htmlFor="financial-record-date-to">
+                To date
+              </label>
+              <input
+                id="financial-record-date-to"
+                type="date"
+                className={fieldInput}
+                value={dateTo}
+                onChange={(event) => {
+                  setDateTo(event.target.value);
+                  clearSubmitted();
+                }}
+              />
+            </div>
+            <div className="min-w-0">
+              <label className={detailLabel} htmlFor="financial-record-settlement-option">
+                Settlement option
+              </label>
+              <select
+                id="financial-record-settlement-option"
+                className={fieldInput}
+                value={settlementOption}
+                onChange={(event) => {
+                  setSettlementOption(
+                    event.target.value as
+                      | ""
+                      | NonNullable<ExtraHoursFinancialRecordFilters["settlementOption"]>,
+                  );
+                  clearSubmitted();
+                }}
+              >
+                <option value="">All settlement options</option>
+                <option value="pay-now">Pay now with wallet</option>
+                <option value="next-installment">Add to next installment</option>
+              </select>
+            </div>
+            <div className="min-w-0">
+              <label className={detailLabel} htmlFor="financial-record-status">
+                Status
+              </label>
+              <select
+                id="financial-record-status"
+                className={fieldInput}
+                value={status}
+                onChange={(event) => {
+                  setStatus(
+                    event.target.value as
+                      | ""
+                      | NonNullable<ExtraHoursFinancialRecordFilters["status"]>,
+                  );
+                  clearSubmitted();
+                }}
+              >
+                <option value="">All statuses</option>
+                <option value="outstanding">Outstanding</option>
+                <option value="settled">Settled</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+            </div>
+          </div>
+          <p className="text-xs text-muted">
+            Date filters use the financial record&apos;s recorded time in Africa/Cairo calendar
+            days. Status is the settlement status of the payment or deferred charge.
           </p>
-          {inputError && (
-            <p
-              id="financial-record-value-error"
-              className="mt-1.5 text-sm text-red-800"
-              role="alert"
+          <div>
+            <button
+              className={glassButton}
+              type="button"
+              onClick={() => {
+                setDateFrom("");
+                setDateTo("");
+                setSettlementOption("");
+                setStatus("");
+                clearSubmitted();
+              }}
             >
-              {inputError}
-            </p>
-          )}
-        </div>
-        <button className={primaryButton} type="submit" disabled={search.isFetching}>
-          Search
-        </button>
-        <button
-          className={glassButton}
-          type="button"
-          onClick={() => {
-            setValue("");
-            setSubmitted(null);
-            setInputError(null);
-            setCriterion("studentId");
-          }}
-        >
-          Clear
-        </button>
+              Clear filters
+            </button>
+          </div>
+        </section>
+
+        {inputError && (
+          <p id="financial-record-value-error" className="text-sm text-red-800" role="alert">
+            {inputError}
+          </p>
+        )}
       </form>
 
       <section className="mt-6" aria-labelledby="financial-record-results">
@@ -180,7 +342,7 @@ export function ExtraHoursFinancialRecordsPage() {
         </h2>
         {!submitted && (
           <p className="text-sm text-muted">
-            Choose one identifier and search for paid or deferred extra-hours financial records.
+            Search by one identifier and/or filter by date, settlement option and status.
           </p>
         )}
         {submitted && search.isPending && (
@@ -206,7 +368,7 @@ export function ExtraHoursFinancialRecordsPage() {
         )}
         {submitted && search.isSuccess && search.data.length === 0 && (
           <p className={`${glassPanel} p-4 text-sm text-muted`}>
-            No extra-hours financial records matched that {criterionMeta.label.toLowerCase()}.
+            No extra-hours financial records matched that search.
           </p>
         )}
         {submitted && search.isSuccess && search.data.length > 0 && (

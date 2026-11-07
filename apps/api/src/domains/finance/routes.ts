@@ -94,6 +94,10 @@ export function financeRouter(
       "requestId",
       "transactionReference",
       "deferredChargeReference",
+      "dateFrom",
+      "dateTo",
+      "settlementOption",
+      "status",
     ] as const;
     for (const key of keys) {
       if (Array.isArray(req.query[key])) {
@@ -106,7 +110,7 @@ export function financeRouter(
       res.status(400).json({
         message:
           parsed.error.issues[0]?.message ??
-          "Provide a student ID, request ID, transaction reference or deferred-charge reference.",
+          "Provide a search identifier or at least one of date, settlement option or status.",
       });
       return;
     }

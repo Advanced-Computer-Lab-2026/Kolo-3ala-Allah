@@ -183,6 +183,8 @@ export const extraHoursFinancialRecordSchema = z.object({
 });
 export const extraHoursFinancialRecordsSchema = z.array(extraHoursFinancialRecordSchema);
 
+const financialRecordDateSchema = z.iso.date();
+
 export const extraHoursFinancialRecordSearchQuerySchema = z
   .object({
     studentId: z.preprocess(
@@ -196,28 +198,40 @@ export const extraHoursFinancialRecordSearchQuerySchema = z
     requestId: z.preprocess(blankToUndefined, mongoObjectIdString.optional()),
     transactionReference: z.preprocess(blankToUndefined, mongoObjectIdString.optional()),
     deferredChargeReference: z.preprocess(blankToUndefined, mongoObjectIdString.optional()),
+    dateFrom: z.preprocess(blankToUndefined, financialRecordDateSchema.optional()),
+    dateTo: z.preprocess(blankToUndefined, financialRecordDateSchema.optional()),
+    settlementOption: z.preprocess(blankToUndefined, extraHoursSettlementOptionSchema.optional()),
+    status: z.preprocess(blankToUndefined, extraHoursSettlementStatusSchema.optional()),
   })
   .strict()
   .superRefine((query, context) => {
-    const provided = [
+    const searchKeys = [
       query.studentId,
       query.requestId,
       query.transactionReference,
       query.deferredChargeReference,
     ].filter((value) => value !== undefined);
-    if (provided.length === 0) {
-      context.addIssue({
-        code: "custom",
-        message:
-          "Provide a student ID, request ID, transaction reference or deferred-charge reference.",
-      });
-      return;
-    }
-    if (provided.length > 1) {
+    const filterKeys = [query.dateFrom, query.dateTo, query.settlementOption, query.status].filter(
+      (value) => value !== undefined,
+    );
+    if (searchKeys.length > 1) {
       context.addIssue({
         code: "custom",
         message:
           "Provide exactly one of student ID, request ID, transaction reference or deferred-charge reference.",
+      });
+    }
+    if (searchKeys.length === 0 && filterKeys.length === 0) {
+      context.addIssue({
+        code: "custom",
+        message:
+          "Provide a search identifier or at least one of date, settlement option or status.",
+      });
+    }
+    if (query.dateFrom && query.dateTo && query.dateFrom > query.dateTo) {
+      context.addIssue({
+        code: "custom",
+        message: "The from date must be on or before the to date.",
       });
     }
   });
@@ -348,8 +362,7 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "get",
     path: "/api/finance/extra-hours/financial-records",
-    summary:
-      "Coordinator or Administrator search of extra-hours financial records by one identifier",
+    summary: "Coordinator or Administrator search and filter of extra-hours financial records",
     request: { query: extraHoursFinancialRecordSearchQuerySchema },
     responses: {
       200: {
@@ -357,7 +370,7 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
         content: json(extraHoursFinancialRecordsSchema),
       },
       400: {
-        description: "Missing, malformed, duplicated, or combined search identifiers",
+        description: "Missing, malformed, duplicated, or combined search identifiers or filters",
         content: message,
       },
       401: { description: "Unauthenticated or inactive account" },

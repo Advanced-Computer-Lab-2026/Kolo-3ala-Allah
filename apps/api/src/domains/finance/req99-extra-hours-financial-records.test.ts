@@ -71,4 +71,32 @@ describe("REQ-99 extra-hours financial record search contract", () => {
       studentId: "64-12345",
     });
   });
+
+  it("accepts filters alone or combined with one search identifier", () => {
+    expect(
+      extraHoursFinancialRecordSearchQuerySchema.parse({
+        settlementOption: "pay-now",
+        status: "settled",
+        dateFrom: "2026-11-01",
+        dateTo: "2026-11-07",
+      }),
+    ).toEqual({
+      settlementOption: "pay-now",
+      status: "settled",
+      dateFrom: "2026-11-01",
+      dateTo: "2026-11-07",
+    });
+    expect(
+      extraHoursFinancialRecordSearchQuerySchema.parse({
+        studentId: "64-12345",
+        status: "outstanding",
+      }),
+    ).toEqual({ studentId: "64-12345", status: "outstanding" });
+    expect(() =>
+      extraHoursFinancialRecordSearchQuerySchema.parse({
+        dateFrom: "2026-11-08",
+        dateTo: "2026-11-01",
+      }),
+    ).toThrow(/from date/i);
+  });
 });
