@@ -4,13 +4,13 @@ import { createExtraCreditHoursService, extraHoursSearchCriteria } from "./extra
 describe("REQ-86 extra-hours filter criteria", () => {
   it("keeps every stored status when no filter is active", () => {
     expect(extraHoursSearchCriteria()).toEqual({
-      statuses: ["pending", "awaiting-payment-choice", "deferred", "rejected"],
+      statuses: ["pending", "awaiting-payment-choice", "deferred", "paid", "rejected"],
     });
   });
 
   it("filters by requesting Advisor without narrowing status", () => {
     expect(extraHoursSearchCriteria({ advisorId: "advisor-a" })).toEqual({
-      statuses: ["pending", "awaiting-payment-choice", "deferred", "rejected"],
+      statuses: ["pending", "awaiting-payment-choice", "deferred", "paid", "rejected"],
       advisorId: "advisor-a",
     });
   });
@@ -20,6 +20,7 @@ describe("REQ-86 extra-hours filter criteria", () => {
     expect(extraHoursSearchCriteria({ decision: "approved" }).statuses).toEqual([
       "awaiting-payment-choice",
       "deferred",
+      "paid",
     ]);
     expect(extraHoursSearchCriteria({ decision: "rejected" }).statuses).toEqual(["rejected"]);
     expect(
@@ -34,9 +35,13 @@ describe("REQ-86 extra-hours filter criteria", () => {
     ]);
   });
 
+  it("maps a confirmed wallet payment to the pay-now settlement option", () => {
+    expect(extraHoursSearchCriteria({ settlementOption: "pay-now" }).statuses).toEqual(["paid"]);
+  });
+
   it("keeps settlement status separate from the request status", () => {
     expect(extraHoursSearchCriteria({ settlementStatus: "outstanding" })).toEqual({
-      statuses: ["pending", "awaiting-payment-choice", "deferred", "rejected"],
+      statuses: ["pending", "awaiting-payment-choice", "deferred", "paid", "rejected"],
       settlementStatus: "outstanding",
     });
     expect(extraHoursSearchCriteria({ settlementStatus: "settled" }).settlementStatus).toBe(
@@ -52,7 +57,7 @@ describe("REQ-86 extra-hours filter criteria", () => {
       extraHoursSearchCriteria({ advisorId: "advisor-a", decision: "approved" }),
     ).toMatchObject({
       advisorId: "advisor-a",
-      statuses: ["awaiting-payment-choice", "deferred"],
+      statuses: ["awaiting-payment-choice", "deferred", "paid"],
     });
     expect(
       extraHoursSearchCriteria({
@@ -139,6 +144,7 @@ describe("REQ-86 extra-hours filter query", () => {
     const listRequests = vi.fn(async () => [
       stored("awaiting", "awaiting-payment-choice"),
       stored("deferred", "deferred"),
+      stored("paid", "paid"),
       stored("pending", "pending"),
     ]);
     const service = createExtraCreditHoursService(
@@ -162,11 +168,13 @@ describe("REQ-86 extra-hours filter query", () => {
     expect(results.map((result) => result.settlementOption)).toEqual([
       null,
       "next-installment",
+      "pay-now",
       null,
     ]);
     expect(results.map((result) => result.status)).toEqual([
       "awaiting-payment-choice",
       "deferred",
+      "paid",
       "pending",
     ]);
   });
@@ -223,14 +231,14 @@ describe("REQ-86 extra-hours filter query", () => {
   });
 });
 
-function stored(id: string, status: "pending" | "awaiting-payment-choice" | "deferred") {
+function stored(id: string, status: "pending" | "awaiting-payment-choice" | "deferred" | "paid") {
   return {
     id,
     studentUserId: "student-a",
     advisorUserId: "advisor-a",
     academicTermId: "term-1",
     status,
-    settlementStatus: null,
+    settlementStatus: status === "paid" ? ("settled" as const) : null,
     courses: [],
     requestedHours: 3,
     totalCost: 2400,

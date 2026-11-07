@@ -27,6 +27,16 @@ walletTransactionSchema.index({ userId: 1, seedTag: 1 });
 
 export const WalletTransaction = mongoose.model("WalletTransaction", walletTransactionSchema);
 
+const walletAccountSchema = new Schema(
+  {
+    userId: { type: String, required: true, immutable: true, unique: true },
+    seedTag: { type: String, default: null },
+    balance: { type: Number, required: true, min: 0 },
+  },
+  { timestamps: true },
+);
+export const WalletAccount = mongoose.model("WalletAccount", walletAccountSchema);
+
 const extraHoursCourseSchema = new Schema(
   {
     courseCode: { type: String, required: true, trim: true },
@@ -48,7 +58,7 @@ const extraHoursRequestSchema = new Schema(
     academicTermId: { type: String, required: true, immutable: true },
     status: {
       type: String,
-      enum: ["pending", "awaiting-payment-choice", "deferred", "rejected"],
+      enum: ["pending", "awaiting-payment-choice", "deferred", "paid", "rejected"],
       required: true,
       default: "awaiting-payment-choice",
     },
@@ -59,7 +69,11 @@ const extraHoursRequestSchema = new Schema(
       type: Date,
       immutable: true,
       required: function (this: { status?: string }) {
-        return this.status === "awaiting-payment-choice" || this.status === "deferred";
+        return (
+          this.status === "awaiting-payment-choice" ||
+          this.status === "deferred" ||
+          this.status === "paid"
+        );
       },
     },
     decidedAt: { type: Date, default: null, immutable: true },
@@ -68,6 +82,7 @@ const extraHoursRequestSchema = new Schema(
     activatedCreditHours: { type: Number, min: 0, default: 0 },
     activeCourseCodes: { type: [String], default: [] },
     deferredChargeId: { type: Schema.Types.ObjectId, default: null },
+    paymentTransactionId: { type: Schema.Types.ObjectId, default: null },
   },
   { timestamps: true },
 );

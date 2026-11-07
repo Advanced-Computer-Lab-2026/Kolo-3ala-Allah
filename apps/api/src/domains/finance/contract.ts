@@ -49,7 +49,16 @@ export const deferredExtraHoursSchema = z.object({
   confirmedAt: z.iso.datetime(),
   activatedCourses: z.array(z.string()),
 });
+export const paidExtraHoursSchema = z.object({
+  requestId: z.string(),
+  paymentTransactionId: z.string(),
+  amount: z.number().nonnegative(),
+  paidAt: z.iso.datetime(),
+  resultingBalance: z.number().nonnegative(),
+  activatedCourses: z.array(z.string()),
+});
 export const deferExtraHoursParamsSchema = z.object({ id: z.string().regex(/^[a-f\d]{24}$/i) });
+export const payExtraHoursParamsSchema = deferExtraHoursParamsSchema;
 
 export const extraCreditCourseQuoteSchema = z.object({
   courseCode: z.string(),
@@ -124,7 +133,7 @@ export const extraHoursDecisionBodySchema = z.strictObject({
   decision: extraHoursDecisionActionSchema,
   responseNote: extraHoursResponseNoteSchema,
 });
-export const extraHoursSettlementOptionSchema = z.enum(["next-installment"], {
+export const extraHoursSettlementOptionSchema = z.enum(["pay-now", "next-installment"], {
   error: "Select a settlement option.",
 });
 export const extraHoursSettlementStatusSchema = z.enum(["outstanding", "settled", "cancelled"], {
@@ -165,7 +174,7 @@ export const coordinatorExtraHoursRequestSchema = z.object({
     })
     .nullable(),
   academicTermId: z.string(),
-  status: z.enum(["pending", "awaiting-payment-choice", "deferred", "rejected"]),
+  status: z.enum(["pending", "awaiting-payment-choice", "deferred", "paid", "rejected"]),
   decision: extraHoursDecisionSchema,
   responseNote: z.string().nullable(),
   decidedAt: z.iso.datetime().nullable(),
@@ -345,6 +354,30 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
       403: { description: "Only advising students may confirm deferred payment", content: message },
       404: { description: "Approved request or next installment not found", content: message },
       409: { description: "Request is no longer awaiting settlement", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/finance/extra-hours/{id}/pay",
+    summary: "Pay an approved extra-hours request from the advising student's wallet",
+    request: { params: payExtraHoursParamsSchema },
+    responses: {
+      200: {
+        description: "Wallet debit recorded and approved courses activated",
+        content: json(paidExtraHoursSchema),
+      },
+      400: { description: "Invalid extra-hours request identifier", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: {
+        description: "Only advising students may pay approved extra-hours requests",
+        content: message,
+      },
+      404: { description: "Approved extra-hours request not found", content: message },
+      409: {
+        description: "Request is no longer awaiting settlement or wallet funds are insufficient",
+        content: message,
+      },
       500: { description: "Service unavailable" },
     },
   });

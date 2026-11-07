@@ -55,11 +55,11 @@ export type CoordinatorExtraHoursRequest = {
   student: { id: string; fullName: string; studentId: string };
   advisor: { id: string; fullName: string | null } | null;
   academicTermId: string;
-  status: "pending" | "awaiting-payment-choice" | "deferred" | "rejected";
+  status: "pending" | "awaiting-payment-choice" | "deferred" | "paid" | "rejected";
   decision: "pending" | "approved" | "rejected";
   responseNote: string | null;
   decidedAt: string | null;
-  settlementOption: "next-installment" | null;
+  settlementOption: "pay-now" | "next-installment" | null;
   settlementStatus: "outstanding" | "settled" | "cancelled" | null;
   requestedHours: number;
   courses: Array<
@@ -94,14 +94,20 @@ type CatalogueCourse = {
   creditHours?: number | null;
 };
 
-const extraHoursStatuses = ["pending", "awaiting-payment-choice", "deferred", "rejected"] as const;
-const approvedExtraHoursStatuses = ["awaiting-payment-choice", "deferred"] as const;
+const extraHoursStatuses = [
+  "pending",
+  "awaiting-payment-choice",
+  "deferred",
+  "paid",
+  "rejected",
+] as const;
+const approvedExtraHoursStatuses = ["awaiting-payment-choice", "deferred", "paid"] as const;
 const settlementStatuses = ["outstanding", "settled", "cancelled"] as const;
 
 export type ExtraHoursSearchFilters = {
   advisorId?: string;
   decision?: "pending" | "approved" | "rejected";
-  settlementOption?: "next-installment";
+  settlementOption?: "pay-now" | "next-installment";
   settlementStatus?: (typeof settlementStatuses)[number];
 };
 
@@ -116,6 +122,9 @@ export function extraHoursSearchCriteria(filters: ExtraHoursSearchFilters = {}):
   if (filters.decision === "rejected") statuses = new Set(["rejected"]);
   if (filters.settlementOption === "next-installment") {
     statuses = new Set([...statuses].filter((status) => status === "deferred"));
+  }
+  if (filters.settlementOption === "pay-now") {
+    statuses = new Set([...statuses].filter((status) => status === "paid"));
   }
   return {
     statuses: statuses.size === 0 ? null : [...statuses],
@@ -143,7 +152,12 @@ async function listExtraHoursRequests(
     })
       .select("_id")
       .lean();
-    query.deferredChargeId = { $in: charges.map((charge) => charge._id) };
+    const alternatives: Record<string, unknown>[] = [];
+    if (charges.length > 0)
+      alternatives.push({ deferredChargeId: { $in: charges.map((charge) => charge._id) } });
+    if (criteria.settlementStatus === "settled") alternatives.push({ status: "paid" });
+    if (alternatives.length === 0) return [];
+    query.$or = alternatives;
   }
   const requests = await ExtraHoursRequest.find(query).sort({ createdAt: 1, _id: 1 }).lean();
   const chargeIds = requests.flatMap((request) =>
@@ -160,9 +174,12 @@ async function listExtraHoursRequests(
     if (!extraHoursStatuses.includes(request.status as (typeof extraHoursStatuses)[number])) {
       return [];
     }
-    const settlementStatus = request.deferredChargeId
-      ? (chargeStatus.get(request.deferredChargeId.toString()) ?? null)
-      : null;
+    const settlementStatus =
+      request.status === "paid"
+        ? "settled"
+        : request.deferredChargeId
+          ? (chargeStatus.get(request.deferredChargeId.toString()) ?? null)
+          : null;
     return [
       {
         id: request._id.toString(),
@@ -786,7 +803,12 @@ export function createExtraCreditHoursService(
                   : "approved",
             responseNote: record.responseNote,
             decidedAt: record.decidedAt ? record.decidedAt.toISOString() : null,
-            settlementOption: record.status === "deferred" ? "next-installment" : null,
+            settlementOption:
+              record.status === "deferred"
+                ? "next-installment"
+                : record.status === "paid"
+                  ? "pay-now"
+                  : null,
             settlementStatus: record.settlementStatus,
             requestedHours,
             courses: record.courses.map((course) => ({

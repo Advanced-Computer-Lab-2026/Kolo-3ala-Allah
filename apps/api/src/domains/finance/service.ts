@@ -1,8 +1,17 @@
 import type { WalletSummary } from "./contract.js";
-import { WalletTransaction } from "./model.js";
 import mongoose, { Types } from "mongoose";
-import { DeferredCharge, ExtraHoursRequest, UniversityInstallment } from "./model.js";
-import type { approvedExtraHoursRequestSchema, deferredExtraHoursSchema } from "./contract.js";
+import {
+  DeferredCharge,
+  ExtraHoursRequest,
+  UniversityInstallment,
+  WalletAccount,
+  WalletTransaction,
+} from "./model.js";
+import type {
+  approvedExtraHoursRequestSchema,
+  deferredExtraHoursSchema,
+  paidExtraHoursSchema,
+} from "./contract.js";
 import type { z } from "zod";
 
 export class ExtraHoursSettlementError extends Error {
@@ -18,13 +27,36 @@ function isDuplicateKeyError(error: unknown) {
   return typeof error === "object" && error !== null && "code" in error && error.code === 11000;
 }
 
-export async function getOwnWallet(userId: string): Promise<WalletSummary> {
-  const transactions = await WalletTransaction.find({ userId })
+async function ensureWalletAccount(userId: string) {
+  if (await WalletAccount.exists({ userId })) return;
+  const latest = await WalletTransaction.findOne({ userId })
     .sort({ occurredAt: -1, _id: -1 })
     .lean();
+  try {
+    await WalletAccount.updateOne(
+      { userId },
+      {
+        $setOnInsert: {
+          userId,
+          seedTag: latest?.seedTag ?? null,
+          balance: latest?.resultingBalance ?? 0,
+        },
+      },
+      { upsert: true, runValidators: true },
+    );
+  } catch (error) {
+    if (!isDuplicateKeyError(error) || !(await WalletAccount.exists({ userId }))) throw error;
+  }
+}
+
+export async function getOwnWallet(userId: string): Promise<WalletSummary> {
+  const [transactions, walletAccount] = await Promise.all([
+    WalletTransaction.find({ userId }).sort({ occurredAt: -1, _id: -1 }).lean(),
+    WalletAccount.findOne({ userId }).select("balance").lean(),
+  ]);
 
   return {
-    balance: transactions[0]?.resultingBalance ?? 0,
+    balance: walletAccount?.balance ?? transactions[0]?.resultingBalance ?? 0,
     currency: "EGP",
     transactions: transactions.map((transaction) => ({
       id: transaction._id.toString(),
@@ -35,6 +67,110 @@ export async function getOwnWallet(userId: string): Promise<WalletSummary> {
       resultingBalance: transaction.resultingBalance,
     })),
   };
+}
+
+export async function confirmPaidExtraHours(
+  userId: string,
+  requestId: string,
+  now = new Date(),
+): Promise<z.infer<typeof paidExtraHoursSchema>> {
+  if (!Types.ObjectId.isValid(requestId))
+    throw new ExtraHoursSettlementError(404, "Approved extra-hours request not found.");
+  const eligible = await ExtraHoursRequest.exists({
+    _id: requestId,
+    studentUserId: userId,
+    status: "awaiting-payment-choice",
+  });
+  if (!eligible) {
+    const exists = await ExtraHoursRequest.exists({ _id: requestId, studentUserId: userId });
+    throw new ExtraHoursSettlementError(
+      exists ? 409 : 404,
+      exists
+        ? "This request is no longer awaiting settlement."
+        : "Approved extra-hours request not found.",
+    );
+  }
+  await ensureWalletAccount(userId);
+  try {
+    return await mongoose.connection.transaction(async (session) => {
+      const request = await ExtraHoursRequest.findOne({
+        _id: requestId,
+        studentUserId: userId,
+        status: "awaiting-payment-choice",
+      }).session(session);
+      if (!request)
+        throw new ExtraHoursSettlementError(409, "This request is no longer awaiting settlement.");
+
+      const wallet = await WalletAccount.findOneAndUpdate(
+        { userId, balance: { $gte: request.totalCost } },
+        { $inc: { balance: -request.totalCost } },
+        { returnDocument: "after", session, runValidators: true },
+      );
+      if (!wallet)
+        throw new ExtraHoursSettlementError(
+          409,
+          "Your wallet balance is not enough to pay this request.",
+        );
+
+      const [payment] = await WalletTransaction.create(
+        [
+          {
+            userId,
+            seedTag: request.seedTag ?? null,
+            type: "payment-debit",
+            amount: request.totalCost,
+            occurredAt: now,
+            related: {
+              type: "request",
+              id: request._id.toString(),
+              label: "Wallet payment for approved extra hours",
+            },
+            resultingBalance: wallet.balance,
+          },
+        ],
+        { session },
+      );
+      if (!payment) throw new Error("Wallet payment transaction was not created.");
+
+      const updated = await ExtraHoursRequest.updateOne(
+        { _id: request._id, studentUserId: userId, status: "awaiting-payment-choice" },
+        {
+          $set: {
+            status: "paid",
+            activatedAt: now,
+            activatedCreditHours: request.courses.reduce(
+              (total, course) => total + course.creditHours,
+              0,
+            ),
+            activeCourseCodes: request.courses.map((course) => course.courseCode),
+            paymentTransactionId: payment._id,
+          },
+        },
+        { session },
+      );
+      if (updated.modifiedCount !== 1)
+        throw new ExtraHoursSettlementError(409, "This request is no longer awaiting settlement.");
+      return {
+        requestId: request._id.toString(),
+        paymentTransactionId: payment._id.toString(),
+        amount: request.totalCost,
+        paidAt: now.toISOString(),
+        resultingBalance: wallet.balance,
+        activatedCourses: request.courses.map((course) => course.courseCode),
+      };
+    });
+  } catch (error) {
+    if (isDuplicateKeyError(error)) {
+      const stillAwaitingChoice = await ExtraHoursRequest.exists({
+        _id: requestId,
+        studentUserId: userId,
+        status: "awaiting-payment-choice",
+      });
+      if (!stillAwaitingChoice)
+        throw new ExtraHoursSettlementError(409, "This request is no longer awaiting settlement.");
+    }
+    throw error;
+  }
 }
 
 export async function getApprovedExtraHours(

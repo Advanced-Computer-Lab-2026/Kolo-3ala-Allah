@@ -111,7 +111,6 @@ describe("REQ-86 extra-hours filter route", () => {
     const { port, searchExtraHoursByStudentId } = await start("coordinator");
     const cases = [
       "/api/finance/extra-hours?studentId=64-12345&decision=declined",
-      "/api/finance/extra-hours?studentId=64-12345&settlementOption=pay-now",
       "/api/finance/extra-hours?studentId=64-12345&settlementOption=awaiting-payment-choice",
       "/api/finance/extra-hours?studentId=64-12345&settlementOption=deferred",
       "/api/finance/extra-hours?studentId=64-12345&settlementStatus=refunded",
@@ -132,5 +131,13 @@ describe("REQ-86 extra-hours filter route", () => {
     );
     expect(accepted.status).toBe(200);
     expect(searchExtraHoursByStudentId).toHaveBeenCalledWith("64-12345", { decision: "rejected" });
+
+    const payNow = await fetch(
+      `http://127.0.0.1:${port}/api/finance/extra-hours?studentId=64-12345&settlementOption=pay-now`,
+    );
+    expect(payNow.status).toBe(200);
+    expect(searchExtraHoursByStudentId).toHaveBeenLastCalledWith("64-12345", {
+      settlementOption: "pay-now",
+    });
   });
 });

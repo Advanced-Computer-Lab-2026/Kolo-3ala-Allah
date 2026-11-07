@@ -53,6 +53,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         awaiting,
         outstandingRequest,
         settledRequest,
+        paidRequest,
         formerRequest,
         otherStudentRequest,
       ] = await ExtraHoursRequest.create([
@@ -60,6 +61,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         request(studentUserId, advisorA, "awaiting-payment-choice"),
         request(studentUserId, advisorA, "deferred"),
         request(studentUserId, advisorB, "deferred"),
+        request(studentUserId, advisorA, "paid"),
         request(studentUserId, formerAdvisor, "pending"),
         request(otherStudentUserId, advisorA, "deferred"),
       ]);
@@ -83,6 +85,22 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       await ExtraHoursRequest.updateOne(
         { _id: otherStudentRequest!._id },
         { deferredChargeId: otherCharge._id },
+      );
+      const paidTransaction = await WalletTransaction.create({
+        userId: studentUserId,
+        type: "payment-debit",
+        amount: 2400,
+        occurredAt: new Date("2026-11-06T09:00:00.000Z"),
+        related: {
+          type: "request",
+          id: paidRequest!._id.toString(),
+          label: "Wallet payment for approved extra hours",
+        },
+        resultingBalance: 0,
+      });
+      await ExtraHoursRequest.updateOne(
+        { _id: paidRequest!._id },
+        { paymentTransactionId: paidTransaction._id },
       );
       void pending;
       void awaiting;
@@ -136,7 +154,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
     it("returns the intersection of the stored Advisor, decision, option, and charge status", async () => {
       expect(studentId).toMatch(/^\d{2}-\d{4,5}$/);
       const before = await snapshot();
-      expect(before.requests).toHaveLength(6);
+      expect(before.requests).toHaveLength(7);
       expect(before.charges).toHaveLength(3);
 
       const all = await extraCreditHoursService.searchByStudentId(studentId);
@@ -151,6 +169,9 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       });
       const installment = await extraCreditHoursService.searchByStudentId(studentId, {
         settlementOption: "next-installment",
+      });
+      const payNow = await extraCreditHoursService.searchByStudentId(studentId, {
+        settlementOption: "pay-now",
       });
       const historicalAdvisor = await extraCreditHoursService.searchByStudentId(studentId, {
         advisorId: advisorB,
@@ -177,7 +198,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         settlementStatus: "settled",
       });
 
-      expect(all).toHaveLength(5);
+      expect(all).toHaveLength(6);
       expect(all.every((result) => result.student.studentId === studentId)).toBe(true);
       expect(byAdvisor.every((result) => result.advisor?.id === advisorA)).toBe(true);
       expect(byAdvisor.some((result) => result.advisor?.id === advisorB)).toBe(false);
@@ -195,6 +216,12 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       );
       expect(installment.some((result) => result.status === "awaiting-payment-choice")).toBe(false);
       expect(installment.some((result) => result.advisor?.id === advisorB)).toBe(true);
+      expect(payNow).toHaveLength(1);
+      expect(payNow[0]).toMatchObject({
+        status: "paid",
+        settlementOption: "pay-now",
+        settlementStatus: "settled",
+      });
       expect(historicalAdvisor.map((result) => result.advisor?.id)).toEqual([advisorB]);
       expect(historicalAdvisor[0]?.advisor?.fullName).toBe("REQ-86 Inactive Advisor");
       expect(former.map((result) => result.advisor?.id)).toEqual([formerAdvisor]);
@@ -204,8 +231,9 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       );
       expect(requestingAdvisors.some((advisor) => advisor.id === unrelatedAdvisor)).toBe(false);
       expect(outstanding.map((result) => result.settlementStatus)).toEqual(["outstanding"]);
-      expect(settled.map((result) => result.settlementStatus)).toEqual(["settled"]);
-      expect(settled[0]?.advisor?.id).toBe(advisorB);
+      expect(settled.map((result) => result.settlementStatus)).toEqual(["settled", "settled"]);
+      expect(settled.some((result) => result.advisor?.id === advisorB)).toBe(true);
+      expect(settled.some((result) => result.status === "paid")).toBe(true);
       expect(combined).toHaveLength(1);
       expect(combined[0]).toMatchObject({
         decision: "approved",
@@ -224,7 +252,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
 function request(
   studentUserId: string,
   advisorUserId: string,
-  status: "pending" | "awaiting-payment-choice" | "deferred",
+  status: "pending" | "awaiting-payment-choice" | "deferred" | "paid",
 ) {
   return {
     studentUserId,

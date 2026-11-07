@@ -3,6 +3,7 @@ import type { Auth } from "../../infrastructure/auth.js";
 import { requireAuth } from "../../infrastructure/auth-middleware.js";
 import {
   confirmDeferredExtraHours,
+  confirmPaidExtraHours,
   ExtraHoursSettlementError,
   getApprovedExtraHours,
   getOwnWallet,
@@ -10,6 +11,7 @@ import {
 import {
   createExtraCreditHoursRequestSchema,
   deferExtraHoursParamsSchema,
+  payExtraHoursParamsSchema,
   extraCreditHoursContextQuerySchema,
   extraCreditHoursSearchQuerySchema,
   extraHoursDecisionBodySchema,
@@ -24,6 +26,7 @@ export function financeRouter(
     getOwnWallet?: typeof getOwnWallet;
     getApprovedExtraHours?: typeof getApprovedExtraHours;
     confirmDeferredExtraHours?: typeof confirmDeferredExtraHours;
+    confirmPaidExtraHours?: typeof confirmPaidExtraHours;
     getExtraCreditHoursContext?: typeof extraCreditHoursService.getContext;
     createExtraCreditHoursRequest?: typeof extraCreditHoursService.createRequest;
     searchExtraHoursByStudentId?: typeof extraCreditHoursService.searchByStudentId;
@@ -35,6 +38,7 @@ export function financeRouter(
     getOwnWallet: service.getOwnWallet ?? getOwnWallet,
     getApprovedExtraHours: service.getApprovedExtraHours ?? getApprovedExtraHours,
     confirmDeferredExtraHours: service.confirmDeferredExtraHours ?? confirmDeferredExtraHours,
+    confirmPaidExtraHours: service.confirmPaidExtraHours ?? confirmPaidExtraHours,
     getExtraCreditHoursContext:
       service.getExtraCreditHoursContext ?? extraCreditHoursService.getContext,
     createExtraCreditHoursRequest:
@@ -187,6 +191,21 @@ export function financeRouter(
       return;
     }
     res.json(await resolvedService.confirmDeferredExtraHours(res.locals.user.id, parsed.data.id));
+  });
+
+  router.post("/finance/extra-hours/:id/pay", async (req, res) => {
+    if (res.locals.user.role !== "advising-student") {
+      res
+        .status(403)
+        .json({ message: "Only advising students may pay approved extra-hours requests." });
+      return;
+    }
+    const parsed = payExtraHoursParamsSchema.safeParse(req.params);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid extra-hours request identifier." });
+      return;
+    }
+    res.json(await resolvedService.confirmPaidExtraHours(res.locals.user.id, parsed.data.id));
   });
 
   router.use(
