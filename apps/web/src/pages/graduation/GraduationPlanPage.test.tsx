@@ -153,6 +153,48 @@ describe("GraduationPlanPage component - Requirement 103", () => {
     );
   });
 
+  describe("Requirement 106 - Save unfinished plan as private draft", () => {
+    it("saves an unfinished plan with isDraft=true while the complete-plan button stays disabled", () => {
+      render(
+        <MemoryRouter initialEntries={["/graduation-plan?student=student123"]}>
+          <GraduationPlanPage />
+        </MemoryRouter>,
+      );
+
+      // Uncheck the exit exam so CSEN 701 becomes an unassigned remaining course.
+      fireEvent.click(screen.getByLabelText("Replace with Exit Exam"));
+
+      // Assign CSEN 601 to Winter so at least one term has a course.
+      const select = screen.getByLabelText(/Select course to assign to Winter 2026\/2027/);
+      fireEvent.change(select, { target: { value: "CSEN 601" } });
+
+      // The complete-plan button is disabled because CSEN 701 is still unassigned.
+      expect(
+        (screen.getByRole("button", { name: "Create graduation plan" }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(true);
+
+      // The "Save as draft" button is enabled (no hard issues) and saves with isDraft=true.
+      const saveDraftButton = screen.getByRole("button", { name: "Save as draft" });
+      expect((saveDraftButton as HTMLButtonElement).disabled).toBe(false);
+
+      fireEvent.click(saveDraftButton);
+      expect(mockMutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          studentUserId: "student123",
+          isDraft: true,
+          terms: expect.arrayContaining([
+            expect.objectContaining({
+              season: "winter",
+              courseCodes: ["CSEN 601"],
+            }),
+          ]),
+        }),
+        expect.anything(),
+      );
+    });
+  });
+
   it("displays an error and prompts for appropriate limit when approved limit exceeds 34", () => {
     render(
       <MemoryRouter initialEntries={["/graduation-plan?student=student123"]}>

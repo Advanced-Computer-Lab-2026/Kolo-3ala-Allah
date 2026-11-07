@@ -241,7 +241,10 @@ describe("Graduation plan routes - Requirement 103", () => {
     expect(response.status).toBe(200);
     const data = await response.json();
     expect(data.student.studentId).toBe("64-12345");
-    expect(service.getPlanContext).toHaveBeenCalledWith(studentUserId);
+    expect(service.getPlanContext).toHaveBeenCalledWith(
+      studentUserId,
+      expect.objectContaining({ role: "advisor", id: advisorUserId }),
+    );
   });
 
   it("allows retrieving an existing plan", async () => {
@@ -251,7 +254,10 @@ describe("Graduation plan routes - Requirement 103", () => {
     expect(response.status).toBe(200);
     const data = await response.json();
     expect(data.id).toBe("plan123");
-    expect(service.getPlan).toHaveBeenCalledWith(studentUserId);
+    expect(service.getPlan).toHaveBeenCalledWith(
+      studentUserId,
+      expect.objectContaining({ role: "advisor", id: advisorUserId }),
+    );
   });
 
   describe("Requirement 104 - Update graduation plan", () => {
@@ -305,6 +311,60 @@ describe("Graduation plan routes - Requirement 103", () => {
       });
 
       expect(response.status).toBe(403);
+    });
+  });
+
+  describe("Requirement 106 - Save unfinished plan as private draft", () => {
+    it("passes isDraft=true through on create", async () => {
+      const { baseUrl, service } = await setup("advisor");
+
+      const response = await fetch(`${baseUrl}/graduation/plans`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studentUserId,
+          isDraft: true,
+          terms: [
+            {
+              season: "winter",
+              academicYear: "2026/2027",
+              courseCodes: ["CSEN 601"],
+            },
+          ],
+        }),
+      });
+
+      expect(response.status).toBe(201);
+      expect(service.createPlan).toHaveBeenCalledWith(
+        advisorUserId,
+        expect.objectContaining({ isDraft: true }),
+      );
+    });
+
+    it("passes isDraft=true through on update", async () => {
+      const { baseUrl, service } = await setup("advisor");
+
+      const response = await fetch(`${baseUrl}/graduation/plans/631000000000000000000099`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          isDraft: true,
+          terms: [
+            {
+              season: "winter",
+              academicYear: "2026/2027",
+              courseCodes: ["CSEN 601"],
+            },
+          ],
+        }),
+      });
+
+      expect(response.status).toBe(200);
+      expect(service.updatePlan).toHaveBeenCalledWith(
+        advisorUserId,
+        "631000000000000000000099",
+        expect.objectContaining({ isDraft: true }),
+      );
     });
   });
 

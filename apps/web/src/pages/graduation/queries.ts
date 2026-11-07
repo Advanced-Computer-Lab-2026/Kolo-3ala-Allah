@@ -73,6 +73,7 @@ export function useCreateGraduationPlan() {
       }>;
       exitExamCourseCode?: string | null;
       approvedCreditHourLimit?: number | null;
+      isDraft?: boolean;
     }) => {
       const { data, error, response } = await apiClient.POST("/api/graduation/plans", {
         body: input,
@@ -112,6 +113,7 @@ export function useUpdateGraduationPlan() {
         }>;
         exitExamCourseCode?: string | null;
         approvedCreditHourLimit?: number | null;
+        isDraft?: boolean;
       };
     }) => {
       const { data, error, response } = await apiClient.PUT("/api/graduation/plans/{planId}", {

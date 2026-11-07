@@ -36,6 +36,12 @@ export class GraduationPlanForbiddenError extends Error {
   }
 }
 
+/** The authenticated caller, used to enforce draft privacy (Requirement 106). */
+export interface PlanActor {
+  role: string;
+  id: string;
+}
+
 export function createGraduationPlanService(
   deps = {
     getAcademicHistory,
@@ -138,7 +144,14 @@ export function createGraduationPlanService(
     },
   },
 ) {
-  async function validateAndComputeTerms(input: CreateGraduationPlanInput, studentUserId: string) {
+  // isDraft (Requirement 106) relaxes the completeness rules so an unfinished
+  // plan can be saved as a private draft. Term-level rules (offered season,
+  // credit-hour limit, prerequisite ordering among assigned courses) still apply.
+  async function validateAndComputeTerms(
+    input: CreateGraduationPlanInput,
+    studentUserId: string,
+    isDraft = false,
+  ) {
     const [identity, profile, history] = await Promise.all([
       deps.getAccountIdentity(studentUserId),
       deps.getStudentProfile(studentUserId),
@@ -362,6 +375,13 @@ export function createGraduationPlanService(
             );
           }
 
+          // The prerequisite is neither completed, currently taken, nor assigned to
+          // any term yet. A private draft may still be saved and the prerequisite can
+          // be scheduled later (Requirement 106).
+          if (isDraft) {
+            continue;
+          }
+
           throw new GraduationPlanValidationError(
             `Prerequisite violation: Course ${code} requires prerequisite ${prereq}, which has not been completed or scheduled in an earlier term.`,
           );
@@ -369,18 +389,22 @@ export function createGraduationPlanService(
       }
     }
 
-    // 5. Check that EVERY remaining course is assigned (unless covered by approved exit exam)
-    for (const [code, course] of remainingCourseMap.entries()) {
-      if (assignedCourseCodes.has(code)) continue;
+    // 5. Check that EVERY remaining course is assigned (unless covered by approved exit exam).
+    // A private draft may be saved while unfinished, so this completeness rule is
+    // skipped when isDraft is true (Requirement 106).
+    if (!isDraft) {
+      for (const [code, course] of remainingCourseMap.entries()) {
+        if (assignedCourseCodes.has(code)) continue;
 
-      if (exitExamCourseCode && code === exitExamCourseCode) {
-        // Replaced by approved exit exam
-        continue;
+        if (exitExamCourseCode && code === exitExamCourseCode) {
+          // Replaced by approved exit exam
+          continue;
+        }
+
+        throw new GraduationPlanValidationError(
+          `Every remaining course must be assigned. Course ${code} (${course.name}) was not assigned to any term.`,
+        );
       }
-
-      throw new GraduationPlanValidationError(
-        `Every remaining course must be assigned. Course ${code} (${course.name}) was not assigned to any term.`,
-      );
     }
 
     const totalPlanHours = computedTerms.reduce((sum, term) => sum + term.totalCreditHours, 0);
@@ -413,7 +437,7 @@ export function createGraduationPlanService(
     }
 
     const { computedTerms, totalPlanHours, exitExamCourseCode, history } =
-      await validateAndComputeTerms(input, input.studentUserId);
+      await validateAndComputeTerms(input, input.studentUserId, input.isDraft === true);
 
     const termRecords = computedTerms.map((t) => ({
       termId: t.termId,
@@ -501,6 +525,7 @@ export function createGraduationPlanService(
           approvedCreditHourLimit: input.approvedCreditHourLimit,
         },
         existingPlan.studentUserId,
+        input.isDraft === true,
       );
 
     const termRecords = computedTerms.map((t) => ({
@@ -548,7 +573,10 @@ export function createGraduationPlanService(
     };
   }
 
-  async function getPlanContext(studentUserId: string): Promise<GraduationPlanContext> {
+  async function getPlanContext(
+    studentUserId: string,
+    actor: PlanActor,
+  ): Promise<GraduationPlanContext> {
     if (!Types.ObjectId.isValid(studentUserId)) {
       throw new GraduationPlanValidationError("Invalid student identifier format.");
     }
@@ -648,6 +676,16 @@ export function createGraduationPlanService(
       };
     }
 
+    // Requirement 106: a private draft is visible only to the advisor who created it.
+    // It stays hidden from Coordinators, the student and other Advisors until submitted.
+    if (
+      existingPlan &&
+      existingPlan.status === "draft" &&
+      !(actor.role === "advisor" && actor.id === existingPlan.advisorUserId)
+    ) {
+      existingPlan = null;
+    }
+
     const availableTerms = academicTerms.map((t) => ({
       id: t._id?.toString(),
       name: t.name,
@@ -680,8 +718,11 @@ export function createGraduationPlanService(
     };
   }
 
-  async function getPlan(studentUserId: string): Promise<GraduationPlanView | null> {
-    const context = await getPlanContext(studentUserId);
+  async function getPlan(
+    studentUserId: string,
+    actor: PlanActor,
+  ): Promise<GraduationPlanView | null> {
+    const context = await getPlanContext(studentUserId, actor);
     return context.existingPlan;
   }
 

@@ -950,4 +950,476 @@ describe("Graduation plan service - Requirement 103", () => {
       );
     });
   });
+
+  describe("Requirement 106 - Save unfinished plan as private draft", () => {
+    it("allows creating a plan with isDraft=true even when remaining courses are unassigned", async () => {
+      const deps = createMockDeps();
+      const service = createGraduationPlanService(deps);
+
+      // Only assign CSEN 601; CSEN 602 and CSEN 701 are left unassigned.
+      const plan = await service.createPlan(advisorUserId, {
+        studentUserId,
+        isDraft: true,
+        terms: [
+          {
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601"],
+          },
+        ],
+      });
+
+      expect(plan.status).toBe("draft");
+      expect(plan.terms).toHaveLength(1);
+      expect(plan.terms[0]!.courses).toHaveLength(1);
+      expect(plan.terms[0]!.courses[0]!.code).toBe("CSEN 601");
+    });
+
+    it("still enforces term-level rules (offered season) for a draft", async () => {
+      const deps = createMockDeps();
+      const service = createGraduationPlanService(deps);
+
+      // CSEN 602 is offered only in spring; placing it in winter should fail even for a draft.
+      await expect(
+        service.createPlan(advisorUserId, {
+          studentUserId,
+          isDraft: true,
+          terms: [
+            {
+              season: "winter",
+              academicYear: "2026/2027",
+              courseCodes: ["CSEN 602"],
+            },
+          ],
+        }),
+      ).rejects.toThrow(/not offered in winter term/);
+    });
+
+    it("still enforces credit-hour limit for a draft", async () => {
+      const heavyHistory: AcademicHistory = {
+        ...((await createMockDeps().getAcademicHistory()) as AcademicHistory),
+        remainingCourses: [
+          {
+            code: "C1",
+            name: "C1",
+            creditHours: 10,
+            offeringSeasons: ["winter"],
+            prerequisites: [],
+          },
+          {
+            code: "C2",
+            name: "C2",
+            creditHours: 10,
+            offeringSeasons: ["winter"],
+            prerequisites: [],
+          },
+          {
+            code: "C3",
+            name: "C3",
+            creditHours: 8,
+            offeringSeasons: ["winter"],
+            prerequisites: [],
+          },
+        ],
+      };
+
+      const deps = createMockDeps({
+        getAcademicHistory: vi.fn(async () => heavyHistory),
+      });
+      const service = createGraduationPlanService(deps);
+
+      // 28 hours > 24 limit, even in draft mode
+      await expect(
+        service.createPlan(advisorUserId, {
+          studentUserId,
+          isDraft: true,
+          terms: [
+            {
+              season: "winter",
+              academicYear: "2026/2027",
+              courseCodes: ["C1", "C2", "C3"],
+            },
+          ],
+        }),
+      ).rejects.toThrow(/exceeds the limit of 24 credit hours/);
+    });
+
+    it("allows a draft when a prerequisite is an unassigned remaining course", async () => {
+      const historyWithFlexibleSeasons: AcademicHistory = {
+        ...((await createMockDeps().getAcademicHistory()) as AcademicHistory),
+        remainingCourses: [
+          {
+            code: "CSEN 601",
+            name: "Software Engineering",
+            creditHours: 4,
+            offeringSeasons: ["winter", "spring"],
+            prerequisites: ["CSEN 101"],
+          },
+          {
+            code: "CSEN 602",
+            name: "Operating Systems",
+            creditHours: 4,
+            offeringSeasons: ["spring", "summer"],
+            prerequisites: ["CSEN 101"],
+          },
+          {
+            code: "CSEN 701",
+            name: "Distributed Systems",
+            creditHours: 4,
+            offeringSeasons: ["spring", "summer"],
+            prerequisites: ["CSEN 602"],
+          },
+        ],
+      };
+
+      const deps = createMockDeps({
+        getAcademicHistory: vi.fn(async () => historyWithFlexibleSeasons),
+      });
+      const service = createGraduationPlanService(deps);
+
+      // CSEN 701 requires CSEN 602, but CSEN 602 is not assigned in any term.
+      // In draft mode this is allowed (can be scheduled later).
+      const plan = await service.createPlan(advisorUserId, {
+        studentUserId,
+        isDraft: true,
+        terms: [
+          {
+            season: "spring",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 701"],
+          },
+        ],
+      });
+
+      expect(plan.status).toBe("draft");
+    });
+
+    it("still rejects same-term prerequisite conflict in a draft", async () => {
+      const historyWithFlexibleSeasons: AcademicHistory = {
+        ...((await createMockDeps().getAcademicHistory()) as AcademicHistory),
+        remainingCourses: [
+          {
+            code: "CSEN 602",
+            name: "Operating Systems",
+            creditHours: 4,
+            offeringSeasons: ["spring", "summer"],
+            prerequisites: ["CSEN 101"],
+          },
+          {
+            code: "CSEN 701",
+            name: "Distributed Systems",
+            creditHours: 4,
+            offeringSeasons: ["summer"],
+            prerequisites: ["CSEN 602"],
+          },
+        ],
+      };
+
+      const deps = createMockDeps({
+        getAcademicHistory: vi.fn(async () => historyWithFlexibleSeasons),
+      });
+      const service = createGraduationPlanService(deps);
+
+      // Both CSEN 602 and CSEN 701 in the same summer term → conflict even in draft.
+      await expect(
+        service.createPlan(advisorUserId, {
+          studentUserId,
+          isDraft: true,
+          terms: [
+            {
+              season: "summer",
+              academicYear: "2026/2027",
+              courseCodes: ["CSEN 602", "CSEN 701"],
+            },
+          ],
+        }),
+      ).rejects.toThrow(/cannot be taken in the same term as its prerequisite CSEN 602/);
+    });
+
+    it("still requires all courses assigned when isDraft is false (or omitted)", async () => {
+      const deps = createMockDeps();
+      const service = createGraduationPlanService(deps);
+
+      await expect(
+        service.createPlan(advisorUserId, {
+          studentUserId,
+          isDraft: false,
+          terms: [
+            {
+              season: "winter",
+              academicYear: "2026/2027",
+              courseCodes: ["CSEN 601"],
+            },
+            {
+              season: "spring",
+              academicYear: "2026/2027",
+              courseCodes: ["CSEN 602"],
+            },
+          ],
+        }),
+      ).rejects.toThrow(/Every remaining course must be assigned/);
+    });
+
+    it("allows updating a draft with isDraft=true even when courses are unassigned", async () => {
+      const deps = createMockDeps();
+      const service = createGraduationPlanService(deps);
+
+      // First create a complete plan
+      const plan = await service.createPlan(advisorUserId, {
+        studentUserId,
+        terms: [
+          { season: "winter", academicYear: "2026/2027", courseCodes: ["CSEN 601"] },
+          { season: "spring", academicYear: "2026/2027", courseCodes: ["CSEN 602"] },
+          { season: "summer", academicYear: "2026/2027", courseCodes: ["CSEN 701"] },
+        ],
+      });
+
+      // Now update to a partial plan (only CSEN 601) as a draft
+      const updated = await service.updatePlan(advisorUserId, plan.id, {
+        isDraft: true,
+        terms: [{ season: "winter", academicYear: "2026/2027", courseCodes: ["CSEN 601"] }],
+      });
+
+      expect(updated.status).toBe("draft");
+      expect(updated.terms).toHaveLength(1);
+    });
+
+    it("hides a draft plan from coordinators in getPlanContext", async () => {
+      const draftDoc = {
+        _id: "631000000000000000000099",
+        studentUserId,
+        advisorUserId,
+        status: "draft",
+        terms: [
+          {
+            termId: null,
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601"],
+            totalCreditHours: 4,
+            maxCreditHours: 24,
+          },
+        ],
+        totalCreditHours: 4,
+        exitExamCourseCode: null,
+        responseNote: null,
+        decidedAt: null,
+        decidedBy: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+
+      const deps = createMockDeps({
+        findPlanByStudent: vi.fn(async () => draftDoc),
+        getCourses: vi.fn(async () => [
+          {
+            code: "CSEN 601",
+            name: "Software Engineering",
+            creditHours: 4,
+            prerequisites: ["CSEN 101"],
+            offeringSeasons: ["winter", "spring"],
+          },
+        ]),
+      });
+      const service = createGraduationPlanService(deps);
+
+      // Coordinator should NOT see the draft
+      const coordContext = await service.getPlanContext(studentUserId, {
+        role: "coordinator",
+        id: "coord-123",
+      });
+      expect(coordContext.existingPlan).toBeNull();
+    });
+
+    it("hides a draft plan from the student in getPlanContext", async () => {
+      const draftDoc = {
+        _id: "631000000000000000000099",
+        studentUserId,
+        advisorUserId,
+        status: "draft",
+        terms: [
+          {
+            termId: null,
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601"],
+            totalCreditHours: 4,
+            maxCreditHours: 24,
+          },
+        ],
+        totalCreditHours: 4,
+        exitExamCourseCode: null,
+        responseNote: null,
+        decidedAt: null,
+        decidedBy: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+
+      const deps = createMockDeps({
+        findPlanByStudent: vi.fn(async () => draftDoc),
+        getCourses: vi.fn(async () => [
+          {
+            code: "CSEN 601",
+            name: "Software Engineering",
+            creditHours: 4,
+            prerequisites: ["CSEN 101"],
+            offeringSeasons: ["winter", "spring"],
+          },
+        ]),
+      });
+      const service = createGraduationPlanService(deps);
+
+      // Student should NOT see the draft
+      const studentContext = await service.getPlanContext(studentUserId, {
+        role: "advising-student",
+        id: studentUserId,
+      });
+      expect(studentContext.existingPlan).toBeNull();
+    });
+
+    it("hides a draft plan from other advisors in getPlanContext", async () => {
+      const otherAdvisorId = "631000000000000000000999";
+      const draftDoc = {
+        _id: "631000000000000000000099",
+        studentUserId,
+        advisorUserId: otherAdvisorId, // Created by a different advisor
+        status: "draft",
+        terms: [
+          {
+            termId: null,
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601"],
+            totalCreditHours: 4,
+            maxCreditHours: 24,
+          },
+        ],
+        totalCreditHours: 4,
+        exitExamCourseCode: null,
+        responseNote: null,
+        decidedAt: null,
+        decidedBy: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+
+      const deps = createMockDeps({
+        findPlanByStudent: vi.fn(async () => draftDoc),
+        getCourses: vi.fn(async () => [
+          {
+            code: "CSEN 601",
+            name: "Software Engineering",
+            creditHours: 4,
+            prerequisites: ["CSEN 101"],
+            offeringSeasons: ["winter", "spring"],
+          },
+        ]),
+      });
+      const service = createGraduationPlanService(deps);
+
+      // A different advisor should NOT see this draft
+      const otherAdvisorContext = await service.getPlanContext(studentUserId, {
+        role: "advisor",
+        id: advisorUserId,
+      });
+      expect(otherAdvisorContext.existingPlan).toBeNull();
+    });
+
+    it("shows a draft plan to its creating advisor in getPlanContext", async () => {
+      const draftDoc = {
+        _id: "631000000000000000000099",
+        studentUserId,
+        advisorUserId, // Created by this advisor
+        status: "draft",
+        terms: [
+          {
+            termId: null,
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601"],
+            totalCreditHours: 4,
+            maxCreditHours: 24,
+          },
+        ],
+        totalCreditHours: 4,
+        exitExamCourseCode: null,
+        responseNote: null,
+        decidedAt: null,
+        decidedBy: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+
+      const deps = createMockDeps({
+        findPlanByStudent: vi.fn(async () => draftDoc),
+        getCourses: vi.fn(async () => [
+          {
+            code: "CSEN 601",
+            name: "Software Engineering",
+            creditHours: 4,
+            prerequisites: ["CSEN 101"],
+            offeringSeasons: ["winter", "spring"],
+          },
+        ]),
+      });
+      const service = createGraduationPlanService(deps);
+
+      // The creating advisor SHOULD see the draft
+      const creatorContext = await service.getPlanContext(studentUserId, {
+        role: "advisor",
+        id: advisorUserId,
+      });
+      expect(creatorContext.existingPlan).not.toBeNull();
+      expect(creatorContext.existingPlan!.status).toBe("draft");
+    });
+
+    it("shows a submitted plan to coordinators in getPlanContext", async () => {
+      const submittedDoc = {
+        _id: "631000000000000000000099",
+        studentUserId,
+        advisorUserId,
+        status: "submitted",
+        terms: [
+          {
+            termId: null,
+            season: "winter",
+            academicYear: "2026/2027",
+            courseCodes: ["CSEN 601"],
+            totalCreditHours: 4,
+            maxCreditHours: 24,
+          },
+        ],
+        totalCreditHours: 4,
+        exitExamCourseCode: null,
+        responseNote: null,
+        decidedAt: null,
+        decidedBy: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+
+      const deps = createMockDeps({
+        findPlanByStudent: vi.fn(async () => submittedDoc),
+        getCourses: vi.fn(async () => [
+          {
+            code: "CSEN 601",
+            name: "Software Engineering",
+            creditHours: 4,
+            prerequisites: ["CSEN 101"],
+            offeringSeasons: ["winter", "spring"],
+          },
+        ]),
+      });
+      const service = createGraduationPlanService(deps);
+
+      // Coordinator SHOULD see a submitted plan
+      const coordContext = await service.getPlanContext(studentUserId, {
+        role: "coordinator",
+        id: "coord-123",
+      });
+      expect(coordContext.existingPlan).not.toBeNull();
+      expect(coordContext.existingPlan!.status).toBe("submitted");
+    });
+  });
 });

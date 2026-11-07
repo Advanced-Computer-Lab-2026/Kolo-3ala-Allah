@@ -143,7 +143,10 @@ export function graduationRouter(
       }
 
       try {
-        const context = await service.getPlanContext(studentUserId);
+        const context = await service.getPlanContext(studentUserId, {
+          role: actor.role,
+          id: actor.id,
+        });
         res.status(200).json(context);
       } catch (error) {
         if (error instanceof GraduationPlanValidationError) {
@@ -179,7 +182,7 @@ export function graduationRouter(
     }
 
     try {
-      const plan = await service.getPlan(studentUserId);
+      const plan = await service.getPlan(studentUserId, { role: actor.role, id: actor.id });
       res.status(200).json(plan);
     } catch (error) {
       if (error instanceof GraduationPlanValidationError) {

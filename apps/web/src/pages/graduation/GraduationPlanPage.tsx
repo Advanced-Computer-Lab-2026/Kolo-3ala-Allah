@@ -137,21 +137,26 @@ export function GraduationPlanPage() {
     return null;
   }, [approvedCreditLimit]);
 
-  // Validation checks per term and course
-  const validationIssues = useMemo(() => {
-    if (!context) return [];
-    const issues: string[] = [];
+  // Validation checks per term and course.
+  // `hardIssues` block both a complete plan and a private draft (offered season,
+  // credit-hour limit, prerequisite ordering among assigned courses). `unassignedIssues`
+  // only block a complete plan; a private draft may still be saved while unfinished
+  // (Requirement 106).
+  const { hardIssues, unassignedIssues } = useMemo(() => {
+    if (!context) return { hardIssues: [] as string[], unassignedIssues: [] as string[] };
+    const hard: string[] = [];
+    const unassigned: string[] = [];
 
     // Credit limit error
     if (creditLimitError) {
-      issues.push(creditLimitError);
+      hard.push(creditLimitError);
     }
 
-    // 1. Unassigned remaining courses check
+    // 1. Unassigned remaining courses check (relaxed for a private draft)
     for (const [code, course] of remainingMap.entries()) {
       if (assignedCodes.has(code)) continue;
       if (selectedExitExamCourse && code === selectedExitExamCourse.toUpperCase()) continue;
-      issues.push(`Remaining course ${code} (${course.name}) is not assigned to any term.`);
+      unassigned.push(`Remaining course ${code} (${course.name}) is not assigned to any term.`);
     }
 
     // 2. Term checks: seasons, credit limits, duplicate courses
@@ -165,27 +170,27 @@ export function GraduationPlanPage() {
         termSet.add(code.toUpperCase());
         const course = remainingMap.get(code.toUpperCase());
         if (!course) {
-          issues.push(`Course ${code} is not a valid remaining course.`);
+          hard.push(`Course ${code} is not a valid remaining course.`);
           continue;
         }
 
         termHours += course.creditHours ?? 0;
 
         if (!course.offeringSeasons.includes(term.season)) {
-          issues.push(
+          hard.push(
             `Course ${code} is not offered in ${term.season} (offered in: ${course.offeringSeasons.join(", ")}).`,
           );
         }
       }
 
       if (termHours > effectiveLimit) {
-        issues.push(
+        hard.push(
           `Term ${humanize(term.season)} ${term.academicYear} exceeds the credit-hour limit (${termHours} hrs > ${effectiveLimit} hrs).`,
         );
       }
     });
 
-    // 3. Prerequisite order check
+    // 3. Prerequisite order check (only among assigned courses)
     terms.forEach((term, idx) => {
       for (const code of term.courseCodes) {
         const course = remainingMap.get(code.toUpperCase());
@@ -212,23 +217,21 @@ export function GraduationPlanPage() {
 
           if (satisfiedEarlier) continue;
           if (inSameTerm) {
-            issues.push(
+            hard.push(
               `Prerequisite clash: ${code} and its prerequisite ${prereq} are assigned to the same term.`,
             );
           } else if (inLaterTerm) {
-            issues.push(
+            hard.push(
               `Prerequisite violation: ${code} is scheduled before prerequisite ${prereq}.`,
             );
-          } else {
-            issues.push(
-              `Prerequisite missing: ${code} requires ${prereq}, which has not been completed or scheduled in an earlier term.`,
-            );
           }
+          // A prerequisite that is not assigned yet does not block a private draft;
+          // it can be scheduled in a later term before the plan is completed.
         }
       }
     });
 
-    return issues;
+    return { hardIssues: hard, unassignedIssues: unassigned };
   }, [
     context,
     remainingMap,
@@ -240,6 +243,8 @@ export function GraduationPlanPage() {
     completedCodes,
     currentCodes,
   ]);
+
+  const validationIssues = [...hardIssues, ...unassignedIssues];
 
   if (!account.data) {
     return <Navigate to="/login" replace />;
@@ -377,6 +382,22 @@ export function GraduationPlanPage() {
     );
   };
 
+  const buildPayload = () => {
+    const activeTerms = terms.filter((t) => t.courseCodes.length > 0);
+    return {
+      terms: activeTerms.map((t) => ({
+        season: t.season,
+        academicYear: t.academicYear,
+        courseCodes: t.courseCodes,
+      })),
+      exitExamCourseCode: selectedExitExamCourse || null,
+      approvedCreditHourLimit:
+        typeof approvedCreditLimit === "number" && approvedCreditLimit > 0
+          ? approvedCreditLimit
+          : null,
+    };
+  };
+
   const handleSavePlan = () => {
     if (creditLimitError) {
       notify.error(creditLimitError);
@@ -399,18 +420,7 @@ export function GraduationPlanPage() {
       return;
     }
 
-    const payload = {
-      terms: activeTerms.map((t) => ({
-        season: t.season,
-        academicYear: t.academicYear,
-        courseCodes: t.courseCodes,
-      })),
-      exitExamCourseCode: selectedExitExamCourse || null,
-      approvedCreditHourLimit:
-        typeof approvedCreditLimit === "number" && approvedCreditLimit > 0
-          ? approvedCreditLimit
-          : null,
-    };
+    const payload = buildPayload();
 
     if (existingPlan) {
       updateMutation.mutate(
@@ -447,6 +457,72 @@ export function GraduationPlanPage() {
     }
   };
 
+  // Requirement 106: save an unfinished graduation plan as a private draft.
+  const handleSaveDraft = () => {
+    if (creditLimitError) {
+      notify.error(creditLimitError);
+      return;
+    }
+
+    if (existingPlan && !isDraft) {
+      notify.error("A submitted plan cannot be updated.");
+      return;
+    }
+
+    if (existingPlan && isDraft && !isCreator) {
+      notify.error("You can only update graduation plans that you created.");
+      return;
+    }
+
+    if (hardIssues.length > 0) {
+      notify.error(hardIssues[0]!);
+      return;
+    }
+
+    const activeTerms = terms.filter((t) => t.courseCodes.length > 0);
+    if (activeTerms.length === 0) {
+      notify.error("Please assign courses to at least one term before saving a draft.");
+      return;
+    }
+
+    const payload = buildPayload();
+
+    if (existingPlan) {
+      updateMutation.mutate(
+        {
+          planId: existingPlan.id,
+          input: { ...payload, isDraft: true },
+        },
+        {
+          onSuccess: () => {
+            notify.success("Saved as a private draft. You can continue editing later.");
+            navigate("/advising");
+          },
+          onError: (err) => {
+            notify.error(err.message);
+          },
+        },
+      );
+    } else {
+      createMutation.mutate(
+        {
+          studentUserId: student.id,
+          ...payload,
+          isDraft: true,
+        },
+        {
+          onSuccess: () => {
+            notify.success("Saved as a private draft. You can continue editing later.");
+            navigate("/advising");
+          },
+          onError: (err) => {
+            notify.error(err.message);
+          },
+        },
+      );
+    }
+  };
+
   const unassignedCourses = remainingCourses.filter(
     (c) =>
       !assignedCodes.has(c.code.toUpperCase()) &&
@@ -461,7 +537,7 @@ export function GraduationPlanPage() {
           <h1 className={pageTitle}>Graduation plan</h1>
           <p className="mt-1 text-sm text-muted">
             Requirement 103: Assign every remaining course to the next Winter, Spring or Summer
-            term.
+            term. Save unfinished work as a private draft (Requirement 106).
           </p>
         </div>
         <div className="flex gap-2">
@@ -893,10 +969,28 @@ export function GraduationPlanPage() {
               </button>
             )}
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
             <Link className={glassButton} to="/advising">
               Cancel
             </Link>
+            {canEdit && (
+              <button
+                type="button"
+                onClick={handleSaveDraft}
+                disabled={
+                  isSaving || isDeleting || hardIssues.length > 0 || Boolean(creditLimitError)
+                }
+                className="rounded-lg border border-line bg-surface px-3.5 py-2 text-xs font-semibold text-ink transition hover:bg-wash disabled:opacity-50 cursor-pointer"
+              >
+                {isSaving
+                  ? existingPlan
+                    ? "Updating draft…"
+                    : "Saving draft…"
+                  : existingPlan
+                    ? "Save as draft"
+                    : "Save as draft"}
+              </button>
+            )}
             <button
               type="button"
               onClick={handleSavePlan}
