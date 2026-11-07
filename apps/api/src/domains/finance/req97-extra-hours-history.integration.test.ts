@@ -71,11 +71,15 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       expect(rowsByStatus.get("pending")).toMatchObject({
         settlementOption: null,
         settlementStatus: null,
+        approvedAt: null,
+        courses: [expect.objectContaining({ pricePerHour: 100, subtotal: 600 })],
       });
       expect(rowsByStatus.get("awaiting-payment-choice")).toMatchObject({
         settlementOption: null,
         settlementStatus: null,
+        courses: [expect.objectContaining({ pricePerHour: 100, creditHours: 6, subtotal: 600 })],
       });
+      expect(rowsByStatus.get("awaiting-payment-choice")?.approvedAt).toMatch(/^\d{4}-/);
       expect(history.filter((record) => record.status === "deferred")).toEqual(
         expect.arrayContaining([
           expect.objectContaining({

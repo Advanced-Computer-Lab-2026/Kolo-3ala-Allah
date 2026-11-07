@@ -151,10 +151,12 @@ export const myExtraHoursHistoryRecordSchema = z.object({
       courseCode: z.string(),
       courseName: z.string(),
       creditHours: z.number().positive(),
+      pricePerHour: z.number().nonnegative(),
       subtotal: z.number().nonnegative(),
     }),
   ),
   totalCost: z.number().nonnegative(),
+  approvedAt: z.iso.datetime().nullable(),
   submittedAt: z.iso.datetime(),
 });
 export const myExtraHoursHistorySchema = z.array(myExtraHoursHistoryRecordSchema);
@@ -254,10 +256,11 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
     method: "get",
     path: "/api/finance/extra-hours/approved",
     summary:
-      "List the authenticated advising student's approved extra-hours requests awaiting settlement",
+      "List the authenticated advising student's Coordinator-approved extra-hours requests awaiting settlement, with itemized courses and prices",
     responses: {
       200: {
-        description: "Approved requests available for student settlement",
+        description:
+          "Own approved requests awaiting a payment choice, with courses, credit hours, price per hour, subtotals and total cost",
         content: json(approvedExtraHoursRequestsSchema),
       },
       401: { description: "Unauthenticated or inactive account" },
@@ -268,10 +271,12 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "get",
     path: "/api/finance/extra-hours/history",
-    summary: "Authenticated advising student's extra-hours settlement history",
+    summary:
+      "Authenticated advising student's extra-hours records with itemized cost and settlement history",
     responses: {
       200: {
-        description: "The student's own extra-hours records with settlement option and status",
+        description:
+          "The student's own extra-hours records with courses, credit hours, price per hour, subtotals, total cost, settlement option and status",
         content: json(myExtraHoursHistorySchema),
       },
       401: { description: "Unauthenticated or inactive account" },

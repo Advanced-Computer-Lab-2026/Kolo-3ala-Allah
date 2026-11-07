@@ -12,9 +12,10 @@ export function useWallet() {
   });
 }
 
-export function useApprovedExtraHours() {
+export function useApprovedExtraHours(studentUserId: string | null) {
   return useQuery({
-    queryKey: ["finance", "extra-hours", "approved"],
+    queryKey: ["finance", "extra-hours", "approved", studentUserId],
+    enabled: Boolean(studentUserId),
     queryFn: async () => {
       const { data, response } = await apiClient.GET("/api/finance/extra-hours/approved");
       if (!data || !response.ok) throw new Error("Could not load approved extra-hours requests.");

@@ -64,7 +64,7 @@ function extraHoursStatusStyle(status: string) {
 export function WalletPage() {
   const account = useAccount();
   const wallet = useWallet();
-  const approvedExtraHours = useApprovedExtraHours();
+  const approvedExtraHours = useApprovedExtraHours(account.data?.id ?? null);
   const extraHoursHistory = useMyExtraHoursHistory(account.data?.id ?? null);
   const confirmDeferred = useConfirmDeferredExtraHours();
   const confirmPaid = useConfirmPaidExtraHours();
@@ -262,10 +262,20 @@ export function WalletPage() {
                       {money.format(record.totalCost)}
                     </p>
                   </div>
-                  <ul className="space-y-1 text-sm text-muted">
+                  <ul className="space-y-2 text-sm">
                     {record.courses.map((course) => (
-                      <li key={course.courseCode} className="break-words">
-                        {course.courseName} · {course.creditHours} credit hours
+                      <li
+                        key={course.courseCode}
+                        className="flex min-w-0 flex-wrap justify-between gap-x-4 gap-y-1"
+                      >
+                        <span className="min-w-0 break-words text-ink">
+                          <strong>{course.courseCode}</strong> · {course.courseName} (
+                          {course.creditHours} credit hours)
+                        </span>
+                        <span className="text-muted tabular-nums">
+                          {course.creditHours} hours × {money.format(course.pricePerHour)} ={" "}
+                          {money.format(course.subtotal)}
+                        </span>
                       </li>
                     ))}
                   </ul>
