@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import {
+  extraHoursFinancialRecordSchema,
+  extraHoursFinancialRecordSearchQuerySchema,
+} from "./contract.js";
+
+describe("REQ-99 extra-hours financial record search contract", () => {
+  it("requires the staff financial-record DTO fields", () => {
+    const parsed = extraHoursFinancialRecordSchema.parse({
+      requestId: "507f1f77bcf86cd799439011",
+      student: { id: "student-a", fullName: "Mariam Example", studentId: "64-12345" },
+      amount: 2400,
+      status: "paid",
+      settlementOption: "pay-now",
+      settlementStatus: "settled",
+      transactionReference: "507f1f77bcf86cd799439012",
+      deferredChargeReference: null,
+      recordedAt: "2026-11-07T10:00:00.000Z",
+    });
+    expect(parsed.transactionReference).toBe("507f1f77bcf86cd799439012");
+    expect(() =>
+      extraHoursFinancialRecordSchema.parse({
+        ...parsed,
+        status: "pending",
+      }),
+    ).toThrow();
+  });
+
+  it("accepts exactly one of the four search identifiers", () => {
+    expect(extraHoursFinancialRecordSearchQuerySchema.parse({ studentId: "64-12345" })).toEqual({
+      studentId: "64-12345",
+    });
+    expect(
+      extraHoursFinancialRecordSearchQuerySchema.parse({
+        requestId: "507f1f77bcf86cd799439011",
+      }),
+    ).toEqual({ requestId: "507f1f77bcf86cd799439011" });
+    expect(
+      extraHoursFinancialRecordSearchQuerySchema.parse({
+        transactionReference: "507f1f77bcf86cd799439012",
+      }),
+    ).toEqual({ transactionReference: "507f1f77bcf86cd799439012" });
+    expect(
+      extraHoursFinancialRecordSearchQuerySchema.parse({
+        deferredChargeReference: "507f1f77bcf86cd799439013",
+      }),
+    ).toEqual({ deferredChargeReference: "507f1f77bcf86cd799439013" });
+  });
+
+  it("rejects blank, malformed, combined and unknown search fields", () => {
+    expect(() => extraHoursFinancialRecordSearchQuerySchema.parse({})).toThrow();
+    expect(() =>
+      extraHoursFinancialRecordSearchQuerySchema.parse({ studentId: "6412345" }),
+    ).toThrow();
+    expect(() =>
+      extraHoursFinancialRecordSearchQuerySchema.parse({ requestId: "not-an-id" }),
+    ).toThrow();
+    expect(() =>
+      extraHoursFinancialRecordSearchQuerySchema.parse({
+        studentId: "64-12345",
+        requestId: "507f1f77bcf86cd799439011",
+      }),
+    ).toThrow(/exactly one/i);
+    expect(() =>
+      extraHoursFinancialRecordSearchQuerySchema.parse({
+        studentId: "64-12345",
+        unknown: "x",
+      }),
+    ).toThrow();
+    expect(extraHoursFinancialRecordSearchQuerySchema.parse({ studentId: " 64-12345 " })).toEqual({
+      studentId: "64-12345",
+    });
+  });
+});

@@ -1,0 +1,232 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ExtraHoursFinancialRecordsPage } from "./ExtraHoursFinancialRecordsPage";
+
+const mocks = vi.hoisted(() => ({
+  role: "coordinator" as string,
+  search: null as null | { criterion: string; value: string },
+  phase: "idle" as "idle" | "loading" | "empty" | "error" | "results",
+  refetch: vi.fn(),
+}));
+
+vi.mock("../accounts/session", () => ({
+  useAccount: () => ({ data: { id: "staff-99", role: mocks.role } }),
+}));
+
+vi.mock("../../shared/api/finance", () => ({
+  useExtraHoursFinancialRecordSearch: (search: { criterion: string; value: string } | null) => {
+    mocks.search = search;
+    if (!search) {
+      return {
+        data: undefined,
+        isPending: false,
+        isError: false,
+        isSuccess: false,
+        isFetching: false,
+      };
+    }
+    if (mocks.phase === "loading") {
+      return {
+        data: undefined,
+        isPending: true,
+        isError: false,
+        isSuccess: false,
+        isFetching: true,
+        refetch: mocks.refetch,
+      };
+    }
+    if (mocks.phase === "error") {
+      return {
+        data: undefined,
+        isPending: false,
+        isError: true,
+        isSuccess: false,
+        isFetching: false,
+        error: new Error("Could not search extra-hours financial records."),
+        refetch: mocks.refetch,
+      };
+    }
+    if (mocks.phase === "empty") {
+      return {
+        data: [],
+        isPending: false,
+        isError: false,
+        isSuccess: true,
+        isFetching: false,
+        refetch: mocks.refetch,
+      };
+    }
+    return {
+      data: [
+        {
+          requestId: "507f1f77bcf86cd799439011",
+          student: { id: "student-a", fullName: "Mariam Example", studentId: "64-12345" },
+          amount: 2400,
+          status: "paid",
+          settlementOption: "pay-now",
+          settlementStatus: "settled",
+          transactionReference: "507f1f77bcf86cd799439012",
+          deferredChargeReference: null,
+          recordedAt: "2026-11-07T10:00:00.000Z",
+        },
+        {
+          requestId: "507f1f77bcf86cd799439021",
+          student: { id: "student-a", fullName: "Mariam Example", studentId: "64-12345" },
+          amount: 4000,
+          status: "deferred",
+          settlementOption: "next-installment",
+          settlementStatus: "outstanding",
+          transactionReference: null,
+          deferredChargeReference: "507f1f77bcf86cd799439022",
+          recordedAt: "2026-11-06T10:00:00.000Z",
+        },
+      ],
+      isPending: false,
+      isError: false,
+      isSuccess: true,
+      isFetching: false,
+      refetch: mocks.refetch,
+    };
+  },
+}));
+
+afterEach(() => {
+  cleanup();
+  mocks.role = "coordinator";
+  mocks.search = null;
+  mocks.phase = "idle";
+  mocks.refetch.mockReset();
+});
+
+function renderPage() {
+  return render(
+    <MemoryRouter initialEntries={["/extra-hours/financial-records"]}>
+      <ExtraHoursFinancialRecordsPage />
+    </MemoryRouter>,
+  );
+}
+
+describe("REQ-99 extra-hours financial record search page", () => {
+  it.each(["coordinator", "administrator"])("lets %s search by student ID", (role) => {
+    mocks.role = role;
+    mocks.phase = "results";
+    renderPage();
+    fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "64-12345" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(mocks.search).toEqual({ criterion: "studentId", value: "64-12345" });
+    expect(
+      screen.getAllByText(
+        (_, element) =>
+          element?.tagName === "H3" &&
+          element.textContent?.includes("Mariam Example") &&
+          element.textContent?.includes("64-12345"),
+      ).length,
+    ).toBe(2);
+    expect(screen.getByText("507f1f77bcf86cd799439012")).toBeDefined();
+    expect(screen.getByText("507f1f77bcf86cd799439022")).toBeDefined();
+    expect(screen.getByText(/2,400/)).toBeDefined();
+    expect(screen.getByText(/4,000/)).toBeDefined();
+  });
+
+  it.each([
+    ["Request ID", "requestId", "507f1f77bcf86cd799439011"],
+    ["Transaction reference", "transactionReference", "507f1f77bcf86cd799439012"],
+    ["Deferred-charge reference", "deferredChargeReference", "507f1f77bcf86cd799439022"],
+  ] as const)("searches by %s", (label, criterion, value) => {
+    mocks.phase = "results";
+    renderPage();
+    fireEvent.change(screen.getByLabelText("Search by"), { target: { value: criterion } });
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(mocks.search).toEqual({ criterion, value });
+  });
+
+  it("shows loading, empty and error states and clears results", () => {
+    mocks.phase = "loading";
+    renderPage();
+    fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "64-12345" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(screen.getByRole("status").textContent).toContain("Searching");
+
+    cleanup();
+    mocks.phase = "empty";
+    renderPage();
+    fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "64-12345" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(screen.getByText(/No extra-hours financial records matched/)).toBeDefined();
+
+    cleanup();
+    mocks.phase = "error";
+    renderPage();
+    fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "64-12345" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(screen.getByRole("alert").textContent).toContain("Could not search");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(mocks.refetch).toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(mocks.search).toBeNull();
+  });
+
+  it.each(["advisor", "normal-student", "advising-student"])(
+    "does not expose the search page to %s",
+    (role) => {
+      mocks.role = role;
+      renderPage();
+      expect(screen.queryByRole("heading", { name: "Extra-hours financial records" })).toBeNull();
+    },
+  );
+
+  it("validates the selected identifier before searching", () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(screen.getByRole("alert").textContent).toContain("Enter a student ID");
+    expect(mocks.search).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Search by"), { target: { value: "requestId" } });
+    fireEvent.change(screen.getByLabelText("Request ID"), { target: { value: "bad" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(screen.getByRole("alert").textContent).toContain("valid reference");
+    expect(mocks.search).toBeNull();
+  });
+
+  it("clears stale results when the search value or criterion changes", () => {
+    mocks.phase = "results";
+    renderPage();
+    fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "64-12345" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(mocks.search).toEqual({ criterion: "studentId", value: "64-12345" });
+    expect(screen.getByText("507f1f77bcf86cd799439012")).toBeDefined();
+
+    fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "64-99999" } });
+    expect(mocks.search).toBeNull();
+    expect(screen.queryByText("507f1f77bcf86cd799439012")).toBeNull();
+    expect(
+      screen.getByText(
+        "Choose one identifier and search for paid or deferred extra-hours financial records.",
+      ),
+    ).toBeDefined();
+    expect((screen.getByLabelText("Student ID") as HTMLInputElement).value).toBe("64-99999");
+
+    fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "64-12345" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(mocks.search).toEqual({ criterion: "studentId", value: "64-12345" });
+    expect(screen.getByText("507f1f77bcf86cd799439012")).toBeDefined();
+
+    fireEvent.change(screen.getByLabelText("Search by"), {
+      target: { value: "transactionReference" },
+    });
+    expect(mocks.search).toBeNull();
+    expect(screen.queryByText("507f1f77bcf86cd799439012")).toBeNull();
+    expect(
+      screen.getByText(
+        "Choose one identifier and search for paid or deferred extra-hours financial records.",
+      ),
+    ).toBeDefined();
+    expect((screen.getByLabelText("Transaction reference") as HTMLInputElement).value).toBe(
+      "64-12345",
+    );
+  });
+});

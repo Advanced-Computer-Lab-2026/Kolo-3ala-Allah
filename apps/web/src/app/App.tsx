@@ -80,6 +80,11 @@ const ExtraHoursSearchPage = lazy(() =>
     default: m.ExtraHoursSearchPage,
   })),
 );
+const ExtraHoursFinancialRecordsPage = lazy(() =>
+  import("../pages/finance/ExtraHoursFinancialRecordsPage").then((m) => ({
+    default: m.ExtraHoursFinancialRecordsPage,
+  })),
+);
 const StandardScheduleTemplatesPage = lazy(() =>
   import("../pages/schedules/StandardScheduleTemplatesPage").then((m) => ({
     default: m.StandardScheduleTemplatesPage,
@@ -154,6 +159,10 @@ export function App() {
               <Route path="/graduation-plan" element={<GraduationPlanPage />} />
               <Route path="/wallet" element={<WalletPage />} />
               <Route path="/extra-hours" element={<ExtraHoursSearchPage />} />
+              <Route
+                path="/extra-hours/financial-records"
+                element={<ExtraHoursFinancialRecordsPage />}
+              />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Route>
