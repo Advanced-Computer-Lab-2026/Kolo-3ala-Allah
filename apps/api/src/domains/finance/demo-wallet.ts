@@ -5,6 +5,7 @@ import {
   DeferredCharge,
   ExtraHoursRequest,
   UniversityInstallment,
+  WalletAccount,
   WalletTransaction,
 } from "./model.js";
 import { demoTermId } from "../terms/demo-terms.js";
@@ -16,25 +17,29 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
 
     if (mode === "delete") {
       await WalletTransaction.deleteMany({ userId: user.id, seedTag: demoSeedTag });
+      await WalletAccount.deleteMany({ userId: user.id, seedTag: demoSeedTag });
       await DeferredCharge.deleteMany({ studentUserId: user.id, seedTag: demoSeedTag });
       await ExtraHoursRequest.deleteMany({ studentUserId: user.id, seedTag: demoSeedTag });
       await UniversityInstallment.deleteMany({ studentUserId: user.id, seedTag: demoSeedTag });
       continue;
     }
 
+    const startingCredit = fixture.key === "advising-student" ? 1750 : 1200;
+    const endingBalance = fixture.key === "advising-student" ? 1000 : 450;
+    const accountExists = await WalletAccount.exists({ userId: user.id });
     const transactions = [
       {
         userId: user.id,
         seedTag: demoSeedTag,
         type: "refund-credit",
-        amount: 1200,
+        amount: startingCredit,
         occurredAt: new Date("2026-09-29T08:30:00.000Z"),
         related: {
           type: "request",
           id: `REQ-EH-${fixture.key.toUpperCase()}`,
           label: "Cancelled extra-hours request refund",
         },
-        resultingBalance: 1200,
+        resultingBalance: startingCredit,
       },
       {
         userId: user.id,
@@ -47,7 +52,7 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
           id: `PAY-${fixture.key.toUpperCase()}`,
           label: "Wallet payment for approved extra hours",
         },
-        resultingBalance: 450,
+        resultingBalance: endingBalance,
       },
     ] as const;
     for (const transaction of transactions) {
@@ -57,10 +62,21 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
           seedTag: demoSeedTag,
           "related.id": transaction.related.id,
         },
-        { $setOnInsert: transaction },
+        accountExists ? { $setOnInsert: transaction } : { $set: transaction },
         { upsert: true, runValidators: true },
       );
     }
+    await WalletAccount.updateOne(
+      { userId: user.id },
+      {
+        $setOnInsert: {
+          userId: user.id,
+          seedTag: demoSeedTag,
+          balance: endingBalance,
+        },
+      },
+      { upsert: true, runValidators: true },
+    );
 
     if (fixture.key === "advising-student") {
       await Promise.all([

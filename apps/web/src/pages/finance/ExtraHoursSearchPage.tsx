@@ -202,6 +202,7 @@ export function ExtraHoursSearchPage() {
               }
             >
               <option value="">All settlement options</option>
+              <option value="pay-now">Pay now with wallet</option>
               <option value="next-installment">Add to next installment</option>
             </select>
           </div>
@@ -294,9 +295,11 @@ export function ExtraHoursSearchPage() {
                   <div className="min-w-0">
                     <dt className="text-muted">Settlement option</dt>
                     <dd className="text-ink">
-                      {request.settlementOption === "next-installment"
-                        ? "Add to next installment"
-                        : "Not selected"}
+                      {request.settlementOption === "pay-now"
+                        ? "Pay now with wallet"
+                        : request.settlementOption === "next-installment"
+                          ? "Add to next installment"
+                          : "Not selected"}
                     </dd>
                   </div>
                   <div className="min-w-0">

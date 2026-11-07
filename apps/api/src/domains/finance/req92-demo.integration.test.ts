@@ -3,7 +3,12 @@ import type { Server } from "node:http";
 import mongoose from "mongoose";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../app.js";
-import { DeferredCharge, ExtraHoursRequest, UniversityInstallment } from "./model.js";
+import {
+  DeferredCharge,
+  ExtraHoursRequest,
+  UniversityInstallment,
+  WalletAccount,
+} from "./model.js";
 import { getTaggedDemoUsers } from "../../infrastructure/demo-users.js";
 import { createAuth, type Auth } from "../../infrastructure/auth.js";
 import { provisionDemoSystem } from "../../infrastructure/demo-system.js";
@@ -84,6 +89,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-92 seeded demo workflow", ()
         },
       });
     const beforeWallet = await (await request("/api/finance/wallet")).json();
+    expect(beforeWallet).toMatchObject({ balance: 1000, currency: "EGP" });
     const approvedResponse = await request("/api/finance/extra-hours/approved");
     expect(approvedResponse.status).toBe(200);
     const [approved] = (await approvedResponse.json()) as {
@@ -104,6 +110,11 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-92 seeded demo workflow", ()
         },
       ],
       nextInstallment: { dueAt: "2026-12-15T00:00:00.000Z" },
+    });
+    expect(await ExtraHoursRequest.findById(approved!.id).lean()).toMatchObject({
+      status: "awaiting-payment-choice",
+      activatedAt: null,
+      activeCourseCodes: [],
     });
 
     const confirmation = await request(`/api/finance/extra-hours/${approved!.id}/defer`, {
@@ -151,5 +162,6 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-92 seeded demo workflow", ()
     expect(await ExtraHoursRequest.countDocuments({ seedTag: demoSeedTag })).toBe(0);
     expect(await DeferredCharge.countDocuments({ seedTag: demoSeedTag })).toBe(0);
     expect(await UniversityInstallment.countDocuments({ seedTag: demoSeedTag })).toBe(0);
+    expect(await WalletAccount.countDocuments({ seedTag: demoSeedTag })).toBe(0);
   }, 15_000);
 });

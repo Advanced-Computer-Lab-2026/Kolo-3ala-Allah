@@ -3,11 +3,18 @@ import { useAccount } from "../accounts/session";
 import {
   useApprovedExtraHours,
   useConfirmDeferredExtraHours,
+  useConfirmPaidExtraHours,
   useWallet,
 } from "../../shared/api/finance";
 import { QueryState } from "../../shared/ui/QueryState";
 import { formatCairoDate } from "../../shared/ui/labels";
-import { glassPanel, pageIntro, pageTitle, primaryButton } from "../../shared/ui/styles";
+import {
+  glassButton,
+  glassPanel,
+  pageIntro,
+  pageTitle,
+  primaryButton,
+} from "../../shared/ui/styles";
 
 const money = new Intl.NumberFormat("en-EG", {
   style: "currency",
@@ -24,6 +31,7 @@ export function WalletPage() {
   const wallet = useWallet();
   const approvedExtraHours = useApprovedExtraHours();
   const confirmDeferred = useConfirmDeferredExtraHours();
+  const confirmPaid = useConfirmPaidExtraHours();
 
   if (account.data?.role !== "advising-student") return <Navigate to="/" replace />;
 
@@ -47,8 +55,8 @@ export function WalletPage() {
             Approved extra hours
           </h2>
           <p className="mt-1 text-sm text-muted">
-            Choose to add an approved amount to your next university installment. Confirming
-            activates the listed courses.
+            Pay from your wallet now or add the amount to your next university installment. Courses
+            activate after your choice is confirmed.
           </p>
           <QueryState
             pending={approvedExtraHours.isPending}
@@ -65,9 +73,13 @@ export function WalletPage() {
               <li key={request.id} className="py-4 first:pt-0 last:pb-0">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h3 className="font-semibold text-ink">{money.format(request.totalCost)}</h3>
-                  <span className="text-sm text-muted">
-                    Approved {formatCairoDate(request.approvedAt, { dateStyle: "medium" }, "en-EG")}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+                    <span>Awaiting Payment Choice</span>
+                    <span>
+                      Approved{" "}
+                      {formatCairoDate(request.approvedAt, { dateStyle: "medium" }, "en-EG")}
+                    </span>
+                  </div>
                 </div>
                 {request.nextInstallment ? (
                   <p className="mt-2 text-sm text-muted">
@@ -96,22 +108,59 @@ export function WalletPage() {
                     </li>
                   ))}
                 </ul>
-                <button
-                  type="button"
-                  className={`${primaryButton} mt-4 rounded-md disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none`}
-                  disabled={confirmDeferred.isPending || !request.nextInstallment}
-                  onClick={() => confirmDeferred.mutate(request.id)}
-                >
-                  {confirmDeferred.isPending && confirmDeferred.variables === request.id
-                    ? "Confirming…"
-                    : "Add to next installment"}
-                </button>
+                <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+                  <button
+                    type="button"
+                    className={primaryButton}
+                    disabled={
+                      confirmPaid.isPending ||
+                      confirmDeferred.isPending ||
+                      !wallet.data ||
+                      wallet.data.balance < request.totalCost
+                    }
+                    onClick={() => confirmPaid.mutate(request.id)}
+                  >
+                    {confirmPaid.isPending && confirmPaid.variables === request.id
+                      ? "Paying…"
+                      : "Pay now with wallet"}
+                  </button>
+                  <button
+                    type="button"
+                    className={glassButton}
+                    disabled={
+                      confirmDeferred.isPending || confirmPaid.isPending || !request.nextInstallment
+                    }
+                    onClick={() => confirmDeferred.mutate(request.id)}
+                  >
+                    {confirmDeferred.isPending && confirmDeferred.variables === request.id
+                      ? "Confirming…"
+                      : "Add to next installment"}
+                  </button>
+                </div>
+                {wallet.data && wallet.data.balance < request.totalCost && (
+                  <p className="mt-2 text-sm text-muted">
+                    Wallet payment needs {money.format(request.totalCost)}; your balance is{" "}
+                    {money.format(wallet.data.balance)}.
+                  </p>
+                )}
+                {confirmPaid.isError && confirmPaid.variables === request.id && (
+                  <p role="alert" className="mt-3 text-sm text-red-800">
+                    {confirmPaid.error.message}
+                  </p>
+                )}
+                {confirmDeferred.isError && confirmDeferred.variables === request.id && (
+                  <p role="alert" className="mt-3 text-sm text-red-800">
+                    {confirmDeferred.error.message}
+                  </p>
+                )}
               </li>
             ))}
           </ul>
-          {confirmDeferred.isError && (
-            <p role="alert" className="mt-3 text-sm text-red-800">
-              {confirmDeferred.error.message}
+          {confirmPaid.data && (
+            <p role="status" className="mt-3 text-sm text-teal">
+              {money.format(confirmPaid.data.amount)} was paid from your wallet. Your balance is now{" "}
+              {money.format(confirmPaid.data.resultingBalance)}.{" "}
+              {confirmPaid.data.activatedCourses.join(", ")} are active.
             </p>
           )}
           {confirmDeferred.data && (

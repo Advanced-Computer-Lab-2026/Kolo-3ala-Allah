@@ -318,7 +318,10 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("demo scenario acceptance", () =>
         expect(transcript.courses.length).toBeGreaterThanOrEqual(2);
       }
       const wallet = walletSummarySchema.parse(await read(fixture.key, "/finance/wallet"));
-      expect(wallet).toMatchObject({ balance: 450, currency: "EGP" });
+      expect(wallet).toMatchObject({
+        balance: fixture.key === "advising-student" ? 1000 : 450,
+        currency: "EGP",
+      });
       expect(wallet.transactions.map((row) => row.type).sort()).toEqual([
         "payment-debit",
         "refund-credit",

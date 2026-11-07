@@ -71,7 +71,7 @@ export function useRequestExtraCreditHours(studentId: string) {
 export type ExtraHoursSearchFilters = {
   advisorId?: string;
   decision?: "pending" | "approved" | "rejected";
-  settlementOption?: "next-installment";
+  settlementOption?: "pay-now" | "next-installment";
   settlementStatus?: "outstanding" | "settled" | "cancelled";
 };
 
@@ -151,6 +151,25 @@ export function useConfirmDeferredExtraHours() {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "approved"] });
+    },
+  });
+}
+
+export function useConfirmPaidExtraHours() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { data, error, response } = await apiClient.POST("/api/finance/extra-hours/{id}/pay", {
+        params: { path: { id } },
+      });
+      if (!data || !response.ok) {
+        throw new Error(apiErrorMessage(error, "Could not pay this extra-hours request."));
+      }
+      return data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "approved"] });
+      void queryClient.invalidateQueries({ queryKey: ["finance", "wallet"] });
     },
   });
 }

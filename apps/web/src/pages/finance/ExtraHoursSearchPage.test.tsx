@@ -67,6 +67,21 @@ const deferredRequest = {
   totalCost: 4000,
 };
 
+const paidRequest = {
+  ...deferredRequest,
+  id: "request-paid",
+  status: "paid" as const,
+  settlementOption: "pay-now" as const,
+  settlementStatus: "settled" as const,
+  courses: [
+    {
+      ...deferredRequest.courses[0]!,
+      courseCode: "CSEN 502",
+      courseName: "Theory of Computation",
+    },
+  ],
+};
+
 vi.mock("../accounts/session", () => ({
   useAccount: () => ({ data: { role: mocks.role } }),
 }));
@@ -157,7 +172,7 @@ vi.mock("../../shared/api/finance", () => ({
         isFetching: false,
         isError: false,
         error: null,
-        data: [pendingRequest, deferredRequest],
+        data: [pendingRequest, deferredRequest, paidRequest],
       };
     }
     if (studentId === "64-00000") {
@@ -203,11 +218,12 @@ describe("REQ-85 extra-hours search", () => {
     fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "64-12345" } });
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
     expect(mocks.searched).toBe("64-12345");
-    expect(screen.getAllByRole("heading", { name: "Mariam Example" })).toHaveLength(2);
+    expect(screen.getAllByRole("heading", { name: "Mariam Example" })).toHaveLength(3);
     expect(screen.getAllByText("Student ID").length).toBeGreaterThan(0);
     expect(screen.getAllByText("64-12345").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Pending").length).toBeGreaterThan(0);
     expect(screen.getByText("Deferred")).toBeTruthy();
+    expect(screen.getByText("Paid")).toBeTruthy();
     expect(screen.getByText(/CSEN 401/)).toBeTruthy();
     expect(screen.getByText(/MATH 301/)).toBeTruthy();
   });
@@ -287,7 +303,7 @@ describe("REQ-86 extra-hours filters", () => {
     expect(screen.getByRole("option", { name: "Approved" })).toBeTruthy();
     expect(screen.getByRole("option", { name: "Add to next installment" })).toBeTruthy();
     expect(screen.queryByRole("option", { name: "Awaiting payment choice" })).toBeNull();
-    expect(screen.queryByRole("option", { name: "Pay now" })).toBeNull();
+    expect(screen.getByRole("option", { name: "Pay now with wallet" })).toBeTruthy();
     expect(screen.getByRole("option", { name: "Outstanding" })).toBeTruthy();
     expect(screen.queryByRole("option", { name: "Dr. Nour" })).toBeNull();
 
@@ -298,6 +314,7 @@ describe("REQ-86 extra-hours filters", () => {
     expect(screen.queryByRole("option", { name: "Unrelated Advisor" })).toBeNull();
     expect(screen.getAllByText("Not selected").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Add to next installment").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Pay now with wallet").length).toBeGreaterThan(0);
 
     fireEvent.change(screen.getByLabelText("Requesting Advisor"), {
       target: { value: "advisor-1" },
