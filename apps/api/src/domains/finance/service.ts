@@ -459,12 +459,107 @@ async function mapExtraHoursFinancialRecords(
   });
 }
 
+type CairoYmd = { year: number; month: number; day: number };
+
+const cairoYmdFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Africa/Cairo",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+function parseIsoDate(value: string): CairoYmd {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) throw new Error("Enter a date in YYYY-MM-DD format.");
+  return {
+    year: Number(match[1]),
+    month: Number(match[2]),
+    day: Number(match[3]),
+  };
+}
+
+function cairoYmdAt(instant: Date): CairoYmd {
+  const parts = cairoYmdFormatter.formatToParts(instant);
+  const values: Record<string, number> = {};
+  for (const part of parts) {
+    if (part.type !== "literal") values[part.type] = Number(part.value);
+  }
+  return { year: values.year!, month: values.month!, day: values.day! };
+}
+
+function compareCairoYmd(left: CairoYmd, right: CairoYmd) {
+  return left.year - right.year || left.month - right.month || left.day - right.day;
+}
+
+/**
+ * First UTC instant that belongs to the given Africa/Cairo calendar date.
+ * Uses a binary search over Intl calendar parts so skipped local midnights
+ * (DST start) and offset changes are handled without hardcoded offsets.
+ */
+export function cairoCalendarDayStart(value: string): Date {
+  const target = parseIsoDate(value);
+  // Any IANA offset stays within ±14h of UTC midnight for the civil date.
+  let low = Date.UTC(target.year, target.month - 1, target.day) - 36 * 60 * 60 * 1000;
+  let high = Date.UTC(target.year, target.month - 1, target.day) + 36 * 60 * 60 * 1000;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (compareCairoYmd(cairoYmdAt(new Date(mid)), target) < 0) low = mid + 1;
+    else high = mid;
+  }
+  if (compareCairoYmd(cairoYmdAt(new Date(low)), target) !== 0) {
+    throw new Error(`No Africa/Cairo calendar day exists for ${value}.`);
+  }
+  return new Date(low);
+}
+
+function nextIsoDay(value: string): string {
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(Date.UTC(year!, month! - 1, day! + 1)).toISOString().slice(0, 10);
+}
+
+function recordedAtBounds(dateFrom?: string, dateTo?: string) {
+  const lower = dateFrom ? cairoCalendarDayStart(dateFrom) : null;
+  const upper = dateTo ? cairoCalendarDayStart(nextIsoDay(dateTo)) : null;
+  return { lower, upper };
+}
+
+function requestStatusesForSettlementOption(
+  settlementOption?: "pay-now" | "next-installment",
+): Array<"deferred" | "paid"> {
+  if (settlementOption === "pay-now") return ["paid"];
+  if (settlementOption === "next-installment") return ["deferred"];
+  return ["deferred", "paid"];
+}
+
+export function matchesFinancialRecordFilters(
+  record: ExtraHoursFinancialRecord,
+  input: {
+    dateFrom?: string | undefined;
+    dateTo?: string | undefined;
+    settlementOption?: "pay-now" | "next-installment" | undefined;
+    status?: "outstanding" | "settled" | "cancelled" | undefined;
+  },
+) {
+  if (input.settlementOption && record.settlementOption !== input.settlementOption) return false;
+  if (input.status && record.settlementStatus !== input.status) return false;
+  const recordedAt = new Date(record.recordedAt);
+  const { lower, upper } = recordedAtBounds(input.dateFrom, input.dateTo);
+  if (lower && recordedAt < lower) return false;
+  if (upper && recordedAt >= upper) return false;
+  return true;
+}
+
 export async function searchExtraHoursFinancialRecords(input: {
   studentId?: string | undefined;
   requestId?: string | undefined;
   transactionReference?: string | undefined;
   deferredChargeReference?: string | undefined;
+  dateFrom?: string | undefined;
+  dateTo?: string | undefined;
+  settlementOption?: "pay-now" | "next-installment" | undefined;
+  status?: "outstanding" | "settled" | "cancelled" | undefined;
 }): Promise<ExtraHoursFinancialRecord[]> {
+  const statuses = requestStatusesForSettlementOption(input.settlementOption);
   let requests: SettledExtraHoursRequest[] = [];
 
   if (input.studentId) {
@@ -472,7 +567,7 @@ export async function searchExtraHoursFinancialRecords(input: {
     if (students.length === 0) return [];
     requests = (await ExtraHoursRequest.find({
       studentUserId: { $in: students.map((student) => student.id) },
-      status: { $in: ["deferred", "paid"] },
+      status: { $in: statuses },
     })
       .sort({ createdAt: -1, _id: -1 })
       .lean()) as SettledExtraHoursRequest[];
@@ -480,11 +575,12 @@ export async function searchExtraHoursFinancialRecords(input: {
     if (!Types.ObjectId.isValid(input.requestId)) return [];
     const request = await ExtraHoursRequest.findOne({
       _id: input.requestId,
-      status: { $in: ["deferred", "paid"] },
+      status: { $in: statuses },
     }).lean();
     requests = request ? ([request] as SettledExtraHoursRequest[]) : [];
   } else if (input.transactionReference) {
     if (!Types.ObjectId.isValid(input.transactionReference)) return [];
+    if (input.settlementOption === "next-installment") return [];
     const paymentId = new Types.ObjectId(input.transactionReference);
     const linkedPayment = await WalletTransaction.exists({
       _id: paymentId,
@@ -499,16 +595,41 @@ export async function searchExtraHoursFinancialRecords(input: {
     requests = request ? ([request] as SettledExtraHoursRequest[]) : [];
   } else if (input.deferredChargeReference) {
     if (!Types.ObjectId.isValid(input.deferredChargeReference)) return [];
+    if (input.settlementOption === "pay-now") return [];
     const chargeId = new Types.ObjectId(input.deferredChargeReference);
-    const charge = await DeferredCharge.findById(chargeId).select("requestId").lean();
+    const charge = await DeferredCharge.findById(chargeId).select("requestId status").lean();
     if (!charge) return [];
+    if (input.status && charge.status !== input.status) return [];
     const request = await ExtraHoursRequest.findOne({
       _id: charge.requestId,
       deferredChargeId: chargeId,
       status: "deferred",
     }).lean();
     requests = request ? ([request] as SettledExtraHoursRequest[]) : [];
+  } else {
+    const query: Record<string, unknown> = { status: { $in: statuses } };
+    if (input.status === "settled" && !input.settlementOption) {
+      // paid records are settled; deferred settled charges need charge lookup below
+    } else if (input.status === "outstanding" || input.status === "cancelled") {
+      const charges = await DeferredCharge.find({ status: input.status })
+        .select("requestId")
+        .lean();
+      if (charges.length === 0) return [];
+      query._id = { $in: charges.map((charge) => charge.requestId) };
+      query.status = "deferred";
+    } else if (input.status === "settled" && input.settlementOption === "next-installment") {
+      const charges = await DeferredCharge.find({ status: "settled" }).select("requestId").lean();
+      if (charges.length === 0) return [];
+      query._id = { $in: charges.map((charge) => charge.requestId) };
+      query.status = "deferred";
+    } else if (input.status === "settled" && input.settlementOption === "pay-now") {
+      query.status = "paid";
+    }
+    requests = (await ExtraHoursRequest.find(query)
+      .sort({ createdAt: -1, _id: -1 })
+      .lean()) as SettledExtraHoursRequest[];
   }
 
-  return mapExtraHoursFinancialRecords(requests);
+  const records = await mapExtraHoursFinancialRecords(requests);
+  return records.filter((record) => matchesFinancialRecordFilters(record, input));
 }

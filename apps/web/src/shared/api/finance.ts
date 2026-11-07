@@ -129,12 +129,25 @@ export type ExtraHoursFinancialRecordSearchCriterion =
   | "transactionReference"
   | "deferredChargeReference";
 
+export type ExtraHoursFinancialRecordFilters = {
+  dateFrom?: string;
+  dateTo?: string;
+  settlementOption?: "pay-now" | "next-installment";
+  status?: "outstanding" | "settled" | "cancelled";
+};
+
 export type ExtraHoursFinancialRecordSearch = {
-  criterion: ExtraHoursFinancialRecordSearchCriterion;
-  value: string;
+  criterion?: ExtraHoursFinancialRecordSearchCriterion;
+  value?: string;
+  filters?: ExtraHoursFinancialRecordFilters;
 };
 
 export function useExtraHoursFinancialRecordSearch(search: ExtraHoursFinancialRecordSearch | null) {
+  const filters = search?.filters ?? {};
+  const hasSearch = Boolean(search?.value);
+  const hasFilters = Boolean(
+    filters.dateFrom || filters.dateTo || filters.settlementOption || filters.status,
+  );
   return useQuery({
     queryKey: [
       "finance",
@@ -143,15 +156,19 @@ export function useExtraHoursFinancialRecordSearch(search: ExtraHoursFinancialRe
       "search",
       search?.criterion ?? null,
       search?.value ?? null,
+      filters.dateFrom ?? null,
+      filters.dateTo ?? null,
+      filters.settlementOption ?? null,
+      filters.status ?? null,
     ],
-    enabled: Boolean(search?.value),
+    enabled: Boolean(search && (hasSearch || hasFilters)),
     queryFn: async () => {
+      const query: Record<string, string> = { ...filters };
+      if (search?.criterion && search.value) query[search.criterion] = search.value;
       const { data, error, response } = await apiClient.GET(
         "/api/finance/extra-hours/financial-records",
         {
-          params: {
-            query: { [search!.criterion]: search!.value },
-          },
+          params: { query },
         },
       );
       if (!data || !response.ok) {
