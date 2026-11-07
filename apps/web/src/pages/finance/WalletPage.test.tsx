@@ -40,9 +40,11 @@ const mocks = vi.hoisted(() => ({
       courseCode: string;
       courseName: string;
       creditHours: number;
+      pricePerHour: number;
       subtotal: number;
     }>;
     totalCost: number;
+    approvedAt: string | null;
     submittedAt: string;
   }>,
   historyPending: false,
@@ -51,7 +53,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../accounts/session", () => ({
-  useAccount: () => ({ data: { role: mocks.role } }),
+  useAccount: () => ({ data: { id: "student-wallet-88", role: mocks.role } }),
 }));
 
 vi.mock("../../shared/api/finance", () => ({
@@ -247,6 +249,95 @@ describe("REQ-90 wallet payment choice", () => {
   });
 });
 
+describe("REQ-88 view Coordinator-approved extra-hours requests", () => {
+  beforeEach(() => {
+    mocks.role = "advising-student";
+    mocks.history = [];
+  });
+
+  afterEach(cleanup);
+
+  it("shows courses, credit hours, price per hour, subtotals and total cost for an approved request", () => {
+    renderWallet();
+    expect(screen.getByRole("heading", { name: "Approved extra hours" })).toBeDefined();
+    expect(screen.getByText(/Data Base I/)).toBeDefined();
+    expect(screen.getByText(/Mathematics V \(Discrete Math\)/)).toBeDefined();
+    expect(
+      screen.getByText(
+        (_, element) =>
+          element?.tagName === "SPAN" &&
+          Boolean(element.textContent?.includes("6 hours")) &&
+          Boolean(element.textContent?.includes("100.00")) &&
+          Boolean(element.textContent?.includes("600.00")),
+      ),
+    ).toBeDefined();
+    expect(
+      screen.getByText(
+        (_, element) =>
+          element?.tagName === "SPAN" &&
+          Boolean(element.textContent?.includes("4 hours")) &&
+          Boolean(element.textContent?.includes("100.00")) &&
+          Boolean(element.textContent?.includes("400.00")),
+      ),
+    ).toBeDefined();
+    expect(
+      screen.getByText(
+        (_, element) =>
+          element?.tagName === "H3" && Boolean(element.textContent?.includes("1,000.00")),
+      ),
+    ).toBeDefined();
+  });
+
+  it("keeps later approved history itemization readable without adding settlement actions there", () => {
+    mocks.history = [
+      {
+        id: "paid-history",
+        academicTermId: "winter-2026",
+        status: "paid",
+        settlementOption: "pay-now",
+        settlementStatus: "settled",
+        courses: [
+          {
+            courseCode: "CSEN 502",
+            courseName: "Theory of Computation",
+            creditHours: 5,
+            pricePerHour: 150,
+            subtotal: 750,
+          },
+        ],
+        totalCost: 750,
+        approvedAt: "2026-09-28T09:00:00.000Z",
+        submittedAt: "2026-09-29T09:00:00.000Z",
+      },
+    ];
+    renderWallet();
+    expect(screen.getByText(/Theory of Computation \(5 credit hours\)/)).toBeDefined();
+    expect(
+      screen.getByText(
+        (_, element) =>
+          element?.tagName === "SPAN" &&
+          Boolean(element.textContent?.includes("5 hours")) &&
+          Boolean(element.textContent?.includes("150.00")) &&
+          Boolean(element.textContent?.includes("750.00")),
+      ),
+    ).toBeDefined();
+    expect(screen.getAllByRole("button", { name: "Pay now with wallet" }).length).toBeGreaterThan(
+      0,
+    );
+    expect(screen.queryByRole("button", { name: "Pay CSEN 502" })).toBeNull();
+  });
+
+  it.each(["advisor", "coordinator", "administrator", "normal-student"])(
+    "does not show the wallet approved view to %s",
+    (role) => {
+      mocks.role = role;
+      renderWallet();
+      expect(screen.queryByRole("heading", { name: "Approved extra hours" })).toBeNull();
+      expect(screen.queryByRole("heading", { name: "Extra-hours history" })).toBeNull();
+    },
+  );
+});
+
 describe("REQ-97 extra-hours settlement history", () => {
   beforeEach(() => {
     mocks.role = "advising-student";
@@ -269,10 +360,12 @@ describe("REQ-97 extra-hours settlement history", () => {
             courseCode: "CSEN 502",
             courseName: "Theory of Computation",
             creditHours: 5,
+            pricePerHour: 150,
             subtotal: 750,
           },
         ],
         totalCost: 750,
+        approvedAt: "2026-09-28T09:00:00.000Z",
         submittedAt: "2026-09-29T09:00:00.000Z",
       },
       {
@@ -286,10 +379,12 @@ describe("REQ-97 extra-hours settlement history", () => {
             courseCode: "MATH 501",
             courseName: "Mathematics V (Discrete Math)",
             creditHours: 6,
+            pricePerHour: 100,
             subtotal: 600,
           },
         ],
         totalCost: 600,
+        approvedAt: "2026-10-02T09:00:00.000Z",
         submittedAt: "2026-10-03T09:00:00.000Z",
       },
       {
@@ -303,10 +398,12 @@ describe("REQ-97 extra-hours settlement history", () => {
             courseCode: "CSEN 501",
             courseName: "Data Base I",
             creditHours: 6,
+            pricePerHour: 100,
             subtotal: 600,
           },
         ],
         totalCost: 600,
+        approvedAt: "2026-10-29T09:00:00.000Z",
         submittedAt: "2026-10-30T09:00:00.000Z",
       },
     ];
@@ -314,8 +411,17 @@ describe("REQ-97 extra-hours settlement history", () => {
     renderWallet();
 
     expect(screen.getByRole("heading", { name: "Extra-hours history" })).toBeDefined();
-    expect(screen.getByText("CSEN 502")).toBeDefined();
-    expect(screen.getByText("Theory of Computation · 5 credit hours")).toBeDefined();
+    expect(screen.getAllByText("CSEN 502").length).toBeGreaterThan(0);
+    expect(screen.getByText(/Theory of Computation \(5 credit hours\)/)).toBeDefined();
+    expect(
+      screen.getByText(
+        (_, element) =>
+          element?.tagName === "SPAN" &&
+          Boolean(element.textContent?.includes("5 hours")) &&
+          Boolean(element.textContent?.includes("150.00")) &&
+          Boolean(element.textContent?.includes("750.00")),
+      ),
+    ).toBeDefined();
     expect(screen.getByText("Pay now from wallet")).toBeDefined();
     expect(screen.getByText("Next university installment")).toBeDefined();
     expect(screen.getByText("Settled")).toBeDefined();

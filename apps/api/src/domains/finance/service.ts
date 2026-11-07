@@ -111,9 +111,11 @@ export async function getOwnExtraHoursHistory(
         courseCode: course.courseCode,
         courseName: course.courseName,
         creditHours: course.creditHours,
+        pricePerHour: course.pricePerHour,
         subtotal: course.subtotal,
       })),
       totalCost: request.totalCost,
+      approvedAt: request.approvedAt ? request.approvedAt.toISOString() : null,
       submittedAt: (request.createdAt ?? new Date(0)).toISOString(),
     };
   });
@@ -242,7 +244,13 @@ export async function getApprovedExtraHours(
   return requests.map((request) => ({
     id: request._id.toString(),
     academicTermId: request.academicTermId,
-    courses: request.courses.map((course) => ({ ...course })),
+    courses: request.courses.map((course) => ({
+      courseCode: course.courseCode,
+      courseName: course.courseName,
+      creditHours: course.creditHours,
+      pricePerHour: course.pricePerHour,
+      subtotal: course.subtotal,
+    })),
     totalCost: request.totalCost,
     approvedAt: (request.approvedAt as Date).toISOString(),
     nextInstallment: installment

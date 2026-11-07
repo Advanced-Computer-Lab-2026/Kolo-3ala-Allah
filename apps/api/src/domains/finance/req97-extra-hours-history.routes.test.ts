@@ -51,10 +51,12 @@ describe("REQ-97 personal extra-hours history route", () => {
             courseCode: "CSEN 502",
             courseName: "Theory of Computation",
             creditHours: 6,
+            pricePerHour: 100,
             subtotal: 600,
           },
         ],
         totalCost: 600,
+        approvedAt: "2026-11-05T10:00:00.000Z",
         submittedAt: "2026-11-06T10:00:00.000Z",
       },
     ];
