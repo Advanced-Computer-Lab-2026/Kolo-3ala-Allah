@@ -36,6 +36,9 @@ export const createGraduationPlanSchema = z.object({
     )
     .optional()
     .nullable(),
+  // Requirement 106: when true, the plan may be saved as a private draft even if
+  // some remaining courses are not yet assigned to a term.
+  isDraft: z.boolean().optional(),
 });
 export type CreateGraduationPlanInput = z.infer<typeof createGraduationPlanSchema>;
 
@@ -58,6 +61,9 @@ export const updateGraduationPlanSchema = z.object({
     )
     .optional()
     .nullable(),
+  // Requirement 106: when true, the draft may be updated even if some remaining
+  // courses are not yet assigned to a term.
+  isDraft: z.boolean().optional(),
 });
 export type UpdateGraduationPlanInput = z.infer<typeof updateGraduationPlanSchema>;
 
@@ -154,7 +160,8 @@ export function registerGraduationOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "post",
     path: "/api/graduation/plans",
-    summary: "Create a graduation plan for an advising student (Requirement 103)",
+    summary:
+      "Create a graduation plan for an advising student (Requirement 103). Pass isDraft=true to save an unfinished plan as a private draft visible only to this advisor (Requirement 106)",
     request: { body: { required: true, content: json(createGraduationPlanSchema) } },
     responses: {
       201: {
@@ -172,7 +179,8 @@ export function registerGraduationOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "put",
     path: "/api/graduation/plans/{planId}",
-    summary: "Update a graduation plan in draft status created by this advisor (Requirement 104)",
+    summary:
+      "Update a graduation plan in draft status created by this advisor (Requirement 104). Pass isDraft=true to keep it an unfinished private draft (Requirement 106)",
     parameters: [
       {
         name: "planId",
