@@ -1,0 +1,247 @@
+import { randomUUID } from "node:crypto";
+import mongoose from "mongoose";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { getStudentDetails } from "../accounts/service.js";
+import { createStudentFixture } from "../accounts/test-support.js";
+import { searchExtraHoursFinancialRecords } from "./service.js";
+import {
+  DeferredCharge,
+  ExtraHoursRequest,
+  UniversityInstallment,
+  WalletTransaction,
+} from "./model.js";
+
+describe.skipIf(!process.env.MONGODB_TEST_URI)(
+  "REQ-99 extra-hours financial record search persistence",
+  { timeout: 30000 },
+  () => {
+    const databaseName = `chronos_req99_test_${randomUUID().replaceAll("-", "")}`;
+
+    beforeAll(async () => {
+      await mongoose.connect(process.env.MONGODB_TEST_URI!, {
+        dbName: databaseName,
+        serverSelectionTimeoutMS: 5000,
+      });
+      await Promise.all([
+        ExtraHoursRequest.init(),
+        DeferredCharge.init(),
+        UniversityInstallment.init(),
+        WalletTransaction.init(),
+      ]);
+    });
+
+    afterAll(async () => {
+      try {
+        if (mongoose.connection.readyState === 1) {
+          if (
+            mongoose.connection.name !== databaseName ||
+            !/^chronos_req99_test_[a-f\d]{32}$/.test(mongoose.connection.name)
+          ) {
+            throw new Error("Refusing to remove a non-test database.");
+          }
+          await mongoose.connection.dropDatabase();
+        }
+      } finally {
+        await mongoose.disconnect();
+      }
+    });
+
+    async function snapshot() {
+      const [requests, charges, installments, wallet] = await Promise.all([
+        ExtraHoursRequest.find().sort({ _id: 1 }).lean(),
+        DeferredCharge.find().sort({ _id: 1 }).lean(),
+        UniversityInstallment.find().lean(),
+        WalletTransaction.find().lean(),
+      ]);
+      return { requests, charges, installments, wallet };
+    }
+
+    it("searches paid and deferred financial records by all four identifiers without mutation", async () => {
+      const studentAId = await createStudentFixture({ name: "REQ-99 Student A" });
+      const studentBId = await createStudentFixture({ name: "REQ-99 Student B" });
+      const studentA = await getStudentDetails(studentAId);
+      const studentB = await getStudentDetails(studentBId);
+      expect(studentA?.studentId).toBeTruthy();
+      expect(studentB?.studentId).toBeTruthy();
+
+      const paymentId = new mongoose.Types.ObjectId();
+      const otherPaymentId = new mongoose.Types.ObjectId();
+      const [pending, paid, deferred, otherPaid] = await ExtraHoursRequest.create([
+        {
+          studentUserId: studentAId,
+          academicTermId: "winter-2026",
+          status: "pending",
+          courses: [course("CSEN 401", 3, 800, 2400)],
+          totalCost: 2400,
+        },
+        {
+          studentUserId: studentAId,
+          academicTermId: "winter-2026",
+          status: "paid",
+          courses: [course("CSEN 401", 3, 800, 2400)],
+          totalCost: 2400,
+          approvedAt: new Date("2026-11-01T10:00:00.000Z"),
+          activatedAt: new Date("2026-11-02T10:00:00.000Z"),
+          paymentTransactionId: paymentId,
+        },
+        {
+          studentUserId: studentAId,
+          academicTermId: "winter-2026",
+          status: "deferred",
+          courses: [course("MATH 301", 4, 1000, 4000)],
+          totalCost: 4000,
+          approvedAt: new Date("2026-11-03T10:00:00.000Z"),
+          activatedAt: new Date("2026-11-04T10:00:00.000Z"),
+        },
+        {
+          studentUserId: studentBId,
+          academicTermId: "winter-2026",
+          status: "paid",
+          courses: [course("CSEN 502", 6, 100, 600)],
+          totalCost: 600,
+          approvedAt: new Date("2026-11-05T10:00:00.000Z"),
+          activatedAt: new Date("2026-11-06T10:00:00.000Z"),
+          paymentTransactionId: otherPaymentId,
+        },
+      ]);
+
+      await WalletTransaction.create([
+        {
+          _id: paymentId,
+          userId: studentAId,
+          type: "payment-debit",
+          amount: 2400,
+          occurredAt: new Date("2026-11-02T10:00:00.000Z"),
+          related: {
+            type: "request",
+            id: paid!._id.toString(),
+            label: "Wallet payment for approved extra hours",
+          },
+          resultingBalance: 100,
+        },
+        {
+          _id: otherPaymentId,
+          userId: studentBId,
+          type: "payment-debit",
+          amount: 600,
+          occurredAt: new Date("2026-11-06T10:00:00.000Z"),
+          related: {
+            type: "request",
+            id: otherPaid!._id.toString(),
+            label: "Wallet payment for approved extra hours",
+          },
+          resultingBalance: 50,
+        },
+        {
+          userId: studentAId,
+          type: "refund-credit",
+          amount: 50,
+          occurredAt: new Date("2026-11-07T10:00:00.000Z"),
+          related: { type: "payment", id: "unrelated", label: "Unrelated refund" },
+          resultingBalance: 150,
+        },
+      ]);
+
+      const charge = await DeferredCharge.create({
+        studentUserId: studentAId,
+        requestId: deferred!._id,
+        installmentId: new mongoose.Types.ObjectId(),
+        amount: 4000,
+        status: "outstanding",
+        confirmedAt: new Date("2026-11-04T10:00:00.000Z"),
+      });
+      await ExtraHoursRequest.updateOne(
+        { _id: deferred!._id },
+        { $set: { deferredChargeId: charge._id } },
+      );
+
+      const before = await snapshot();
+
+      const byStudent = await searchExtraHoursFinancialRecords({
+        studentId: studentA!.studentId!,
+      });
+      expect(byStudent).toHaveLength(2);
+      expect(byStudent.map((record) => record.requestId)).toEqual([
+        deferred!._id.toString(),
+        paid!._id.toString(),
+      ]);
+      expect(byStudent.every((record) => record.student.studentId === studentA!.studentId)).toBe(
+        true,
+      );
+      expect(byStudent.find((record) => record.status === "paid")).toMatchObject({
+        transactionReference: paymentId.toString(),
+        deferredChargeReference: null,
+        settlementOption: "pay-now",
+        settlementStatus: "settled",
+        amount: 2400,
+      });
+      expect(byStudent.find((record) => record.status === "deferred")).toMatchObject({
+        deferredChargeReference: charge._id.toString(),
+        transactionReference: null,
+        settlementOption: "next-installment",
+        settlementStatus: "outstanding",
+        amount: 4000,
+      });
+
+      expect(await searchExtraHoursFinancialRecords({ requestId: paid!._id.toString() })).toEqual([
+        expect.objectContaining({
+          requestId: paid!._id.toString(),
+          transactionReference: paymentId.toString(),
+        }),
+      ]);
+      expect(
+        await searchExtraHoursFinancialRecords({ requestId: pending!._id.toString() }),
+      ).toEqual([]);
+      expect(
+        await searchExtraHoursFinancialRecords({
+          transactionReference: paymentId.toString(),
+        }),
+      ).toEqual([
+        expect.objectContaining({
+          requestId: paid!._id.toString(),
+          student: expect.objectContaining({ studentId: studentA!.studentId }),
+        }),
+      ]);
+      expect(
+        await searchExtraHoursFinancialRecords({
+          deferredChargeReference: charge._id.toString(),
+        }),
+      ).toEqual([
+        expect.objectContaining({
+          requestId: deferred!._id.toString(),
+          deferredChargeReference: charge._id.toString(),
+        }),
+      ]);
+
+      const refund = await WalletTransaction.findOne({ type: "refund-credit" }).lean();
+      expect(
+        await searchExtraHoursFinancialRecords({
+          transactionReference: refund!._id.toString(),
+        }),
+      ).toEqual([]);
+      expect(await searchExtraHoursFinancialRecords({ studentId: "64-99999" })).toEqual([]);
+      expect(
+        await searchExtraHoursFinancialRecords({
+          requestId: new mongoose.Types.ObjectId().toString(),
+        }),
+      ).toEqual([]);
+      expect(
+        (await searchExtraHoursFinancialRecords({ studentId: studentB!.studentId! })).map(
+          (record) => record.requestId,
+        ),
+      ).toEqual([otherPaid!._id.toString()]);
+
+      expect(await snapshot()).toEqual(before);
+    });
+  },
+);
+
+function course(courseCode: string, creditHours: number, pricePerHour: number, subtotal: number) {
+  return {
+    courseCode,
+    courseName: courseCode,
+    creditHours,
+    pricePerHour,
+    subtotal,
+  };
+}

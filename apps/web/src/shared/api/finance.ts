@@ -123,6 +123,45 @@ export function useExtraHoursSearch(
   });
 }
 
+export type ExtraHoursFinancialRecordSearchCriterion =
+  | "studentId"
+  | "requestId"
+  | "transactionReference"
+  | "deferredChargeReference";
+
+export type ExtraHoursFinancialRecordSearch = {
+  criterion: ExtraHoursFinancialRecordSearchCriterion;
+  value: string;
+};
+
+export function useExtraHoursFinancialRecordSearch(search: ExtraHoursFinancialRecordSearch | null) {
+  return useQuery({
+    queryKey: [
+      "finance",
+      "extra-hours",
+      "financial-records",
+      "search",
+      search?.criterion ?? null,
+      search?.value ?? null,
+    ],
+    enabled: Boolean(search?.value),
+    queryFn: async () => {
+      const { data, error, response } = await apiClient.GET(
+        "/api/finance/extra-hours/financial-records",
+        {
+          params: {
+            query: { [search!.criterion]: search!.value },
+          },
+        },
+      );
+      if (!data || !response.ok) {
+        throw new Error(apiErrorMessage(error, "Could not search extra-hours financial records."));
+      }
+      return data;
+    },
+  });
+}
+
 export function useDecideExtraHoursRequest(studentId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({

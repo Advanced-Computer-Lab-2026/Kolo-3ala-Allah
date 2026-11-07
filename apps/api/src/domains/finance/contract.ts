@@ -161,6 +161,67 @@ export const myExtraHoursHistoryRecordSchema = z.object({
 });
 export const myExtraHoursHistorySchema = z.array(myExtraHoursHistoryRecordSchema);
 
+const mongoObjectIdString = z
+  .string()
+  .trim()
+  .regex(/^[a-f\d]{24}$/i, "Enter a valid reference identifier.");
+
+export const extraHoursFinancialRecordSchema = z.object({
+  requestId: z.string(),
+  student: z.object({
+    id: z.string(),
+    fullName: z.string(),
+    studentId: z.string(),
+  }),
+  amount: z.number().nonnegative(),
+  status: z.enum(["deferred", "paid"]),
+  settlementOption: extraHoursSettlementOptionSchema,
+  settlementStatus: extraHoursSettlementStatusSchema.nullable(),
+  transactionReference: z.string().nullable(),
+  deferredChargeReference: z.string().nullable(),
+  recordedAt: z.iso.datetime(),
+});
+export const extraHoursFinancialRecordsSchema = z.array(extraHoursFinancialRecordSchema);
+
+export const extraHoursFinancialRecordSearchQuerySchema = z
+  .object({
+    studentId: z.preprocess(
+      blankToUndefined,
+      z
+        .string()
+        .trim()
+        .regex(/^\d{2}-\d{4,5}$/, "Enter a student ID in the XX-XXXX format.")
+        .optional(),
+    ),
+    requestId: z.preprocess(blankToUndefined, mongoObjectIdString.optional()),
+    transactionReference: z.preprocess(blankToUndefined, mongoObjectIdString.optional()),
+    deferredChargeReference: z.preprocess(blankToUndefined, mongoObjectIdString.optional()),
+  })
+  .strict()
+  .superRefine((query, context) => {
+    const provided = [
+      query.studentId,
+      query.requestId,
+      query.transactionReference,
+      query.deferredChargeReference,
+    ].filter((value) => value !== undefined);
+    if (provided.length === 0) {
+      context.addIssue({
+        code: "custom",
+        message:
+          "Provide a student ID, request ID, transaction reference or deferred-charge reference.",
+      });
+      return;
+    }
+    if (provided.length > 1) {
+      context.addIssue({
+        code: "custom",
+        message:
+          "Provide exactly one of student ID, request ID, transaction reference or deferred-charge reference.",
+      });
+    }
+  });
+
 export const extraCreditHoursSearchQuerySchema = z.object({
   studentId: z
     .string({ error: "Enter a student ID." })
@@ -282,6 +343,28 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
       401: { description: "Unauthenticated or inactive account" },
       403: { description: "Only advising students can view their extra-hours history" },
       500: { description: "Service unavailable" },
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/finance/extra-hours/financial-records",
+    summary:
+      "Coordinator or Administrator search of extra-hours financial records by one identifier",
+    request: { query: extraHoursFinancialRecordSearchQuerySchema },
+    responses: {
+      200: {
+        description: "Matching paid or deferred extra-hours financial records, or an empty list",
+        content: json(extraHoursFinancialRecordsSchema),
+      },
+      400: {
+        description: "Missing, malformed, duplicated, or combined search identifiers",
+        content: message,
+      },
+      401: { description: "Unauthenticated or inactive account" },
+      403: {
+        description: "Only coordinators and administrators may search financial records",
+        content: message,
+      },
     },
   });
   registry.registerPath({

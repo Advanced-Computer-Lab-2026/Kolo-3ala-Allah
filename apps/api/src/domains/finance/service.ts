@@ -1,6 +1,11 @@
 import type { WalletSummary } from "./contract.js";
 import mongoose, { Types } from "mongoose";
 import {
+  findAdvisingStudentsByStudentId,
+  getAccountIdentity,
+  getStudentProfile,
+} from "../accounts/service.js";
+import {
   DeferredCharge,
   ExtraHoursRequest,
   UniversityInstallment,
@@ -10,10 +15,23 @@ import {
 import type {
   approvedExtraHoursRequestSchema,
   deferredExtraHoursSchema,
+  extraHoursFinancialRecordSchema,
   myExtraHoursHistorySchema,
   paidExtraHoursSchema,
 } from "./contract.js";
 import type { z } from "zod";
+
+type ExtraHoursFinancialRecord = z.infer<typeof extraHoursFinancialRecordSchema>;
+type SettledExtraHoursRequest = {
+  _id: Types.ObjectId;
+  studentUserId: string;
+  status: "deferred" | "paid";
+  totalCost: number;
+  deferredChargeId?: Types.ObjectId | null;
+  paymentTransactionId?: Types.ObjectId | null;
+  activatedAt?: Date | null;
+  createdAt?: Date;
+};
 
 export class ExtraHoursSettlementError extends Error {
   constructor(
@@ -350,4 +368,147 @@ export async function confirmDeferredExtraHours(
     }
     throw error;
   }
+}
+
+async function resolveFinancialRecordStudent(userId: string) {
+  const [identity, profile] = await Promise.all([
+    getAccountIdentity(userId),
+    getStudentProfile(userId),
+  ]);
+  if (!identity?.fullName || !profile?.studentId) return null;
+  return {
+    id: userId,
+    fullName: identity.fullName,
+    studentId: profile.studentId,
+  };
+}
+
+async function mapExtraHoursFinancialRecords(
+  requests: SettledExtraHoursRequest[],
+): Promise<ExtraHoursFinancialRecord[]> {
+  if (requests.length === 0) return [];
+
+  const chargeIds = requests.flatMap((request) =>
+    request.deferredChargeId ? [request.deferredChargeId] : [],
+  );
+  const paymentIds = requests.flatMap((request) =>
+    request.paymentTransactionId ? [request.paymentTransactionId] : [],
+  );
+  const [charges, payments, students] = await Promise.all([
+    chargeIds.length === 0
+      ? Promise.resolve([])
+      : DeferredCharge.find({ _id: { $in: chargeIds } })
+          .select("status confirmedAt")
+          .lean(),
+    paymentIds.length === 0
+      ? Promise.resolve([])
+      : WalletTransaction.find({ _id: { $in: paymentIds }, type: "payment-debit" })
+          .select("occurredAt")
+          .lean(),
+    Promise.all(
+      [...new Set(requests.map((request) => request.studentUserId))].map(async (userId) => {
+        const student = await resolveFinancialRecordStudent(userId);
+        return student ? ([userId, student] as const) : null;
+      }),
+    ),
+  ]);
+
+  const chargeById = new Map(charges.map((charge) => [charge._id.toString(), charge]));
+  const paymentById = new Map(payments.map((payment) => [payment._id.toString(), payment]));
+  const studentById = new Map(students.flatMap((entry) => (entry ? [entry] : [])));
+
+  return requests.flatMap((request) => {
+    const student = studentById.get(request.studentUserId);
+    if (!student) return [];
+    const charge = request.deferredChargeId
+      ? chargeById.get(request.deferredChargeId.toString())
+      : undefined;
+    const payment = request.paymentTransactionId
+      ? paymentById.get(request.paymentTransactionId.toString())
+      : undefined;
+    const settlementStatus =
+      request.status === "paid"
+        ? "settled"
+        : charge?.status === "outstanding" ||
+            charge?.status === "settled" ||
+            charge?.status === "cancelled"
+          ? charge.status
+          : null;
+    const recordedAt =
+      request.status === "paid"
+        ? (payment?.occurredAt ?? request.activatedAt ?? request.createdAt ?? new Date(0))
+        : (charge?.confirmedAt ?? request.activatedAt ?? request.createdAt ?? new Date(0));
+    return [
+      {
+        requestId: request._id.toString(),
+        student,
+        amount: request.totalCost,
+        status: request.status,
+        settlementOption:
+          request.status === "paid" ? ("pay-now" as const) : ("next-installment" as const),
+        settlementStatus,
+        transactionReference: request.paymentTransactionId
+          ? request.paymentTransactionId.toString()
+          : null,
+        deferredChargeReference: request.deferredChargeId
+          ? request.deferredChargeId.toString()
+          : null,
+        recordedAt: recordedAt.toISOString(),
+      },
+    ];
+  });
+}
+
+export async function searchExtraHoursFinancialRecords(input: {
+  studentId?: string | undefined;
+  requestId?: string | undefined;
+  transactionReference?: string | undefined;
+  deferredChargeReference?: string | undefined;
+}): Promise<ExtraHoursFinancialRecord[]> {
+  let requests: SettledExtraHoursRequest[] = [];
+
+  if (input.studentId) {
+    const students = await findAdvisingStudentsByStudentId(input.studentId);
+    if (students.length === 0) return [];
+    requests = (await ExtraHoursRequest.find({
+      studentUserId: { $in: students.map((student) => student.id) },
+      status: { $in: ["deferred", "paid"] },
+    })
+      .sort({ createdAt: -1, _id: -1 })
+      .lean()) as SettledExtraHoursRequest[];
+  } else if (input.requestId) {
+    if (!Types.ObjectId.isValid(input.requestId)) return [];
+    const request = await ExtraHoursRequest.findOne({
+      _id: input.requestId,
+      status: { $in: ["deferred", "paid"] },
+    }).lean();
+    requests = request ? ([request] as SettledExtraHoursRequest[]) : [];
+  } else if (input.transactionReference) {
+    if (!Types.ObjectId.isValid(input.transactionReference)) return [];
+    const paymentId = new Types.ObjectId(input.transactionReference);
+    const linkedPayment = await WalletTransaction.exists({
+      _id: paymentId,
+      type: "payment-debit",
+      "related.type": "request",
+    });
+    if (!linkedPayment) return [];
+    const request = await ExtraHoursRequest.findOne({
+      paymentTransactionId: paymentId,
+      status: "paid",
+    }).lean();
+    requests = request ? ([request] as SettledExtraHoursRequest[]) : [];
+  } else if (input.deferredChargeReference) {
+    if (!Types.ObjectId.isValid(input.deferredChargeReference)) return [];
+    const chargeId = new Types.ObjectId(input.deferredChargeReference);
+    const charge = await DeferredCharge.findById(chargeId).select("requestId").lean();
+    if (!charge) return [];
+    const request = await ExtraHoursRequest.findOne({
+      _id: charge.requestId,
+      deferredChargeId: chargeId,
+      status: "deferred",
+    }).lean();
+    requests = request ? ([request] as SettledExtraHoursRequest[]) : [];
+  }
+
+  return mapExtraHoursFinancialRecords(requests);
 }

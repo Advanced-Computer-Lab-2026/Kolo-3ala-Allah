@@ -59,6 +59,13 @@ export function workspaceNavigation(role?: string): NavigationItem[] {
       { to: "/accounts/advisors", label: "Advisors", icon: "person", group: "Administration" },
       { to: "/extra-hours", label: "Extra hours", icon: "search", group: "Academic work" },
     );
+  if (role === "coordinator" || role === "administrator")
+    items.push({
+      to: "/extra-hours/financial-records",
+      label: "Extra-hours records",
+      icon: "wallet",
+      group: "Academic work",
+    });
   return [...items, { to: "/profile", label: "My profile", icon: "person", group: "My account" }];
 }
 

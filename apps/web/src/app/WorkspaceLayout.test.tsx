@@ -41,26 +41,46 @@ describe("role navigation", () => {
     [
       "normal-student",
       ["/timetable", "/schedule", "/requests"],
-      ["/wallet", "/roster", "/courses", "/extra-hours"],
+      ["/wallet", "/roster", "/courses", "/extra-hours", "/extra-hours/financial-records"],
     ],
     [
       "advising-student",
       ["/schedule", "/academic-history", "/transcript", "/scheduling-preferences", "/wallet"],
-      ["/requests", "/roster", "/courses", "/extra-hours"],
+      ["/requests", "/roster", "/courses", "/extra-hours", "/extra-hours/financial-records"],
     ],
     [
       "advisor",
       ["/roster", "/advising"],
-      ["/schedule", "/courses", "/schedule-templates", "/extra-hours"],
+      [
+        "/schedule",
+        "/courses",
+        "/schedule-templates",
+        "/extra-hours",
+        "/extra-hours/financial-records",
+      ],
     ],
     [
       "coordinator",
-      ["/roster", "/requests", "/schedule-templates", "/accounts/advisors", "/extra-hours"],
+      [
+        "/roster",
+        "/requests",
+        "/schedule-templates",
+        "/accounts/advisors",
+        "/extra-hours",
+        "/extra-hours/financial-records",
+      ],
       ["/advising", "/courses", "/wallet"],
     ],
     [
       "administrator",
-      ["/roster", "/requests", "/courses", "/offerings", "/terms"],
+      [
+        "/roster",
+        "/requests",
+        "/courses",
+        "/offerings",
+        "/terms",
+        "/extra-hours/financial-records",
+      ],
       ["/advising", "/schedule-templates", "/wallet", "/extra-hours"],
     ],
   ])("shows the expected destinations for %s", (role, present, absent) => {
