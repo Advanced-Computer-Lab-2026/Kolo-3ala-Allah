@@ -175,6 +175,29 @@ export const graduationPlanContextSchema = z.object({
 });
 export type GraduationPlanContext = z.infer<typeof graduationPlanContextSchema>;
 
+export const graduationPlanStatuses = ["draft", "submitted", "accepted", "rejected"] as const;
+
+// Requirement 111: optional filters for the graduation plan list. A Coordinator
+// can narrow the submitted plans by status, Advisor and submission date range.
+// Private drafts are still excluded because they are visible only to their
+// creating Advisor.
+export const graduationPlansQuerySchema = z.object({
+  status: z.enum(graduationPlanStatuses, "Select a valid plan status.").optional(),
+  advisorUserId: z
+    .string("Select a valid advisor.")
+    .regex(/^[a-f\d]{24}$/i, "Select a valid advisor.")
+    .optional(),
+  submittedFrom: z
+    .string("Enter a valid submission start date.")
+    .refine((value) => !Number.isNaN(Date.parse(value)), "Enter a valid submission start date.")
+    .optional(),
+  submittedTo: z
+    .string("Enter a valid submission end date.")
+    .refine((value) => !Number.isNaN(Date.parse(value)), "Enter a valid submission end date.")
+    .optional(),
+});
+export type GraduationPlansQuery = z.infer<typeof graduationPlansQuerySchema>;
+
 export function registerGraduationOpenApi(registry: OpenAPIRegistry) {
   const message = json(z.object({ message: z.string() }));
 
@@ -182,7 +205,10 @@ export function registerGraduationOpenApi(registry: OpenAPIRegistry) {
     method: "get",
     path: "/api/graduation/plans",
     summary:
-      "List graduation plans visible to the caller (Requirement 110). An Advisor sees the plans they created, including private drafts. A Coordinator sees every submitted, accepted or rejected plan from all advisors. Private drafts remain visible only to their creating Advisor.",
+      "List graduation plans visible to the caller (Requirement 110) with optional filters (Requirement 111). An Advisor sees the plans they created, including private drafts. A Coordinator sees every submitted, accepted or rejected plan from all advisors and can filter by status, Advisor and submission date. Private drafts remain visible only to their creating Advisor.",
+    description:
+      "Omitted filters match every plan the caller can already see. Filters are combined with AND semantics.",
+    request: { query: graduationPlansQuerySchema },
     responses: {
       200: {
         description: "Graduation plans visible to the caller",

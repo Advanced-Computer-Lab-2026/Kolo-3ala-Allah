@@ -1,9 +1,22 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Navigate, useNavigate } from "react-router";
 import { useAccount } from "../accounts/session";
-import { glassPanel, fieldInput, pageTitle, pageSubtitle } from "../../shared/ui/styles";
+import {
+  detailLabel,
+  fieldInput,
+  filterGrid,
+  glassButton,
+  glassPanel,
+  pageTitle,
+  pageSubtitle,
+} from "../../shared/ui/styles";
 import { humanize, formatInstant } from "../../shared/ui/labels";
-import { useGraduationPlans, type GraduationPlanListItem } from "./queries";
+import {
+  useGraduationAdvisorOptions,
+  useGraduationPlans,
+  type GraduationPlanFilters,
+  type GraduationPlanListItem,
+} from "./queries";
 
 type PlanStatus = GraduationPlanListItem["status"];
 
@@ -14,8 +27,6 @@ const statusStyles: Record<PlanStatus, string> = {
   rejected: "border-rose-200 bg-rose-50 text-rose-800",
 };
 
-const statusFilterLabel = "text-xs font-medium text-muted";
-
 export function GraduationPlansPage() {
   const account = useAccount();
   const navigate = useNavigate();
@@ -24,8 +35,24 @@ export function GraduationPlansPage() {
   const isCoordinator = role === "coordinator";
   const canView = isAdvisor || isCoordinator;
 
-  const plans = useGraduationPlans(canView);
+  // Requirement 111: a Coordinator filters submitted plans by status, Advisor
+  // and submission date. An Advisor only needs the status filter for their own.
   const [statusFilter, setStatusFilter] = useState<PlanStatus | "">("");
+  const [advisorFilter, setAdvisorFilter] = useState("");
+  const [submittedFrom, setSubmittedFrom] = useState("");
+  const [submittedTo, setSubmittedTo] = useState("");
+
+  const advisorOptions = useGraduationAdvisorOptions(isCoordinator);
+
+  const filters: GraduationPlanFilters = {
+    ...(statusFilter ? { status: statusFilter } : {}),
+    ...(isCoordinator && advisorFilter ? { advisorUserId: advisorFilter } : {}),
+    ...(submittedFrom ? { submittedFrom } : {}),
+    ...(submittedTo ? { submittedTo } : {}),
+  };
+  const hasActiveFilters = Object.keys(filters).length > 0;
+
+  const plans = useGraduationPlans(canView, filters);
 
   // Requirement 110: an Advisor sees the plans they submitted (and their private
   // drafts); a Coordinator sees every submitted plan from all advisors.
@@ -33,15 +60,18 @@ export function GraduationPlansPage() {
     ? (["draft", "submitted", "accepted", "rejected"] as const)
     : (["submitted", "accepted", "rejected"] as const);
 
-  const visiblePlans = useMemo(() => {
-    if (!plans.data) return [];
-    if (!statusFilter) return plans.data;
-    return plans.data.filter((plan) => plan.status === statusFilter);
-  }, [plans.data, statusFilter]);
+  function clearFilters() {
+    setStatusFilter("");
+    setAdvisorFilter("");
+    setSubmittedFrom("");
+    setSubmittedTo("");
+  }
 
   if (!canView) {
     return <Navigate to="/" replace />;
   }
+
+  const visiblePlans = plans.data ?? [];
 
   return (
     <div className="w-full min-w-0 space-y-4">
@@ -54,30 +84,100 @@ export function GraduationPlansPage() {
         </p>
       </header>
 
-      <div className={`${glassPanel} flex flex-wrap items-center gap-3 p-4`}>
-        <label className={statusFilterLabel} htmlFor="graduation-plan-status-filter">
-          Status
-        </label>
-        <select
-          className={`${fieldInput} w-auto`}
-          id="graduation-plan-status-filter"
-          onChange={(event) => setStatusFilter(event.target.value as PlanStatus | "")}
-          value={statusFilter}
-        >
-          <option value="">All statuses</option>
-          {statusOptions.map((status) => (
-            <option key={status} value={status}>
-              {humanize(status)}
-            </option>
-          ))}
-        </select>
+      <section
+        className={`${glassPanel} space-y-4 p-5 sm:p-6`}
+        aria-label="Filter graduation plans"
+      >
+        <div className={filterGrid}>
+          <div>
+            <label className={detailLabel} htmlFor="graduation-plan-status-filter">
+              Status
+            </label>
+            <select
+              id="graduation-plan-status-filter"
+              className={fieldInput}
+              onChange={(event) => setStatusFilter(event.target.value as PlanStatus | "")}
+              value={statusFilter}
+            >
+              <option value="">All statuses</option>
+              {statusOptions.map((status) => (
+                <option key={status} value={status}>
+                  {humanize(status)}
+                </option>
+              ))}
+            </select>
+          </div>
 
-        {plans.data && (
-          <span className="ml-auto text-xs font-semibold text-muted">
-            {visiblePlans.length === 1 ? "1 plan" : `${visiblePlans.length} plans`}
-          </span>
-        )}
-      </div>
+          {isCoordinator && (
+            <>
+              <div>
+                <label className={detailLabel} htmlFor="graduation-plan-advisor-filter">
+                  Advisor
+                </label>
+                <select
+                  id="graduation-plan-advisor-filter"
+                  className={fieldInput}
+                  value={advisorFilter}
+                  disabled={advisorOptions.isPending || advisorOptions.isError}
+                  onChange={(event) => setAdvisorFilter(event.target.value)}
+                >
+                  <option value="">
+                    {advisorOptions.isPending ? "Loading Advisors…" : "All Advisors"}
+                  </option>
+                  {advisorOptions.data?.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.fullName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className={detailLabel} htmlFor="graduation-plan-submitted-from">
+                  Submitted from
+                </label>
+                <input
+                  id="graduation-plan-submitted-from"
+                  className={fieldInput}
+                  type="date"
+                  value={submittedFrom}
+                  max={submittedTo || undefined}
+                  onChange={(event) => setSubmittedFrom(event.target.value)}
+                />
+              </div>
+
+              <div>
+                <label className={detailLabel} htmlFor="graduation-plan-submitted-to">
+                  Submitted through
+                </label>
+                <input
+                  id="graduation-plan-submitted-to"
+                  className={fieldInput}
+                  type="date"
+                  value={submittedTo}
+                  min={submittedFrom || undefined}
+                  onChange={(event) => setSubmittedTo(event.target.value)}
+                />
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-muted" aria-live="polite">
+            {plans.data
+              ? visiblePlans.length === 1
+                ? "1 matching plan"
+                : `${visiblePlans.length} matching plans`
+              : "Loading graduation plans…"}
+          </p>
+          {hasActiveFilters && (
+            <button type="button" className={glassButton} onClick={clearFilters}>
+              Clear filters
+            </button>
+          )}
+        </div>
+      </section>
 
       {plans.isPending && <p className="w-full">Loading graduation plans…</p>}
 
@@ -98,8 +198,8 @@ export function GraduationPlansPage() {
         <section className={`${glassPanel} overflow-hidden`}>
           {visiblePlans.length === 0 ? (
             <p className="px-5 py-12 text-center text-sm text-muted">
-              {statusFilter
-                ? `No graduation plans have the status “${humanize(statusFilter)}”.`
+              {hasActiveFilters
+                ? "No graduation plans match the selected filters."
                 : "No graduation plans are available yet."}
             </p>
           ) : (

@@ -581,10 +581,6 @@ export function GraduationPlanPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className={pageTitle}>Graduation plan</h1>
-          <p className="mt-1 text-sm text-muted">
-            Requirement 103: Assign every remaining course to the next Winter, Spring or Summer
-            term. Save unfinished work as a private draft (Requirement 106).
-          </p>
         </div>
         <div className="flex gap-2">
           <Link
@@ -611,9 +607,8 @@ export function GraduationPlanPage() {
           <p className="text-sm text-muted">
             Standing:{" "}
             <span
-              className={`font-semibold ${
-                student.academicStanding === "probation" ? "text-amber-800" : "text-emerald-800"
-              }`}
+              className={`font-semibold ${student.academicStanding === "probation" ? "text-amber-800" : "text-emerald-800"
+                }`}
             >
               {humanize(student.academicStanding ?? "good-academic-standing")}
             </span>
@@ -652,11 +647,10 @@ export function GraduationPlanPage() {
               setApprovedCreditLimit(e.target.value === "" ? "" : Number(e.target.value))
             }
             placeholder={`${student.allowedCreditHours}`}
-            className={`${fieldInput} mt-1 ${
-              creditLimitError
+            className={`${fieldInput} mt-1 ${creditLimitError
                 ? "border-red-500 focus:border-red-500 focus:ring-red-500 bg-red-50/20"
                 : ""
-            }`}
+              }`}
             disabled={!canEdit}
             aria-invalid={Boolean(creditLimitError)}
             aria-describedby={creditLimitError ? "approved-limit-error" : undefined}
@@ -747,11 +741,10 @@ export function GraduationPlanPage() {
               </p>
             </div>
             <span
-              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                unassignedCourses.length === 0
+              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${unassignedCourses.length === 0
                   ? "bg-emerald-100 text-emerald-800"
                   : "bg-amber-100 text-amber-800"
-              }`}
+                }`}
             >
               {unassignedCourses.length === 0 ? "Complete" : "Pending assignment"}
             </span>
@@ -769,13 +762,12 @@ export function GraduationPlanPage() {
                 return (
                   <div
                     key={course.code}
-                    className={`rounded-lg border p-3 text-sm transition-colors ${
-                      isCoveredByExitExam
+                    className={`rounded-lg border p-3 text-sm transition-colors ${isCoveredByExitExam
                         ? "border-teal-300 bg-teal-50/50"
                         : isAssigned
                           ? "border-line bg-surface/60 opacity-75"
                           : "border-line bg-white shadow-sm"
-                    }`}
+                      }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
@@ -883,11 +875,10 @@ export function GraduationPlanPage() {
 
                     <div className="flex items-center gap-3">
                       <span
-                        className={`text-xs font-semibold px-2 py-1 rounded-md ${
-                          isOverLimit
+                        className={`text-xs font-semibold px-2 py-1 rounded-md ${isOverLimit
                             ? "bg-red-100 text-red-800"
                             : "bg-surface text-ink border border-line"
-                        }`}
+                          }`}
                       >
                         {termHours} / {effectiveLimit} credit hrs
                       </span>

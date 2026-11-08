@@ -43,6 +43,19 @@ export interface PlanActor {
   id: string;
 }
 
+/**
+ * Optional filters for the graduation plan list (Requirement 111). A Coordinator
+ * can narrow the submitted plans by status, Advisor and submission date range.
+ * Private drafts stay excluded because they are visible only to their creating
+ * Advisor.
+ */
+export interface PlanFilters {
+  status?: "draft" | "submitted" | "accepted" | "rejected" | undefined;
+  advisorUserId?: string | undefined;
+  submittedFrom?: string | undefined;
+  submittedTo?: string | undefined;
+}
+
 export function createGraduationPlanService(
   deps = {
     getAcademicHistory,
@@ -746,16 +759,50 @@ export function createGraduationPlanService(
   // sees every plan they created, private drafts included. A Coordinator sees
   // every submitted, accepted or rejected plan from all advisors. Private drafts
   // remain visible only to their creating Advisor.
-  async function listPlans(actor: PlanActor): Promise<GraduationPlanListItem[]> {
+  async function listPlans(
+    actor: PlanActor,
+    filters: PlanFilters = {},
+  ): Promise<GraduationPlanListItem[]> {
     let filter: Record<string, unknown>;
     if (actor.role === "advisor") {
+      // An advisor sees every plan they created, including private drafts.
       filter = { advisorUserId: actor.id };
     } else if (actor.role === "coordinator") {
+      // A coordinator only ever sees submitted or decided plans; private
+      // drafts stay hidden (Requirement 106/110).
       filter = { status: { $in: ["submitted", "accepted", "rejected"] } };
     } else {
       throw new GraduationPlanForbiddenError(
         "Only advisors and coordinators can view graduation plans.",
       );
+    }
+
+    // Requirement 111: optional filters, combined with AND semantics on top of
+    // the role-based visibility above.
+    if (filters.status) {
+      if (actor.role === "coordinator") {
+        // Keep the draft exclusion intact: only a non-draft status can match.
+        filter.status = filters.status === "draft" ? { $in: [] } : { $in: [filters.status] };
+      } else {
+        filter.status = filters.status;
+      }
+    }
+
+    if (actor.role === "coordinator" && filters.advisorUserId) {
+      filter.advisorUserId = filters.advisorUserId;
+    }
+
+    const submittedAt: Record<string, unknown> = {};
+    if (filters.submittedFrom) {
+      const from = new Date(filters.submittedFrom);
+      if (!Number.isNaN(from.getTime())) submittedAt.$gte = from;
+    }
+    if (filters.submittedTo) {
+      const to = new Date(filters.submittedTo);
+      if (!Number.isNaN(to.getTime())) submittedAt.$lte = to;
+    }
+    if (Object.keys(submittedAt).length > 0) {
+      filter.submittedAt = submittedAt;
     }
 
     const docs = await deps.listPlansByFilter(filter);

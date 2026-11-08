@@ -72,11 +72,25 @@ vi.mock("../accounts/session", () => ({
 }));
 
 vi.mock("./queries", () => ({
-  useGraduationPlans: () => ({
-    data: currentPlans,
+  // Simulate the server-side filtering that Requirement 111 performs.
+  useGraduationPlans: (
+    _enabled: boolean,
+    filters: { status?: string; advisorUserId?: string } = {},
+  ) => {
+    let data = currentPlans;
+    if (filters.status) data = data.filter((plan) => plan.status === filters.status);
+    if (filters.advisorUserId) {
+      data = data.filter((plan) => plan.advisorUserId === filters.advisorUserId);
+    }
+    return { data, isPending: false, isError: false, refetch: vi.fn() };
+  },
+  useGraduationAdvisorOptions: () => ({
+    data: [
+      { id: "adv1", fullName: "Dr. Karim", email: "karim@guc.edu.eg" },
+      { id: "adv2", fullName: "Dr. Salma", email: "salma@guc.edu.eg" },
+    ],
     isPending: false,
     isError: false,
-    refetch: vi.fn(),
   }),
 }));
 
@@ -118,9 +132,10 @@ describe("GraduationPlansPage - Requirement 110", () => {
     currentPlans = coordinatorPlans;
     renderPage();
 
-    expect(screen.getByText("Advisor")).toBeDefined();
-    expect(screen.getByText("Dr. Karim")).toBeDefined();
-    expect(screen.getByText("Dr. Salma")).toBeDefined();
+    expect(screen.getByLabelText("Advisor")).toBeDefined();
+    // Advisor names appear in the table (and, for a coordinator, the filter list).
+    expect(screen.getAllByText("Dr. Karim").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("Dr. Salma").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("Accepted", { selector: "span" })).toHaveLength(1);
     // Coordinators never see private drafts (no draft option, no draft badge).
     expect(screen.queryByText("Draft")).toBeNull();
@@ -148,5 +163,42 @@ describe("GraduationPlansPage - Requirement 110", () => {
     renderPage();
 
     expect(screen.getByText("No graduation plans are available yet.")).toBeDefined();
+  });
+});
+
+describe("GraduationPlansPage - Requirement 111 (Coordinator filters)", () => {
+  beforeEach(() => {
+    cleanup();
+    currentRole = "coordinator";
+    currentPlans = coordinatorPlans;
+  });
+
+  it("exposes status, advisor and submission-date filters to a coordinator", () => {
+    renderPage();
+
+    expect(screen.getByLabelText("Status")).toBeDefined();
+    expect(screen.getByLabelText("Advisor")).toBeDefined();
+    expect(screen.getByLabelText("Submitted from")).toBeDefined();
+    expect(screen.getByLabelText("Submitted through")).toBeDefined();
+  });
+
+  it("filters submitted plans by advisor", () => {
+    renderPage();
+
+    fireEvent.change(screen.getByLabelText("Advisor"), { target: { value: "adv2" } });
+
+    // Only Dr. Salma's plan (Lina) remains; Dr. Karim's plan (Omar) is filtered out.
+    expect(screen.queryByText("Omar Advising")).toBeNull();
+    expect(screen.getByText("Lina Advising")).toBeDefined();
+  });
+
+  it("does not show the advisor or date filters to an advisor", () => {
+    currentRole = "advisor";
+    currentPlans = advisorPlans;
+    renderPage();
+
+    expect(screen.getByLabelText("Status")).toBeDefined();
+    expect(screen.queryByLabelText("Advisor")).toBeNull();
+    expect(screen.queryByLabelText("Submitted from")).toBeNull();
   });
 });
