@@ -1,7 +1,11 @@
 import { Router } from "express";
 import type { Auth } from "../../infrastructure/auth.js";
 import { requireAuth } from "../../infrastructure/auth-middleware.js";
-import { createGraduationPlanSchema, updateGraduationPlanSchema } from "./contract.js";
+import {
+  createGraduationPlanSchema,
+  updateGraduationPlanSchema,
+  graduationPlansQuerySchema,
+} from "./contract.js";
 import {
   graduationPlanService,
   GraduationPlanValidationError,
@@ -15,7 +19,7 @@ export function graduationRouter(
 ) {
   const router = Router();
 
-  router.get("/graduation/plans", requireAuth(auth), async (_req, res) => {
+  router.get("/graduation/plans", requireAuth(auth), async (req, res) => {
     const actor = res.locals.user;
     if (actor.role !== "advisor" && actor.role !== "coordinator") {
       res.status(403).json({
@@ -24,8 +28,17 @@ export function graduationRouter(
       return;
     }
 
+    // Requirement 111: optional status / Advisor / submission-date filters.
+    const parsed = graduationPlansQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({
+        message: parsed.error.issues[0]?.message ?? "Invalid graduation plan filters.",
+      });
+      return;
+    }
+
     try {
-      const plans = await service.listPlans({ role: actor.role, id: actor.id });
+      const plans = await service.listPlans({ role: actor.role, id: actor.id }, parsed.data);
       res.status(200).json(plans);
     } catch (error) {
       if (error instanceof GraduationPlanForbiddenError) {

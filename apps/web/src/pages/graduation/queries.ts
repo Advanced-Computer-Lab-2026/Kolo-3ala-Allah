@@ -19,21 +19,56 @@ export function graduationPlanQueryKey(studentUserId: string | null) {
 export type GraduationPlanListItem =
   paths["/api/graduation/plans"]["get"]["responses"][200]["content"]["application/json"][number];
 
-export function graduationPlansQueryKey() {
-  return ["graduation-plans"] as const;
+// Requirement 111: optional filters for the graduation plan list. A Coordinator
+// can narrow the submitted plans by status, Advisor and submission date range.
+export type GraduationPlanFilters = NonNullable<
+  paths["/api/graduation/plans"]["get"]["parameters"]["query"]
+>;
+
+export function graduationPlansQueryKey(filters: GraduationPlanFilters = {}) {
+  return ["graduation-plans", filters] as const;
 }
 
 // Requirement 110: Advisors see the plans they created (private drafts included);
 // Coordinators see every submitted, accepted or rejected plan from all advisors.
-export function useGraduationPlans(enabled = true) {
+// Requirement 111: the optional `filters` are applied server-side.
+export function useGraduationPlans(enabled = true, filters: GraduationPlanFilters = {}) {
+  const hasFilters = Object.values(filters).some((value) => value !== undefined && value !== "");
   return useQuery({
-    queryKey: graduationPlansQueryKey(),
+    queryKey: graduationPlansQueryKey(filters),
     enabled,
     queryFn: async () => {
-      const { data, error, response } = await apiClient.GET("/api/graduation/plans");
+      // Date inputs arrive as YYYY-MM-DD; widen them to an inclusive UTC range.
+      const query: GraduationPlanFilters = {
+        ...filters,
+        ...(filters.submittedFrom
+          ? { submittedFrom: `${filters.submittedFrom}T00:00:00.000Z` }
+          : {}),
+        ...(filters.submittedTo ? { submittedTo: `${filters.submittedTo}T23:59:59.999Z` } : {}),
+      };
+      const { data, error, response } = hasFilters
+        ? await apiClient.GET("/api/graduation/plans", { params: { query } })
+        : await apiClient.GET("/api/graduation/plans");
       if (!response.ok || !data) {
         throw new Error(
           (error as { message?: string })?.message ?? "Could not load graduation plans.",
+        );
+      }
+      return data;
+    },
+  });
+}
+
+// Requirement 111: Advisors a Coordinator can filter submitted plans by.
+export function useGraduationAdvisorOptions(enabled = true) {
+  return useQuery({
+    queryKey: ["graduation-advisor-options"],
+    enabled,
+    queryFn: async () => {
+      const { data, error, response } = await apiClient.GET("/api/accounts/advisors/options");
+      if (!response.ok || !data) {
+        throw new Error(
+          (error as { message?: string })?.message ?? "Could not load Advisor options.",
         );
       }
       return data;
@@ -117,7 +152,7 @@ export function useCreateGraduationPlan() {
       queryClient.invalidateQueries({
         queryKey: graduationPlanQueryKey(data.studentUserId),
       });
-      queryClient.invalidateQueries({ queryKey: graduationPlansQueryKey() });
+      queryClient.invalidateQueries({ queryKey: ["graduation-plans"] });
     },
   });
 }
@@ -160,7 +195,7 @@ export function useUpdateGraduationPlan() {
       queryClient.invalidateQueries({
         queryKey: graduationPlanQueryKey(data.studentUserId),
       });
-      queryClient.invalidateQueries({ queryKey: graduationPlansQueryKey() });
+      queryClient.invalidateQueries({ queryKey: ["graduation-plans"] });
     },
   });
 }
@@ -189,7 +224,7 @@ export function useSubmitGraduationPlan() {
       queryClient.invalidateQueries({
         queryKey: graduationPlanQueryKey(data.studentUserId),
       });
-      queryClient.invalidateQueries({ queryKey: graduationPlansQueryKey() });
+      queryClient.invalidateQueries({ queryKey: ["graduation-plans"] });
     },
   });
 }
@@ -215,7 +250,7 @@ export function useDeleteGraduationPlan() {
       queryClient.invalidateQueries({
         queryKey: graduationPlanQueryKey(data.studentUserId),
       });
-      queryClient.invalidateQueries({ queryKey: graduationPlansQueryKey() });
+      queryClient.invalidateQueries({ queryKey: ["graduation-plans"] });
     },
   });
 }

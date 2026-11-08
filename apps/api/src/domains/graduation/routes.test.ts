@@ -438,7 +438,7 @@ describe("Graduation plan routes - Requirement 103", () => {
       const data = await response.json();
       expect(Array.isArray(data)).toBe(true);
       expect(data[0].student.studentId).toBe("64-12345");
-      expect(service.listPlans).toHaveBeenCalledWith({ role: "advisor", id: advisorUserId });
+      expect(service.listPlans).toHaveBeenCalledWith({ role: "advisor", id: advisorUserId }, {});
     });
 
     it("allows a coordinator to list all submitted graduation plans (200)", async () => {
@@ -446,7 +446,10 @@ describe("Graduation plan routes - Requirement 103", () => {
 
       const response = await fetch(`${baseUrl}/graduation/plans`);
       expect(response.status).toBe(200);
-      expect(service.listPlans).toHaveBeenCalledWith({ role: "coordinator", id: studentUserId });
+      expect(service.listPlans).toHaveBeenCalledWith(
+        { role: "coordinator", id: studentUserId },
+        {},
+      );
     });
 
     it("blocks a student from listing graduation plans (403)", async () => {
@@ -454,6 +457,66 @@ describe("Graduation plan routes - Requirement 103", () => {
 
       const response = await fetch(`${baseUrl}/graduation/plans`);
       expect(response.status).toBe(403);
+      expect(service.listPlans).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("Requirement 111 - Coordinator filters for submitted graduation plans", () => {
+    it("passes every selected filter to the service for a coordinator", async () => {
+      const { baseUrl, service } = await setup("coordinator");
+      const query = new URLSearchParams({
+        status: "submitted",
+        advisorUserId,
+        submittedFrom: "2026-11-01T00:00:00.000Z",
+        submittedTo: "2026-11-30T23:59:59.999Z",
+      });
+
+      const response = await fetch(`${baseUrl}/graduation/plans?${query}`);
+      expect(response.status).toBe(200);
+      expect(service.listPlans).toHaveBeenCalledWith(
+        { role: "coordinator", id: studentUserId },
+        {
+          status: "submitted",
+          advisorUserId,
+          submittedFrom: "2026-11-01T00:00:00.000Z",
+          submittedTo: "2026-11-30T23:59:59.999Z",
+        },
+      );
+    });
+
+    it("passes only the provided filters, omitting the rest", async () => {
+      const { baseUrl, service } = await setup("coordinator");
+
+      const response = await fetch(`${baseUrl}/graduation/plans?status=accepted`);
+      expect(response.status).toBe(200);
+      expect(service.listPlans).toHaveBeenCalledWith(
+        { role: "coordinator", id: studentUserId },
+        { status: "accepted" },
+      );
+    });
+
+    it("allows an advisor to filter their own plans by status", async () => {
+      const { baseUrl, service } = await setup("advisor");
+
+      const response = await fetch(`${baseUrl}/graduation/plans?status=draft`);
+      expect(response.status).toBe(200);
+      expect(service.listPlans).toHaveBeenCalledWith(
+        { role: "advisor", id: advisorUserId },
+        { status: "draft" },
+      );
+    });
+
+    it.each([
+      ["status=archived", "Select a valid plan status."],
+      ["advisorUserId=not-an-id", "Select a valid advisor."],
+      ["submittedFrom=not-a-date", "Enter a valid submission start date."],
+      ["submittedTo=not-a-date", "Enter a valid submission end date."],
+    ])("rejects an invalid %s filter with 400", async (query, message) => {
+      const { baseUrl, service } = await setup("coordinator");
+
+      const response = await fetch(`${baseUrl}/graduation/plans?${query}`);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ message });
       expect(service.listPlans).not.toHaveBeenCalled();
     });
   });

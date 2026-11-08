@@ -581,10 +581,6 @@ export function GraduationPlanPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className={pageTitle}>Graduation plan</h1>
-          <p className="mt-1 text-sm text-muted">
-            Requirement 103: Assign every remaining course to the next Winter, Spring or Summer
-            term. Save unfinished work as a private draft (Requirement 106).
-          </p>
         </div>
         <div className="flex gap-2">
           <Link

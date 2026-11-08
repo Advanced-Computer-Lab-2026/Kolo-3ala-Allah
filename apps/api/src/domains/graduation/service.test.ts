@@ -1730,3 +1730,109 @@ describe("Graduation plan service - Requirement 110", () => {
     );
   });
 });
+
+describe("Graduation plan service - Requirement 111 (Coordinator filters)", () => {
+  const secondAdvisorUserId = "631000000000000000000003";
+
+  function buildService() {
+    const deps = createMockDeps({
+      getAccountIdentity: vi.fn(async (id: string) => ({
+        id,
+        fullName: `Advisor ${id}`,
+        email: `${id}@guc.edu.eg`,
+        role: "advisor" as const,
+        active: true,
+      })),
+    });
+    return { deps, service: createGraduationPlanService(deps) };
+  }
+
+  function lastFilter(deps: ReturnType<typeof buildService>["deps"]): Record<string, unknown> {
+    const calls = deps.listPlansByFilter.mock.calls as Array<[Record<string, unknown>]>;
+    return calls[calls.length - 1]![0];
+  }
+
+  it("narrows a coordinator's list to a single submitted status", async () => {
+    const { deps, service } = buildService();
+
+    await service.listPlans({ role: "coordinator", id: "coordinator-1" }, { status: "submitted" });
+
+    expect(lastFilter(deps).status).toEqual({ $in: ["submitted"] });
+  });
+
+  it("keeps private drafts hidden when a coordinator filters by draft status", async () => {
+    const { deps, service } = buildService();
+
+    await service.listPlans({ role: "coordinator", id: "coordinator-1" }, { status: "draft" });
+
+    expect(lastFilter(deps).status).toEqual({ $in: [] });
+  });
+
+  it("filters a coordinator's list by a specific advisor", async () => {
+    const { deps, service } = buildService();
+
+    await service.listPlans(
+      { role: "coordinator", id: "coordinator-1" },
+      { advisorUserId: secondAdvisorUserId },
+    );
+
+    expect(lastFilter(deps).advisorUserId).toBe(secondAdvisorUserId);
+  });
+
+  it("ignores an advisor filter for an advisor (already scoped to their own plans)", async () => {
+    const { deps, service } = buildService();
+
+    await service.listPlans(
+      { role: "advisor", id: advisorUserId },
+      { advisorUserId: secondAdvisorUserId },
+    );
+
+    expect(lastFilter(deps).advisorUserId).toBe(advisorUserId);
+  });
+
+  it("bounds a coordinator's list by submission date range", async () => {
+    const { deps, service } = buildService();
+
+    await service.listPlans(
+      { role: "coordinator", id: "coordinator-1" },
+      {
+        submittedFrom: "2026-11-01T00:00:00.000Z",
+        submittedTo: "2026-11-30T23:59:59.999Z",
+      },
+    );
+
+    expect(lastFilter(deps).submittedAt).toEqual({
+      $gte: new Date("2026-11-01T00:00:00.000Z"),
+      $lte: new Date("2026-11-30T23:59:59.999Z"),
+    });
+  });
+
+  it("combines status, advisor and submission-date filters with AND semantics", async () => {
+    const { deps, service } = buildService();
+
+    await service.listPlans(
+      { role: "coordinator", id: "coordinator-1" },
+      {
+        status: "accepted",
+        advisorUserId: secondAdvisorUserId,
+        submittedFrom: "2026-11-01T00:00:00.000Z",
+      },
+    );
+
+    const filter = lastFilter(deps);
+    expect(filter.status).toEqual({ $in: ["accepted"] });
+    expect(filter.advisorUserId).toBe(secondAdvisorUserId);
+    expect(filter.submittedAt).toEqual({
+      $gte: new Date("2026-11-01T00:00:00.000Z"),
+    });
+  });
+
+  it("lets an advisor filter their own plans by status", async () => {
+    const { deps, service } = buildService();
+
+    await service.listPlans({ role: "advisor", id: advisorUserId }, { status: "draft" });
+
+    expect(lastFilter(deps).advisorUserId).toBe(advisorUserId);
+    expect(lastFilter(deps).status).toBe("draft");
+  });
+});
