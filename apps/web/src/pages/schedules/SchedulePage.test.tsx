@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   useMySchedule: vi.fn(),
   useWeeklySchedule: vi.fn<() => unknown>(() => ({ data: null })),
 }));
+vi.mock("./components/GoogleCalendarPanel", () => ({ GoogleCalendarPanel: () => null }));
 vi.mock("./queries", () => ({ useMySchedule: mocks.useMySchedule }));
 vi.mock("../../shared/api/schedules", () => ({ useWeeklySchedule: mocks.useWeeklySchedule }));
 

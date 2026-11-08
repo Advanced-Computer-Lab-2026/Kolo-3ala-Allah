@@ -1,3 +1,4 @@
+import { registerCalendarOpenApi } from "./domains/calendar/contract.js";
 import { OpenAPIRegistry, OpenApiGeneratorV31 } from "@asteasolutions/zod-to-openapi";
 import { registerSystemOpenApi } from "./domains/system/contract.js";
 import { registerAccountsOpenApi } from "./domains/accounts/contract.js";
@@ -17,6 +18,7 @@ import { registerSchedulingPreferencesOpenApi } from "./domains/advising/prefere
 
 const registry = new OpenAPIRegistry();
 registerSystemOpenApi(registry);
+registerCalendarOpenApi(registry);
 registerAccountsOpenApi(registry);
 registerNotificationsOpenApi(registry);
 registerOfferingsOpenApi(registry);
