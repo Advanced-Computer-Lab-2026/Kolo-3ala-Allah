@@ -6,6 +6,7 @@ import {
   confirmPaidExtraHours,
   ExtraHoursSettlementError,
   getApprovedExtraHours,
+  getExtraHoursFinancialRecordDetail,
   getOwnExtraHoursHistory,
   getOwnWallet,
   searchExtraHoursFinancialRecords,
@@ -18,6 +19,7 @@ import {
   extraCreditHoursSearchQuerySchema,
   extraHoursDecisionBodySchema,
   extraHoursDecisionParamsSchema,
+  extraHoursFinancialRecordDetailParamsSchema,
   extraHoursFinancialRecordSearchQuerySchema,
   extraHoursRequestingAdvisorsQuerySchema,
 } from "./contract.js";
@@ -32,6 +34,7 @@ export function financeRouter(
     confirmDeferredExtraHours?: typeof confirmDeferredExtraHours;
     confirmPaidExtraHours?: typeof confirmPaidExtraHours;
     searchExtraHoursFinancialRecords?: typeof searchExtraHoursFinancialRecords;
+    getExtraHoursFinancialRecordDetail?: typeof getExtraHoursFinancialRecordDetail;
     getExtraCreditHoursContext?: typeof extraCreditHoursService.getContext;
     createExtraCreditHoursRequest?: typeof extraCreditHoursService.createRequest;
     searchExtraHoursByStudentId?: typeof extraCreditHoursService.searchByStudentId;
@@ -47,6 +50,8 @@ export function financeRouter(
     confirmPaidExtraHours: service.confirmPaidExtraHours ?? confirmPaidExtraHours,
     searchExtraHoursFinancialRecords:
       service.searchExtraHoursFinancialRecords ?? searchExtraHoursFinancialRecords,
+    getExtraHoursFinancialRecordDetail:
+      service.getExtraHoursFinancialRecordDetail ?? getExtraHoursFinancialRecordDetail,
     getExtraCreditHoursContext:
       service.getExtraCreditHoursContext ?? extraCreditHoursService.getContext,
     createExtraCreditHoursRequest:
@@ -115,6 +120,30 @@ export function financeRouter(
       return;
     }
     res.json(await resolvedService.searchExtraHoursFinancialRecords(parsed.data));
+  });
+
+  router.get("/finance/extra-hours/financial-records/:requestId", async (req, res) => {
+    if (res.locals.user.role !== "coordinator" && res.locals.user.role !== "administrator") {
+      res.status(403).json({
+        message:
+          "Only coordinators and administrators may view extra-hours financial record details.",
+      });
+      return;
+    }
+    const parsed = extraHoursFinancialRecordDetailParamsSchema.safeParse(req.params);
+    if (!parsed.success) {
+      res.status(400).json({
+        message:
+          parsed.error.issues[0]?.message ?? "Invalid extra-hours financial record identifier.",
+      });
+      return;
+    }
+    const detail = await resolvedService.getExtraHoursFinancialRecordDetail(parsed.data.requestId);
+    if (!detail) {
+      res.status(404).json({ message: "Extra-hours financial record not found." });
+      return;
+    }
+    res.json(detail);
   });
 
   router.get("/finance/extra-hours/context", async (req, res) => {

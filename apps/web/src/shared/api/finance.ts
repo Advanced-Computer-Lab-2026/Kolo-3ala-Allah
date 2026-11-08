@@ -179,6 +179,30 @@ export function useExtraHoursFinancialRecordSearch(search: ExtraHoursFinancialRe
   });
 }
 
+export function useExtraHoursFinancialRecordDetail(requestId: string | null) {
+  return useQuery({
+    queryKey: ["finance", "extra-hours", "financial-records", "detail", requestId],
+    enabled: Boolean(requestId),
+    queryFn: async () => {
+      const { data, error, response } = await apiClient.GET(
+        "/api/finance/extra-hours/financial-records/{requestId}",
+        {
+          params: { path: { requestId: requestId! } },
+        },
+      );
+      if (response.status === 404) {
+        throw new Error("Extra-hours financial record not found.");
+      }
+      if (!data || !response.ok) {
+        throw new Error(
+          apiErrorMessage(error, "Could not load this extra-hours financial record."),
+        );
+      }
+      return data;
+    },
+  });
+}
+
 export function useDecideExtraHoursRequest(studentId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Navigate } from "react-router";
+import { Link, Navigate, useLocation } from "react-router";
 import { useAccount } from "../accounts/session";
 import {
   useExtraHoursFinancialRecordSearch,
@@ -18,6 +18,16 @@ import {
   pageTitle,
   primaryButton,
 } from "../../shared/ui/styles";
+
+type FinancialRecordsLocationState = {
+  submitted?: ExtraHoursFinancialRecordSearch | null;
+  criterion?: ExtraHoursFinancialRecordSearchCriterion;
+  value?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  settlementOption?: "" | NonNullable<ExtraHoursFinancialRecordFilters["settlementOption"]>;
+  status?: "" | NonNullable<ExtraHoursFinancialRecordFilters["status"]>;
+};
 
 const money = new Intl.NumberFormat("en-EG", {
   style: "currency",
@@ -98,20 +108,38 @@ function validateDates(dateFrom: string, dateTo: string) {
 
 export function ExtraHoursFinancialRecordsPage() {
   const account = useAccount();
-  const [criterion, setCriterion] = useState<ExtraHoursFinancialRecordSearchCriterion>("studentId");
-  const [value, setValue] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const location = useLocation();
+  const restored = (location.state ?? null) as FinancialRecordsLocationState | null;
+  const [criterion, setCriterion] = useState<ExtraHoursFinancialRecordSearchCriterion>(
+    restored?.criterion ?? "studentId",
+  );
+  const [value, setValue] = useState(restored?.value ?? "");
+  const [dateFrom, setDateFrom] = useState(restored?.dateFrom ?? "");
+  const [dateTo, setDateTo] = useState(restored?.dateTo ?? "");
   const [settlementOption, setSettlementOption] = useState<
     "" | NonNullable<ExtraHoursFinancialRecordFilters["settlementOption"]>
-  >("");
+  >(restored?.settlementOption ?? "");
   const [status, setStatus] = useState<
     "" | NonNullable<ExtraHoursFinancialRecordFilters["status"]>
-  >("");
-  const [submitted, setSubmitted] = useState<ExtraHoursFinancialRecordSearch | null>(null);
+  >(restored?.status ?? "");
+  const [submitted, setSubmitted] = useState<ExtraHoursFinancialRecordSearch | null>(
+    restored?.submitted ?? null,
+  );
   const [inputError, setInputError] = useState<string | null>(null);
   const search = useExtraHoursFinancialRecordSearch(submitted);
   const criterionMeta = criterionOptions.find((option) => option.value === criterion)!;
+
+  function detailLinkState(): FinancialRecordsLocationState {
+    return {
+      submitted,
+      criterion,
+      value,
+      dateFrom,
+      dateTo,
+      settlementOption,
+      status,
+    };
+  }
 
   function clearSubmitted() {
     setSubmitted(null);
@@ -418,6 +446,15 @@ export function ExtraHoursFinancialRecordsPage() {
                     <dd className="mt-1 text-ink">{formatInstant(record.recordedAt)}</dd>
                   </div>
                 </dl>
+                <div>
+                  <Link
+                    className={glassButton}
+                    to={`/extra-hours/financial-records/${record.requestId}`}
+                    state={detailLinkState()}
+                  >
+                    View details
+                  </Link>
+                </div>
               </li>
             ))}
           </ul>

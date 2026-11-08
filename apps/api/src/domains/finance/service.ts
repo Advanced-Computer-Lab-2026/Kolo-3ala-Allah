@@ -15,6 +15,7 @@ import {
 import type {
   approvedExtraHoursRequestSchema,
   deferredExtraHoursSchema,
+  extraHoursFinancialRecordDetailSchema,
   extraHoursFinancialRecordSchema,
   myExtraHoursHistorySchema,
   paidExtraHoursSchema,
@@ -22,6 +23,7 @@ import type {
 import type { z } from "zod";
 
 type ExtraHoursFinancialRecord = z.infer<typeof extraHoursFinancialRecordSchema>;
+type ExtraHoursFinancialRecordDetail = z.infer<typeof extraHoursFinancialRecordDetailSchema>;
 type SettledExtraHoursRequest = {
   _id: Types.ObjectId;
   studentUserId: string;
@@ -632,4 +634,114 @@ export async function searchExtraHoursFinancialRecords(input: {
 
   const records = await mapExtraHoursFinancialRecords(requests);
   return records.filter((record) => matchesFinancialRecordFilters(record, input));
+}
+
+export async function getExtraHoursFinancialRecordDetail(
+  requestId: string,
+): Promise<ExtraHoursFinancialRecordDetail | null> {
+  if (!Types.ObjectId.isValid(requestId)) return null;
+
+  const request = await ExtraHoursRequest.findOne({
+    _id: requestId,
+    status: { $in: ["paid", "deferred"] },
+  }).lean();
+  if (!request || (request.status !== "paid" && request.status !== "deferred")) return null;
+
+  const student = await resolveFinancialRecordStudent(request.studentUserId);
+  if (!student) return null;
+
+  const courses = request.courses.map((course) => ({
+    courseCode: course.courseCode,
+    courseName: course.courseName,
+    creditHours: course.creditHours,
+    pricePerHour: course.pricePerHour,
+    subtotal: course.subtotal,
+  }));
+
+  if (request.status === "paid") {
+    if (!request.paymentTransactionId) return null;
+    const payment = await WalletTransaction.findOne({
+      _id: request.paymentTransactionId,
+      type: "payment-debit",
+      "related.type": "request",
+      "related.id": request._id.toString(),
+    }).lean();
+    if (!payment) return null;
+
+    return {
+      requestId: request._id.toString(),
+      student,
+      amount: request.totalCost,
+      status: "paid",
+      settlementOption: "pay-now",
+      settlementStatus: "settled",
+      transactionReference: payment._id.toString(),
+      deferredChargeReference: null,
+      recordedAt: (
+        payment.occurredAt ??
+        request.activatedAt ??
+        request.createdAt ??
+        new Date(0)
+      ).toISOString(),
+      academicTermId: request.academicTermId,
+      approvedAt: request.approvedAt ? request.approvedAt.toISOString() : null,
+      decidedAt: request.decidedAt ? request.decidedAt.toISOString() : null,
+      responseNote: request.responseNote ?? null,
+      courses,
+      payment: {
+        transactionReference: payment._id.toString(),
+        amount: payment.amount,
+        occurredAt: payment.occurredAt.toISOString(),
+        type: "payment-debit",
+      },
+      deferredCharge: null,
+    };
+  }
+
+  if (!request.deferredChargeId) return null;
+  const charge = await DeferredCharge.findOne({
+    _id: request.deferredChargeId,
+    requestId: request._id,
+  }).lean();
+  if (!charge) return null;
+
+  const installment = charge.installmentId
+    ? await UniversityInstallment.findById(charge.installmentId).select("dueAt").lean()
+    : null;
+  const settlementStatus =
+    charge.status === "outstanding" || charge.status === "settled" || charge.status === "cancelled"
+      ? charge.status
+      : null;
+  if (!settlementStatus) return null;
+
+  return {
+    requestId: request._id.toString(),
+    student,
+    amount: request.totalCost,
+    status: "deferred",
+    settlementOption: "next-installment",
+    settlementStatus,
+    transactionReference: null,
+    deferredChargeReference: charge._id.toString(),
+    recordedAt: (
+      charge.confirmedAt ??
+      request.activatedAt ??
+      request.createdAt ??
+      new Date(0)
+    ).toISOString(),
+    academicTermId: request.academicTermId,
+    approvedAt: request.approvedAt ? request.approvedAt.toISOString() : null,
+    decidedAt: request.decidedAt ? request.decidedAt.toISOString() : null,
+    responseNote: request.responseNote ?? null,
+    courses,
+    payment: null,
+    deferredCharge: {
+      deferredChargeReference: charge._id.toString(),
+      amount: charge.amount,
+      status: settlementStatus,
+      confirmedAt: charge.confirmedAt.toISOString(),
+      installmentId: charge.installmentId ? charge.installmentId.toString() : null,
+      installmentDueAt: installment?.dueAt ? installment.dueAt.toISOString() : null,
+    },
+  };
 }

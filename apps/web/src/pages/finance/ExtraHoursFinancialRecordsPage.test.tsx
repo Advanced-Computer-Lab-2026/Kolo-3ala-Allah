@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ExtraHoursFinancialRecordsPage } from "./ExtraHoursFinancialRecordsPage";
 
@@ -112,7 +112,13 @@ afterEach(() => {
 function renderPage() {
   return render(
     <MemoryRouter initialEntries={["/extra-hours/financial-records"]}>
-      <ExtraHoursFinancialRecordsPage />
+      <Routes>
+        <Route path="/extra-hours/financial-records" element={<ExtraHoursFinancialRecordsPage />} />
+        <Route
+          path="/extra-hours/financial-records/:requestId"
+          element={<p>Opened financial record detail</p>}
+        />
+      </Routes>
     </MemoryRouter>,
   );
 }
@@ -295,5 +301,41 @@ describe("REQ-100 extra-hours financial record filters", () => {
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
     expect(screen.getByRole("alert").textContent).toContain("from date");
     expect(mocks.search).toBeNull();
+  });
+});
+
+describe("REQ-101 select financial record from search or filter results", () => {
+  it.each(["coordinator", "administrator"])(
+    "lets %s open details from displayed paid and deferred results",
+    (role) => {
+      mocks.role = role;
+      mocks.phase = "results";
+      renderPage();
+      fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "64-12345" } });
+      fireEvent.click(screen.getByRole("button", { name: "Search" }));
+
+      const links = screen.getAllByRole("link", { name: "View details" });
+      expect(links).toHaveLength(2);
+      expect(links[0]?.getAttribute("href")).toBe(
+        "/extra-hours/financial-records/507f1f77bcf86cd799439011",
+      );
+      expect(links[1]?.getAttribute("href")).toBe(
+        "/extra-hours/financial-records/507f1f77bcf86cd799439021",
+      );
+
+      fireEvent.click(links[0]!);
+      expect(screen.getByText("Opened financial record detail")).toBeDefined();
+    },
+  );
+
+  it("keeps View details available after filter-only search", () => {
+    mocks.phase = "results";
+    renderPage();
+    fireEvent.change(screen.getByLabelText("Settlement option"), {
+      target: { value: "next-installment" },
+    });
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "outstanding" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(screen.getAllByRole("link", { name: "View details" }).length).toBe(2);
   });
 });
