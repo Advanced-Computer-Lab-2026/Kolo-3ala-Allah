@@ -1,3 +1,4 @@
+import { GoogleCalendarPanel } from "./components/GoogleCalendarPanel";
 import { useState } from "react";
 import { useMySchedule } from "./queries";
 import { useWeeklySchedule, type CalendarSession } from "../../shared/api/schedules";
@@ -132,6 +133,13 @@ export function SchedulePage() {
           </div>
         )}
       </div>
+      <GoogleCalendarPanel
+        canSync={
+          weeklyQuery.data?.availability === "available" &&
+          weeklyQuery.data.schedule?.stage === "processed" &&
+          weeklyQuery.data.schedule.blockingIssues.length === 0
+        }
+      />
       {scheduleQuery.isPending && (
         <div className={`${glassPanel} p-8 text-sm text-muted`} role="status">
           Loading your registered courses and timetable…

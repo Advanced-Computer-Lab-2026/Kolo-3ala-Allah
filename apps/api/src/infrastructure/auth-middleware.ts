@@ -12,6 +12,7 @@ export function requireAuth(auth: Auth): RequestHandler {
         return;
       }
       res.locals.user = session.user;
+      res.locals.authSessionId = session.session?.id;
       next();
     } catch (error) {
       next(error);
