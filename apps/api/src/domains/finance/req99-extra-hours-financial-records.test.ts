@@ -3,6 +3,10 @@ import {
   extraHoursFinancialRecordSchema,
   extraHoursFinancialRecordSearchQuerySchema,
 } from "./contract.js";
+import {
+  isExactExtraHoursDeferredChargeLineage,
+  isExactExtraHoursPaymentLineage,
+} from "./service.js";
 
 describe("REQ-99 extra-hours financial record search contract", () => {
   it("requires the staff financial-record DTO fields", () => {
@@ -99,5 +103,87 @@ describe("REQ-99 extra-hours financial record search contract", () => {
         dateTo: "2026-11-01",
       }),
     ).toThrow(/from date/i);
+  });
+});
+
+describe("REQ-99 exact financial lineage helpers", () => {
+  const requestId = "507f1f77bcf86cd799439011";
+
+  it("accepts only payment-debits owned by the exact request with matching amount", () => {
+    expect(
+      isExactExtraHoursPaymentLineage(
+        {
+          type: "payment-debit",
+          amount: 2400,
+          occurredAt: new Date("2026-11-02T10:00:00.000Z"),
+          related: { type: "request", id: requestId },
+        },
+        requestId,
+        2400,
+      ),
+    ).toBe(true);
+    expect(
+      isExactExtraHoursPaymentLineage(
+        {
+          type: "payment-debit",
+          amount: 2400,
+          occurredAt: new Date("2026-11-02T10:00:00.000Z"),
+          related: { type: "request", id: "507f1f77bcf86cd799439099" },
+        },
+        requestId,
+        2400,
+      ),
+    ).toBe(false);
+    expect(
+      isExactExtraHoursPaymentLineage(
+        {
+          type: "payment-debit",
+          amount: 9999,
+          occurredAt: new Date("2026-11-02T10:00:00.000Z"),
+          related: { type: "request", id: requestId },
+        },
+        requestId,
+        2400,
+      ),
+    ).toBe(false);
+  });
+
+  it("accepts only deferred charges owned by the exact request with matching amount", () => {
+    expect(
+      isExactExtraHoursDeferredChargeLineage(
+        {
+          requestId,
+          amount: 4000,
+          status: "outstanding",
+          confirmedAt: new Date("2026-11-04T10:00:00.000Z"),
+        },
+        requestId,
+        4000,
+      ),
+    ).toBe(true);
+    expect(
+      isExactExtraHoursDeferredChargeLineage(
+        {
+          requestId: "507f1f77bcf86cd799439099",
+          amount: 4000,
+          status: "outstanding",
+          confirmedAt: new Date("2026-11-04T10:00:00.000Z"),
+        },
+        requestId,
+        4000,
+      ),
+    ).toBe(false);
+    expect(
+      isExactExtraHoursDeferredChargeLineage(
+        {
+          requestId,
+          amount: 1111,
+          status: "outstanding",
+          confirmedAt: new Date("2026-11-04T10:00:00.000Z"),
+        },
+        requestId,
+        4000,
+      ),
+    ).toBe(false);
   });
 });

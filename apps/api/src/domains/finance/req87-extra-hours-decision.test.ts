@@ -95,6 +95,7 @@ function setup(
       academicStanding: options.standing ?? "good-academic-standing",
       currentSemester: 5,
     })),
+    isAssignedAdvisor: vi.fn(async () => true),
     getCreditLoad: vi.fn(async () => ({
       academicTermId: options.termId === undefined ? "term-1" : options.termId,
       totalCreditHours: options.currentHours ?? 28,

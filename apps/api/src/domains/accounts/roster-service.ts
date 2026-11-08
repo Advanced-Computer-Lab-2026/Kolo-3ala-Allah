@@ -226,6 +226,27 @@ export async function findStudentUserIdsByProfile(filter: StudentProfileFilter):
   return profiles.map((profile) => profile.userId);
 }
 
+/**
+ * Whether an Advisor account is the assigned advisor for an advising student.
+ * Used by other domains (for example Finance REQ-83) without reading StudentProfile directly.
+ */
+export async function isAdvisorAssignedToAdvisingStudent(
+  advisorUserId: string,
+  studentUserId: string,
+): Promise<boolean> {
+  if (!Types.ObjectId.isValid(advisorUserId) || !Types.ObjectId.isValid(studentUserId)) {
+    return false;
+  }
+  const [advisor, student, profile] = await Promise.all([
+    AccountIdentity.findOne({ _id: advisorUserId, role: "advisor" }).select("_id").lean(),
+    AccountIdentity.findOne({ _id: studentUserId, role: "advising-student" }).select("_id").lean(),
+    StudentProfile.findOne({ userId: studentUserId, assignedAdvisorId: advisorUserId })
+      .select("_id")
+      .lean(),
+  ]);
+  return Boolean(advisor && student && profile);
+}
+
 /** Profile ObjectIds for advising students assigned to one Advisor account. */
 export async function findAssignedAdvisingStudentProfileIds(
   advisorUserId: string,

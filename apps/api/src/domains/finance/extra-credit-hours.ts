@@ -4,6 +4,7 @@ import {
   getAccountIdentity,
   getScheduleStudent,
   getStudentProfile,
+  isAdvisorAssignedToAdvisingStudent,
 } from "../accounts/service.js";
 import { listPriorCourseCodes, normalizeCourseCode } from "../advising/service.js";
 import { courseService, getCoursesByCodes } from "../courses/service.js";
@@ -214,6 +215,7 @@ function defaultDeps() {
     getStudent: getScheduleStudent,
     getProfile: async (studentUserId: string): Promise<ProfileSnapshot> =>
       getStudentProfile(studentUserId),
+    isAssignedAdvisor: isAdvisorAssignedToAdvisingStudent,
     getCreditLoad: getCurrentTermCreditLoad,
     hasAcceptedPlan: hasAcceptedGraduationPlan,
     getCourses: async (codes: readonly string[]): Promise<CatalogueCourse[]> =>
@@ -444,6 +446,19 @@ export function createExtraCreditHoursService(
     return { student, profile };
   }
 
+  async function assertAdvisorOwnsStudent(caller: Caller, studentUserId: string) {
+    if (caller.role !== "advisor") {
+      throw new ExtraCreditHoursRequestError(403, "Advisor access required.");
+    }
+    const assigned = await deps.isAssignedAdvisor(caller.id, studentUserId);
+    if (!assigned) {
+      throw new ExtraCreditHoursRequestError(
+        403,
+        "This advising student is outside your permitted scope.",
+      );
+    }
+  }
+
   async function policyFor(studentId: string) {
     const { student, profile } = await loadStudent(studentId);
     const [load, graduatingWithinOneYear, priorCodes] = await Promise.all([
@@ -556,9 +571,8 @@ export function createExtraCreditHoursService(
 
   return {
     async getContext(caller: Caller, studentId: string): Promise<ExtraCreditHoursContext> {
-      if (caller.role !== "advisor") {
-        throw new ExtraCreditHoursRequestError(403, "Advisor access required.");
-      }
+      const { student } = await loadStudent(studentId);
+      await assertAdvisorOwnsStudent(caller, student.id);
       const policy = await policyFor(studentId);
       const catalogue = await deps.listCourses();
       const scheduled = new Set(
@@ -605,9 +619,6 @@ export function createExtraCreditHoursService(
       caller: Caller,
       input: { studentId: string; courseCodes: string[]; requestedHours: number },
     ): Promise<ExtraCreditHoursRequestView> {
-      if (caller.role !== "advisor") {
-        throw new ExtraCreditHoursRequestError(403, "Advisor access required.");
-      }
       const normalized = input.courseCodes.map((courseCode) => normalizeCourseCode(courseCode));
       if (normalized.some((courseCode) => !courseCode)) {
         throw new ExtraCreditHoursRequestError(400, "Select a catalogue course.");
@@ -615,6 +626,8 @@ export function createExtraCreditHoursService(
       if (new Set(normalized).size !== normalized.length) {
         throw new ExtraCreditHoursRequestError(400, "Selected courses must be unique.");
       }
+      const { student } = await loadStudent(input.studentId);
+      await assertAdvisorOwnsStudent(caller, student.id);
       const policy = await policyFor(input.studentId);
       if ("blockedReason" in policy.limit) {
         throw new ExtraCreditHoursRequestError(400, policy.limit.blockedReason);

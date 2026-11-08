@@ -32,7 +32,9 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
     const databaseName = `chronos_req83_test_${randomUUID().replaceAll("-", "")}`;
     let academicTermId = "";
     let advisorUserId = "";
+    let otherAdvisorUserId = "";
     let studentUserId = "";
+    let otherStudentUserId = "";
     let probationStudentUserId = "";
     let scheduledCode = "";
     let repeatedCode = "";
@@ -66,9 +68,15 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       });
       academicTermId = term.id;
       advisorUserId = await createAdvisorFixture("REQ-83 Advisor");
+      otherAdvisorUserId = await createAdvisorFixture("REQ-83 Other Advisor");
       studentUserId = await createStudentFixture({
         name: "REQ-83 Student",
         assignedAdvisorId: advisorUserId,
+        currentAcademicTermId: academicTermId,
+      });
+      otherStudentUserId = await createStudentFixture({
+        name: "REQ-83 Other Student",
+        assignedAdvisorId: otherAdvisorUserId,
         currentAcademicTermId: academicTermId,
       });
       probationStudentUserId = await createStudentFixture({
@@ -127,6 +135,11 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       });
       await createExistingStudentScheduleFixture({
         studentUserId: probationStudentUserId,
+        academicTermId,
+        courses: [{ courseCode: scheduledCode, slotIds: [slotId] }],
+      });
+      await createExistingStudentScheduleFixture({
+        studentUserId: otherStudentUserId,
         academicTermId,
         courses: [{ courseCode: scheduledCode, slotIds: [slotId] }],
       });
@@ -269,6 +282,47 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
 
       expect(await ExtraHoursRequest.countDocuments()).toBe(beforeCount);
       expect(await sideEffectSnapshot()).toEqual(before);
+    });
+
+    it("denies context and create for an Advising Student assigned to another Advisor", async () => {
+      const before = await sideEffectSnapshot();
+      const beforeCount = await ExtraHoursRequest.countDocuments();
+
+      await expect(
+        extraCreditHoursService.getContext(
+          { id: advisorUserId, role: "advisor" },
+          otherStudentUserId,
+        ),
+      ).rejects.toMatchObject({
+        status: 403,
+        message: "This advising student is outside your permitted scope.",
+      });
+
+      await expect(
+        extraCreditHoursService.createRequest(
+          { id: advisorUserId, role: "advisor" },
+          {
+            studentId: otherStudentUserId,
+            courseCodes: [newCode],
+            requestedHours: 3,
+          },
+        ),
+      ).rejects.toMatchObject({
+        status: 403,
+        message: "This advising student is outside your permitted scope.",
+      });
+
+      expect(await ExtraHoursRequest.countDocuments()).toBe(beforeCount);
+      expect(await sideEffectSnapshot()).toEqual(before);
+    });
+
+    it("allows context for the Advisor's own assigned Advising Student", async () => {
+      const context = await extraCreditHoursService.getContext(
+        { id: advisorUserId, role: "advisor" },
+        studentUserId,
+      );
+      expect(context.studentId).toBe(studentUserId);
+      expect(context.blockedReason).toBeNull();
     });
   },
 );
