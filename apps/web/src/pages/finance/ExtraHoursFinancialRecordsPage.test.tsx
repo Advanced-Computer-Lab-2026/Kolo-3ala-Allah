@@ -18,10 +18,15 @@ const mocks = vi.hoisted(() => ({
   },
   phase: "idle" as "idle" | "loading" | "empty" | "error" | "results",
   refetch: vi.fn(),
+  downloadFinancialRecordsCsv: vi.fn(),
 }));
 
 vi.mock("../accounts/session", () => ({
   useAccount: () => ({ data: { id: "staff-99", role: mocks.role } }),
+}));
+
+vi.mock("./extraHoursFinancialRecordsExport", () => ({
+  downloadFinancialRecordsCsv: (...args: unknown[]) => mocks.downloadFinancialRecordsCsv(...args),
 }));
 
 vi.mock("../../shared/api/finance", () => ({
@@ -107,6 +112,7 @@ afterEach(() => {
   mocks.search = null;
   mocks.phase = "idle";
   mocks.refetch.mockReset();
+  mocks.downloadFinancialRecordsCsv.mockReset();
 });
 
 function renderPage() {
@@ -337,5 +343,84 @@ describe("REQ-101 select financial record from search or filter results", () => 
     fireEvent.change(screen.getByLabelText("Status"), { target: { value: "outstanding" } });
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
     expect(screen.getAllByRole("link", { name: "View details" }).length).toBe(2);
+  });
+});
+
+describe("REQ-127 export filtered extra-hours financial records", () => {
+  it.each(["coordinator", "administrator"])(
+    "lets %s export the current submitted paid and deferred result set",
+    (role) => {
+      mocks.role = role;
+      mocks.phase = "results";
+      renderPage();
+      expect(screen.queryByRole("button", { name: "Export records" })).toBeNull();
+
+      fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "64-12345" } });
+      fireEvent.change(screen.getByLabelText("Settlement option"), {
+        target: { value: "next-installment" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Search" }));
+      expect(mocks.search).toEqual({
+        criterion: "studentId",
+        value: "64-12345",
+        filters: { settlementOption: "next-installment" },
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "Export records" }));
+      expect(mocks.downloadFinancialRecordsCsv).toHaveBeenCalledOnce();
+      expect(mocks.downloadFinancialRecordsCsv.mock.calls[0]?.[0]).toHaveLength(2);
+      expect(mocks.downloadFinancialRecordsCsv.mock.calls[0]?.[0]).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            requestId: "507f1f77bcf86cd799439011",
+            settlementOption: "pay-now",
+            transactionReference: "507f1f77bcf86cd799439012",
+          }),
+          expect.objectContaining({
+            requestId: "507f1f77bcf86cd799439021",
+            settlementOption: "next-installment",
+            deferredChargeReference: "507f1f77bcf86cd799439022",
+          }),
+        ]),
+      );
+      expect(screen.getAllByRole("link", { name: "View details" })).toHaveLength(2);
+    },
+  );
+
+  it("does not export while loading, empty, or after filters are edited without resubmitting", () => {
+    mocks.phase = "loading";
+    renderPage();
+    fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "64-12345" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(screen.queryByRole("button", { name: "Export records" })).toBeNull();
+
+    cleanup();
+    mocks.phase = "empty";
+    renderPage();
+    fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "64-12345" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(screen.queryByRole("button", { name: "Export records" })).toBeNull();
+
+    cleanup();
+    mocks.phase = "results";
+    renderPage();
+    fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2026-11-01" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(screen.getByRole("button", { name: "Export records" })).toBeDefined();
+
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "settled" } });
+    expect(mocks.search).toBeNull();
+    expect(screen.queryByRole("button", { name: "Export records" })).toBeNull();
+    expect(mocks.downloadFinancialRecordsCsv).not.toHaveBeenCalled();
+  });
+
+  it("exports filter-only submitted results without a search identifier", () => {
+    mocks.phase = "results";
+    renderPage();
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "outstanding" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(mocks.search).toEqual({ filters: { status: "outstanding" } });
+    fireEvent.click(screen.getByRole("button", { name: "Export records" }));
+    expect(mocks.downloadFinancialRecordsCsv).toHaveBeenCalledOnce();
   });
 });
