@@ -233,6 +233,183 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
 
       expect(await snapshot()).toEqual(before);
     });
+
+    it("omits paid and deferred records with mismatched finance lineage or amounts", async () => {
+      const studentId = await createStudentFixture({ name: "REQ-99 Lineage Student" });
+      const student = await getStudentDetails(studentId);
+      expect(student?.studentId).toBeTruthy();
+
+      const paymentForB = new mongoose.Types.ObjectId();
+      const chargeForB = new mongoose.Types.ObjectId();
+      const amountMismatchPayment = new mongoose.Types.ObjectId();
+      const amountMismatchCharge = new mongoose.Types.ObjectId();
+
+      const [
+        requestAPaid,
+        requestBPaid,
+        requestADeferred,
+        requestBDeferred,
+        paidAmountMismatch,
+        deferredAmountMismatch,
+      ] = await ExtraHoursRequest.create([
+        {
+          studentUserId: studentId,
+          academicTermId: "winter-2026",
+          status: "paid",
+          courses: [course("CSEN 401", 3, 800, 2400)],
+          totalCost: 2400,
+          approvedAt: new Date("2026-11-09T10:00:00.000Z"),
+          activatedAt: new Date("2026-11-10T10:00:00.000Z"),
+          paymentTransactionId: paymentForB,
+        },
+        {
+          studentUserId: studentId,
+          academicTermId: "winter-2026",
+          status: "paid",
+          courses: [course("CSEN 402", 3, 800, 2400)],
+          totalCost: 2400,
+          approvedAt: new Date("2026-11-10T10:00:00.000Z"),
+          activatedAt: new Date("2026-11-11T10:00:00.000Z"),
+          paymentTransactionId: paymentForB,
+        },
+        {
+          studentUserId: studentId,
+          academicTermId: "winter-2026",
+          status: "deferred",
+          courses: [course("MATH 301", 4, 1000, 4000)],
+          totalCost: 4000,
+          approvedAt: new Date("2026-11-11T10:00:00.000Z"),
+          activatedAt: new Date("2026-11-12T10:00:00.000Z"),
+          deferredChargeId: chargeForB,
+        },
+        {
+          studentUserId: studentId,
+          academicTermId: "winter-2026",
+          status: "deferred",
+          courses: [course("MATH 302", 4, 1000, 4000)],
+          totalCost: 4000,
+          approvedAt: new Date("2026-11-12T10:00:00.000Z"),
+          activatedAt: new Date("2026-11-13T10:00:00.000Z"),
+          deferredChargeId: chargeForB,
+        },
+        {
+          studentUserId: studentId,
+          academicTermId: "winter-2026",
+          status: "paid",
+          courses: [course("CSEN 501", 3, 800, 2400)],
+          totalCost: 2400,
+          approvedAt: new Date("2026-11-13T10:00:00.000Z"),
+          activatedAt: new Date("2026-11-14T10:00:00.000Z"),
+          paymentTransactionId: amountMismatchPayment,
+        },
+        {
+          studentUserId: studentId,
+          academicTermId: "winter-2026",
+          status: "deferred",
+          courses: [course("MATH 501", 4, 1000, 4000)],
+          totalCost: 4000,
+          approvedAt: new Date("2026-11-14T10:00:00.000Z"),
+          activatedAt: new Date("2026-11-15T10:00:00.000Z"),
+          deferredChargeId: amountMismatchCharge,
+        },
+      ]);
+
+      await WalletTransaction.create([
+        {
+          _id: paymentForB,
+          userId: studentId,
+          type: "payment-debit",
+          amount: 2400,
+          occurredAt: new Date("2026-11-11T10:00:00.000Z"),
+          related: {
+            type: "request",
+            id: requestBPaid!._id.toString(),
+            label: "Owned by request B",
+          },
+          resultingBalance: 10,
+        },
+        {
+          _id: amountMismatchPayment,
+          userId: studentId,
+          type: "payment-debit",
+          amount: 9999,
+          occurredAt: new Date("2026-11-14T10:00:00.000Z"),
+          related: {
+            type: "request",
+            id: paidAmountMismatch!._id.toString(),
+            label: "Amount mismatch",
+          },
+          resultingBalance: 5,
+        },
+      ]);
+
+      await DeferredCharge.create([
+        {
+          _id: chargeForB,
+          studentUserId: studentId,
+          requestId: requestBDeferred!._id,
+          installmentId: new mongoose.Types.ObjectId(),
+          amount: 4000,
+          status: "outstanding",
+          confirmedAt: new Date("2026-11-13T10:00:00.000Z"),
+        },
+        {
+          _id: amountMismatchCharge,
+          studentUserId: studentId,
+          requestId: deferredAmountMismatch!._id,
+          installmentId: new mongoose.Types.ObjectId(),
+          amount: 1111,
+          status: "outstanding",
+          confirmedAt: new Date("2026-11-15T10:00:00.000Z"),
+        },
+      ]);
+
+      const byStudent = await searchExtraHoursFinancialRecords({
+        studentId: student!.studentId!,
+      });
+      const ids = byStudent.map((record) => record.requestId);
+      expect(ids).toContain(requestBPaid!._id.toString());
+      expect(ids).toContain(requestBDeferred!._id.toString());
+      expect(ids).not.toContain(requestAPaid!._id.toString());
+      expect(ids).not.toContain(requestADeferred!._id.toString());
+      expect(ids).not.toContain(paidAmountMismatch!._id.toString());
+      expect(ids).not.toContain(deferredAmountMismatch!._id.toString());
+
+      expect(
+        await searchExtraHoursFinancialRecords({ requestId: requestAPaid!._id.toString() }),
+      ).toEqual([]);
+      expect(
+        await searchExtraHoursFinancialRecords({ requestId: requestADeferred!._id.toString() }),
+      ).toEqual([]);
+      expect(
+        await searchExtraHoursFinancialRecords({
+          transactionReference: paymentForB.toString(),
+        }),
+      ).toEqual([
+        expect.objectContaining({
+          requestId: requestBPaid!._id.toString(),
+        }),
+      ]);
+      expect(
+        await searchExtraHoursFinancialRecords({
+          deferredChargeReference: chargeForB.toString(),
+        }),
+      ).toEqual([
+        expect.objectContaining({
+          requestId: requestBDeferred!._id.toString(),
+        }),
+      ]);
+      expect(
+        await searchExtraHoursFinancialRecords({
+          transactionReference: amountMismatchPayment.toString(),
+        }),
+      ).toEqual([]);
+      expect(
+        await searchExtraHoursFinancialRecords({
+          deferredChargeReference: amountMismatchCharge.toString(),
+        }),
+      ).toEqual([]);
+    });
   },
 );
 

@@ -66,6 +66,7 @@ export {
   findAdvisingStudentProfileIdsBySearch,
   findStudentUserIdsByProfile,
   findAssignedAdvisingStudentProfileIds,
+  isAdvisorAssignedToAdvisingStudent,
   listAdvisingStudentMajors,
   type RosterStudent,
   type RosterFilter,

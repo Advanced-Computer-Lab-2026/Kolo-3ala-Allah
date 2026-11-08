@@ -87,6 +87,7 @@ describe("REQ-101 extra-hours financial record detail", () => {
         amount: 2400,
         occurredAt: new Date("2026-11-02T10:00:00.000Z"),
         type: "payment-debit",
+        related: { type: "request", id: paidRequestId },
       }),
     );
 
@@ -153,6 +154,7 @@ describe("REQ-101 extra-hours financial record detail", () => {
     findOneCharge.mockReturnValue(
       lean({
         _id: { toString: () => chargeId },
+        requestId: { toString: () => deferredRequestId },
         amount: 4000,
         status: "outstanding",
         confirmedAt: new Date("2026-11-04T10:00:00.000Z"),

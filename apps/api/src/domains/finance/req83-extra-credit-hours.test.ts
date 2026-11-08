@@ -25,12 +25,14 @@ function setup(
     prior?: string[];
     termId?: string | null;
     found?: boolean;
+    assigned?: boolean;
   } = {},
 ) {
   const createRequest = vi.fn(async () => ({
     id: "request-1",
     submittedAt: new Date("2026-11-06T08:00:00.000Z"),
   }));
+  const isAssignedAdvisor = vi.fn(async () => overrides.assigned !== false);
   const deps: ExtraCreditHoursDeps = {
     getStudent: vi.fn(async () =>
       overrides.found === false
@@ -50,6 +52,7 @@ function setup(
         overrides.standing === undefined ? "good-academic-standing" : overrides.standing,
       currentSemester: overrides.semester === undefined ? 5 : overrides.semester,
     })),
+    isAssignedAdvisor,
     getCreditLoad: vi.fn(async () => ({
       academicTermId: overrides.termId === undefined ? "term-1" : overrides.termId,
       totalCreditHours: overrides.currentHours ?? 30,
@@ -77,6 +80,7 @@ function setup(
   return {
     service: createExtraCreditHoursService(deps),
     createRequest,
+    isAssignedAdvisor,
     deps,
   };
 }
@@ -111,6 +115,30 @@ describe("REQ-83 extra credit hours request", () => {
       classification: "new",
       pricePerHour: 800,
     });
+  });
+
+  it("denies context for an Advising Student assigned to another Advisor", async () => {
+    const { service } = setup({ assigned: false });
+    await expect(service.getContext(advisor, studentId)).rejects.toMatchObject({
+      status: 403,
+      message: "This advising student is outside your permitted scope.",
+    });
+  });
+
+  it("denies create for an Advising Student assigned to another Advisor", async () => {
+    const { service, createRequest } = setup({ currentHours: 28, assigned: false });
+    await expect(request(service, ["CSEN 401"], 3)).rejects.toMatchObject({
+      status: 403,
+      message: "This advising student is outside your permitted scope.",
+    });
+    expect(createRequest).not.toHaveBeenCalled();
+  });
+
+  it("allows context when the Advisor is assigned to the Advising Student", async () => {
+    const { service, isAssignedAdvisor } = setup({ currentHours: 28 });
+    const context = await service.getContext(advisor, studentId);
+    expect(context.studentId).toBe(studentId);
+    expect(isAssignedAdvisor).toHaveBeenCalledWith(advisor.id, studentId);
   });
 
   it("lets an Advisor request hours for the selected advising student", async () => {

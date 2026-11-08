@@ -427,6 +427,51 @@ async function resolveFinancialRecordStudent(userId: string) {
   };
 }
 
+/** Exact wallet payment-debit ownership for one ExtraHoursRequest (REQ-99 / REQ-101). */
+export function isExactExtraHoursPaymentLineage(
+  payment:
+    | {
+        type?: string;
+        amount?: number;
+        occurredAt?: Date;
+        related?: { type?: string; id?: string } | null;
+      }
+    | null
+    | undefined,
+  requestId: string,
+  totalCost: number,
+): boolean {
+  return (
+    payment != null &&
+    payment.type === "payment-debit" &&
+    payment.related?.type === "request" &&
+    payment.related.id === requestId &&
+    payment.amount === totalCost &&
+    payment.occurredAt instanceof Date
+  );
+}
+
+/** Exact deferred-charge ownership for one ExtraHoursRequest (REQ-99 / REQ-101). */
+export function isExactExtraHoursDeferredChargeLineage(
+  charge:
+    | {
+        requestId?: { toString(): string } | string | null;
+        amount?: number;
+        status?: string;
+        confirmedAt?: Date | null;
+      }
+    | null
+    | undefined,
+  requestId: string,
+  totalCost: number,
+): boolean {
+  if (!charge?.requestId || charge.amount !== totalCost) return false;
+  if (charge.requestId.toString() !== requestId) return false;
+  return (
+    charge.status === "outstanding" || charge.status === "settled" || charge.status === "cancelled"
+  );
+}
+
 async function mapExtraHoursFinancialRecords(
   requests: SettledExtraHoursRequest[],
 ): Promise<ExtraHoursFinancialRecord[]> {
@@ -442,12 +487,12 @@ async function mapExtraHoursFinancialRecords(
     chargeIds.length === 0
       ? Promise.resolve([])
       : DeferredCharge.find({ _id: { $in: chargeIds } })
-          .select("status confirmedAt")
+          .select("status confirmedAt requestId amount")
           .lean(),
     paymentIds.length === 0
       ? Promise.resolve([])
       : WalletTransaction.find({ _id: { $in: paymentIds }, type: "payment-debit" })
-          .select("occurredAt")
+          .select("occurredAt amount related type")
           .lean(),
     Promise.all(
       [...new Set(requests.map((request) => request.studentUserId))].map(async (userId) => {
@@ -461,55 +506,83 @@ async function mapExtraHoursFinancialRecords(
   const paymentById = new Map(payments.map((payment) => [payment._id.toString(), payment]));
   const studentById = new Map(students.flatMap((entry) => (entry ? [entry] : [])));
 
-  return requests.flatMap((request) => {
+  const records: ExtraHoursFinancialRecord[] = [];
+  for (const request of requests) {
     const student = studentById.get(request.studentUserId);
-    if (!student) return [];
-    const charge = request.deferredChargeId
-      ? chargeById.get(request.deferredChargeId.toString())
-      : undefined;
-    const payment = request.paymentTransactionId
-      ? paymentById.get(request.paymentTransactionId.toString())
-      : undefined;
+    if (!student) continue;
+    const requestId = request._id.toString();
+
+    if (request.status === "paid") {
+      const method =
+        request.paymentMethod ??
+        (request.paymentTransactionId
+          ? "wallet"
+          : request.gatewayPaymentReference
+            ? "gateway"
+            : null);
+      if (method === "wallet" && request.paymentTransactionId) {
+        const payment = paymentById.get(request.paymentTransactionId.toString());
+        if (!isExactExtraHoursPaymentLineage(payment, requestId, request.totalCost)) continue;
+        records.push({
+          requestId,
+          student,
+          amount: request.totalCost,
+          status: "paid",
+          settlementOption: "pay-now",
+          paymentMethod: "wallet",
+          settlementStatus: "settled",
+          transactionReference: request.paymentTransactionId.toString(),
+          deferredChargeReference: null,
+          recordedAt: payment!.occurredAt.toISOString(),
+        });
+        continue;
+      }
+      if (method === "gateway" && request.gatewayPaymentReference && request.activatedAt) {
+        records.push({
+          requestId,
+          student,
+          amount: request.totalCost,
+          status: "paid",
+          settlementOption: "pay-now",
+          paymentMethod: "gateway",
+          settlementStatus: "settled",
+          transactionReference: request.gatewayPaymentReference,
+          deferredChargeReference: null,
+          recordedAt: request.activatedAt.toISOString(),
+        });
+      }
+      continue;
+    }
+
+    if (!request.deferredChargeId) continue;
+    const charge = chargeById.get(request.deferredChargeId.toString());
+    if (!isExactExtraHoursDeferredChargeLineage(charge, requestId, request.totalCost)) continue;
     const settlementStatus =
-      request.status === "paid"
-        ? "settled"
-        : charge?.status === "outstanding" ||
-            charge?.status === "settled" ||
-            charge?.status === "cancelled"
-          ? charge.status
-          : null;
-    const recordedAt =
-      request.status === "paid"
-        ? (payment?.occurredAt ?? request.activatedAt ?? request.createdAt ?? new Date(0))
-        : (charge?.confirmedAt ?? request.activatedAt ?? request.createdAt ?? new Date(0));
-    return [
-      {
-        requestId: request._id.toString(),
-        student,
-        amount: request.totalCost,
-        status: request.status,
-        settlementOption:
-          request.status === "paid" ? ("pay-now" as const) : ("next-installment" as const),
-        paymentMethod:
-          request.status === "paid"
-            ? (request.paymentMethod ??
-              (request.paymentTransactionId
-                ? "wallet"
-                : request.gatewayPaymentReference
-                  ? "gateway"
-                  : null))
-            : null,
-        settlementStatus,
-        transactionReference: request.paymentTransactionId
-          ? request.paymentTransactionId.toString()
-          : (request.gatewayPaymentReference ?? null),
-        deferredChargeReference: request.deferredChargeId
-          ? request.deferredChargeId.toString()
-          : null,
-        recordedAt: recordedAt.toISOString(),
-      },
-    ];
-  });
+      charge!.status === "outstanding" ||
+      charge!.status === "settled" ||
+      charge!.status === "cancelled"
+        ? charge!.status
+        : null;
+    if (!settlementStatus) continue;
+    records.push({
+      requestId,
+      student,
+      amount: request.totalCost,
+      status: "deferred",
+      settlementOption: "next-installment",
+      paymentMethod: null,
+      settlementStatus,
+      transactionReference: null,
+      deferredChargeReference: request.deferredChargeId.toString(),
+      recordedAt: (
+        charge!.confirmedAt ??
+        request.activatedAt ??
+        request.createdAt ??
+        new Date(0)
+      ).toISOString(),
+    });
+  }
+  return records;
 }
 
 type CairoYmd = { year: number; month: number; day: number };
@@ -639,15 +712,24 @@ export async function searchExtraHoursFinancialRecords(input: {
     }).lean();
     if (!request && Types.ObjectId.isValid(input.transactionReference)) {
       const paymentId = new Types.ObjectId(input.transactionReference);
-      const linkedPayment = await WalletTransaction.exists({
+      const linkedPayment = await WalletTransaction.findOne({
         _id: paymentId,
         type: "payment-debit",
         "related.type": "request",
-      });
-      if (linkedPayment) {
+      })
+        .select("related amount occurredAt type")
+        .lean();
+      const relatedRequestId = linkedPayment?.related?.id;
+      if (
+        relatedRequestId &&
+        Types.ObjectId.isValid(relatedRequestId) &&
+        isExactExtraHoursPaymentLineage(linkedPayment, relatedRequestId, linkedPayment.amount)
+      ) {
         request = await ExtraHoursRequest.findOne({
+          _id: relatedRequestId,
           paymentTransactionId: paymentId,
           status: "paid",
+          totalCost: linkedPayment.amount,
         }).lean();
       }
     }
@@ -656,15 +738,24 @@ export async function searchExtraHoursFinancialRecords(input: {
     if (!Types.ObjectId.isValid(input.deferredChargeReference)) return [];
     if (input.settlementOption === "pay-now") return [];
     const chargeId = new Types.ObjectId(input.deferredChargeReference);
-    const charge = await DeferredCharge.findById(chargeId).select("requestId status").lean();
+    const charge = await DeferredCharge.findById(chargeId)
+      .select("requestId status amount confirmedAt")
+      .lean();
     if (!charge) return [];
     if (input.status && charge.status !== input.status) return [];
     const request = await ExtraHoursRequest.findOne({
       _id: charge.requestId,
       deferredChargeId: chargeId,
       status: "deferred",
+      totalCost: charge.amount,
     }).lean();
-    requests = request ? ([request] as SettledExtraHoursRequest[]) : [];
+    if (
+      !request ||
+      !isExactExtraHoursDeferredChargeLineage(charge, request._id.toString(), request.totalCost)
+    ) {
+      return [];
+    }
+    requests = [request] as SettledExtraHoursRequest[];
   } else {
     const query: Record<string, unknown> = { status: { $in: statuses } };
     if (input.status === "settled" && !input.settlementOption) {
@@ -734,10 +825,12 @@ export async function getExtraHoursFinancialRecordDetail(
         "related.type": "request",
         "related.id": request._id.toString(),
       }).lean();
-      if (!payment) return null;
-      paymentReference = payment._id.toString();
-      paymentAmount = payment.amount;
-      paymentOccurredAt = payment.occurredAt;
+      if (!isExactExtraHoursPaymentLineage(payment, request._id.toString(), request.totalCost)) {
+        return null;
+      }
+      paymentReference = payment!._id.toString();
+      paymentAmount = payment!.amount;
+      paymentOccurredAt = payment!.occurredAt;
       paymentType = "payment-debit";
     } else if (method === "gateway" && request.gatewayPaymentReference && request.activatedAt) {
       paymentReference = request.gatewayPaymentReference;
@@ -779,14 +872,18 @@ export async function getExtraHoursFinancialRecordDetail(
     _id: request.deferredChargeId,
     requestId: request._id,
   }).lean();
-  if (!charge) return null;
+  if (!isExactExtraHoursDeferredChargeLineage(charge, request._id.toString(), request.totalCost)) {
+    return null;
+  }
 
-  const installment = charge.installmentId
-    ? await UniversityInstallment.findById(charge.installmentId).select("dueAt").lean()
+  const installment = charge!.installmentId
+    ? await UniversityInstallment.findById(charge!.installmentId).select("dueAt").lean()
     : null;
   const settlementStatus =
-    charge.status === "outstanding" || charge.status === "settled" || charge.status === "cancelled"
-      ? charge.status
+    charge!.status === "outstanding" ||
+    charge!.status === "settled" ||
+    charge!.status === "cancelled"
+      ? charge!.status
       : null;
   if (!settlementStatus) return null;
 
@@ -799,9 +896,9 @@ export async function getExtraHoursFinancialRecordDetail(
     paymentMethod: null,
     settlementStatus,
     transactionReference: null,
-    deferredChargeReference: charge._id.toString(),
+    deferredChargeReference: charge!._id.toString(),
     recordedAt: (
-      charge.confirmedAt ??
+      charge!.confirmedAt ??
       request.activatedAt ??
       request.createdAt ??
       new Date(0)
@@ -813,11 +910,11 @@ export async function getExtraHoursFinancialRecordDetail(
     courses,
     payment: null,
     deferredCharge: {
-      deferredChargeReference: charge._id.toString(),
-      amount: charge.amount,
+      deferredChargeReference: charge!._id.toString(),
+      amount: charge!.amount,
       status: settlementStatus,
-      confirmedAt: charge.confirmedAt.toISOString(),
-      installmentId: charge.installmentId ? charge.installmentId.toString() : null,
+      confirmedAt: charge!.confirmedAt.toISOString(),
+      installmentId: charge!.installmentId ? charge!.installmentId.toString() : null,
       installmentDueAt: installment?.dueAt ? installment.dueAt.toISOString() : null,
     },
   };
