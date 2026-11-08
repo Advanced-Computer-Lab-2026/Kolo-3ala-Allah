@@ -10,6 +10,7 @@ import type {
   CreateGraduationPlanInput,
   UpdateGraduationPlanInput,
   CreateExitExamRequestInput,
+  DecideExitExamRequestInput,
   GraduationPlanView,
   GraduationPlanContext,
   GraduationCourse,
@@ -282,6 +283,26 @@ export function createGraduationPlanService(
     },
     listExitExamRequestsByStudent: async (studentUserId: string) => {
       return ExitExamRequest.find({ studentUserId }).sort({ createdAt: -1, updatedAt: -1 }).lean();
+    },
+    // Requirement 109: Coordinator decision on a pending exit-exam request.
+    findExitExamRequestById: async (requestId: string) => {
+      if (!Types.ObjectId.isValid(requestId)) return null;
+      return ExitExamRequest.findById(requestId).lean();
+    },
+    decideExitExamRequest: async (
+      requestId: string,
+      studentUserId: string,
+      doc: Record<string, unknown>,
+    ) => {
+      if (!Types.ObjectId.isValid(requestId)) return null;
+      // Conditional on the pending status so two Coordinators cannot both decide
+      // the same request; scoped to the student so a foreign request id cannot
+      // be decided through another student's route.
+      return ExitExamRequest.findOneAndUpdate(
+        { _id: requestId, studentUserId, status: "pending" },
+        { $set: doc },
+        { new: true },
+      ).lean();
     },
   },
 ) {
@@ -1337,6 +1358,79 @@ export function createGraduationPlanService(
     });
   }
 
+  // Requirement 109: a Coordinator approves or rejects a pending exit-exam
+  // request and provides a response note for the Advisor. Approval allows the
+  // course to be represented by an exit exam in the graduation plan; rejection
+  // requires the Advisor to place the course in a valid term before submitting
+  // the plan.
+  async function decideExitExam(
+    coordinatorUserId: string,
+    studentUserId: string,
+    requestId: string,
+    input: DecideExitExamRequestInput,
+  ): Promise<ExitExamRequestView> {
+    if (!Types.ObjectId.isValid(requestId)) {
+      throw new GraduationPlanValidationError("Invalid exit-exam request identifier format.");
+    }
+    if (!Types.ObjectId.isValid(studentUserId)) {
+      throw new GraduationPlanValidationError("Invalid student identifier format.");
+    }
+
+    const coordinator = await deps.getAccountIdentity(coordinatorUserId);
+    if (!coordinator || coordinator.role !== "coordinator") {
+      throw new GraduationPlanForbiddenError(
+        "Only coordinators are authorized to decide exit-exam requests.",
+      );
+    }
+
+    const identity = await deps.getAccountIdentity(studentUserId);
+    if (!identity || identity.role !== "advising-student") {
+      throw new GraduationPlanNotFoundError("Student not found or is not an advising student.");
+    }
+
+    const existingRequest = await deps.findExitExamRequestById(requestId);
+    if (!existingRequest || existingRequest.studentUserId !== studentUserId) {
+      throw new GraduationPlanNotFoundError("Exit-exam request not found.");
+    }
+
+    const updated = await deps.decideExitExamRequest(requestId, studentUserId, {
+      status: input.decision,
+      responseNote: input.responseNote.trim(),
+      decidedAt: new Date(),
+      decidedBy: coordinatorUserId,
+    });
+
+    if (!updated) {
+      throw new GraduationPlanValidationError("This exit-exam request has already been decided.");
+    }
+
+    const allCourses = await deps.getCourses();
+    const courseMap = new Map(allCourses.map((c) => [c.code.toUpperCase(), c]));
+    const course = courseMap.get(updated.courseCode.toUpperCase());
+
+    return {
+      id: updated._id?.toString() ?? requestId,
+      studentUserId: updated.studentUserId,
+      advisorUserId: updated.advisorUserId,
+      courseCode: updated.courseCode,
+      course: course
+        ? {
+            code: course.code,
+            name: course.name,
+            creditHours: course.creditHours ?? null,
+            prerequisites: course.prerequisites,
+            offeringSeasons: course.offeringSeasons,
+          }
+        : null,
+      status: updated.status as "pending" | "approved" | "rejected",
+      reason: updated.reason,
+      responseNote: typeof updated.responseNote === "string" ? updated.responseNote : null,
+      createdAt: new Date(updated.createdAt).toISOString(),
+      decidedAt: updated.decidedAt ? new Date(updated.decidedAt).toISOString() : null,
+      decidedBy: typeof updated.decidedBy === "string" ? updated.decidedBy : null,
+    };
+  }
+
   return {
     createPlan,
     updatePlan,
@@ -1347,6 +1441,7 @@ export function createGraduationPlanService(
     listPlans,
     requestExitExam,
     listExitExamRequests,
+    decideExitExam,
     validateAndComputeTerms,
   };
 }

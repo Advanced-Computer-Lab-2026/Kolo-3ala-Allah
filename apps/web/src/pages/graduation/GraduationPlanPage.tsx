@@ -18,6 +18,7 @@ import {
   useSubmitGraduationPlan,
   useDeleteGraduationPlan,
   useRequestExitExam,
+  useDecideExitExam,
 } from "./queries";
 
 type TermDraft = {
@@ -35,7 +36,8 @@ export function GraduationPlanPage() {
 
   const role = account.data?.role;
   const isAdvisor = role === "advisor";
-  const isStaff = isAdvisor || role === "coordinator";
+  const isCoordinator = role === "coordinator";
+  const isStaff = isAdvisor || isCoordinator;
 
   const contextQuery = useGraduationPlanContext(studentId);
   const createMutation = useCreateGraduationPlan();
@@ -43,6 +45,7 @@ export function GraduationPlanPage() {
   const submitMutation = useSubmitGraduationPlan();
   const deleteMutation = useDeleteGraduationPlan();
   const requestExitExamMutation = useRequestExitExam();
+  const decideExitExamMutation = useDecideExitExam();
 
   const [terms, setTerms] = useState<TermDraft[]>([]);
   const [approvedCreditLimit, setApprovedCreditLimit] = useState<number | "">("");
@@ -50,6 +53,10 @@ export function GraduationPlanPage() {
   // Requirement 108: exit-exam request dialog state.
   const [exitExamDialogOpen, setExitExamDialogOpen] = useState(false);
   const [exitExamReason, setExitExamReason] = useState("");
+  // Requirement 109: Coordinator decision dialog state for a pending request.
+  const [exitExamDecisionOpen, setExitExamDecisionOpen] = useState(false);
+  const [exitExamDecision, setExitExamDecision] = useState<"approved" | "rejected">("approved");
+  const [exitExamResponseNote, setExitExamResponseNote] = useState("");
 
   const context = contextQuery.data;
   const existingPlan = context?.existingPlan ?? null;
@@ -305,6 +312,8 @@ export function GraduationPlanPage() {
   const showExitExamPanel = failedRemainingCourses.length > 0 || Boolean(latestExitExamRequest);
   const canRequestExitExam =
     isAdvisor && exitExamEligibility.eligible && latestExitExamRequest?.status !== "pending";
+  // Requirement 109: only a Coordinator can decide a pending exit-exam request.
+  const canDecideExitExam = isCoordinator && latestExitExamRequest?.status === "pending";
   const exitExamCourse = failedRemainingCourses[0] ?? null;
   const exitExamReasonError =
     exitExamReason.trim().length === 0
@@ -331,6 +340,51 @@ export function GraduationPlanPage() {
           );
           setExitExamDialogOpen(false);
           setExitExamReason("");
+        },
+        onError: (err) => {
+          notify.error(err.message);
+        },
+      },
+    );
+  };
+
+  const exitExamResponseNoteError =
+    exitExamResponseNote.trim().length > 500
+      ? "Keep the response note under 500 characters."
+      : null;
+
+  const openExitExamDecisionDialog = (decision: "approved" | "rejected") => {
+    setExitExamDecision(decision);
+    setExitExamResponseNote("");
+    setExitExamDecisionOpen(true);
+  };
+
+  const closeExitExamDecisionDialog = () => {
+    setExitExamDecisionOpen(false);
+    setExitExamResponseNote("");
+  };
+
+  const handleDecideExitExam = () => {
+    if (!latestExitExamRequest) return;
+    const note = exitExamResponseNote.trim();
+    if (note.length === 0 || note.length > 500) {
+      notify.error("Enter a response note of at most 500 characters.");
+      return;
+    }
+    decideExitExamMutation.mutate(
+      {
+        studentUserId: student.id,
+        requestId: latestExitExamRequest.id,
+        input: { decision: exitExamDecision, responseNote: note },
+      },
+      {
+        onSuccess: () => {
+          notify.success(
+            exitExamDecision === "approved"
+              ? "Exit exam approved. The course can now be represented by an exit exam in the graduation plan."
+              : "Exit exam rejected. The Advisor must place the course in a valid term before submitting the plan.",
+          );
+          closeExitExamDecisionDialog();
         },
         onError: (err) => {
           notify.error(err.message);
@@ -869,6 +923,24 @@ export function GraduationPlanPage() {
                       ? ` · Decided ${new Date(latestExitExamRequest.decidedAt).toLocaleDateString()}`
                       : " · Awaiting the Coordinator's decision"}
                   </p>
+                  {canDecideExitExam && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openExitExamDecisionDialog("approved")}
+                        className={primaryButton}
+                      >
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openExitExamDecisionDialog("rejected")}
+                        className={glassButton}
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <p className="mt-1 text-sm text-muted">No exit-exam request has been submitted.</p>
@@ -1300,6 +1372,126 @@ export function GraduationPlanPage() {
                 {requestExitExamMutation.isPending
                   ? "Submitting request…"
                   : "Submit exit-exam request"}
+              </button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+
+      {/* Exit Exam Decision Dialog (Requirement 109) */}
+      {exitExamDecisionOpen && latestExitExamRequest && (
+        <Dialog
+          labelledBy="exit-exam-decision-title"
+          onClose={closeExitExamDecisionDialog}
+          className="max-w-xl"
+        >
+          <header className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold text-secondary">Exit exam decision</p>
+              <h2
+                id="exit-exam-decision-title"
+                tabIndex={-1}
+                className="mt-1 text-xl font-semibold text-ink"
+              >
+                {exitExamDecision === "approved" ? "Approve exit exam" : "Reject exit exam"}
+              </h2>
+            </div>
+            <DialogClose className={glassButton} data-dialog-initial-focus>
+              Close
+            </DialogClose>
+          </header>
+
+          <div className="mt-4 flex flex-col gap-4">
+            <div className="rounded-lg border border-line bg-surface/60 p-3 text-sm">
+              <strong className="text-ink">{latestExitExamRequest.courseCode}</strong>
+              {latestExitExamRequest.course && (
+                <span className="text-muted">
+                  {" "}
+                  — {latestExitExamRequest.course.name}
+                  {typeof latestExitExamRequest.course.creditHours === "number"
+                    ? ` (${latestExitExamRequest.course.creditHours} hrs)`
+                    : ""}
+                </span>
+              )}
+              <p className="mt-2 text-xs text-muted">
+                Advisor's reason: {latestExitExamRequest.reason}
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor="exit-exam-response-note" className="text-sm font-semibold text-ink">
+                Response note
+              </label>
+              <textarea
+                id="exit-exam-response-note"
+                rows={4}
+                maxLength={500}
+                value={exitExamResponseNote}
+                onChange={(e) => setExitExamResponseNote(e.target.value)}
+                placeholder="Explain your decision to the Advisor."
+                className={`${fieldInput} mt-1 text-sm`}
+                aria-invalid={Boolean(exitExamResponseNoteError)}
+                aria-describedby={
+                  exitExamResponseNoteError
+                    ? "exit-exam-response-note-error"
+                    : "exit-exam-response-note-help"
+                }
+              />
+              {exitExamResponseNoteError ? (
+                <p
+                  id="exit-exam-response-note-error"
+                  className="mt-1 text-xs font-semibold text-red-600"
+                  role="alert"
+                >
+                  {exitExamResponseNoteError}
+                </p>
+              ) : (
+                <p id="exit-exam-response-note-help" className="mt-1 text-[11px] text-muted">
+                  Explain your decision to the Advisor (at most 500 characters).
+                </p>
+              )}
+            </div>
+
+            <p
+              className={`rounded-lg border p-3 text-xs font-medium ${
+                exitExamDecision === "approved"
+                  ? "border-teal-200 bg-teal-50/60 text-teal-900"
+                  : "border-red-200 bg-red-50/60 text-red-900"
+              }`}
+            >
+              {exitExamDecision === "approved"
+                ? "On approval, the course can be represented in the graduation plan by an exit exam."
+                : "On rejection, the Advisor must place the course in a valid term before submitting the plan."}
+            </p>
+
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={closeExitExamDecisionDialog}
+                disabled={decideExitExamMutation.isPending}
+                className={glassButton}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDecideExitExam}
+                disabled={
+                  decideExitExamMutation.isPending ||
+                  exitExamResponseNote.trim().length === 0 ||
+                  exitExamResponseNote.trim().length > 500
+                }
+                className={
+                  exitExamDecision === "approved"
+                    ? primaryButton
+                    : "inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-red-800 bg-red-800 px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:border-red-900 hover:bg-red-900 disabled:cursor-wait disabled:opacity-55"
+                }
+              >
+                {decideExitExamMutation.isPending
+                  ? "Saving decision…"
+                  : exitExamDecision === "approved"
+                    ? "Approve exit exam"
+                    : "Reject exit exam"}
               </button>
             </div>
           </div>

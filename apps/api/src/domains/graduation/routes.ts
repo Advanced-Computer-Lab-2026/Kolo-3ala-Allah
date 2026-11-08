@@ -6,6 +6,7 @@ import {
   updateGraduationPlanSchema,
   graduationPlansQuerySchema,
   createExitExamRequestSchema,
+  decideExitExamRequestSchema,
 } from "./contract.js";
 import {
   graduationPlanService,
@@ -220,6 +221,64 @@ export function graduationRouter(
       try {
         const request = await service.requestExitExam(actor.id, studentUserId, parsed.data);
         res.status(201).json(request);
+      } catch (error) {
+        if (error instanceof GraduationPlanValidationError) {
+          res.status(400).json({ message: error.message });
+          return;
+        }
+        if (error instanceof GraduationPlanNotFoundError) {
+          res.status(404).json({ message: error.message });
+          return;
+        }
+        if (error instanceof GraduationPlanForbiddenError) {
+          res.status(403).json({ message: error.message });
+          return;
+        }
+        throw error;
+      }
+    },
+  );
+
+  // Requirement 109: a Coordinator approves or rejects a pending exit-exam
+  // request and provides a response note for the Advisor.
+  router.post(
+    "/graduation/students/:studentUserId/exit-exam-requests/:requestId/decision",
+    requireAuth(auth),
+    async (req, res) => {
+      const actor = res.locals.user;
+      if (actor.role !== "coordinator") {
+        res.status(403).json({ message: "Only coordinators can decide exit-exam requests." });
+        return;
+      }
+
+      const studentUserId =
+        typeof req.params.studentUserId === "string" ? req.params.studentUserId : "";
+      const requestId = typeof req.params.requestId === "string" ? req.params.requestId : "";
+      if (!studentUserId) {
+        res.status(400).json({ message: "Student ID is required." });
+        return;
+      }
+      if (!requestId) {
+        res.status(400).json({ message: "Exit-exam request ID is required." });
+        return;
+      }
+
+      const parsed = decideExitExamRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          message: parsed.error.issues[0]?.message ?? "Invalid exit-exam decision data.",
+        });
+        return;
+      }
+
+      try {
+        const request = await service.decideExitExam(
+          actor.id,
+          studentUserId,
+          requestId,
+          parsed.data,
+        );
+        res.status(200).json(request);
       } catch (error) {
         if (error instanceof GraduationPlanValidationError) {
           res.status(400).json({ message: error.message });

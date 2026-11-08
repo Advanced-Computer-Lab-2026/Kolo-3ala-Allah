@@ -10,6 +10,7 @@ const mockUpdateMutate = vi.fn();
 const mockSubmitMutate = vi.fn();
 const mockDeleteMutate = vi.fn();
 const mockRequestExitExamMutate = vi.fn();
+const mockDecideExitExamMutate = vi.fn();
 
 const mockContext: GraduationPlanContext = {
   student: {
@@ -68,9 +69,13 @@ const mockContext: GraduationPlanContext = {
 
 let currentMockContext: GraduationPlanContext = { ...mockContext };
 
+// Requirement 109: the signed-in account is role-switchable so coordinator-only
+// workflows can be exercised.
+let currentMockAccount = { id: "adv1", role: "advisor", fullName: "Dr. Karim" };
+
 vi.mock("../accounts/session", () => ({
   useAccount: () => ({
-    data: { id: "adv1", role: "advisor", fullName: "Dr. Karim" },
+    data: currentMockAccount,
     isPending: false,
     isError: false,
   }),
@@ -103,6 +108,10 @@ vi.mock("./queries", () => ({
     mutate: mockRequestExitExamMutate,
     isPending: false,
   }),
+  useDecideExitExam: () => ({
+    mutate: mockDecideExitExamMutate,
+    isPending: false,
+  }),
 }));
 
 describe("GraduationPlanPage component - Requirement 103", () => {
@@ -113,7 +122,9 @@ describe("GraduationPlanPage component - Requirement 103", () => {
     mockSubmitMutate.mockClear();
     mockDeleteMutate.mockClear();
     mockRequestExitExamMutate.mockClear();
+    mockDecideExitExamMutate.mockClear();
     currentMockContext = { ...mockContext };
+    currentMockAccount = { id: "adv1", role: "advisor", fullName: "Dr. Karim" };
   });
 
   it("renders student details, allowance and remaining courses", () => {
@@ -780,6 +791,138 @@ describe("GraduationPlanPage component - Requirement 103", () => {
         screen.getByText(/can still be placed in the next Winter, Spring or Summer term/),
       ).toBeDefined();
       expect(screen.queryByRole("button", { name: "Request exit exam" })).toBeNull();
+    });
+  });
+
+  describe("Exit exam decision - Requirement 109", () => {
+    const failedCourse = {
+      code: "CSEN 701",
+      name: "Distributed Systems",
+      creditHours: 4,
+      prerequisites: ["CSEN 602"],
+      offeringSeasons: ["summer"] as Array<"winter" | "spring" | "summer">,
+    };
+
+    const pendingRequest = {
+      id: "req-1",
+      studentUserId: "student123",
+      advisorUserId: "adv1",
+      courseCode: "CSEN 701",
+      course: failedCourse,
+      status: "pending" as const,
+      reason: "The course is not offered in any remaining term.",
+      responseNote: null,
+      createdAt: "2026-11-08T09:00:00.000Z",
+      decidedAt: null,
+      decidedBy: null,
+    };
+
+    function pendingContext() {
+      return {
+        ...mockContext,
+        approvedExitExam: null,
+        failedRemainingCourses: [failedCourse],
+        exitExamEligibility: {
+          eligible: true,
+          blockedReason: null,
+          unplaceableReasons: [
+            "Course CSEN 701 is not offered in any of the next terms (Winter 2026, Spring 2027).",
+          ],
+        },
+        exitExamRequest: pendingRequest,
+      };
+    }
+
+    function renderPage() {
+      return render(
+        <MemoryRouter initialEntries={["/graduation-plan?student=student123"]}>
+          <GraduationPlanPage />
+        </MemoryRouter>,
+      );
+    }
+
+    it("lets a coordinator approve a pending request with a response note", () => {
+      currentMockAccount = { id: "coord1", role: "coordinator", fullName: "Dr. Coordinator" };
+      currentMockContext = pendingContext();
+
+      renderPage();
+
+      // The coordinator sees both decision buttons on the pending request.
+      expect(screen.getByRole("button", { name: "Approve" })).toBeDefined();
+      expect(screen.getByRole("button", { name: "Reject" })).toBeDefined();
+
+      fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+
+      const dialog = screen.getByRole("dialog");
+      expect(dialog.textContent).toContain("CSEN 701");
+      expect(dialog.textContent).toContain("The course is not offered in any remaining term.");
+      expect(dialog.textContent).toContain(
+        "On approval, the course can be represented in the graduation plan by an exit exam.",
+      );
+
+      // The submit button stays disabled until a response note is entered.
+      const submitButton = screen.getByRole("button", {
+        name: "Approve exit exam",
+      }) as HTMLButtonElement;
+      expect(submitButton.disabled).toBe(true);
+
+      fireEvent.change(screen.getByLabelText(/^Response note$/), {
+        target: { value: "Covered by the exit exam." },
+      });
+      expect(submitButton.disabled).toBe(false);
+
+      fireEvent.click(submitButton);
+
+      expect(mockDecideExitExamMutate).toHaveBeenCalledWith(
+        {
+          studentUserId: "student123",
+          requestId: "req-1",
+          input: { decision: "approved", responseNote: "Covered by the exit exam." },
+        },
+        expect.objectContaining({ onSuccess: expect.any(Function) }),
+      );
+    });
+
+    it("lets a coordinator reject a pending request with the rejection consequence", () => {
+      currentMockAccount = { id: "coord1", role: "coordinator", fullName: "Dr. Coordinator" };
+      currentMockContext = pendingContext();
+
+      renderPage();
+
+      fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+
+      const dialog = screen.getByRole("dialog");
+      expect(dialog.textContent).toContain(
+        "On rejection, the Advisor must place the course in a valid term before submitting the plan.",
+      );
+
+      fireEvent.change(screen.getByLabelText(/^Response note$/), {
+        target: { value: "Please place the course in Summer 2027 instead." },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Reject exit exam" }));
+
+      expect(mockDecideExitExamMutate).toHaveBeenCalledWith(
+        {
+          studentUserId: "student123",
+          requestId: "req-1",
+          input: {
+            decision: "rejected",
+            responseNote: "Please place the course in Summer 2027 instead.",
+          },
+        },
+        expect.objectContaining({ onSuccess: expect.any(Function) }),
+      );
+    });
+
+    it("does not show decision buttons to an advisor for a pending request", () => {
+      currentMockAccount = { id: "adv1", role: "advisor", fullName: "Dr. Karim" };
+      currentMockContext = pendingContext();
+
+      renderPage();
+
+      expect(screen.getByText("Pending")).toBeDefined();
+      expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
     });
   });
 });

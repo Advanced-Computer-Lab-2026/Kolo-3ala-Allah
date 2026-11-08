@@ -142,6 +142,20 @@ export const createExitExamRequestSchema = z.object({
 });
 export type CreateExitExamRequestInput = z.infer<typeof createExitExamRequestSchema>;
 
+// Requirement 109: a Coordinator approves or rejects a pending exit-exam request
+// and provides a response note for the Advisor. Approval allows the course to be
+// represented by an exit exam in the graduation plan; rejection requires the
+// Advisor to place the course in a valid term before submitting the plan.
+export const decideExitExamRequestSchema = z.strictObject({
+  decision: z.enum(["approved", "rejected"], { error: "Select approve or reject." }),
+  responseNote: z
+    .string()
+    .trim()
+    .min(1, "Enter a response note.")
+    .max(500, "Enter a response note of at most 500 characters."),
+});
+export type DecideExitExamRequestInput = z.infer<typeof decideExitExamRequestSchema>;
+
 export const exitExamRequestViewSchema = z.object({
   id: z.string(),
   studentUserId: z.string(),
@@ -417,6 +431,42 @@ export function registerGraduationOpenApi(registry: OpenAPIRegistry) {
       401: { description: "Unauthenticated" },
       403: { description: "Advisor role required", content: message },
       404: { description: "Student not found or not an advising student", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
+
+  registry.registerPath({
+    method: "post",
+    path: "/api/graduation/students/{studentUserId}/exit-exam-requests/{requestId}/decision",
+    summary:
+      "Approve or reject a pending exit-exam request with a response note (Requirement 109). Approval allows the course to be represented by an exit exam in the graduation plan. Rejection requires the Advisor to place the course in a valid term before submitting the plan.",
+    parameters: [
+      {
+        name: "studentUserId",
+        in: "path",
+        required: true,
+        schema: { type: "string" },
+      },
+      {
+        name: "requestId",
+        in: "path",
+        required: true,
+        schema: { type: "string" },
+      },
+    ],
+    request: { body: { required: true, content: json(decideExitExamRequestSchema) } },
+    responses: {
+      200: {
+        description: "Exit-exam request decided successfully",
+        content: json(exitExamRequestViewSchema),
+      },
+      400: {
+        description: "Validation issue or the request has already been decided",
+        content: message,
+      },
+      401: { description: "Unauthenticated" },
+      403: { description: "Coordinator role required", content: message },
+      404: { description: "Student or exit-exam request not found", content: message },
       500: { description: "Service unavailable" },
     },
   });

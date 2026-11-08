@@ -149,6 +149,9 @@ function createMockDeps(overrides: Record<string, unknown> = {}) {
       updatedAt: new Date("2026-11-08T09:00:00.000Z"),
     })),
     listExitExamRequestsByStudent: vi.fn(async () => []),
+    // Requirement 109 defaults: no request found and no conditional update.
+    findExitExamRequestById: vi.fn(async () => null),
+    decideExitExamRequest: vi.fn(async () => null),
     savedPlans,
     ...overrides,
   };
@@ -2294,4 +2297,182 @@ describe("Graduation plan service - Requirement 108 (exit exam request)", () => 
       },
     ];
   }
+});
+
+describe("Graduation plan service - Requirement 109 (Coordinator decision)", () => {
+  const coordinatorUserId = "631000000000000000000003";
+  const requestId = "631000000000000000000088";
+
+  const pendingRequestDoc = {
+    _id: requestId,
+    studentUserId,
+    advisorUserId,
+    courseCode: "CSEN 701",
+    status: "pending",
+    reason: "Course is not offered in the next Winter, Spring or Summer term.",
+    responseNote: null,
+    createdAt: new Date("2026-11-08T09:00:00.000Z"),
+    updatedAt: new Date("2026-11-08T09:00:00.000Z"),
+    decidedAt: null,
+    decidedBy: null,
+  };
+
+  function decisionDeps(overrides: Record<string, unknown> = {}) {
+    return createMockDeps({
+      getAccountIdentity: vi.fn(async (id: string) => {
+        if (id === coordinatorUserId) {
+          return {
+            id,
+            fullName: "Test Coordinator",
+            email: "coordinator@guc.edu.eg",
+            role: "coordinator" as const,
+            active: true,
+          };
+        }
+        if (id === advisorUserId) {
+          return {
+            id,
+            fullName: "Test Advisor",
+            email: "advisor@guc.edu.eg",
+            role: "advisor" as const,
+            active: true,
+          };
+        }
+        if (id === studentUserId) {
+          return {
+            id,
+            fullName: "Test Advising Student",
+            email: "student@guc.edu.eg",
+            role: "advising-student" as const,
+            active: true,
+          };
+        }
+        return null;
+      }),
+      findExitExamRequestById: vi.fn(async (id: string) =>
+        id === requestId ? pendingRequestDoc : null,
+      ),
+      decideExitExamRequest: vi.fn(
+        async (id: string, studentId: string, doc: Record<string, unknown>) => {
+          if (id !== requestId || studentId !== studentUserId) return null;
+          return { ...pendingRequestDoc, ...doc, updatedAt: new Date() };
+        },
+      ),
+      getCourses: vi.fn(async () => [
+        {
+          code: "CSEN 701",
+          name: "Distributed Systems",
+          creditHours: 4,
+          prerequisites: ["CSEN 602"],
+          offeringSeasons: ["summer"],
+        },
+      ]),
+      ...overrides,
+    });
+  }
+
+  it("approves a pending request and records the response note, decision time and decider", async () => {
+    const deps = decisionDeps();
+    const service = createGraduationPlanService(deps);
+
+    const view = await service.decideExitExam(coordinatorUserId, studentUserId, requestId, {
+      decision: "approved",
+      responseNote: "  Approved: the course will be covered by an exit exam.  ",
+    });
+
+    expect(view.status).toBe("approved");
+    expect(view.responseNote).toBe("Approved: the course will be covered by an exit exam.");
+    expect(typeof view.decidedAt).toBe("string");
+    expect(view.decidedBy).toBe(coordinatorUserId);
+    // The view is enriched with the requested course.
+    expect(view.courseCode).toBe("CSEN 701");
+    expect(view.course?.name).toBe("Distributed Systems");
+    expect(deps.decideExitExamRequest).toHaveBeenCalledWith(
+      requestId,
+      studentUserId,
+      expect.objectContaining({
+        status: "approved",
+        responseNote: "Approved: the course will be covered by an exit exam.",
+        decidedBy: coordinatorUserId,
+      }),
+    );
+  });
+
+  it("rejects a pending request with the response note", async () => {
+    const deps = decisionDeps();
+    const service = createGraduationPlanService(deps);
+
+    const view = await service.decideExitExam(coordinatorUserId, studentUserId, requestId, {
+      decision: "rejected",
+      responseNote: "Please place the course in a valid term before submitting the plan.",
+    });
+
+    expect(view.status).toBe("rejected");
+    expect(view.responseNote).toBe(
+      "Please place the course in a valid term before submitting the plan.",
+    );
+    expect(view.decidedBy).toBe(coordinatorUserId);
+  });
+
+  it("forbids a non-coordinator (advisor) from deciding", async () => {
+    const deps = decisionDeps();
+    const service = createGraduationPlanService(deps);
+
+    await expect(
+      service.decideExitExam(advisorUserId, studentUserId, requestId, {
+        decision: "approved",
+        responseNote: "Approved.",
+      }),
+    ).rejects.toThrow(GraduationPlanForbiddenError);
+    expect(deps.decideExitExamRequest).not.toHaveBeenCalled();
+  });
+
+  it("throws not found for a student that is not an advising student", async () => {
+    const service = createGraduationPlanService(decisionDeps());
+
+    await expect(
+      service.decideExitExam(coordinatorUserId, "631000000000000000000099", requestId, {
+        decision: "approved",
+        responseNote: "Approved.",
+      }),
+    ).rejects.toThrow(GraduationPlanNotFoundError);
+  });
+
+  it("throws not found when the request does not exist or belongs to another student", async () => {
+    const service = createGraduationPlanService(decisionDeps());
+
+    await expect(
+      service.decideExitExam(coordinatorUserId, studentUserId, "631000000000000000000077", {
+        decision: "approved",
+        responseNote: "Approved.",
+      }),
+    ).rejects.toThrow(GraduationPlanNotFoundError);
+  });
+
+  it("throws a validation error when the request has already been decided", async () => {
+    const deps = decisionDeps({
+      decideExitExamRequest: vi.fn(async () => null),
+    });
+    const service = createGraduationPlanService(deps);
+
+    await expect(
+      service.decideExitExam(coordinatorUserId, studentUserId, requestId, {
+        decision: "approved",
+        responseNote: "Approved.",
+      }),
+    ).rejects.toThrow(GraduationPlanValidationError);
+  });
+
+  it("throws a validation error for an invalid request id format", async () => {
+    const deps = decisionDeps();
+    const service = createGraduationPlanService(deps);
+
+    await expect(
+      service.decideExitExam(coordinatorUserId, studentUserId, "not-a-request-id", {
+        decision: "approved",
+        responseNote: "Approved.",
+      }),
+    ).rejects.toThrow(GraduationPlanValidationError);
+    expect(deps.decideExitExamRequest).not.toHaveBeenCalled();
+  });
 });
