@@ -194,6 +194,50 @@ describe("REQ-101 extra-hours financial record detail", () => {
     });
   });
 
+  it("resolves sandbox gateway payment details without reading a wallet transaction", async () => {
+    const gatewayReference = "sandbox_507f1f77bcf86cd799439099";
+    const paidAt = new Date("2026-11-03T10:00:00.000Z");
+    findOneRequest.mockReturnValue(
+      lean({
+        _id: { toString: () => paidRequestId },
+        studentUserId,
+        academicTermId: "winter-2026",
+        status: "paid",
+        totalCost: 2400,
+        approvedAt: new Date("2026-11-01T10:00:00.000Z"),
+        activatedAt: paidAt,
+        paymentMethod: "gateway",
+        paymentTransactionId: null,
+        gatewayPaymentReference: gatewayReference,
+        deferredChargeId: null,
+        courses: [
+          {
+            courseCode: "CSEN 401",
+            courseName: "Networks",
+            creditHours: 3,
+            pricePerHour: 800,
+            subtotal: 2400,
+          },
+        ],
+      }),
+    );
+
+    const detail = await getExtraHoursFinancialRecordDetail(paidRequestId);
+
+    expect(detail).toMatchObject({
+      paymentMethod: "gateway",
+      transactionReference: gatewayReference,
+      recordedAt: paidAt.toISOString(),
+      payment: {
+        transactionReference: gatewayReference,
+        amount: 2400,
+        occurredAt: paidAt.toISOString(),
+        type: "gateway-payment",
+      },
+    });
+    expect(findOnePayment).not.toHaveBeenCalled();
+  });
+
   it("returns null for unknown, pending, mismatched or unrelated finance links", async () => {
     findOneRequest.mockReturnValue(lean(null));
     expect(await getExtraHoursFinancialRecordDetail(paidRequestId)).toBeNull();

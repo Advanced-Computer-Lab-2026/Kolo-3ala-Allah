@@ -12,6 +12,7 @@ describe("REQ-99 extra-hours financial record search contract", () => {
       amount: 2400,
       status: "paid",
       settlementOption: "pay-now",
+      paymentMethod: "wallet",
       settlementStatus: "settled",
       transactionReference: "507f1f77bcf86cd799439012",
       deferredChargeReference: null,

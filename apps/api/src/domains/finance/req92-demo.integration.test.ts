@@ -8,6 +8,7 @@ import {
   ExtraHoursRequest,
   UniversityInstallment,
   WalletAccount,
+  WalletTransaction,
 } from "./model.js";
 import { getTaggedDemoUsers } from "../../infrastructure/demo-users.js";
 import { createAuth, type Auth } from "../../infrastructure/auth.js";
@@ -186,5 +187,81 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-92 seeded demo workflow", ()
     expect(await DeferredCharge.countDocuments({ seedTag: demoSeedTag })).toBe(0);
     expect(await UniversityInstallment.countDocuments({ seedTag: demoSeedTag })).toBe(0);
     expect(await WalletAccount.countDocuments({ seedTag: demoSeedTag })).toBe(0);
+  }, 15_000);
+
+  it("provisions a gateway demo Advising Student with insufficient wallet funds", async () => {
+    await provisionDemoWallets(auth, "create");
+    const gatewayStudent = (await getTaggedDemoUsers(auth)).find(
+      ({ fixture }) => fixture.key === "advising-student-12",
+    );
+    if (!gatewayStudent) throw new Error("REQ-91 gateway demo account was not created.");
+    expect(gatewayStudent.fixture.name).toBe("Yara Req91 Gateway Demo");
+
+    const signIn = await fetch(`${base}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: origin },
+      body: JSON.stringify({ email: gatewayStudent.user.email, password }),
+    });
+    expect(signIn.status).toBe(200);
+    const gatewayCookie = signIn.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0])
+      .join("; ");
+    const request = (path: string, init?: RequestInit) =>
+      fetch(`${base}${path}`, {
+        ...init,
+        headers: {
+          Cookie: gatewayCookie,
+          Origin: origin,
+          "Content-Type": "application/json",
+          ...init?.headers,
+        },
+      });
+
+    const walletResponse = await request("/api/finance/wallet");
+    expect(walletResponse.status).toBe(200);
+    expect(await walletResponse.json()).toMatchObject({ balance: 250, currency: "EGP" });
+    const approvedResponse = await request("/api/finance/extra-hours/approved");
+    expect(approvedResponse.status).toBe(200);
+    const [approved] = (await approvedResponse.json()) as { id: string; totalCost: number }[];
+    expect(approved).toMatchObject({ totalCost: 600 });
+
+    const paymentResponse = await request(`/api/finance/extra-hours/${approved!.id}/pay`, {
+      method: "POST",
+      body: JSON.stringify({ method: "gateway" }),
+    });
+    expect(paymentResponse.status).toBe(200);
+    const payment = await paymentResponse.json();
+    expect(payment).toMatchObject({
+      requestId: approved!.id,
+      paymentMethod: "gateway",
+      paymentTransactionId: null,
+      amount: 600,
+      resultingBalance: null,
+      activatedCourses: ["CSEN 502"],
+    });
+    expect(payment.gatewayPaymentReference).toMatch(/^sandbox_[a-f\d]{24}$/i);
+    expect(await ExtraHoursRequest.findById(approved!.id).lean()).toMatchObject({
+      status: "paid",
+      paymentMethod: "gateway",
+      gatewayPaymentReference: payment.gatewayPaymentReference,
+      activatedCreditHours: 6,
+      activeCourseCodes: ["CSEN 502"],
+    });
+    expect(await WalletAccount.findOne({ userId: gatewayStudent.user.id }).lean()).toMatchObject({
+      balance: 250,
+    });
+    expect(
+      await WalletAccount.countDocuments({
+        userId: gatewayStudent.user.id,
+        balance: { $ne: 250 },
+      }),
+    ).toBe(0);
+    expect(
+      await WalletTransaction.countDocuments({
+        userId: gatewayStudent.user.id,
+        type: "payment-debit",
+      }),
+    ).toBe(0);
   }, 15_000);
 });

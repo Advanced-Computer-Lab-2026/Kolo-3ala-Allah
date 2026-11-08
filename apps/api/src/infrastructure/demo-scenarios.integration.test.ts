@@ -319,13 +319,19 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("demo scenario acceptance", () =>
       }
       const wallet = walletSummarySchema.parse(await read(fixture.key, "/finance/wallet"));
       expect(wallet).toMatchObject({
-        balance: fixture.key === "advising-student" ? 1000 : 450,
+        balance:
+          fixture.key === "advising-student"
+            ? 1000
+            : fixture.key === "advising-student-12"
+              ? 250
+              : 450,
         currency: "EGP",
       });
-      expect(wallet.transactions.map((row) => row.type).sort()).toEqual([
-        "payment-debit",
-        "refund-credit",
-      ]);
+      expect(wallet.transactions.map((row) => row.type).sort()).toEqual(
+        fixture.key === "advising-student-12"
+          ? ["refund-credit"]
+          : ["payment-debit", "refund-credit"],
+      );
     }
     expect((await request("normal-student", "/finance/wallet")).status).toBe(403);
     expect((await request("normal-student", "/transcripts/me/academic-years")).status).toBe(403);

@@ -39,6 +39,7 @@ export const demoUsers: DemoUser[] = [
     role: "advising-student" as const,
     name,
   })),
+  { key: "advising-student-12", role: "advising-student", name: "Yara Req91 Gateway Demo" },
   comparisonDemoStudent,
   ...["Dr. Amr Farouk", "Dr. Manal Youssef", "Dr. Hany Adel", "Dr. Tamer Ibrahim"].map(
     (name, i) => ({ key: `advisor-${i + 2}`, role: "advisor" as const, name }),

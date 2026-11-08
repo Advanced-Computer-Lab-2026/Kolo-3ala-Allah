@@ -45,6 +45,7 @@ describe("REQ-97 personal extra-hours history route", () => {
         academicTermId: "winter-2026",
         status: "deferred" as const,
         settlementOption: "next-installment" as const,
+        paymentMethod: null,
         settlementStatus: "outstanding" as const,
         courses: [
           {

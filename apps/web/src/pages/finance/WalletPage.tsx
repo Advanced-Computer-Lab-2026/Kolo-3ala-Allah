@@ -41,8 +41,12 @@ function formatExtraHoursStatus(
   );
 }
 
-function formatSettlementOption(option: "pay-now" | "next-installment" | null) {
-  if (option === "pay-now") return "Pay now from wallet";
+function formatSettlementOption(
+  option: "pay-now" | "next-installment" | null,
+  method: "wallet" | "gateway" | null,
+) {
+  if (option === "pay-now" && method === "gateway") return "Paid through gateway sandbox";
+  if (option === "pay-now") return "Paid from wallet";
   if (option === "next-installment") return "Next university installment";
   return "Not selected";
 }
@@ -91,8 +95,9 @@ export function WalletPage() {
             Approved extra hours
           </h2>
           <p className="mt-1 text-sm text-muted">
-            Pay from your wallet now or add the amount to your next university installment. Courses
-            activate after your choice is confirmed.
+            Pay from your wallet or through the gateway sandbox, or add the amount to your next
+            university installment. Courses activate only after payment succeeds or installment
+            confirmation completes.
           </p>
           <QueryState
             pending={approvedExtraHours.isPending}
@@ -154,11 +159,21 @@ export function WalletPage() {
                       !wallet.data ||
                       wallet.data.balance < request.totalCost
                     }
-                    onClick={() => confirmPaid.mutate(request.id)}
+                    onClick={() => confirmPaid.mutate({ id: request.id, method: "wallet" })}
                   >
-                    {confirmPaid.isPending && confirmPaid.variables === request.id
+                    {confirmPaid.isPending && confirmPaid.variables?.id === request.id
                       ? "Paying…"
-                      : "Pay now with wallet"}
+                      : "Pay now from wallet"}
+                  </button>
+                  <button
+                    type="button"
+                    className={glassButton}
+                    disabled={confirmPaid.isPending || confirmDeferred.isPending}
+                    onClick={() => confirmPaid.mutate({ id: request.id, method: "gateway" })}
+                  >
+                    {confirmPaid.isPending && confirmPaid.variables?.id === request.id
+                      ? "Paying…"
+                      : "Pay with gateway sandbox"}
                   </button>
                   <button
                     type="button"
@@ -179,7 +194,11 @@ export function WalletPage() {
                     {money.format(wallet.data.balance)}.
                   </p>
                 )}
-                {confirmPaid.isError && confirmPaid.variables === request.id && (
+                <p className="mt-2 text-sm text-muted">
+                  The gateway sandbox simulates a hosted checkout. Chronos does not collect or store
+                  card details or gateway credentials.
+                </p>
+                {confirmPaid.isError && confirmPaid.variables?.id === request.id && (
                   <p role="alert" className="mt-3 text-sm text-red-800">
                     {confirmPaid.error.message}
                   </p>
@@ -194,8 +213,17 @@ export function WalletPage() {
           </ul>
           {confirmPaid.data && (
             <p role="status" className="mt-3 text-sm text-teal">
-              {money.format(confirmPaid.data.amount)} was paid from your wallet. Your balance is now{" "}
-              {money.format(confirmPaid.data.resultingBalance)}.{" "}
+              {confirmPaid.data.paymentMethod === "wallet" ? (
+                <>
+                  {money.format(confirmPaid.data.amount)} was paid from your wallet. Your balance is
+                  now {money.format(confirmPaid.data.resultingBalance ?? 0)}.
+                </>
+              ) : (
+                <>
+                  {money.format(confirmPaid.data.amount)} was confirmed by the gateway sandbox. Ref:{" "}
+                  {confirmPaid.data.gatewayPaymentReference}
+                </>
+              )}{" "}
               {confirmPaid.data.activatedCourses.join(", ")} are active.
             </p>
           )}
@@ -293,7 +321,7 @@ export function WalletPage() {
                     <div className="min-w-0">
                       <dt className="text-xs font-medium text-muted">Settlement option</dt>
                       <dd className="mt-1 break-words text-ink">
-                        {formatSettlementOption(record.settlementOption)}
+                        {formatSettlementOption(record.settlementOption, record.paymentMethod)}
                       </dd>
                     </div>
                     <div className="min-w-0">

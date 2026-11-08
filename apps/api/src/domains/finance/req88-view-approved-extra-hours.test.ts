@@ -43,6 +43,7 @@ describe("REQ-88 approved extra-hours view contract", () => {
       academicTermId: "winter-2026",
       status: "deferred",
       settlementOption: "next-installment",
+      paymentMethod: null,
       settlementStatus: "outstanding",
       courses: [
         {

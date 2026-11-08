@@ -51,14 +51,19 @@ export const deferredExtraHoursSchema = z.object({
 });
 export const paidExtraHoursSchema = z.object({
   requestId: z.string(),
-  paymentTransactionId: z.string(),
+  paymentMethod: z.enum(["wallet", "gateway"]),
+  paymentTransactionId: z.string().nullable(),
+  gatewayPaymentReference: z.string().nullable(),
   amount: z.number().nonnegative(),
   paidAt: z.iso.datetime(),
-  resultingBalance: z.number().nonnegative(),
+  resultingBalance: z.number().nonnegative().nullable(),
   activatedCourses: z.array(z.string()),
 });
 export const deferExtraHoursParamsSchema = z.object({ id: z.string().regex(/^[a-f\d]{24}$/i) });
 export const payExtraHoursParamsSchema = deferExtraHoursParamsSchema;
+export const payExtraHoursBodySchema = z.strictObject({
+  method: z.enum(["wallet", "gateway"]),
+});
 
 export const extraCreditCourseQuoteSchema = z.object({
   courseCode: z.string(),
@@ -145,6 +150,7 @@ export const myExtraHoursHistoryRecordSchema = z.object({
   academicTermId: z.string(),
   status: z.enum(["pending", "awaiting-payment-choice", "deferred", "paid", "rejected"]),
   settlementOption: extraHoursSettlementOptionSchema.nullable(),
+  paymentMethod: z.enum(["wallet", "gateway"]).nullable(),
   settlementStatus: extraHoursSettlementStatusSchema.nullable(),
   courses: z.array(
     z.object({
@@ -184,6 +190,7 @@ export const extraHoursFinancialRecordSchema = z.object({
   amount: z.number().nonnegative(),
   status: z.enum(["deferred", "paid"]),
   settlementOption: extraHoursSettlementOptionSchema,
+  paymentMethod: z.enum(["wallet", "gateway"]).nullable(),
   settlementStatus: extraHoursSettlementStatusSchema.nullable(),
   transactionReference: z.string().nullable(),
   deferredChargeReference: z.string().nullable(),
@@ -209,7 +216,7 @@ export const extraHoursFinancialRecordDetailSchema = extraHoursFinancialRecordSc
       transactionReference: z.string(),
       amount: z.number().nonnegative(),
       occurredAt: z.iso.datetime(),
-      type: z.literal("payment-debit"),
+      type: z.enum(["payment-debit", "gateway-payment"]),
     })
     .nullable(),
   deferredCharge: z
@@ -237,7 +244,10 @@ export const extraHoursFinancialRecordSearchQuerySchema = z
         .optional(),
     ),
     requestId: z.preprocess(blankToUndefined, mongoObjectIdString.optional()),
-    transactionReference: z.preprocess(blankToUndefined, mongoObjectIdString.optional()),
+    transactionReference: z.preprocess(
+      blankToUndefined,
+      z.string().trim().min(1).max(128).optional(),
+    ),
     deferredChargeReference: z.preprocess(blankToUndefined, mongoObjectIdString.optional()),
     dateFrom: z.preprocess(blankToUndefined, financialRecordDateSchema.optional()),
     dateTo: z.preprocess(blankToUndefined, financialRecordDateSchema.optional()),
@@ -562,11 +572,15 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "post",
     path: "/api/finance/extra-hours/{id}/pay",
-    summary: "Pay an approved extra-hours request from the advising student's wallet",
-    request: { params: payExtraHoursParamsSchema },
+    summary: "Pay an approved extra-hours request with the wallet or sandbox gateway",
+    request: {
+      params: payExtraHoursParamsSchema,
+      body: { content: json(payExtraHoursBodySchema) },
+    },
     responses: {
       200: {
-        description: "Wallet debit recorded and approved courses activated",
+        description:
+          "Payment confirmed and approved courses activated; wallet debits only for wallet payments",
         content: json(paidExtraHoursSchema),
       },
       400: { description: "Invalid extra-hours request identifier", content: message },
@@ -580,6 +594,7 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
         description: "Request is no longer awaiting settlement or wallet funds are insufficient",
         content: message,
       },
+      502: { description: "Sandbox gateway did not confirm payment", content: message },
       500: { description: "Service unavailable" },
     },
   });

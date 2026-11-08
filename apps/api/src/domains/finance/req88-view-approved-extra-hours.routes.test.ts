@@ -52,6 +52,7 @@ async function start(
       academicTermId: "winter-2026",
       status: "deferred" as const,
       settlementOption: "next-installment" as const,
+      paymentMethod: null,
       settlementStatus: "outstanding" as const,
       courses: [
         {
