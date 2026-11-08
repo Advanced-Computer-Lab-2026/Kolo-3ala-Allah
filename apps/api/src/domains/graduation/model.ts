@@ -34,6 +34,8 @@ const graduationPlanSchema = new Schema(
     },
     totalCreditHours: { type: Number, required: true, min: 0 },
     exitExamCourseCode: { type: String, default: null, trim: true, uppercase: true },
+    approvedCreditHourLimit: { type: Number, default: null, min: 0 },
+    submittedAt: { type: Date, default: null },
     responseNote: { type: String, default: null, trim: true },
     decidedAt: { type: Date, default: null },
     decidedBy: { type: String, default: null },

@@ -96,6 +96,7 @@ export const graduationPlanViewSchema = z.object({
   exitExamCourseCode: z.string().nullable(),
   exitExamCourse: graduationCourseSchema.nullable().optional(),
   responseNote: z.string().nullable(),
+  submittedAt: z.string().nullable(),
   decidedAt: z.string().nullable(),
   decidedBy: z.string().nullable(),
   createdAt: z.string(),
@@ -199,6 +200,38 @@ export function registerGraduationOpenApi(registry: OpenAPIRegistry) {
       401: { description: "Unauthenticated" },
       403: {
         description: "Only the creating advisor can update a draft plan",
+        content: message,
+      },
+      404: { description: "Graduation plan not found", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
+
+  registry.registerPath({
+    method: "post",
+    path: "/api/graduation/plans/{planId}/submit",
+    summary:
+      "Submit a finalized graduation plan for the Coordinator's decision (Requirement 107). Allowed only when every remaining course is assigned to the next Winter, Spring or Summer term, or the only unassigned failed course has an approved exit-exam request. The plan becomes read-only while awaiting the decision.",
+    parameters: [
+      {
+        name: "planId",
+        in: "path",
+        required: true,
+        schema: { type: "string" },
+      },
+    ],
+    responses: {
+      200: {
+        description: "Graduation plan submitted successfully",
+        content: json(graduationPlanViewSchema),
+      },
+      400: {
+        description: "Validation issue or the plan is not a complete draft awaiting submission",
+        content: message,
+      },
+      401: { description: "Unauthenticated" },
+      403: {
+        description: "Only the creating advisor can submit a draft plan",
         content: message,
       },
       404: { description: "Graduation plan not found", content: message },

@@ -40,6 +40,7 @@ const mockPlanView: GraduationPlanView = {
   exitExamCourseCode: null,
   exitExamCourse: null,
   responseNote: null,
+  submittedAt: null,
   decidedAt: null,
   decidedBy: null,
   createdAt: "2026-11-01T12:00:00.000Z",
@@ -102,6 +103,7 @@ async function setup(role: string | null = "advisor") {
   const service = {
     createPlan: vi.fn(async () => mockPlanView),
     updatePlan: vi.fn(async () => mockPlanView),
+    submitPlan: vi.fn(async () => mockPlanView),
     deletePlan: vi.fn(async () => ({
       message: "Graduation plan deleted successfully.",
       id: "631000000000000000000099",
@@ -365,6 +367,44 @@ describe("Graduation plan routes - Requirement 103", () => {
         "631000000000000000000099",
         expect.objectContaining({ isDraft: true }),
       );
+    });
+  });
+
+  describe("Requirement 107 - Submit graduation plan", () => {
+    it("allows an advisor to submit a draft plan (200)", async () => {
+      const { baseUrl, service } = await setup("advisor");
+
+      const response = await fetch(`${baseUrl}/graduation/plans/631000000000000000000099/submit`, {
+        method: "POST",
+      });
+
+      expect(response.status).toBe(200);
+      expect(service.submitPlan).toHaveBeenCalledWith(advisorUserId, "631000000000000000000099");
+    });
+
+    it("returns 403 when a non-advisor attempts to submit", async () => {
+      const { baseUrl } = await setup("advising-student");
+
+      const response = await fetch(`${baseUrl}/graduation/plans/631000000000000000000099/submit`, {
+        method: "POST",
+      });
+
+      expect(response.status).toBe(403);
+    });
+
+    it("returns 400 when the plan cannot be submitted", async () => {
+      const { baseUrl, service } = await setup("advisor");
+      service.submitPlan.mockRejectedValueOnce(
+        new GraduationPlanValidationError("Every remaining course must be assigned."),
+      );
+
+      const response = await fetch(`${baseUrl}/graduation/plans/631000000000000000000099/submit`, {
+        method: "POST",
+      });
+
+      expect(response.status).toBe(400);
+      const data = await response.json();
+      expect(data.message).toBe("Every remaining course must be assigned.");
     });
   });
 

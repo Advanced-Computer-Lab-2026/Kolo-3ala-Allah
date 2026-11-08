@@ -3,6 +3,7 @@ import {
   createGraduationPlanService,
   GraduationPlanValidationError,
   GraduationPlanNotFoundError,
+  GraduationPlanForbiddenError,
 } from "./service.js";
 import type { AcademicHistory } from "../advising/contract.js";
 import type { getStudentProfile } from "../accounts/service.js";
@@ -1421,5 +1422,143 @@ describe("Graduation plan service - Requirement 103", () => {
       expect(coordContext.existingPlan).not.toBeNull();
       expect(coordContext.existingPlan!.status).toBe("submitted");
     });
+  });
+});
+
+describe("Graduation plan service - Requirement 107 (submit finalized plan)", () => {
+  const completeTerms = [
+    { season: "winter" as const, academicYear: "2026/2027", courseCodes: ["CSEN 601"] },
+    { season: "spring" as const, academicYear: "2026/2027", courseCodes: ["CSEN 602"] },
+    { season: "summer" as const, academicYear: "2026/2027", courseCodes: ["CSEN 701"] },
+  ];
+
+  it("submits a complete draft plan and marks it submitted with a timestamp", async () => {
+    const deps = createMockDeps();
+    const service = createGraduationPlanService(deps);
+
+    const created = await service.createPlan(advisorUserId, {
+      studentUserId,
+      terms: completeTerms,
+    });
+    expect(created.status).toBe("draft");
+
+    const submitted = await service.submitPlan(advisorUserId, created.id);
+    expect(submitted.status).toBe("submitted");
+    expect(submitted.submittedAt).toBeTruthy();
+  });
+
+  it("makes the plan read-only after submission (update is rejected)", async () => {
+    const deps = createMockDeps();
+    const service = createGraduationPlanService(deps);
+
+    const created = await service.createPlan(advisorUserId, {
+      studentUserId,
+      terms: completeTerms,
+    });
+    await service.submitPlan(advisorUserId, created.id);
+
+    await expect(
+      service.updatePlan(advisorUserId, created.id, {
+        terms: [{ season: "winter", academicYear: "2026/2027", courseCodes: ["CSEN 601"] }],
+      }),
+    ).rejects.toThrow(GraduationPlanValidationError);
+  });
+
+  it("rejects resubmitting a plan that is already submitted", async () => {
+    const deps = createMockDeps();
+    const service = createGraduationPlanService(deps);
+
+    const created = await service.createPlan(advisorUserId, {
+      studentUserId,
+      terms: completeTerms,
+    });
+    await service.submitPlan(advisorUserId, created.id);
+
+    await expect(service.submitPlan(advisorUserId, created.id)).rejects.toThrow(
+      GraduationPlanValidationError,
+    );
+  });
+
+  it("rejects submitting an incomplete draft with unassigned remaining courses", async () => {
+    const deps = createMockDeps();
+    const service = createGraduationPlanService(deps);
+
+    const created = await service.createPlan(advisorUserId, {
+      studentUserId,
+      isDraft: true,
+      terms: [{ season: "winter", academicYear: "2026/2027", courseCodes: ["CSEN 601"] }],
+    });
+
+    await expect(service.submitPlan(advisorUserId, created.id)).rejects.toThrow(/must be assigned/);
+  });
+
+  it("allows submitting when the only unassigned failed course has an approved exit exam", async () => {
+    const deps = createMockDeps({
+      getExitExamRequest: vi.fn(async (_s: string, code?: string) => ({
+        courseCode: (code ?? "CSEN 701").toUpperCase(),
+        reason: "Course not offered before graduation",
+        status: "approved",
+        decidedAt: new Date(),
+      })),
+      hasFailedCourseRecord: vi.fn(
+        async (_s: string, code: string) => code.toUpperCase() === "CSEN 701",
+      ),
+    });
+    const service = createGraduationPlanService(deps);
+
+    const created = await service.createPlan(advisorUserId, {
+      studentUserId,
+      exitExamCourseCode: "CSEN 701",
+      terms: [
+        { season: "winter", academicYear: "2026/2027", courseCodes: ["CSEN 601"] },
+        { season: "spring", academicYear: "2026/2027", courseCodes: ["CSEN 602"] },
+      ],
+    });
+
+    const submitted = await service.submitPlan(advisorUserId, created.id);
+    expect(submitted.status).toBe("submitted");
+    expect(submitted.exitExamCourseCode).toBe("CSEN 701");
+  });
+
+  it("rejects a non-advisor from submitting a plan", async () => {
+    const deps = createMockDeps();
+    const service = createGraduationPlanService(deps);
+
+    await expect(service.submitPlan(studentUserId, "631000000000000000000099")).rejects.toThrow(
+      GraduationPlanForbiddenError,
+    );
+  });
+
+  it("rejects submitting a plan created by another advisor", async () => {
+    const deps = createMockDeps({
+      findPlanById: vi.fn(async () => ({
+        _id: "631000000000000000000099",
+        studentUserId,
+        advisorUserId: "someOtherAdvisor",
+        status: "draft",
+        terms: [],
+        totalCreditHours: 0,
+        exitExamCourseCode: null,
+        responseNote: null,
+        decidedAt: null,
+        decidedBy: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })),
+    });
+    const service = createGraduationPlanService(deps);
+
+    await expect(service.submitPlan(advisorUserId, "631000000000000000000099")).rejects.toThrow(
+      GraduationPlanForbiddenError,
+    );
+  });
+
+  it("throws not found when submitting a non-existent plan", async () => {
+    const deps = createMockDeps();
+    const service = createGraduationPlanService(deps);
+
+    await expect(service.submitPlan(advisorUserId, "631000000000000000000010")).rejects.toThrow(
+      GraduationPlanNotFoundError,
+    );
   });
 });

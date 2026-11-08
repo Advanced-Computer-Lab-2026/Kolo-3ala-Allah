@@ -77,6 +77,7 @@ export function createGraduationPlanService(
     ): Promise<{
       _id?: unknown;
       status?: "draft" | "submitted" | "accepted" | "rejected" | string;
+      submittedAt?: Date | string | null;
       responseNote?: string | null;
       decidedAt?: Date | string | null;
       decidedBy?: string | null;
@@ -128,6 +129,8 @@ export function createGraduationPlanService(
       terms?: unknown[];
       totalCreditHours?: number;
       exitExamCourseCode?: string | null;
+      approvedCreditHourLimit?: number | null;
+      submittedAt?: Date | string | null;
       responseNote?: string | null;
       decidedAt?: Date | string | null;
       decidedBy?: string | null;
@@ -455,6 +458,8 @@ export function createGraduationPlanService(
       terms: termRecords,
       totalCreditHours: totalPlanHours,
       exitExamCourseCode: exitExamCourseCode ?? null,
+      approvedCreditHourLimit: input.approvedCreditHourLimit ?? null,
+      submittedAt: null,
       responseNote: null,
       decidedAt: null,
       decidedBy: null,
@@ -474,6 +479,7 @@ export function createGraduationPlanService(
       exitExamCourseCode: exitExamCourseCode ?? null,
       exitExamCourse: exitCourse,
       responseNote: typeof saved.responseNote === "string" ? saved.responseNote : null,
+      submittedAt: saved.submittedAt ? new Date(saved.submittedAt).toISOString() : null,
       decidedAt: saved.decidedAt ? new Date(saved.decidedAt).toISOString() : null,
       decidedBy: typeof saved.decidedBy === "string" ? saved.decidedBy : null,
       createdAt: saved.createdAt
@@ -541,6 +547,8 @@ export function createGraduationPlanService(
       terms: termRecords,
       totalCreditHours: totalPlanHours,
       exitExamCourseCode: exitExamCourseCode ?? null,
+      approvedCreditHourLimit: input.approvedCreditHourLimit ?? null,
+      submittedAt: null,
       updatedAt: new Date(),
     });
 
@@ -562,6 +570,7 @@ export function createGraduationPlanService(
       exitExamCourseCode: exitExamCourseCode ?? null,
       exitExamCourse: exitCourse,
       responseNote: typeof updated.responseNote === "string" ? updated.responseNote : null,
+      submittedAt: updated.submittedAt ? new Date(updated.submittedAt).toISOString() : null,
       decidedAt: updated.decidedAt ? new Date(updated.decidedAt).toISOString() : null,
       decidedBy: typeof updated.decidedBy === "string" ? updated.decidedBy : null,
       createdAt: updated.createdAt
@@ -667,6 +676,9 @@ export function createGraduationPlanService(
             })()
           : null,
         responseNote: existingPlanDoc.responseNote ?? null,
+        submittedAt: existingPlanDoc.submittedAt
+          ? new Date(existingPlanDoc.submittedAt).toISOString()
+          : null,
         decidedAt: existingPlanDoc.decidedAt
           ? new Date(existingPlanDoc.decidedAt).toISOString()
           : null,
@@ -764,9 +776,112 @@ export function createGraduationPlanService(
     };
   }
 
+  // Requirement 107: submit a finalized graduation plan for the Coordinator's
+  // decision. Submission is allowed only when every remaining course is assigned
+  // to the next Winter, Spring or Summer term, or when the only unassigned failed
+  // course has an approved exit-exam request. The plan becomes read-only (status
+  // "submitted") while awaiting the Coordinator's decision.
+  async function submitPlan(advisorUserId: string, planId: string): Promise<GraduationPlanView> {
+    if (!Types.ObjectId.isValid(planId)) {
+      throw new GraduationPlanValidationError("Invalid graduation plan identifier format.");
+    }
+
+    const advisor = await deps.getAccountIdentity(advisorUserId);
+    if (!advisor || advisor.role !== "advisor") {
+      throw new GraduationPlanForbiddenError(
+        "Only advisors are authorized to submit graduation plans.",
+      );
+    }
+
+    const existingPlan = await deps.findPlanById(planId);
+    if (!existingPlan) {
+      throw new GraduationPlanNotFoundError("Graduation plan not found.");
+    }
+
+    if (existingPlan.advisorUserId !== advisorUserId) {
+      throw new GraduationPlanForbiddenError(
+        "You can only submit graduation plans that you created.",
+      );
+    }
+
+    if (existingPlan.status !== "draft") {
+      throw new GraduationPlanValidationError(
+        "Only a draft plan can be submitted. A submitted plan is awaiting the Coordinator's decision.",
+      );
+    }
+
+    // Re-run the full (non-draft) academic validation so the completeness rule
+    // holds at submission time: every remaining course must be assigned, or the
+    // only unassigned failed course must have an approved exit-exam request.
+    const { computedTerms, totalPlanHours, exitExamCourseCode, history } =
+      await validateAndComputeTerms(
+        {
+          studentUserId: existingPlan.studentUserId,
+          terms: existingPlan.terms.map((t) => ({
+            termId: t.termId ?? null,
+            season: t.season,
+            academicYear: t.academicYear,
+            courseCodes: t.courseCodes,
+          })),
+          exitExamCourseCode: existingPlan.exitExamCourseCode ?? null,
+          approvedCreditHourLimit: (existingPlan.approvedCreditHourLimit as number | null) ?? null,
+        },
+        existingPlan.studentUserId,
+        false,
+      );
+
+    const termRecords = computedTerms.map((t) => ({
+      termId: t.termId,
+      season: t.season,
+      academicYear: t.academicYear,
+      courseCodes: t.courses.map((c) => c.code),
+      totalCreditHours: t.totalCreditHours,
+      maxCreditHours: t.maxCreditHours,
+    }));
+
+    const updated = await deps.updatePlanById(planId, {
+      status: "submitted",
+      terms: termRecords,
+      totalCreditHours: totalPlanHours,
+      exitExamCourseCode: exitExamCourseCode ?? null,
+      submittedAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    if (!updated) {
+      throw new GraduationPlanNotFoundError("Graduation plan could not be submitted.");
+    }
+
+    const exitCourse = exitExamCourseCode
+      ? (history.remainingCourses.find((c) => c.code.toUpperCase() === exitExamCourseCode) ?? null)
+      : null;
+
+    return {
+      id: planId,
+      studentUserId: existingPlan.studentUserId,
+      advisorUserId,
+      status: "submitted",
+      terms: computedTerms,
+      totalCreditHours: totalPlanHours,
+      exitExamCourseCode: exitExamCourseCode ?? null,
+      exitExamCourse: exitCourse,
+      responseNote: typeof updated.responseNote === "string" ? updated.responseNote : null,
+      submittedAt: updated.submittedAt ? new Date(updated.submittedAt).toISOString() : null,
+      decidedAt: updated.decidedAt ? new Date(updated.decidedAt).toISOString() : null,
+      decidedBy: typeof updated.decidedBy === "string" ? updated.decidedBy : null,
+      createdAt: updated.createdAt
+        ? new Date(updated.createdAt).toISOString()
+        : new Date().toISOString(),
+      updatedAt: updated.updatedAt
+        ? new Date(updated.updatedAt).toISOString()
+        : new Date().toISOString(),
+    };
+  }
+
   return {
     createPlan,
     updatePlan,
+    submitPlan,
     deletePlan,
     getPlanContext,
     getPlan,

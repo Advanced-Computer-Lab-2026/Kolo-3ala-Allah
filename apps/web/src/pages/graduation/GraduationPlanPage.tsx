@@ -14,6 +14,7 @@ import {
   useGraduationPlanContext,
   useCreateGraduationPlan,
   useUpdateGraduationPlan,
+  useSubmitGraduationPlan,
   useDeleteGraduationPlan,
 } from "./queries";
 
@@ -37,6 +38,7 @@ export function GraduationPlanPage() {
   const contextQuery = useGraduationPlanContext(studentId);
   const createMutation = useCreateGraduationPlan();
   const updateMutation = useUpdateGraduationPlan();
+  const submitMutation = useSubmitGraduationPlan();
   const deleteMutation = useDeleteGraduationPlan();
 
   const [terms, setTerms] = useState<TermDraft[]>([]);
@@ -48,6 +50,8 @@ export function GraduationPlanPage() {
   const isDraft = existingPlan ? existingPlan.status === "draft" : true;
   const isCreator = existingPlan ? existingPlan.advisorUserId === account.data?.id : true;
   const canEdit = isAdvisor && (!existingPlan || (isDraft && isCreator));
+  // Requirement 107: a complete draft owned by this advisor can be submitted.
+  const primaryIsSubmit = Boolean(existingPlan) && isDraft && isCreator;
 
   // Initialize terms once context loads
   useEffect(() => {
@@ -246,6 +250,9 @@ export function GraduationPlanPage() {
 
   const validationIssues = [...hardIssues, ...unassignedIssues];
 
+  // Requirement 107: a complete draft owned by this advisor can be submitted.
+  const canSubmit = primaryIsSubmit && validationIssues.length === 0 && !creditLimitError;
+
   if (!account.data) {
     return <Navigate to="/login" replace />;
   }
@@ -344,6 +351,8 @@ export function GraduationPlanPage() {
   };
 
   const isSaving = createMutation.isPending || updateMutation.isPending;
+  const isSubmitting = submitMutation.isPending;
+  const isBusy = isSaving || isSubmitting;
   const isDeleting = deleteMutation.isPending;
 
   const handleDeletePlan = () => {
@@ -521,6 +530,43 @@ export function GraduationPlanPage() {
         },
       );
     }
+  };
+
+  // Requirement 107: submit a finalized graduation plan for the Coordinator's
+  // decision. Only the creating advisor may submit, and only while the plan is a
+  // complete draft (every remaining course assigned, or the only unassigned failed
+  // course covered by an approved exit exam). The plan becomes read-only after.
+  const handleSubmitPlan = () => {
+    if (!existingPlan) return;
+    if (!isDraft) {
+      notify.error("A submitted plan is awaiting the Coordinator's decision.");
+      return;
+    }
+    if (!isCreator) {
+      notify.error("You can only submit graduation plans that you created.");
+      return;
+    }
+    if (creditLimitError) {
+      notify.error(creditLimitError);
+      return;
+    }
+    if (validationIssues.length > 0) {
+      notify.error(validationIssues[0]!);
+      return;
+    }
+
+    submitMutation.mutate(
+      { planId: existingPlan.id, studentUserId: student.id },
+      {
+        onSuccess: () => {
+          notify.success("Graduation plan submitted for the Coordinator's review.");
+          navigate("/advising");
+        },
+        onError: (err) => {
+          notify.error(err.message);
+        },
+      },
+    );
   };
 
   const unassignedCourses = remainingCourses.filter(
@@ -962,7 +1008,7 @@ export function GraduationPlanPage() {
               <button
                 type="button"
                 onClick={handleDeletePlan}
-                disabled={isDeleting || isSaving}
+                disabled={isDeleting || isBusy}
                 className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-50 cursor-pointer"
               >
                 {isDeleting ? "Deleting plan…" : "Delete draft plan"}
@@ -978,7 +1024,7 @@ export function GraduationPlanPage() {
                 type="button"
                 onClick={handleSaveDraft}
                 disabled={
-                  isSaving || isDeleting || hardIssues.length > 0 || Boolean(creditLimitError)
+                  isBusy || isDeleting || hardIssues.length > 0 || Boolean(creditLimitError)
                 }
                 className="rounded-lg border border-line bg-surface px-3.5 py-2 text-xs font-semibold text-ink transition hover:bg-wash disabled:opacity-50 cursor-pointer"
               >
@@ -993,27 +1039,31 @@ export function GraduationPlanPage() {
             )}
             <button
               type="button"
-              onClick={handleSavePlan}
+              onClick={canSubmit ? handleSubmitPlan : handleSavePlan}
               disabled={
                 !canEdit ||
-                isSaving ||
+                isBusy ||
                 isDeleting ||
                 validationIssues.length > 0 ||
                 Boolean(creditLimitError)
               }
               className={primaryButton}
             >
-              {isSaving
-                ? existingPlan
-                  ? "Updating plan…"
-                  : "Creating plan…"
-                : !isDraft
-                  ? "Plan submitted"
-                  : existingPlan && !isCreator
-                    ? "Created by another advisor"
-                    : existingPlan
-                      ? "Update graduation plan"
-                      : "Create graduation plan"}
+              {isSubmitting
+                ? "Submitting plan…"
+                : isSaving
+                  ? existingPlan
+                    ? "Updating plan…"
+                    : "Creating plan…"
+                  : !isDraft
+                    ? "Plan submitted"
+                    : existingPlan && !isCreator
+                      ? "Created by another advisor"
+                      : canSubmit
+                        ? "Submit plan"
+                        : existingPlan
+                          ? "Update graduation plan"
+                          : "Create graduation plan"}
             </button>
           </div>
         </div>

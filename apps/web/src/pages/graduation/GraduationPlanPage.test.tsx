@@ -7,6 +7,7 @@ import type { GraduationPlanContext } from "./queries";
 
 const mockMutate = vi.fn();
 const mockUpdateMutate = vi.fn();
+const mockSubmitMutate = vi.fn();
 const mockDeleteMutate = vi.fn();
 
 const mockContext: GraduationPlanContext = {
@@ -81,6 +82,10 @@ vi.mock("./queries", () => ({
     mutate: mockUpdateMutate,
     isPending: false,
   }),
+  useSubmitGraduationPlan: () => ({
+    mutate: mockSubmitMutate,
+    isPending: false,
+  }),
   useDeleteGraduationPlan: () => ({
     mutate: mockDeleteMutate,
     isPending: false,
@@ -92,6 +97,7 @@ describe("GraduationPlanPage component - Requirement 103", () => {
     cleanup();
     mockMutate.mockClear();
     mockUpdateMutate.mockClear();
+    mockSubmitMutate.mockClear();
     mockDeleteMutate.mockClear();
     currentMockContext = { ...mockContext };
   });
@@ -195,6 +201,85 @@ describe("GraduationPlanPage component - Requirement 103", () => {
     });
   });
 
+  describe("Requirement 107 - Submit finalized graduation plan", () => {
+    const draftPlan = {
+      id: "planDraft1",
+      studentUserId: "student123",
+      advisorUserId: "adv1",
+      status: "draft",
+      terms: [
+        {
+          termId: null,
+          season: "winter" as const,
+          academicYear: "2026/2027",
+          courses: [
+            {
+              code: "CSEN 601",
+              name: "Software Engineering",
+              creditHours: 4,
+              prerequisites: [],
+              offeringSeasons: ["winter", "spring"],
+            },
+          ],
+          totalCreditHours: 4,
+          maxCreditHours: 24,
+        },
+      ],
+      totalCreditHours: 4,
+      exitExamCourseCode: "CSEN 701",
+      responseNote: null,
+      submittedAt: null,
+      decidedAt: null,
+      decidedBy: null,
+      createdAt: "2026-11-01T12:00:00.000Z",
+      updatedAt: "2026-11-01T12:00:00.000Z",
+    };
+
+    it("submits a complete draft owned by the advisor", () => {
+      currentMockContext = {
+        ...mockContext,
+        existingPlan: draftPlan as GraduationPlanContext["existingPlan"],
+      };
+      render(
+        <MemoryRouter initialEntries={["/graduation-plan?student=student123"]}>
+          <GraduationPlanPage />
+        </MemoryRouter>,
+      );
+
+      const submitButton = screen.getByRole("button", { name: "Submit plan" });
+      expect((submitButton as HTMLButtonElement).disabled).toBe(false);
+
+      fireEvent.click(submitButton);
+      expect(mockSubmitMutate).toHaveBeenCalledWith(
+        { planId: "planDraft1", studentUserId: "student123" },
+        expect.anything(),
+      );
+    });
+
+    it("does not offer to submit while a remaining course is unassigned", () => {
+      currentMockContext = {
+        ...mockContext,
+        approvedExitExam: null,
+        existingPlan: {
+          ...draftPlan,
+          exitExamCourseCode: null,
+        } as GraduationPlanContext["existingPlan"],
+      };
+      render(
+        <MemoryRouter initialEntries={["/graduation-plan?student=student123"]}>
+          <GraduationPlanPage />
+        </MemoryRouter>,
+      );
+
+      // Incomplete draft: no "Submit plan" yet; the primary button is a disabled update.
+      expect(screen.queryByRole("button", { name: "Submit plan" })).toBeNull();
+      const updateButton = screen.getByRole("button", { name: "Update graduation plan" });
+      expect((updateButton as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.click(updateButton);
+      expect(mockSubmitMutate).not.toHaveBeenCalled();
+    });
+  });
+
   it("displays an error and prompts for appropriate limit when approved limit exceeds 34", () => {
     render(
       <MemoryRouter initialEntries={["/graduation-plan?student=student123"]}>
@@ -255,7 +340,7 @@ describe("GraduationPlanPage component - Requirement 103", () => {
   });
 
   describe("Requirement 104 - Update draft graduation plan", () => {
-    it("renders 'Update graduation plan' and invokes update mutation for existing draft plan", () => {
+    it("updates an existing draft via 'Save as draft' (a complete draft offers to submit)", () => {
       currentMockContext = {
         ...mockContext,
         existingPlan: {
@@ -284,6 +369,7 @@ describe("GraduationPlanPage component - Requirement 103", () => {
           totalCreditHours: 4,
           exitExamCourseCode: "CSEN 701",
           responseNote: null,
+          submittedAt: null,
           decidedAt: null,
           decidedBy: null,
           createdAt: "2026-10-20T10:00:00.000Z",
@@ -297,14 +383,17 @@ describe("GraduationPlanPage component - Requirement 103", () => {
         </MemoryRouter>,
       );
 
-      const updateButton = screen.getByRole("button", { name: "Update graduation plan" });
-      expect(updateButton).toBeDefined();
+      // The draft is complete, so the primary action now offers to submit it
+      // (Requirement 107); editing is still available through "Save as draft".
+      expect(screen.getByRole("button", { name: "Submit plan" })).toBeDefined();
 
-      fireEvent.click(updateButton);
+      const saveDraftButton = screen.getByRole("button", { name: "Save as draft" });
+      fireEvent.click(saveDraftButton);
       expect(mockUpdateMutate).toHaveBeenCalledWith(
         expect.objectContaining({
           planId: "plan-abc-123",
           input: expect.objectContaining({
+            isDraft: true,
             exitExamCourseCode: "CSEN 701",
           }),
         }),
@@ -341,6 +430,7 @@ describe("GraduationPlanPage component - Requirement 103", () => {
           totalCreditHours: 4,
           exitExamCourseCode: "CSEN 701",
           responseNote: null,
+          submittedAt: null,
           decidedAt: null,
           decidedBy: null,
           createdAt: "2026-10-20T10:00:00.000Z",
@@ -371,6 +461,7 @@ describe("GraduationPlanPage component - Requirement 103", () => {
           totalCreditHours: 0,
           exitExamCourseCode: null,
           responseNote: null,
+          submittedAt: null,
           decidedAt: null,
           decidedBy: null,
           createdAt: "2026-10-20T10:00:00.000Z",
@@ -405,6 +496,7 @@ describe("GraduationPlanPage component - Requirement 103", () => {
           totalCreditHours: 0,
           exitExamCourseCode: null,
           responseNote: null,
+          submittedAt: null,
           decidedAt: null,
           decidedBy: null,
           createdAt: "2026-10-20T10:00:00.000Z",
@@ -446,6 +538,7 @@ describe("GraduationPlanPage component - Requirement 103", () => {
           totalCreditHours: 4,
           exitExamCourseCode: null,
           responseNote: null,
+          submittedAt: null,
           decidedAt: null,
           decidedBy: null,
           createdAt: "2026-10-20T10:00:00.000Z",
@@ -474,6 +567,7 @@ describe("GraduationPlanPage component - Requirement 103", () => {
           totalCreditHours: 0,
           exitExamCourseCode: null,
           responseNote: null,
+          submittedAt: null,
           decidedAt: null,
           decidedBy: null,
           createdAt: "2026-10-20T10:00:00.000Z",

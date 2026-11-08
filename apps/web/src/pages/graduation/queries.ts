@@ -138,6 +138,34 @@ export function useUpdateGraduationPlan() {
   });
 }
 
+export function useSubmitGraduationPlan() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ planId, studentUserId }: { planId: string; studentUserId: string }) => {
+      const { data, error, response } = await apiClient.POST(
+        "/api/graduation/plans/{planId}/submit",
+        {
+          params: { path: { planId } },
+        },
+      );
+      if (!response.ok || !data) {
+        throw new Error(
+          (error as { message?: string })?.message ?? "Could not submit graduation plan.",
+        );
+      }
+      return { ...data, studentUserId };
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({
+        queryKey: graduationPlanContextQueryKey(data.studentUserId),
+      });
+      queryClient.invalidateQueries({
+        queryKey: graduationPlanQueryKey(data.studentUserId),
+      });
+    },
+  });
+}
+
 export function useDeleteGraduationPlan() {
   const queryClient = useQueryClient();
   return useMutation({
