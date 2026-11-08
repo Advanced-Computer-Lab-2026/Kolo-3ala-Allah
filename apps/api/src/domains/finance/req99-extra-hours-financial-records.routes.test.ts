@@ -34,6 +34,7 @@ async function start(
       amount: 2400,
       status: "paid" as const,
       settlementOption: "pay-now" as const,
+      paymentMethod: "wallet" as const,
       settlementStatus: "settled" as const,
       transactionReference: "507f1f77bcf86cd799439012",
       deferredChargeReference: null,

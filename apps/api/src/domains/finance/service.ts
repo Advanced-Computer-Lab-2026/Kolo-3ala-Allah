@@ -21,6 +21,11 @@ import type {
   paidExtraHoursSchema,
 } from "./contract.js";
 import type { z } from "zod";
+import {
+  chargeSandboxGateway,
+  type SandboxGatewayCharge,
+  type SandboxGatewayResult,
+} from "./gateway-sandbox.js";
 
 type ExtraHoursFinancialRecord = z.infer<typeof extraHoursFinancialRecordSchema>;
 type ExtraHoursFinancialRecordDetail = z.infer<typeof extraHoursFinancialRecordDetailSchema>;
@@ -31,13 +36,15 @@ type SettledExtraHoursRequest = {
   totalCost: number;
   deferredChargeId?: Types.ObjectId | null;
   paymentTransactionId?: Types.ObjectId | null;
+  paymentMethod?: "wallet" | "gateway" | null;
+  gatewayPaymentReference?: string | null;
   activatedAt?: Date | null;
   createdAt?: Date;
 };
 
 export class ExtraHoursSettlementError extends Error {
   constructor(
-    public readonly status: 404 | 409,
+    public readonly status: 404 | 409 | 502,
     message: string,
   ) {
     super(message);
@@ -121,6 +128,15 @@ export async function getOwnExtraHoursHistory(
       status,
       settlementOption:
         status === "paid" ? "pay-now" : status === "deferred" ? "next-installment" : null,
+      paymentMethod:
+        status === "paid"
+          ? (request.paymentMethod ??
+            (request.paymentTransactionId
+              ? "wallet"
+              : request.gatewayPaymentReference
+                ? "gateway"
+                : null))
+          : null,
       settlementStatus:
         settlementStatus === "outstanding" ||
         settlementStatus === "settled" ||
@@ -144,8 +160,13 @@ export async function getOwnExtraHoursHistory(
 export async function confirmPaidExtraHours(
   userId: string,
   requestId: string,
+  method: "wallet" | "gateway" = "wallet",
   now = new Date(),
+  gatewayCharge: (
+    charge: SandboxGatewayCharge,
+  ) => Promise<SandboxGatewayResult> = chargeSandboxGateway,
 ): Promise<z.infer<typeof paidExtraHoursSchema>> {
+  const paidAt = now;
   if (!Types.ObjectId.isValid(requestId))
     throw new ExtraHoursSettlementError(404, "Approved extra-hours request not found.");
   const eligible = await ExtraHoursRequest.exists({
@@ -162,7 +183,7 @@ export async function confirmPaidExtraHours(
         : "Approved extra-hours request not found.",
     );
   }
-  await ensureWalletAccount(userId);
+  if (method === "wallet") await ensureWalletAccount(userId);
   try {
     return await mongoose.connection.transaction(async (session) => {
       const request = await ExtraHoursRequest.findOne({
@@ -173,49 +194,68 @@ export async function confirmPaidExtraHours(
       if (!request)
         throw new ExtraHoursSettlementError(409, "This request is no longer awaiting settlement.");
 
-      const wallet = await WalletAccount.findOneAndUpdate(
-        { userId, balance: { $gte: request.totalCost } },
-        { $inc: { balance: -request.totalCost } },
-        { returnDocument: "after", session, runValidators: true },
-      );
-      if (!wallet)
-        throw new ExtraHoursSettlementError(
-          409,
-          "Your wallet balance is not enough to pay this request.",
+      let resultingBalance: number | null = null;
+      let paymentTransactionId: Types.ObjectId | null = null;
+      let gatewayPaymentReference: string | null = null;
+      if (method === "wallet") {
+        const wallet = await WalletAccount.findOneAndUpdate(
+          { userId, balance: { $gte: request.totalCost } },
+          { $inc: { balance: -request.totalCost } },
+          { returnDocument: "after", session, runValidators: true },
         );
+        if (!wallet)
+          throw new ExtraHoursSettlementError(
+            409,
+            "Your wallet balance is not enough to pay this request.",
+          );
 
-      const [payment] = await WalletTransaction.create(
-        [
-          {
-            userId,
-            seedTag: request.seedTag ?? null,
-            type: "payment-debit",
-            amount: request.totalCost,
-            occurredAt: now,
-            related: {
-              type: "request",
-              id: request._id.toString(),
-              label: "Wallet payment for approved extra hours",
+        const [payment] = await WalletTransaction.create(
+          [
+            {
+              userId,
+              seedTag: request.seedTag ?? null,
+              type: "payment-debit",
+              amount: request.totalCost,
+              occurredAt: paidAt,
+              related: {
+                type: "request",
+                id: request._id.toString(),
+                label: "Wallet payment for approved extra hours",
+              },
+              resultingBalance: wallet.balance,
             },
-            resultingBalance: wallet.balance,
-          },
-        ],
-        { session },
-      );
-      if (!payment) throw new Error("Wallet payment transaction was not created.");
+          ],
+          { session },
+        );
+        if (!payment) throw new Error("Wallet payment transaction was not created.");
+        resultingBalance = wallet.balance;
+        paymentTransactionId = payment._id;
+      } else {
+        const gatewayResult = await gatewayCharge({
+          requestId: request._id.toString(),
+          idempotencyKey: `extra-hours-${request._id.toString()}`,
+          amount: request.totalCost,
+          currency: "EGP",
+        });
+        if (gatewayResult.status !== "approved")
+          throw new ExtraHoursSettlementError(502, gatewayResult.message);
+        gatewayPaymentReference = gatewayResult.reference;
+      }
 
       const updated = await ExtraHoursRequest.updateOne(
         { _id: request._id, studentUserId: userId, status: "awaiting-payment-choice" },
         {
           $set: {
             status: "paid",
-            activatedAt: now,
+            paymentMethod: method,
+            paymentTransactionId,
+            gatewayPaymentReference,
+            activatedAt: paidAt,
             activatedCreditHours: request.courses.reduce(
               (total, course) => total + course.creditHours,
               0,
             ),
             activeCourseCodes: request.courses.map((course) => course.courseCode),
-            paymentTransactionId: payment._id,
           },
         },
         { session },
@@ -224,10 +264,12 @@ export async function confirmPaidExtraHours(
         throw new ExtraHoursSettlementError(409, "This request is no longer awaiting settlement.");
       return {
         requestId: request._id.toString(),
-        paymentTransactionId: payment._id.toString(),
+        paymentMethod: method,
+        paymentTransactionId: paymentTransactionId?.toString() ?? null,
+        gatewayPaymentReference,
         amount: request.totalCost,
-        paidAt: now.toISOString(),
-        resultingBalance: wallet.balance,
+        paidAt: paidAt.toISOString(),
+        resultingBalance,
         activatedCourses: request.courses.map((course) => course.courseCode),
       };
     });
@@ -448,10 +490,19 @@ async function mapExtraHoursFinancialRecords(
         status: request.status,
         settlementOption:
           request.status === "paid" ? ("pay-now" as const) : ("next-installment" as const),
+        paymentMethod:
+          request.status === "paid"
+            ? (request.paymentMethod ??
+              (request.paymentTransactionId
+                ? "wallet"
+                : request.gatewayPaymentReference
+                  ? "gateway"
+                  : null))
+            : null,
         settlementStatus,
         transactionReference: request.paymentTransactionId
           ? request.paymentTransactionId.toString()
-          : null,
+          : (request.gatewayPaymentReference ?? null),
         deferredChargeReference: request.deferredChargeId
           ? request.deferredChargeId.toString()
           : null,
@@ -581,19 +632,25 @@ export async function searchExtraHoursFinancialRecords(input: {
     }).lean();
     requests = request ? ([request] as SettledExtraHoursRequest[]) : [];
   } else if (input.transactionReference) {
-    if (!Types.ObjectId.isValid(input.transactionReference)) return [];
     if (input.settlementOption === "next-installment") return [];
-    const paymentId = new Types.ObjectId(input.transactionReference);
-    const linkedPayment = await WalletTransaction.exists({
-      _id: paymentId,
-      type: "payment-debit",
-      "related.type": "request",
-    });
-    if (!linkedPayment) return [];
-    const request = await ExtraHoursRequest.findOne({
-      paymentTransactionId: paymentId,
+    let request = await ExtraHoursRequest.findOne({
+      gatewayPaymentReference: input.transactionReference,
       status: "paid",
     }).lean();
+    if (!request && Types.ObjectId.isValid(input.transactionReference)) {
+      const paymentId = new Types.ObjectId(input.transactionReference);
+      const linkedPayment = await WalletTransaction.exists({
+        _id: paymentId,
+        type: "payment-debit",
+        "related.type": "request",
+      });
+      if (linkedPayment) {
+        request = await ExtraHoursRequest.findOne({
+          paymentTransactionId: paymentId,
+          status: "paid",
+        }).lean();
+      }
+    }
     requests = request ? ([request] as SettledExtraHoursRequest[]) : [];
   } else if (input.deferredChargeReference) {
     if (!Types.ObjectId.isValid(input.deferredChargeReference)) return [];
@@ -659,14 +716,37 @@ export async function getExtraHoursFinancialRecordDetail(
   }));
 
   if (request.status === "paid") {
-    if (!request.paymentTransactionId) return null;
-    const payment = await WalletTransaction.findOne({
-      _id: request.paymentTransactionId,
-      type: "payment-debit",
-      "related.type": "request",
-      "related.id": request._id.toString(),
-    }).lean();
-    if (!payment) return null;
+    const method =
+      request.paymentMethod ??
+      (request.paymentTransactionId
+        ? "wallet"
+        : request.gatewayPaymentReference
+          ? "gateway"
+          : null);
+    let paymentReference: string;
+    let paymentAmount: number;
+    let paymentOccurredAt: Date;
+    let paymentType: "payment-debit" | "gateway-payment";
+    if (method === "wallet" && request.paymentTransactionId) {
+      const payment = await WalletTransaction.findOne({
+        _id: request.paymentTransactionId,
+        type: "payment-debit",
+        "related.type": "request",
+        "related.id": request._id.toString(),
+      }).lean();
+      if (!payment) return null;
+      paymentReference = payment._id.toString();
+      paymentAmount = payment.amount;
+      paymentOccurredAt = payment.occurredAt;
+      paymentType = "payment-debit";
+    } else if (method === "gateway" && request.gatewayPaymentReference && request.activatedAt) {
+      paymentReference = request.gatewayPaymentReference;
+      paymentAmount = request.totalCost;
+      paymentOccurredAt = request.activatedAt;
+      paymentType = "gateway-payment";
+    } else {
+      return null;
+    }
 
     return {
       requestId: request._id.toString(),
@@ -674,25 +754,21 @@ export async function getExtraHoursFinancialRecordDetail(
       amount: request.totalCost,
       status: "paid",
       settlementOption: "pay-now",
+      paymentMethod: method,
       settlementStatus: "settled",
-      transactionReference: payment._id.toString(),
+      transactionReference: paymentReference,
       deferredChargeReference: null,
-      recordedAt: (
-        payment.occurredAt ??
-        request.activatedAt ??
-        request.createdAt ??
-        new Date(0)
-      ).toISOString(),
+      recordedAt: (paymentOccurredAt ?? request.createdAt ?? new Date(0)).toISOString(),
       academicTermId: request.academicTermId,
       approvedAt: request.approvedAt ? request.approvedAt.toISOString() : null,
       decidedAt: request.decidedAt ? request.decidedAt.toISOString() : null,
       responseNote: request.responseNote ?? null,
       courses,
       payment: {
-        transactionReference: payment._id.toString(),
-        amount: payment.amount,
-        occurredAt: payment.occurredAt.toISOString(),
-        type: "payment-debit",
+        transactionReference: paymentReference,
+        amount: paymentAmount,
+        occurredAt: paymentOccurredAt.toISOString(),
+        type: paymentType,
       },
       deferredCharge: null,
     };
@@ -720,6 +796,7 @@ export async function getExtraHoursFinancialRecordDetail(
     amount: request.totalCost,
     status: "deferred",
     settlementOption: "next-installment",
+    paymentMethod: null,
     settlementStatus,
     transactionReference: null,
     deferredChargeReference: charge._id.toString(),

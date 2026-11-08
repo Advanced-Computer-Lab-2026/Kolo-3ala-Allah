@@ -95,8 +95,16 @@ export function ExtraHoursFinancialRecordDetailPage() {
               <dd className="mt-1 text-ink">{humanize(detail.data.status)}</dd>
             </div>
             <div className="min-w-0">
-              <dt className="text-xs font-medium text-muted">Settlement option</dt>
-              <dd className="mt-1 text-ink">{humanize(detail.data.settlementOption)}</dd>
+              <dt className="text-xs font-medium text-muted">
+                {detail.data.paymentMethod ? "Payment method" : "Settlement option"}
+              </dt>
+              <dd className="mt-1 text-ink">
+                {detail.data.paymentMethod === "gateway"
+                  ? "Gateway sandbox"
+                  : detail.data.paymentMethod === "wallet"
+                    ? "Wallet"
+                    : humanize(detail.data.settlementOption)}
+              </dd>
             </div>
             <div className="min-w-0">
               <dt className="text-xs font-medium text-muted">Settlement status</dt>
@@ -161,7 +169,9 @@ export function ExtraHoursFinancialRecordDetailPage() {
           {detail.data.payment && (
             <section aria-labelledby="financial-record-payment">
               <h3 id="financial-record-payment" className="text-sm font-semibold text-ink">
-                Wallet payment
+                {detail.data.payment.type === "gateway-payment"
+                  ? "Gateway sandbox payment"
+                  : "Wallet payment"}
               </h3>
               <dl className="mt-3 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
                 <div className="min-w-0">

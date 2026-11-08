@@ -15,6 +15,7 @@ import {
   createExtraCreditHoursRequestSchema,
   deferExtraHoursParamsSchema,
   payExtraHoursParamsSchema,
+  payExtraHoursBodySchema,
   extraCreditHoursContextQuerySchema,
   extraCreditHoursSearchQuerySchema,
   extraHoursDecisionBodySchema,
@@ -284,11 +285,18 @@ export function financeRouter(
       return;
     }
     const parsed = payExtraHoursParamsSchema.safeParse(req.params);
-    if (!parsed.success) {
-      res.status(400).json({ message: "Invalid extra-hours request identifier." });
+    const body = payExtraHoursBodySchema.safeParse(req.body);
+    if (!parsed.success || !body.success) {
+      res.status(400).json({ message: "Provide a valid request identifier and payment method." });
       return;
     }
-    res.json(await resolvedService.confirmPaidExtraHours(res.locals.user.id, parsed.data.id));
+    res.json(
+      await resolvedService.confirmPaidExtraHours(
+        res.locals.user.id,
+        parsed.data.id,
+        body.data.method,
+      ),
+    );
   });
 
   router.use(

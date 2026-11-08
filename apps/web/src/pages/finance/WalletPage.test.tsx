@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WalletPage } from "./WalletPage";
@@ -13,8 +13,11 @@ const mocks = vi.hoisted(() => ({
   payErrorMessage: null as string | null,
   payResult: null as null | {
     requestId: string;
+    paymentMethod: "wallet" | "gateway";
+    paymentTransactionId: string | null;
+    gatewayPaymentReference: string | null;
     amount: number;
-    resultingBalance: number;
+    resultingBalance: number | null;
     activatedCourses: string[];
   },
   isPending: false,
@@ -109,7 +112,10 @@ vi.mock("../../shared/api/finance", () => ({
   }),
   useConfirmPaidExtraHours: () => ({
     mutate: mocks.payMutate,
-    variables: mocks.payPending || mocks.payErrorMessage ? "approved-request-92" : undefined,
+    variables:
+      mocks.payPending || mocks.payErrorMessage
+        ? { id: "approved-request-92", method: "wallet" as const }
+        : undefined,
     isPending: mocks.payPending,
     isError: Boolean(mocks.payErrorMessage),
     error: mocks.payErrorMessage ? new Error(mocks.payErrorMessage) : null,
@@ -168,11 +174,14 @@ describe("REQ-90 wallet payment choice", () => {
     ).toBeDefined();
 
     expect(screen.getByText("Awaiting Payment Choice")).toBeDefined();
-    const payNowButton = screen.getByRole("button", { name: "Pay now with wallet" });
+    const payNowButton = screen.getByRole("button", { name: "Pay now from wallet" });
     expect(payNowButton.classList.contains("bg-accent")).toBe(true);
     expect(payNowButton.classList.contains("text-white")).toBe(true);
     fireEvent.click(payNowButton);
-    expect(mocks.payMutate).toHaveBeenCalledWith("approved-request-92");
+    expect(mocks.payMutate).toHaveBeenCalledWith({ id: "approved-request-92", method: "wallet" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Pay with gateway sandbox" }));
+    expect(mocks.payMutate).toHaveBeenCalledWith({ id: "approved-request-92", method: "gateway" });
 
     fireEvent.click(screen.getByRole("button", { name: "Add to next installment" }));
     expect(mocks.mutate).toHaveBeenCalledWith("approved-request-92");
@@ -183,8 +192,11 @@ describe("REQ-90 wallet payment choice", () => {
     renderWallet();
     expect(screen.getByText(/Wallet payment needs.*1,000\.00/)).toBeDefined();
     expect(
-      screen.getByRole("button", { name: "Pay now with wallet" }).hasAttribute("disabled"),
+      screen.getByRole("button", { name: "Pay now from wallet" }).hasAttribute("disabled"),
     ).toBe(true);
+    expect(
+      screen.getByRole("button", { name: "Pay with gateway sandbox" }).hasAttribute("disabled"),
+    ).toBe(false);
     expect(
       screen.getByRole("button", { name: "Add to next installment" }).hasAttribute("disabled"),
     ).toBe(false);
@@ -199,6 +211,9 @@ describe("REQ-90 wallet payment choice", () => {
     mocks.payErrorMessage = null;
     mocks.payResult = {
       requestId: "approved-request-92",
+      paymentMethod: "wallet",
+      paymentTransactionId: "payment-transaction",
+      gatewayPaymentReference: null,
       amount: 1000,
       resultingBalance: 500,
       activatedCourses: ["CSEN 501", "MATH 501"],
@@ -207,6 +222,21 @@ describe("REQ-90 wallet payment choice", () => {
     expect(screen.getByRole("status").textContent).toContain("paid from your wallet");
     expect(screen.getByRole("status").textContent).toContain("balance is now EGP 500.00");
     paid.unmount();
+
+    mocks.payResult = {
+      requestId: "approved-request-92",
+      paymentMethod: "gateway",
+      paymentTransactionId: null,
+      gatewayPaymentReference: "sandbox_507f1f77bcf86cd799439011",
+      amount: 1000,
+      resultingBalance: null,
+      activatedCourses: ["CSEN 501", "MATH 501"],
+    };
+    const gatewayPaid = renderWallet();
+    expect(screen.getByRole("status").textContent).toContain("confirmed by the gateway sandbox");
+    expect(screen.getByRole("status").textContent).toContain("sandbox_507f1f77bcf86cd799439011");
+    expect(screen.getByText(/Chronos does not collect or store card details/)).toBeDefined();
+    gatewayPaid.unmount();
 
     mocks.payResult = null;
     mocks.result = {
@@ -226,7 +256,7 @@ describe("REQ-90 wallet payment choice", () => {
     const pending = renderWallet();
     expect(screen.getByRole("button", { name: "Confirming…" }).hasAttribute("disabled")).toBe(true);
     expect(
-      screen.getByRole("button", { name: "Pay now with wallet" }).hasAttribute("disabled"),
+      screen.getByRole("button", { name: "Pay now from wallet" }).hasAttribute("disabled"),
     ).toBe(true);
     pending.unmount();
 
@@ -245,7 +275,8 @@ describe("REQ-90 wallet payment choice", () => {
     mocks.role = "normal-student";
     renderWallet();
     expect(screen.queryByRole("button", { name: "Add to next installment" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Pay now with wallet" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Pay now from wallet" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Pay with gateway sandbox" })).toBeNull();
   });
 });
 
@@ -321,9 +352,13 @@ describe("REQ-88 view Coordinator-approved extra-hours requests", () => {
           Boolean(element.textContent?.includes("750.00")),
       ),
     ).toBeDefined();
-    expect(screen.getAllByRole("button", { name: "Pay now with wallet" }).length).toBeGreaterThan(
-      0,
-    );
+    const historySection = screen.getByRole("region", { name: "Extra-hours history" });
+    expect(
+      within(historySection).queryByRole("button", { name: "Pay now from wallet" }),
+    ).toBeNull();
+    expect(
+      within(historySection).queryByRole("button", { name: "Pay with gateway sandbox" }),
+    ).toBeNull();
     expect(screen.queryByRole("button", { name: "Pay CSEN 502" })).toBeNull();
   });
 

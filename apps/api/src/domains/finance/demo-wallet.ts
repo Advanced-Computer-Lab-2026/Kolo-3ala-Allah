@@ -11,6 +11,12 @@ import {
 import { demoTermId } from "../terms/demo-terms.js";
 
 export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete") {
+  if (mode === "create")
+    await Promise.all([
+      ExtraHoursRequest.init(),
+      UniversityInstallment.init(),
+      DeferredCharge.init(),
+    ]);
   const demoUsers = await getTaggedDemoUsers(auth);
   for (const { fixture, user } of demoUsers) {
     if (fixture.role !== "advising-student") continue;
@@ -24,37 +30,56 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
       continue;
     }
 
-    const startingCredit = fixture.key === "advising-student" ? 1750 : 1200;
-    const endingBalance = fixture.key === "advising-student" ? 1000 : 450;
+    const req91GatewayStudent = fixture.key === "advising-student-12";
+    const startingCredit =
+      fixture.key === "advising-student" ? 1750 : req91GatewayStudent ? 250 : 1200;
+    const endingBalance =
+      fixture.key === "advising-student" ? 1000 : req91GatewayStudent ? 250 : 450;
     const accountExists = await WalletAccount.exists({ userId: user.id });
-    const transactions = [
-      {
-        userId: user.id,
-        seedTag: demoSeedTag,
-        type: "refund-credit",
-        amount: startingCredit,
-        occurredAt: new Date("2026-09-29T08:30:00.000Z"),
-        related: {
-          type: "request",
-          id: `REQ-EH-${fixture.key.toUpperCase()}`,
-          label: "Cancelled extra-hours request refund",
-        },
-        resultingBalance: startingCredit,
-      },
-      {
-        userId: user.id,
-        seedTag: demoSeedTag,
-        type: "payment-debit",
-        amount: 750,
-        occurredAt: new Date("2026-10-02T11:15:00.000Z"),
-        related: {
-          type: "payment",
-          id: `PAY-${fixture.key.toUpperCase()}`,
-          label: "Wallet payment for approved extra hours",
-        },
-        resultingBalance: endingBalance,
-      },
-    ] as const;
+    const transactions = req91GatewayStudent
+      ? ([
+          {
+            userId: user.id,
+            seedTag: demoSeedTag,
+            type: "refund-credit",
+            amount: startingCredit,
+            occurredAt: new Date("2026-11-07T08:30:00.000Z"),
+            related: {
+              type: "payment",
+              id: "REQ91-GATEWAY-WALLET-CREDIT",
+              label: "REQ-91 gateway demo wallet credit",
+            },
+            resultingBalance: startingCredit,
+          },
+        ] as const)
+      : ([
+          {
+            userId: user.id,
+            seedTag: demoSeedTag,
+            type: "refund-credit",
+            amount: startingCredit,
+            occurredAt: new Date("2026-09-29T08:30:00.000Z"),
+            related: {
+              type: "request",
+              id: `REQ-EH-${fixture.key.toUpperCase()}`,
+              label: "Cancelled extra-hours request refund",
+            },
+            resultingBalance: startingCredit,
+          },
+          {
+            userId: user.id,
+            seedTag: demoSeedTag,
+            type: "payment-debit",
+            amount: 750,
+            occurredAt: new Date("2026-10-02T11:15:00.000Z"),
+            related: {
+              type: "payment",
+              id: `PAY-${fixture.key.toUpperCase()}`,
+              label: "Wallet payment for approved extra hours",
+            },
+            resultingBalance: endingBalance,
+          },
+        ] as const);
     for (const transaction of transactions) {
       await WalletTransaction.updateOne(
         {
@@ -79,11 +104,6 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
     );
 
     if (fixture.key === "advising-student") {
-      await Promise.all([
-        ExtraHoursRequest.init(),
-        UniversityInstallment.init(),
-        DeferredCharge.init(),
-      ]);
       const installments = [
         { demoKey: "next", dueAt: new Date("2026-12-15T00:00:00.000Z") },
         { demoKey: "following", dueAt: new Date("2027-03-15T00:00:00.000Z") },
@@ -225,6 +245,46 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
       await ExtraHoursRequest.updateOne(
         { _id: deferredRequest._id, studentUserId: user.id },
         { $set: { deferredChargeId: deferredCharge._id } },
+      );
+    }
+
+    if (req91GatewayStudent) {
+      await UniversityInstallment.updateOne(
+        { studentUserId: user.id, seedTag: demoSeedTag, demoKey: "req91-next" },
+        {
+          $setOnInsert: {
+            studentUserId: user.id,
+            seedTag: demoSeedTag,
+            demoKey: "req91-next",
+            dueAt: new Date("2026-12-15T00:00:00.000Z"),
+            status: "upcoming",
+          },
+        },
+        { upsert: true, runValidators: true },
+      );
+      await ExtraHoursRequest.updateOne(
+        { studentUserId: user.id, seedTag: demoSeedTag, demoKey: "req91-gateway-choice" },
+        {
+          $setOnInsert: {
+            studentUserId: user.id,
+            seedTag: demoSeedTag,
+            demoKey: "req91-gateway-choice",
+            academicTermId: demoTermId,
+            status: "awaiting-payment-choice",
+            courses: [
+              {
+                courseCode: "CSEN 502",
+                courseName: "Theory of Computation",
+                creditHours: 6,
+                pricePerHour: 100,
+                subtotal: 600,
+              },
+            ],
+            totalCost: 600,
+            approvedAt: new Date("2026-11-06T10:00:00.000Z"),
+          },
+        },
+        { upsert: true, runValidators: true },
       );
     }
   }

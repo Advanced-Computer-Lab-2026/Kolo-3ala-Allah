@@ -14,6 +14,7 @@ function record(overrides: {
       | "paid"
       | "deferred",
     settlementOption: overrides.settlementOption ?? ("pay-now" as const),
+    paymentMethod: overrides.settlementOption === "next-installment" ? null : ("wallet" as const),
     settlementStatus: overrides.settlementStatus ?? ("settled" as const),
     transactionReference: "tx-1",
     deferredChargeReference: null,

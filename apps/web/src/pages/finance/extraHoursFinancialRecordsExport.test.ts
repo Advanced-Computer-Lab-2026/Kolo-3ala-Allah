@@ -24,6 +24,7 @@ function record(
     amount: 2400,
     status: "paid",
     settlementOption: "pay-now",
+    paymentMethod: "wallet",
     settlementStatus: "settled",
     transactionReference: "507f1f77bcf86cd799439012",
     deferredChargeReference: null,
@@ -55,6 +56,7 @@ describe("REQ-127 extra-hours financial records CSV", () => {
         amount: 4000,
         status: "deferred",
         settlementOption: "next-installment",
+        paymentMethod: null,
         settlementStatus: "outstanding",
         transactionReference: null,
         deferredChargeReference: "507f1f77bcf86cd799439022",
@@ -65,10 +67,10 @@ describe("REQ-127 extra-hours financial records CSV", () => {
     expect(csv).toContain(EXTRA_HOURS_FINANCIAL_RECORD_CSV_HEADERS.map((h) => `"${h}"`).join(","));
     expect(csv).toContain('"64-12345","Mariam Example","507f1f77bcf86cd799439011"');
     expect(csv).toContain(
-      '"paid","pay-now","settled","2026-11-07T10:00:00.000Z","2400","507f1f77bcf86cd799439012",""',
+      '"paid","pay-now","wallet","settled","2026-11-07T10:00:00.000Z","2400","507f1f77bcf86cd799439012",""',
     );
     expect(csv).toContain(
-      '"deferred","next-installment","outstanding","2026-11-06T10:00:00.000Z","4000","","507f1f77bcf86cd799439022"',
+      '"deferred","next-installment","","outstanding","2026-11-06T10:00:00.000Z","4000","","507f1f77bcf86cd799439022"',
     );
     expect(csv.split("\r\n").filter(Boolean)).toHaveLength(3);
   });

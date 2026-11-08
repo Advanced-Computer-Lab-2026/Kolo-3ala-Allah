@@ -26,14 +26,18 @@ function authFor(role: string | null, active = true) {
 }
 
 async function start(role: string | null, active = true) {
-  const confirmPaidExtraHours = vi.fn(async () => ({
-    requestId,
-    paymentTransactionId: "eeeeeeeeeeeeeeeeeeeeeeee",
-    amount: 1000,
-    paidAt: "2026-11-07T10:00:00.000Z",
-    resultingBalance: 0,
-    activatedCourses: ["CSEN 501", "MATH 501"],
-  }));
+  const confirmPaidExtraHours = vi.fn(
+    async (_userId: string, _requestId: string, method: "wallet" | "gateway" = "wallet") => ({
+      requestId,
+      paymentMethod: method,
+      paymentTransactionId: method === "wallet" ? "eeeeeeeeeeeeeeeeeeeeeeee" : null,
+      gatewayPaymentReference: method === "gateway" ? "sandbox_eeeeeeeeeeeeeeeeeeeeeeee" : null,
+      amount: 1000,
+      paidAt: "2026-11-07T10:00:00.000Z",
+      resultingBalance: method === "wallet" ? 0 : null,
+      activatedCourses: ["CSEN 501", "MATH 501"],
+    }),
+  );
   server = createApp(authFor(role, active), { finance: { confirmPaidExtraHours } }).listen(
     0,
     "127.0.0.1",
@@ -43,14 +47,15 @@ async function start(role: string | null, active = true) {
   return { port, confirmPaidExtraHours };
 }
 
-function post(port: number, id = requestId) {
+function post(port: number, id = requestId, method: "wallet" | "gateway" = "wallet") {
   return fetch(`http://127.0.0.1:${port}/api/finance/extra-hours/${id}/pay`, {
     method: "POST",
     headers: { "content-type": "application/json" },
+    body: JSON.stringify({ method }),
   });
 }
 
-describe("REQ-90 pay-now route", () => {
+describe("REQ-90/91 pay-now route", () => {
   it("allows an advising student to pay only through their authenticated identity", async () => {
     const { port, confirmPaidExtraHours } = await start("advising-student");
     const response = await post(port);
@@ -61,7 +66,28 @@ describe("REQ-90 pay-now route", () => {
       resultingBalance: 0,
       activatedCourses: ["CSEN 501", "MATH 501"],
     });
-    expect(confirmPaidExtraHours).toHaveBeenCalledWith("bbbbbbbbbbbbbbbbbbbbbbbb", requestId);
+    expect(confirmPaidExtraHours).toHaveBeenCalledWith(
+      "bbbbbbbbbbbbbbbbbbbbbbbb",
+      requestId,
+      "wallet",
+    );
+  });
+
+  it("allows the advising student to select the gateway sandbox", async () => {
+    const { port, confirmPaidExtraHours } = await start("advising-student");
+    const response = await post(port, requestId, "gateway");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      paymentMethod: "gateway",
+      paymentTransactionId: null,
+      gatewayPaymentReference: "sandbox_eeeeeeeeeeeeeeeeeeeeeeee",
+      resultingBalance: null,
+    });
+    expect(confirmPaidExtraHours).toHaveBeenCalledWith(
+      "bbbbbbbbbbbbbbbbbbbbbbbb",
+      requestId,
+      "gateway",
+    );
   });
 
   it.each(["advisor", "coordinator", "administrator", "normal-student"])(
@@ -88,6 +114,27 @@ describe("REQ-90 pay-now route", () => {
   it("rejects malformed request IDs before calling the service", async () => {
     const { port, confirmPaidExtraHours } = await start("advising-student");
     expect((await post(port, "not-an-id")).status).toBe(400);
+    expect(confirmPaidExtraHours).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["missing method", undefined],
+    ["unsupported method", { method: "cash" }],
+    [
+      "gateway credentials",
+      { method: "gateway", cardNumber: "4111111111111111", cvv: "123", gatewayPassword: "secret" },
+    ],
+  ])("rejects %s without calling the service", async (_name, body) => {
+    const { port, confirmPaidExtraHours } = await start("advising-student");
+    const response = await fetch(
+      `http://127.0.0.1:${port}/api/finance/extra-hours/${requestId}/pay`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      },
+    );
+    expect(response.status).toBe(400);
     expect(confirmPaidExtraHours).not.toHaveBeenCalled();
   });
 });

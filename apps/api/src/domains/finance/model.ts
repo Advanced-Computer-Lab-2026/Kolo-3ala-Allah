@@ -81,12 +81,18 @@ const extraHoursRequestSchema = new Schema(
     activatedAt: { type: Date, default: null },
     activatedCreditHours: { type: Number, min: 0, default: 0 },
     activeCourseCodes: { type: [String], default: [] },
+    paymentMethod: { type: String, enum: ["wallet", "gateway"], default: null },
+    gatewayPaymentReference: { type: String, trim: true, default: null },
     deferredChargeId: { type: Schema.Types.ObjectId, default: null },
     paymentTransactionId: { type: Schema.Types.ObjectId, default: null },
   },
   { timestamps: true },
 );
 extraHoursRequestSchema.index({ studentUserId: 1, status: 1, approvedAt: -1 });
+extraHoursRequestSchema.index(
+  { gatewayPaymentReference: 1 },
+  { unique: true, partialFilterExpression: { gatewayPaymentReference: { $type: "string" } } },
+);
 export const ExtraHoursRequest = mongoose.model("ExtraHoursRequest", extraHoursRequestSchema);
 
 const universityInstallmentSchema = new Schema(

@@ -252,19 +252,21 @@ export function useConfirmDeferredExtraHours() {
 export function useConfirmPaidExtraHours() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
+    mutationFn: async (input: { id: string; method: "wallet" | "gateway" }) => {
       const { data, error, response } = await apiClient.POST("/api/finance/extra-hours/{id}/pay", {
-        params: { path: { id } },
+        params: { path: { id: input.id } },
+        body: { method: input.method },
       });
       if (!data || !response.ok) {
         throw new Error(apiErrorMessage(error, "Could not pay this extra-hours request."));
       }
       return data;
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "approved"] });
       void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "history"] });
-      void queryClient.invalidateQueries({ queryKey: ["finance", "wallet"] });
+      if (result.paymentMethod === "wallet")
+        void queryClient.invalidateQueries({ queryKey: ["finance", "wallet"] });
     },
   });
 }

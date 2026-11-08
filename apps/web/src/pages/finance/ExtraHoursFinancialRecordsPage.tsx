@@ -39,6 +39,7 @@ const money = new Intl.NumberFormat("en-EG", {
 
 const studentIdPattern = /^\d{2}-\d{4,5}$/;
 const objectIdPattern = /^[a-f\d]{24}$/i;
+const gatewayReferencePattern = /^sandbox_[a-f\d]{24}$/i;
 const isoDatePattern = /^\d{4}-\d{2}-\d{2}$/;
 
 const criterionOptions: Array<{
@@ -51,7 +52,7 @@ const criterionOptions: Array<{
   {
     value: "transactionReference",
     label: "Transaction reference",
-    help: "Wallet payment transaction identifier for a paid request.",
+    help: "Wallet transaction ID or gateway sandbox reference for a paid request.",
   },
   {
     value: "deferredChargeReference",
@@ -93,7 +94,11 @@ function validateValue(
   if (criterion === "studentId" && !studentIdPattern.test(value)) {
     return "Enter a student ID in the XX-XXXX format.";
   }
-  if (criterion !== "studentId" && !objectIdPattern.test(value)) {
+  if (
+    criterion !== "studentId" &&
+    !objectIdPattern.test(value) &&
+    !(criterion === "transactionReference" && gatewayReferencePattern.test(value))
+  ) {
     return "Enter a valid reference identifier.";
   }
   return null;
@@ -447,6 +452,12 @@ export function ExtraHoursFinancialRecordsPage() {
                     <div className="min-w-0">
                       <dt className="text-xs font-medium text-muted">Settlement option</dt>
                       <dd className="mt-1 text-ink">{humanize(record.settlementOption)}</dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-xs font-medium text-muted">Payment method</dt>
+                      <dd className="mt-1 text-ink">
+                        {record.paymentMethod ? humanize(record.paymentMethod) : "—"}
+                      </dd>
                     </div>
                     <div className="min-w-0">
                       <dt className="text-xs font-medium text-muted">Settlement status</dt>
