@@ -166,6 +166,14 @@ const mongoObjectIdString = z
   .trim()
   .regex(/^[a-f\d]{24}$/i, "Enter a valid reference identifier.");
 
+export const extraHoursFinancialRecordCourseSchema = z.object({
+  courseCode: z.string(),
+  courseName: z.string(),
+  creditHours: z.number().positive(),
+  pricePerHour: z.number().nonnegative(),
+  subtotal: z.number().nonnegative(),
+});
+
 export const extraHoursFinancialRecordSchema = z.object({
   requestId: z.string(),
   student: z.object({
@@ -182,6 +190,39 @@ export const extraHoursFinancialRecordSchema = z.object({
   recordedAt: z.iso.datetime(),
 });
 export const extraHoursFinancialRecordsSchema = z.array(extraHoursFinancialRecordSchema);
+
+export const extraHoursFinancialRecordDetailParamsSchema = z.object({
+  requestId: z
+    .string()
+    .trim()
+    .regex(/^[a-f\d]{24}$/i, "Invalid extra-hours financial record identifier."),
+});
+
+export const extraHoursFinancialRecordDetailSchema = extraHoursFinancialRecordSchema.extend({
+  academicTermId: z.string(),
+  approvedAt: z.iso.datetime().nullable(),
+  decidedAt: z.iso.datetime().nullable(),
+  responseNote: z.string().nullable(),
+  courses: z.array(extraHoursFinancialRecordCourseSchema),
+  payment: z
+    .object({
+      transactionReference: z.string(),
+      amount: z.number().nonnegative(),
+      occurredAt: z.iso.datetime(),
+      type: z.literal("payment-debit"),
+    })
+    .nullable(),
+  deferredCharge: z
+    .object({
+      deferredChargeReference: z.string(),
+      amount: z.number().nonnegative(),
+      status: extraHoursSettlementStatusSchema,
+      confirmedAt: z.iso.datetime(),
+      installmentId: z.string().nullable(),
+      installmentDueAt: z.iso.datetime().nullable(),
+    })
+    .nullable(),
+});
 
 const financialRecordDateSchema = z.iso.date();
 
@@ -376,6 +417,33 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
       401: { description: "Unauthenticated or inactive account" },
       403: {
         description: "Only coordinators and administrators may search financial records",
+        content: message,
+      },
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/finance/extra-hours/financial-records/{requestId}",
+    summary:
+      "Coordinator or Administrator read of one paid or deferred extra-hours financial record",
+    request: { params: extraHoursFinancialRecordDetailParamsSchema },
+    responses: {
+      200: {
+        description:
+          "Authoritative paid or deferred extra-hours financial record detail with course itemization",
+        content: json(extraHoursFinancialRecordDetailSchema),
+      },
+      400: {
+        description: "Malformed financial record identifier",
+        content: message,
+      },
+      401: { description: "Unauthenticated or inactive account" },
+      403: {
+        description: "Only coordinators and administrators may view financial record details",
+        content: message,
+      },
+      404: {
+        description: "No matching paid or deferred extra-hours financial record",
         content: message,
       },
     },
