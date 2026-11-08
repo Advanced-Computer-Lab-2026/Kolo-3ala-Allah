@@ -126,6 +126,18 @@ function createMockDeps(overrides: Record<string, unknown> = {}) {
       const [removed] = savedPlans.splice(idx, 1);
       return removed as any;
     }),
+    listPlansByFilter: vi.fn(async (filter: Record<string, unknown>) => {
+      return savedPlans.filter((p) => {
+        if (typeof filter.advisorUserId === "string" && p.advisorUserId !== filter.advisorUserId)
+          return false;
+        if (filter.status && typeof filter.status === "object" && "$in" in filter.status) {
+          const allowed = (filter.status as { $in: string[] }).$in;
+          if (!allowed.includes(p.status as string)) return false;
+        }
+        return true;
+      }) as any[];
+    }),
+    savedPlans,
     ...overrides,
   };
 }
@@ -1559,6 +1571,162 @@ describe("Graduation plan service - Requirement 107 (submit finalized plan)", ()
 
     await expect(service.submitPlan(advisorUserId, "631000000000000000000010")).rejects.toThrow(
       GraduationPlanNotFoundError,
+    );
+  });
+});
+
+describe("Graduation plan service - Requirement 110", () => {
+  const secondAdvisorUserId = "631000000000000000000003";
+
+  function seedPlan(
+    deps: ReturnType<typeof createMockDeps>,
+    doc: Record<string, unknown>,
+  ): Record<string, unknown> {
+    const plan = {
+      _id: `6310000000000000000001${deps.savedPlans.length + 1}`.slice(0, 24),
+      createdAt: new Date("2026-11-01T09:00:00.000Z"),
+      updatedAt: new Date("2026-11-02T09:00:00.000Z"),
+      submittedAt: null,
+      responseNote: null,
+      ...doc,
+    };
+    deps.savedPlans.push(plan);
+    return plan;
+  }
+
+  function createListService(overrides: Record<string, unknown> = {}) {
+    const deps = createMockDeps({
+      getAccountIdentity: vi.fn(async (id: string) => {
+        if (id === advisorUserId) {
+          return {
+            id,
+            fullName: "Test Advisor",
+            email: "advisor@guc.edu.eg",
+            role: "advisor" as const,
+            active: true,
+          };
+        }
+        if (id === secondAdvisorUserId) {
+          return {
+            id,
+            fullName: "Second Advisor",
+            email: "second.advisor@guc.edu.eg",
+            role: "advisor" as const,
+            active: true,
+          };
+        }
+        if (id === studentUserId) {
+          return {
+            id,
+            fullName: "Test Advising Student",
+            email: "student@guc.edu.eg",
+            role: "advising-student" as const,
+            active: true,
+          };
+        }
+        return null;
+      }),
+      ...overrides,
+    });
+    return { deps, service: createGraduationPlanService(deps) };
+  }
+
+  it("shows an advisor their own plans, including private drafts", async () => {
+    const { deps, service } = createListService();
+    seedPlan(deps, {
+      studentUserId,
+      advisorUserId,
+      status: "draft",
+      terms: [],
+      totalCreditHours: 0,
+    });
+    seedPlan(deps, {
+      studentUserId,
+      advisorUserId,
+      status: "submitted",
+      terms: [],
+      totalCreditHours: 4,
+      submittedAt: new Date("2026-11-03T09:00:00.000Z"),
+    });
+    seedPlan(deps, {
+      studentUserId,
+      advisorUserId: secondAdvisorUserId,
+      status: "submitted",
+      terms: [],
+      totalCreditHours: 4,
+      submittedAt: new Date("2026-11-03T09:00:00.000Z"),
+    });
+
+    const items = await service.listPlans({ role: "advisor", id: advisorUserId });
+
+    expect(items).toHaveLength(2);
+    expect(items.map((item) => item.status).sort()).toEqual(["draft", "submitted"]);
+    expect(items.every((item) => item.advisorUserId === advisorUserId)).toBe(true);
+    expect(items[0]!.student.fullName).toBe("Test Advising Student");
+    expect(items[0]!.student.studentId).toBe("64-12345");
+    expect(items[0]!.advisorName).toBeNull();
+  });
+
+  it("shows a coordinator every submitted or decided plan from all advisors, never private drafts", async () => {
+    const { deps, service } = createListService();
+    seedPlan(deps, {
+      studentUserId,
+      advisorUserId,
+      status: "draft",
+      terms: [],
+      totalCreditHours: 0,
+    });
+    seedPlan(deps, {
+      studentUserId,
+      advisorUserId,
+      status: "submitted",
+      terms: [],
+      totalCreditHours: 4,
+      submittedAt: new Date("2026-11-03T09:00:00.000Z"),
+    });
+    seedPlan(deps, {
+      studentUserId,
+      advisorUserId: secondAdvisorUserId,
+      status: "accepted",
+      terms: [],
+      totalCreditHours: 4,
+      submittedAt: new Date("2026-11-04T09:00:00.000Z"),
+      decidedAt: new Date("2026-11-05T09:00:00.000Z"),
+    });
+
+    const items = await service.listPlans({ role: "coordinator", id: "coordinator-1" });
+
+    expect(items).toHaveLength(2);
+    expect(items.map((item) => item.status).sort()).toEqual(["accepted", "submitted"]);
+    expect(items.every((item) => item.status !== "draft")).toBe(true);
+    const accepted = items.find((item) => item.advisorUserId === secondAdvisorUserId);
+    expect(accepted?.advisorName).toBe("Second Advisor");
+    expect(accepted?.decidedAt).toBe("2026-11-05T09:00:00.000Z");
+  });
+
+  it("keeps a private draft hidden from another advisor", async () => {
+    const { deps, service } = createListService();
+    seedPlan(deps, {
+      studentUserId,
+      advisorUserId,
+      status: "draft",
+      terms: [],
+      totalCreditHours: 0,
+    });
+
+    const items = await service.listPlans({ role: "advisor", id: secondAdvisorUserId });
+
+    expect(items).toHaveLength(0);
+  });
+
+  it("rejects roles that cannot view graduation plans", async () => {
+    const { service } = createListService();
+
+    await expect(
+      service.listPlans({ role: "advising-student", id: studentUserId }),
+    ).rejects.toThrow(GraduationPlanForbiddenError);
+    await expect(service.listPlans({ role: "administrator", id: "admin-1" })).rejects.toThrow(
+      GraduationPlanForbiddenError,
     );
   });
 });

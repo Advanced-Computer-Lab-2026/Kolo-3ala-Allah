@@ -3,7 +3,11 @@ import type { Server } from "node:http";
 import type { Auth } from "../../infrastructure/auth.js";
 import { createApp } from "../../app.js";
 import { GraduationPlanValidationError, GraduationPlanNotFoundError } from "./service.js";
-import type { GraduationPlanView, GraduationPlanContext } from "./contract.js";
+import type {
+  GraduationPlanView,
+  GraduationPlanContext,
+  GraduationPlanListItem,
+} from "./contract.js";
 
 let server: Server | undefined;
 afterEach(async () => {
@@ -110,6 +114,23 @@ async function setup(role: string | null = "advisor") {
     })),
     getPlanContext: vi.fn(async () => mockContext),
     getPlan: vi.fn(async () => mockPlanView),
+    listPlans: vi.fn(async (): Promise<GraduationPlanListItem[]> => [
+      {
+        id: "plan123",
+        studentUserId,
+        student: { fullName: "Advising Student", studentId: "64-12345" },
+        advisorUserId,
+        advisorName: null,
+        status: "submitted",
+        totalCreditHours: 4,
+        termCount: 1,
+        exitExamCourseCode: null,
+        responseNote: null,
+        submittedAt: "2026-11-03T09:00:00.000Z",
+        decidedAt: null,
+        updatedAt: "2026-11-03T09:00:00.000Z",
+      },
+    ]),
     validateAndComputeTerms: vi.fn(),
   };
 
@@ -405,6 +426,35 @@ describe("Graduation plan routes - Requirement 103", () => {
       expect(response.status).toBe(400);
       const data = await response.json();
       expect(data.message).toBe("Every remaining course must be assigned.");
+    });
+  });
+
+  describe("Requirement 110 - View submitted graduation plans and their statuses", () => {
+    it("allows an advisor to list their graduation plans (200)", async () => {
+      const { baseUrl, service } = await setup("advisor");
+
+      const response = await fetch(`${baseUrl}/graduation/plans`);
+      expect(response.status).toBe(200);
+      const data = await response.json();
+      expect(Array.isArray(data)).toBe(true);
+      expect(data[0].student.studentId).toBe("64-12345");
+      expect(service.listPlans).toHaveBeenCalledWith({ role: "advisor", id: advisorUserId });
+    });
+
+    it("allows a coordinator to list all submitted graduation plans (200)", async () => {
+      const { baseUrl, service } = await setup("coordinator");
+
+      const response = await fetch(`${baseUrl}/graduation/plans`);
+      expect(response.status).toBe(200);
+      expect(service.listPlans).toHaveBeenCalledWith({ role: "coordinator", id: studentUserId });
+    });
+
+    it("blocks a student from listing graduation plans (403)", async () => {
+      const { baseUrl, service } = await setup("advising-student");
+
+      const response = await fetch(`${baseUrl}/graduation/plans`);
+      expect(response.status).toBe(403);
+      expect(service.listPlans).not.toHaveBeenCalled();
     });
   });
 

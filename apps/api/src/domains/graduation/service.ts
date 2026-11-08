@@ -13,6 +13,7 @@ import type {
   GraduationPlanContext,
   GraduationCourse,
   GraduationPlanTermView,
+  GraduationPlanListItem,
 } from "./contract.js";
 
 export class GraduationPlanValidationError extends Error {
@@ -144,6 +145,9 @@ export function createGraduationPlanService(
     deletePlanById: async (planId: string) => {
       if (!Types.ObjectId.isValid(planId)) return null;
       return GraduationPlan.findByIdAndDelete(planId).lean();
+    },
+    listPlansByFilter: async (filter: Record<string, unknown>) => {
+      return GraduationPlan.find(filter).sort({ submittedAt: -1, updatedAt: -1 }).lean();
     },
   },
 ) {
@@ -738,6 +742,72 @@ export function createGraduationPlanService(
     return context.existingPlan;
   }
 
+  // Requirement 110: list the graduation plans visible to the caller. An Advisor
+  // sees every plan they created, private drafts included. A Coordinator sees
+  // every submitted, accepted or rejected plan from all advisors. Private drafts
+  // remain visible only to their creating Advisor.
+  async function listPlans(actor: PlanActor): Promise<GraduationPlanListItem[]> {
+    let filter: Record<string, unknown>;
+    if (actor.role === "advisor") {
+      filter = { advisorUserId: actor.id };
+    } else if (actor.role === "coordinator") {
+      filter = { status: { $in: ["submitted", "accepted", "rejected"] } };
+    } else {
+      throw new GraduationPlanForbiddenError(
+        "Only advisors and coordinators can view graduation plans.",
+      );
+    }
+
+    const docs = await deps.listPlansByFilter(filter);
+    const studentCache = new Map<string, { fullName: string; studentId: string | null }>();
+    const advisorNameCache = new Map<string, string | null>();
+
+    const items: GraduationPlanListItem[] = [];
+    for (const doc of docs) {
+      let student = studentCache.get(doc.studentUserId);
+      if (!student) {
+        const [identity, profile] = await Promise.all([
+          deps.getAccountIdentity(doc.studentUserId),
+          deps.getStudentProfile(doc.studentUserId),
+        ]);
+        student = {
+          fullName: identity?.fullName ?? "Unknown student",
+          studentId: typeof profile?.studentId === "string" ? profile.studentId : null,
+        };
+        studentCache.set(doc.studentUserId, student);
+      }
+
+      let advisorName: string | null = null;
+      if (actor.role === "coordinator") {
+        if (!advisorNameCache.has(doc.advisorUserId)) {
+          advisorNameCache.set(
+            doc.advisorUserId,
+            (await deps.getAccountIdentity(doc.advisorUserId))?.fullName ?? null,
+          );
+        }
+        advisorName = advisorNameCache.get(doc.advisorUserId) ?? null;
+      }
+
+      items.push({
+        id: doc._id?.toString() ?? "",
+        studentUserId: doc.studentUserId,
+        student,
+        advisorUserId: doc.advisorUserId,
+        advisorName,
+        status: doc.status as "draft" | "submitted" | "accepted" | "rejected",
+        totalCreditHours: doc.totalCreditHours,
+        termCount: Array.isArray(doc.terms) ? doc.terms.length : 0,
+        exitExamCourseCode: doc.exitExamCourseCode ?? null,
+        responseNote: typeof doc.responseNote === "string" ? doc.responseNote : null,
+        submittedAt: doc.submittedAt ? new Date(doc.submittedAt).toISOString() : null,
+        decidedAt: doc.decidedAt ? new Date(doc.decidedAt).toISOString() : null,
+        updatedAt: new Date(doc.updatedAt).toISOString(),
+      });
+    }
+
+    return items;
+  }
+
   async function deletePlan(
     advisorUserId: string,
     planId: string,
@@ -885,6 +955,7 @@ export function createGraduationPlanService(
     deletePlan,
     getPlanContext,
     getPlan,
+    listPlans,
     validateAndComputeTerms,
   };
 }
