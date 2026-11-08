@@ -104,6 +104,26 @@ export const graduationPlanViewSchema = z.object({
 });
 export type GraduationPlanView = z.infer<typeof graduationPlanViewSchema>;
 
+export const graduationPlanListItemSchema = z.object({
+  id: z.string(),
+  studentUserId: z.string(),
+  student: z.object({
+    fullName: z.string(),
+    studentId: z.string().nullable(),
+  }),
+  advisorUserId: z.string(),
+  advisorName: z.string().nullable(),
+  status: z.enum(["draft", "submitted", "accepted", "rejected"]),
+  totalCreditHours: z.number(),
+  termCount: z.number().int().nonnegative(),
+  exitExamCourseCode: z.string().nullable(),
+  responseNote: z.string().nullable(),
+  submittedAt: z.string().nullable(),
+  decidedAt: z.string().nullable(),
+  updatedAt: z.string(),
+});
+export type GraduationPlanListItem = z.infer<typeof graduationPlanListItemSchema>;
+
 export const graduationPlanContextSchema = z.object({
   student: z.object({
     id: z.string(),
@@ -157,6 +177,22 @@ export type GraduationPlanContext = z.infer<typeof graduationPlanContextSchema>;
 
 export function registerGraduationOpenApi(registry: OpenAPIRegistry) {
   const message = json(z.object({ message: z.string() }));
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/graduation/plans",
+    summary:
+      "List graduation plans visible to the caller (Requirement 110). An Advisor sees the plans they created, including private drafts. A Coordinator sees every submitted, accepted or rejected plan from all advisors. Private drafts remain visible only to their creating Advisor.",
+    responses: {
+      200: {
+        description: "Graduation plans visible to the caller",
+        content: json(z.array(graduationPlanListItemSchema)),
+      },
+      401: { description: "Unauthenticated" },
+      403: { description: "Advisor or Coordinator role required", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
 
   registry.registerPath({
     method: "post",

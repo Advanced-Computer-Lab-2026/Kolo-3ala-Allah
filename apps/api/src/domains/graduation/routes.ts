@@ -15,6 +15,27 @@ export function graduationRouter(
 ) {
   const router = Router();
 
+  router.get("/graduation/plans", requireAuth(auth), async (_req, res) => {
+    const actor = res.locals.user;
+    if (actor.role !== "advisor" && actor.role !== "coordinator") {
+      res.status(403).json({
+        message: "Only advisors and coordinators can view graduation plans.",
+      });
+      return;
+    }
+
+    try {
+      const plans = await service.listPlans({ role: actor.role, id: actor.id });
+      res.status(200).json(plans);
+    } catch (error) {
+      if (error instanceof GraduationPlanForbiddenError) {
+        res.status(403).json({ message: error.message });
+        return;
+      }
+      throw error;
+    }
+  });
+
   router.post("/graduation/plans", requireAuth(auth), async (req, res) => {
     const actor = res.locals.user;
     if (actor.role !== "advisor") {

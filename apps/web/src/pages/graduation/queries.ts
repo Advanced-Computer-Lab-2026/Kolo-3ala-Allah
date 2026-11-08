@@ -16,6 +16,31 @@ export function graduationPlanQueryKey(studentUserId: string | null) {
   return ["graduation-plan", studentUserId] as const;
 }
 
+export type GraduationPlanListItem =
+  paths["/api/graduation/plans"]["get"]["responses"][200]["content"]["application/json"][number];
+
+export function graduationPlansQueryKey() {
+  return ["graduation-plans"] as const;
+}
+
+// Requirement 110: Advisors see the plans they created (private drafts included);
+// Coordinators see every submitted, accepted or rejected plan from all advisors.
+export function useGraduationPlans(enabled = true) {
+  return useQuery({
+    queryKey: graduationPlansQueryKey(),
+    enabled,
+    queryFn: async () => {
+      const { data, error, response } = await apiClient.GET("/api/graduation/plans");
+      if (!response.ok || !data) {
+        throw new Error(
+          (error as { message?: string })?.message ?? "Could not load graduation plans.",
+        );
+      }
+      return data;
+    },
+  });
+}
+
 export function useGraduationPlanContext(studentUserId: string | null) {
   return useQuery({
     queryKey: graduationPlanContextQueryKey(studentUserId),
@@ -92,6 +117,7 @@ export function useCreateGraduationPlan() {
       queryClient.invalidateQueries({
         queryKey: graduationPlanQueryKey(data.studentUserId),
       });
+      queryClient.invalidateQueries({ queryKey: graduationPlansQueryKey() });
     },
   });
 }
@@ -134,6 +160,7 @@ export function useUpdateGraduationPlan() {
       queryClient.invalidateQueries({
         queryKey: graduationPlanQueryKey(data.studentUserId),
       });
+      queryClient.invalidateQueries({ queryKey: graduationPlansQueryKey() });
     },
   });
 }
@@ -162,6 +189,7 @@ export function useSubmitGraduationPlan() {
       queryClient.invalidateQueries({
         queryKey: graduationPlanQueryKey(data.studentUserId),
       });
+      queryClient.invalidateQueries({ queryKey: graduationPlansQueryKey() });
     },
   });
 }
@@ -187,6 +215,7 @@ export function useDeleteGraduationPlan() {
       queryClient.invalidateQueries({
         queryKey: graduationPlanQueryKey(data.studentUserId),
       });
+      queryClient.invalidateQueries({ queryKey: graduationPlansQueryKey() });
     },
   });
 }
