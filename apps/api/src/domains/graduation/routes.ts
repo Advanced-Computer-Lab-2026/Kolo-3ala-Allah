@@ -5,6 +5,7 @@ import {
   createGraduationPlanSchema,
   updateGraduationPlanSchema,
   graduationPlansQuerySchema,
+  createExitExamRequestSchema,
 } from "./contract.js";
 import {
   graduationPlanService,
@@ -186,6 +187,102 @@ export function graduationRouter(
       throw error;
     }
   });
+
+  // Requirement 108: an Advisor requests an exit exam for an advising student
+  // who has exactly one remaining failed course that cannot be repeated before
+  // graduation. The request identifies the course and explains why it cannot be
+  // placed in the next Winter, Spring or Summer term.
+  router.post(
+    "/graduation/students/:studentUserId/exit-exam-requests",
+    requireAuth(auth),
+    async (req, res) => {
+      const actor = res.locals.user;
+      if (actor.role !== "advisor") {
+        res.status(403).json({ message: "Only advisors can request an exit exam." });
+        return;
+      }
+
+      const studentUserId =
+        typeof req.params.studentUserId === "string" ? req.params.studentUserId : "";
+      if (!studentUserId) {
+        res.status(400).json({ message: "Student ID is required." });
+        return;
+      }
+
+      const parsed = createExitExamRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          message: parsed.error.issues[0]?.message ?? "Invalid exit-exam request data.",
+        });
+        return;
+      }
+
+      try {
+        const request = await service.requestExitExam(actor.id, studentUserId, parsed.data);
+        res.status(201).json(request);
+      } catch (error) {
+        if (error instanceof GraduationPlanValidationError) {
+          res.status(400).json({ message: error.message });
+          return;
+        }
+        if (error instanceof GraduationPlanNotFoundError) {
+          res.status(404).json({ message: error.message });
+          return;
+        }
+        if (error instanceof GraduationPlanForbiddenError) {
+          res.status(403).json({ message: error.message });
+          return;
+        }
+        throw error;
+      }
+    },
+  );
+
+  router.get(
+    "/graduation/students/:studentUserId/exit-exam-requests",
+    requireAuth(auth),
+    async (req, res) => {
+      const actor = res.locals.user;
+      const studentUserId =
+        typeof req.params.studentUserId === "string" ? req.params.studentUserId : "";
+
+      if (!studentUserId) {
+        res.status(400).json({ message: "Student ID is required." });
+        return;
+      }
+
+      const isSelf = actor.role === "advising-student" && actor.id === studentUserId;
+      if (actor.role !== "advisor" && actor.role !== "coordinator" && !isSelf) {
+        res.status(403).json({
+          message:
+            "Only advisors, coordinators and the student themself can view exit-exam requests.",
+        });
+        return;
+      }
+
+      try {
+        const requests = await service.listExitExamRequests(studentUserId, {
+          role: actor.role,
+          id: actor.id,
+        });
+        res.status(200).json(requests);
+      } catch (error) {
+        if (error instanceof GraduationPlanValidationError) {
+          res.status(400).json({ message: error.message });
+          return;
+        }
+        if (error instanceof GraduationPlanNotFoundError) {
+          res.status(404).json({ message: error.message });
+          return;
+        }
+        if (error instanceof GraduationPlanForbiddenError) {
+          res.status(403).json({ message: error.message });
+          return;
+        }
+        throw error;
+      }
+    },
+  );
 
   router.get(
     "/graduation/students/:studentUserId/plan-context",

@@ -10,12 +10,14 @@ import {
 } from "../../shared/ui/styles";
 import { humanize } from "../../shared/ui/labels";
 import { notify } from "../../shared/ui/messages";
+import { Dialog, DialogClose } from "../../shared/ui/Dialog";
 import {
   useGraduationPlanContext,
   useCreateGraduationPlan,
   useUpdateGraduationPlan,
   useSubmitGraduationPlan,
   useDeleteGraduationPlan,
+  useRequestExitExam,
 } from "./queries";
 
 type TermDraft = {
@@ -40,10 +42,14 @@ export function GraduationPlanPage() {
   const updateMutation = useUpdateGraduationPlan();
   const submitMutation = useSubmitGraduationPlan();
   const deleteMutation = useDeleteGraduationPlan();
+  const requestExitExamMutation = useRequestExitExam();
 
   const [terms, setTerms] = useState<TermDraft[]>([]);
   const [approvedCreditLimit, setApprovedCreditLimit] = useState<number | "">("");
   const [selectedExitExamCourse, setSelectedExitExamCourse] = useState<string | null>(null);
+  // Requirement 108: exit-exam request dialog state.
+  const [exitExamDialogOpen, setExitExamDialogOpen] = useState(false);
+  const [exitExamReason, setExitExamReason] = useState("");
 
   const context = contextQuery.data;
   const existingPlan = context?.existingPlan ?? null;
@@ -289,6 +295,49 @@ export function GraduationPlanPage() {
   }
 
   const { student, remainingCourses, approvedExitExam } = context;
+
+  // Requirement 108: an Advisor may request an exit exam for the student's
+  // single failed remaining course when it cannot be placed in the next Winter,
+  // Spring or Summer term. The request stays pending until the Coordinator decides.
+  const failedRemainingCourses = context.failedRemainingCourses;
+  const exitExamEligibility = context.exitExamEligibility;
+  const latestExitExamRequest = context.exitExamRequest;
+  const showExitExamPanel = failedRemainingCourses.length > 0 || Boolean(latestExitExamRequest);
+  const canRequestExitExam =
+    isAdvisor && exitExamEligibility.eligible && latestExitExamRequest?.status !== "pending";
+  const exitExamCourse = failedRemainingCourses[0] ?? null;
+  const exitExamReasonError =
+    exitExamReason.trim().length === 0
+      ? null
+      : exitExamReason.trim().length < 10
+        ? "Explain why the course cannot be placed (at least 10 characters)."
+        : null;
+
+  const handleRequestExitExam = () => {
+    if (!exitExamCourse) return;
+    if (exitExamReason.trim().length < 10) {
+      notify.error("Explain why the course cannot be placed (at least 10 characters).");
+      return;
+    }
+    requestExitExamMutation.mutate(
+      {
+        studentUserId: student.id,
+        input: { courseCode: exitExamCourse.code, reason: exitExamReason.trim() },
+      },
+      {
+        onSuccess: () => {
+          notify.success(
+            "Exit-exam request submitted. It is now pending the Coordinator's decision.",
+          );
+          setExitExamDialogOpen(false);
+          setExitExamReason("");
+        },
+        onError: (err) => {
+          notify.error(err.message);
+        },
+      },
+    );
+  };
 
   const addCourseToTerm = (termIndex: number, courseCode: string) => {
     if (!courseCode) return;
@@ -729,6 +778,106 @@ export function GraduationPlanPage() {
         </section>
       )}
 
+      {/* Exit Exam Request (Requirement 108) */}
+      {showExitExamPanel && (
+        <section aria-label="Exit exam" className={`${glassPanel} flex flex-col gap-4 p-5`}>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+            <div>
+              <h2 className="text-base font-bold text-ink">Exit exam</h2>
+              <p className="text-xs text-muted">
+                An exit exam can replace the student's single failed course when it cannot be
+                repeated before graduation.
+              </p>
+            </div>
+            {canRequestExitExam && (
+              <button
+                type="button"
+                onClick={() => setExitExamDialogOpen(true)}
+                className={primaryButton}
+              >
+                Request exit exam
+              </button>
+            )}
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <div>
+              <p className="text-xs font-medium text-muted">Failed remaining course</p>
+              {failedRemainingCourses.length > 0 ? (
+                <ul className="mt-1 flex flex-col gap-1">
+                  {failedRemainingCourses.map((course) => (
+                    <li
+                      key={course.code}
+                      className="rounded-lg border border-line bg-white px-3 py-2 text-sm"
+                    >
+                      <strong className="text-ink">{course.code}</strong>
+                      <span className="text-muted text-xs"> {course.name}</span>
+                      <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] font-medium text-ink">
+                        {course.creditHours} hrs
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-1 text-sm text-muted">None recorded.</p>
+              )}
+              {exitExamEligibility.eligible ? (
+                <div className="mt-2 rounded-lg border border-teal-200 bg-teal-50/60 p-3">
+                  <p className="text-xs font-semibold text-teal-900">Why it cannot be placed:</p>
+                  <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-teal-900">
+                    {exitExamEligibility.unplaceableReasons.map((reason) => (
+                      <li key={reason}>{reason}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                exitExamEligibility.blockedReason && (
+                  <p className="mt-2 text-xs font-medium text-amber-800">
+                    {exitExamEligibility.blockedReason}
+                  </p>
+                )
+              )}
+            </div>
+
+            <div>
+              <p className="text-xs font-medium text-muted">Latest exit-exam request</p>
+              {latestExitExamRequest ? (
+                <div className="mt-1 rounded-lg border border-line bg-white p-3 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <strong className="text-ink">{latestExitExamRequest.courseCode}</strong>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                        latestExitExamRequest.status === "pending"
+                          ? "bg-amber-100 text-amber-800"
+                          : latestExitExamRequest.status === "approved"
+                            ? "bg-teal-100 text-teal-800"
+                            : "bg-red-100 text-red-800"
+                      }`}
+                    >
+                      {humanize(latestExitExamRequest.status)}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-xs text-muted">Reason: {latestExitExamRequest.reason}</p>
+                  {latestExitExamRequest.responseNote && (
+                    <p className="mt-1 text-xs text-muted">
+                      Coordinator response: {latestExitExamRequest.responseNote}
+                    </p>
+                  )}
+                  <p className="mt-2 text-[11px] text-muted">
+                    Requested {new Date(latestExitExamRequest.createdAt).toLocaleDateString()}
+                    {latestExitExamRequest.decidedAt
+                      ? ` · Decided ${new Date(latestExitExamRequest.decidedAt).toLocaleDateString()}`
+                      : " · Awaiting the Coordinator's decision"}
+                  </p>
+                </div>
+              ) : (
+                <p className="mt-1 text-sm text-muted">No exit-exam request has been submitted.</p>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* Main Planning Area */}
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Remaining Courses Pool */}
@@ -1063,6 +1212,98 @@ export function GraduationPlanPage() {
             </button>
           </div>
         </div>
+      )}
+
+      {/* Exit Exam Request Dialog (Requirement 108) */}
+      {exitExamDialogOpen && exitExamCourse && (
+        <Dialog
+          labelledBy="exit-exam-request-title"
+          onClose={() => setExitExamDialogOpen(false)}
+          className="max-w-xl"
+        >
+          <header className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold text-secondary">Exit exam request</p>
+              <h2
+                id="exit-exam-request-title"
+                tabIndex={-1}
+                className="mt-1 text-xl font-semibold text-ink"
+              >
+                Request an exit exam
+              </h2>
+            </div>
+            <DialogClose className={glassButton} data-dialog-initial-focus>
+              Close
+            </DialogClose>
+          </header>
+
+          <div className="mt-4 flex flex-col gap-4">
+            <div className="rounded-lg border border-line bg-surface/60 p-3 text-sm">
+              <strong className="text-ink">{exitExamCourse.code}</strong>
+              <span className="text-muted">
+                {" "}
+                — {exitExamCourse.name} ({exitExamCourse.creditHours} hrs)
+              </span>
+              {exitExamEligibility.unplaceableReasons.length > 0 && (
+                <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-muted">
+                  {exitExamEligibility.unplaceableReasons.map((reason) => (
+                    <li key={reason}>{reason}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div>
+              <label htmlFor="exit-exam-reason" className="text-sm font-semibold text-ink">
+                Why cannot this course be placed in the next Winter, Spring or Summer term?
+              </label>
+              <textarea
+                id="exit-exam-reason"
+                rows={4}
+                value={exitExamReason}
+                onChange={(e) => setExitExamReason(e.target.value)}
+                placeholder="e.g. The course is not offered in any of the remaining terms."
+                className={`${fieldInput} mt-1 text-sm`}
+                aria-invalid={Boolean(exitExamReasonError)}
+                aria-describedby={exitExamReasonError ? "exit-exam-reason-error" : undefined}
+              />
+              {exitExamReasonError ? (
+                <p
+                  id="exit-exam-reason-error"
+                  className="mt-1 text-xs font-semibold text-red-600"
+                  role="alert"
+                >
+                  {exitExamReasonError}
+                </p>
+              ) : (
+                <p className="mt-1 text-[11px] text-muted">
+                  At least 10 characters. The Coordinator sees this explanation with the request.
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setExitExamDialogOpen(false)}
+                disabled={requestExitExamMutation.isPending}
+                className={glassButton}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleRequestExitExam}
+                disabled={requestExitExamMutation.isPending || exitExamReason.trim().length < 10}
+                className={primaryButton}
+              >
+                {requestExitExamMutation.isPending
+                  ? "Submitting request…"
+                  : "Submit exit-exam request"}
+              </button>
+            </div>
+          </div>
+        </Dialog>
       )}
     </div>
   );

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   createGraduationPlanService,
+  computeExitExamEligibility,
   GraduationPlanValidationError,
   GraduationPlanNotFoundError,
   GraduationPlanForbiddenError,
@@ -137,6 +138,17 @@ function createMockDeps(overrides: Record<string, unknown> = {}) {
         return true;
       }) as any[];
     }),
+    // Requirement 108 defaults: no failed attempts and no exit-exam requests.
+    listFailedCourseCodes: vi.fn(async () => []),
+    findLatestExitExamRequest: vi.fn(async () => null),
+    findPendingExitExamRequest: vi.fn(async () => null),
+    saveExitExamRequest: vi.fn(async (doc: Record<string, unknown>) => ({
+      ...doc,
+      _id: "631000000000000000000088",
+      createdAt: new Date("2026-11-08T09:00:00.000Z"),
+      updatedAt: new Date("2026-11-08T09:00:00.000Z"),
+    })),
+    listExitExamRequestsByStudent: vi.fn(async () => []),
     savedPlans,
     ...overrides,
   };
@@ -1835,4 +1847,451 @@ describe("Graduation plan service - Requirement 111 (Coordinator filters)", () =
     expect(lastFilter(deps).advisorUserId).toBe(advisorUserId);
     expect(lastFilter(deps).status).toBe("draft");
   });
+});
+
+describe("Graduation plan service - Requirement 108 (exit exam request)", () => {
+  const fullWindowTerms = [
+    { _id: "t1", name: "Winter 2026", academicYear: "2026/2027", season: "winter" as const },
+    { _id: "t2", name: "Spring 2027", academicYear: "2026/2027", season: "spring" as const },
+    { _id: "t3", name: "Summer 2027", academicYear: "2026/2027", season: "summer" as const },
+  ];
+  // Only Winter and Spring remain before graduation, so a Summer-only course
+  // (CSEN 701 in the default history) cannot be repeated.
+  const truncatedWindowTerms = fullWindowTerms.slice(0, 2);
+
+  function exitExamDeps(overrides: Record<string, unknown> = {}) {
+    return createMockDeps({
+      getAcademicTerms: vi.fn(async () => truncatedWindowTerms),
+      listFailedCourseCodes: vi.fn(async () => ["CSEN 701"]),
+      ...overrides,
+    });
+  }
+
+  describe("computeExitExamEligibility", () => {
+    function baseHistory(): AcademicHistory {
+      return {
+        student: {
+          id: studentUserId,
+          fullName: "Test Advising Student",
+          studentId: "64-12345",
+          advisor: { id: advisorUserId, fullName: "Test Advisor", email: "advisor@guc.edu.eg" },
+          major: "CS",
+          gpa: 2.3,
+          completedHours: 110,
+          currentSemester: 8,
+        },
+        completedCourses: [{ code: "CSEN 101", name: "Intro to CS", creditHours: 4, grade: "A" }],
+        currentCourses: [],
+        remainingCourses: [
+          {
+            code: "CSEN 601",
+            name: "Software Engineering",
+            creditHours: 4,
+            offeringSeasons: ["winter", "spring"],
+            prerequisites: ["CSEN 101"],
+          },
+          {
+            code: "CSEN 602",
+            name: "Operating Systems",
+            creditHours: 4,
+            offeringSeasons: ["spring"],
+            prerequisites: ["CSEN 101"],
+          },
+          {
+            code: "CSEN 701",
+            name: "Distributed Systems",
+            creditHours: 4,
+            offeringSeasons: ["summer"],
+            prerequisites: ["CSEN 602"],
+          },
+        ],
+      };
+    }
+
+    it("blocks a student with no failed remaining courses", () => {
+      const result = computeExitExamEligibility({
+        history: baseHistory(),
+        allowedHours: 24,
+        academicTerms: fullWindowTerms,
+        failedCodes: [],
+      });
+
+      expect(result.eligible).toBe(false);
+      expect(result.failedRemainingCourses).toHaveLength(0);
+      expect(result.blockedReason).toMatch(/no failed remaining courses/);
+    });
+
+    it("blocks a student with more than one failed remaining course", () => {
+      const result = computeExitExamEligibility({
+        history: baseHistory(),
+        allowedHours: 24,
+        academicTerms: fullWindowTerms,
+        failedCodes: ["CSEN 601", "CSEN 701"],
+      });
+
+      expect(result.eligible).toBe(false);
+      expect(result.failedRemainingCourses).toHaveLength(2);
+      expect(result.blockedReason).toMatch(/exactly one/);
+    });
+
+    it("blocks when the single failed course can still be placed", () => {
+      const result = computeExitExamEligibility({
+        history: baseHistory(),
+        allowedHours: 24,
+        academicTerms: fullWindowTerms,
+        failedCodes: ["CSEN 701"],
+      });
+
+      expect(result.eligible).toBe(false);
+      expect(result.blockedReason).toMatch(/can still be placed/);
+    });
+
+    it("allows when the single failed course is not offered in the remaining window", () => {
+      const result = computeExitExamEligibility({
+        history: baseHistory(),
+        allowedHours: 24,
+        academicTerms: truncatedWindowTerms,
+        failedCodes: ["CSEN 701"],
+      });
+
+      expect(result.eligible).toBe(true);
+      expect(result.blockedReason).toBeNull();
+      expect(result.failedRemainingCourses[0]!.code).toBe("CSEN 701");
+      expect(result.unplaceableReasons.join(" ")).toMatch(/not offered/);
+    });
+
+    it("allows when the single failed course exceeds the per-term credit-hour limit", () => {
+      const history = baseHistory();
+      history.remainingCourses = [
+        {
+          code: "CSEN 900",
+          name: "Capstone",
+          creditHours: 30,
+          offeringSeasons: ["winter"],
+          prerequisites: [],
+        },
+      ];
+      const result = computeExitExamEligibility({
+        history,
+        allowedHours: 24,
+        academicTerms: fullWindowTerms,
+        failedCodes: ["CSEN 900"],
+      });
+
+      expect(result.eligible).toBe(true);
+      expect(result.unplaceableReasons.join(" ")).toMatch(/exceeds the per-term limit/);
+    });
+
+    it("allows when an unsatisfied prerequisite is itself not offered in the window", () => {
+      const history = baseHistory();
+      history.remainingCourses = [
+        {
+          code: "CSEN 601",
+          name: "Software Engineering",
+          creditHours: 4,
+          offeringSeasons: ["winter"],
+          prerequisites: ["MATH 900"],
+        },
+        {
+          code: "MATH 900",
+          name: "Advanced Numerics",
+          creditHours: 3,
+          offeringSeasons: ["summer"],
+          prerequisites: [],
+        },
+      ];
+      const result = computeExitExamEligibility({
+        history,
+        allowedHours: 24,
+        academicTerms: truncatedWindowTerms,
+        failedCodes: ["CSEN 601"],
+      });
+
+      expect(result.eligible).toBe(true);
+      expect(result.unplaceableReasons.join(" ")).toMatch(/Prerequisite MATH 900/);
+    });
+
+    it("ignores prerequisites the student already completed or is taking", () => {
+      const history = baseHistory();
+      history.remainingCourses = [
+        {
+          code: "CSEN 601",
+          name: "Software Engineering",
+          creditHours: 4,
+          offeringSeasons: ["winter"],
+          prerequisites: ["CSEN 101", "CSEN 501"],
+        },
+      ];
+      history.currentCourses = [{ code: "CSEN 501", name: "Databases", creditHours: 4 }];
+      const result = computeExitExamEligibility({
+        history,
+        allowedHours: 24,
+        academicTerms: truncatedWindowTerms,
+        failedCodes: ["CSEN 601"],
+      });
+
+      expect(result.eligible).toBe(false);
+      expect(result.blockedReason).toMatch(/can still be placed/);
+    });
+  });
+
+  describe("requestExitExam", () => {
+    it("creates a pending request for the single unplaceable failed course", async () => {
+      const deps = exitExamDeps();
+      const service = createGraduationPlanService(deps);
+
+      const request = await service.requestExitExam(advisorUserId, studentUserId, {
+        courseCode: "csen 701",
+        reason: "  Course is not offered in the next Winter, Spring or Summer term.  ",
+      });
+
+      expect(request.status).toBe("pending");
+      expect(request.courseCode).toBe("CSEN 701");
+      expect(request.course?.code).toBe("CSEN 701");
+      expect(request.course?.name).toBe("Distributed Systems");
+      expect(request.reason).toBe(
+        "Course is not offered in the next Winter, Spring or Summer term.",
+      );
+      expect(request.responseNote).toBeNull();
+      expect(deps.saveExitExamRequest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          studentUserId,
+          advisorUserId,
+          courseCode: "CSEN 701",
+          status: "pending",
+        }),
+      );
+    });
+
+    it("rejects a non-advisor requester", async () => {
+      const service = createGraduationPlanService(exitExamDeps());
+
+      await expect(
+        service.requestExitExam(studentUserId, studentUserId, {
+          courseCode: "CSEN 701",
+          reason: "Course is not offered in the next terms.",
+        }),
+      ).rejects.toThrow(GraduationPlanForbiddenError);
+    });
+
+    it("throws not found for a student that is not an advising student", async () => {
+      const service = createGraduationPlanService(exitExamDeps());
+
+      await expect(
+        service.requestExitExam(advisorUserId, "631000000000000000000099", {
+          courseCode: "CSEN 701",
+          reason: "Course is not offered in the next terms.",
+        }),
+      ).rejects.toThrow(GraduationPlanNotFoundError);
+    });
+
+    it("rejects a student with more than one failed remaining course", async () => {
+      const deps = exitExamDeps({
+        listFailedCourseCodes: vi.fn(async () => ["CSEN 601", "CSEN 701"]),
+      });
+      const service = createGraduationPlanService(deps);
+
+      await expect(
+        service.requestExitExam(advisorUserId, studentUserId, {
+          courseCode: "CSEN 701",
+          reason: "Course is not offered in the next terms.",
+        }),
+      ).rejects.toThrow(/exactly one/);
+    });
+
+    it("rejects a request that does not identify the failed course", async () => {
+      const service = createGraduationPlanService(exitExamDeps());
+
+      await expect(
+        service.requestExitExam(advisorUserId, studentUserId, {
+          courseCode: "CSEN 601",
+          reason: "Course is not offered in the next terms.",
+        }),
+      ).rejects.toThrow(/must identify/);
+    });
+
+    it("rejects when a pending request for the course already exists", async () => {
+      const deps = exitExamDeps({
+        findPendingExitExamRequest: vi.fn(async () => ({
+          courseCode: "CSEN 701",
+          status: "pending",
+        })),
+      });
+      const service = createGraduationPlanService(deps);
+
+      await expect(
+        service.requestExitExam(advisorUserId, studentUserId, {
+          courseCode: "CSEN 701",
+          reason: "Course is not offered in the next terms.",
+        }),
+      ).rejects.toThrow(/pending/);
+      expect(deps.saveExitExamRequest).not.toHaveBeenCalled();
+    });
+
+    it("rejects when an approved request for the course already exists", async () => {
+      const deps = exitExamDeps({
+        findLatestExitExamRequest: vi.fn(async () => ({
+          courseCode: "CSEN 701",
+          status: "approved",
+        })),
+      });
+      const service = createGraduationPlanService(deps);
+
+      await expect(
+        service.requestExitExam(advisorUserId, studentUserId, {
+          courseCode: "CSEN 701",
+          reason: "Course is not offered in the next terms.",
+        }),
+      ).rejects.toThrow(/approved/);
+    });
+
+    it("allows a new request after the previous one was rejected", async () => {
+      const deps = exitExamDeps({
+        findLatestExitExamRequest: vi.fn(async () => ({
+          courseCode: "CSEN 701",
+          status: "rejected",
+        })),
+      });
+      const service = createGraduationPlanService(deps);
+
+      const request = await service.requestExitExam(advisorUserId, studentUserId, {
+        courseCode: "CSEN 701",
+        reason: "Course is not offered in the next terms.",
+      });
+
+      expect(request.status).toBe("pending");
+    });
+  });
+
+  describe("listExitExamRequests", () => {
+    const requestDoc = {
+      _id: "631000000000000000000088",
+      studentUserId,
+      advisorUserId,
+      courseCode: "CSEN 701",
+      status: "rejected",
+      reason: "Course is not offered in the next terms.",
+      responseNote: "Please place the course in Summer 2027 instead.",
+      createdAt: new Date("2026-11-08T09:00:00.000Z"),
+      updatedAt: new Date("2026-11-08T09:00:00.000Z"),
+      decidedAt: new Date("2026-11-09T10:00:00.000Z"),
+      decidedBy: "coordinator-1",
+    };
+    const courses = [
+      {
+        code: "CSEN 701",
+        name: "Distributed Systems",
+        creditHours: 4,
+        prerequisites: ["CSEN 602"],
+        offeringSeasons: ["summer"],
+      },
+    ];
+
+    it("returns enriched requests for an advisor", async () => {
+      const deps = exitExamDeps({
+        listExitExamRequestsByStudent: vi.fn(async () => [requestDoc]),
+        getCourses: vi.fn(async () => courses),
+      });
+      const service = createGraduationPlanService(deps);
+
+      const requests = await service.listExitExamRequests(studentUserId, {
+        role: "advisor",
+        id: advisorUserId,
+      });
+
+      expect(requests).toHaveLength(1);
+      expect(requests[0]).toMatchObject({
+        id: "631000000000000000000088",
+        courseCode: "CSEN 701",
+        status: "rejected",
+        responseNote: "Please place the course in Summer 2027 instead.",
+        decidedBy: "coordinator-1",
+        createdAt: "2026-11-08T09:00:00.000Z",
+        decidedAt: "2026-11-09T10:00:00.000Z",
+      });
+      expect(requests[0]!.course?.name).toBe("Distributed Systems");
+    });
+
+    it("returns enriched requests for a coordinator and the student themself", async () => {
+      const deps = exitExamDeps({
+        listExitExamRequestsByStudent: vi.fn(async () => [requestDoc]),
+        getCourses: vi.fn(async () => courses),
+      });
+      const service = createGraduationPlanService(deps);
+
+      const coordinatorView = await service.listExitExamRequests(studentUserId, {
+        role: "coordinator",
+        id: "coordinator-1",
+      });
+      const selfView = await service.listExitExamRequests(studentUserId, {
+        role: "advising-student",
+        id: studentUserId,
+      });
+
+      expect(coordinatorView).toHaveLength(1);
+      expect(selfView).toHaveLength(1);
+    });
+
+    it("rejects other roles and unknown students", async () => {
+      const service = createGraduationPlanService(exitExamDeps());
+
+      await expect(
+        service.listExitExamRequests(studentUserId, { role: "normal-student", id: "other-1" }),
+      ).rejects.toThrow(GraduationPlanForbiddenError);
+
+      await expect(
+        service.listExitExamRequests("631000000000000000000099", {
+          role: "advisor",
+          id: advisorUserId,
+        }),
+      ).rejects.toThrow(GraduationPlanNotFoundError);
+    });
+  });
+
+  it("exposes failed courses, eligibility and the latest request in the plan context", async () => {
+    const deps = exitExamDeps({
+      findLatestExitExamRequest: vi.fn(async () => ({
+        _id: "631000000000000000000088",
+        studentUserId,
+        advisorUserId,
+        courseCode: "CSEN 701",
+        status: "pending",
+        reason: "Course is not offered in the next terms.",
+        responseNote: null,
+        createdAt: new Date("2026-11-08T09:00:00.000Z"),
+        updatedAt: new Date("2026-11-08T09:00:00.000Z"),
+        decidedAt: null,
+        decidedBy: null,
+      })),
+      getCourses: vi.fn(async () => coursesForContext()),
+    });
+    const service = createGraduationPlanService(deps);
+
+    const context = await service.getPlanContext(studentUserId, {
+      role: "advisor",
+      id: advisorUserId,
+    });
+
+    expect(context.failedRemainingCourses.map((c) => c.code)).toEqual(["CSEN 701"]);
+    expect(context.exitExamEligibility.eligible).toBe(true);
+    expect(context.exitExamEligibility.unplaceableReasons.join(" ")).toMatch(/not offered/);
+    expect(context.exitExamRequest).toMatchObject({
+      id: "631000000000000000000088",
+      courseCode: "CSEN 701",
+      status: "pending",
+    });
+    expect(context.exitExamRequest?.course?.name).toBe("Distributed Systems");
+  });
+
+  function coursesForContext() {
+    return [
+      {
+        code: "CSEN 701",
+        name: "Distributed Systems",
+        creditHours: 4,
+        prerequisites: ["CSEN 602"],
+        offeringSeasons: ["summer"],
+      },
+    ];
+  }
 });
