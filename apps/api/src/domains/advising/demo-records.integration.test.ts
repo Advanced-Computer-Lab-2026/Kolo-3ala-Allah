@@ -79,7 +79,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         [primary.id, unattended.id].sort(),
       );
       expect(await MandatoryCourseRemovalRequest.countDocuments({ seedTag: demoSeedTag })).toBe(3);
-      expect(await AcademicCourseRecord.countDocuments({ seedTag: demoSeedTag })).toBe(4);
+      expect(await AcademicCourseRecord.countDocuments({ seedTag: demoSeedTag })).toBe(5);
 
       const editedRecord = await AcademicCourseRecord.findOneAndUpdate(
         { seedTag: demoSeedTag, demoRecordKey: "primary-csen401-failed-2" },
@@ -105,7 +105,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       });
 
       await provisionDemoAdvisingRecords(auth, "create");
-      expect(await AcademicCourseRecord.countDocuments({ seedTag: demoSeedTag })).toBe(4);
+      expect(await AcademicCourseRecord.countDocuments({ seedTag: demoSeedTag })).toBe(5);
       expect(await MandatoryCourseRemovalRequest.countDocuments({ seedTag: demoSeedTag })).toBe(3);
       expect((await AcademicCourseRecord.findById(editedRecord!._id))?.grade).toBe(
         "Edited by demo user",

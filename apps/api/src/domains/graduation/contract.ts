@@ -124,6 +124,39 @@ export const graduationPlanListItemSchema = z.object({
 });
 export type GraduationPlanListItem = z.infer<typeof graduationPlanListItemSchema>;
 
+// Requirement 108: an Advisor requests an exit exam for an advising student who
+// has exactly one remaining failed course that cannot be repeated before
+// graduation. The request identifies the course and explains why it cannot be
+// placed in the next Winter, Spring or Summer term.
+export const createExitExamRequestSchema = z.object({
+  courseCode: z
+    .string()
+    .trim()
+    .min(1, "Identify the failed course to replace with an exit exam.")
+    .max(32, "Course code is too long."),
+  reason: z
+    .string()
+    .trim()
+    .min(10, "Explain why the course cannot be placed in the next Winter, Spring or Summer term.")
+    .max(1000, "Keep the explanation under 1000 characters."),
+});
+export type CreateExitExamRequestInput = z.infer<typeof createExitExamRequestSchema>;
+
+export const exitExamRequestViewSchema = z.object({
+  id: z.string(),
+  studentUserId: z.string(),
+  advisorUserId: z.string(),
+  courseCode: z.string(),
+  course: graduationCourseSchema.nullable(),
+  status: z.enum(["pending", "approved", "rejected"]),
+  reason: z.string(),
+  responseNote: z.string().nullable(),
+  createdAt: z.string(),
+  decidedAt: z.string().nullable(),
+  decidedBy: z.string().nullable(),
+});
+export type ExitExamRequestView = z.infer<typeof exitExamRequestViewSchema>;
+
 export const graduationPlanContextSchema = z.object({
   student: z.object({
     id: z.string(),
@@ -162,6 +195,17 @@ export const graduationPlanContextSchema = z.object({
       decidedAt: z.string().nullable(),
     })
     .nullable(),
+  // Requirement 108: remaining courses that have a recorded failed attempt, and
+  // whether the student is eligible for an exit-exam request (exactly one failed
+  // remaining course that cannot be placed in the next Winter, Spring or Summer
+  // term). `exitExamRequest` is the student's latest exit-exam request.
+  failedRemainingCourses: z.array(graduationCourseSchema),
+  exitExamEligibility: z.object({
+    eligible: z.boolean(),
+    blockedReason: z.string().nullable(),
+    unplaceableReasons: z.array(z.string()),
+  }),
+  exitExamRequest: exitExamRequestViewSchema.nullable(),
   approvedCreditHourLimit: z.number().nullable(),
   existingPlan: graduationPlanViewSchema.nullable(),
   availableTerms: z.array(
@@ -342,6 +386,65 @@ export function registerGraduationOpenApi(registry: OpenAPIRegistry) {
       401: { description: "Unauthenticated" },
       403: { description: "Forbidden", content: message },
       404: { description: "Student or plan not found", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
+
+  registry.registerPath({
+    method: "post",
+    path: "/api/graduation/students/{studentUserId}/exit-exam-requests",
+    summary:
+      "Request an exit exam for an advising student (Requirement 108). Allowed only when the student has exactly one remaining failed course that cannot be placed in the next Winter, Spring or Summer term. The request identifies the course and explains why it cannot be placed; it stays pending until the Coordinator decides.",
+    parameters: [
+      {
+        name: "studentUserId",
+        in: "path",
+        required: true,
+        schema: { type: "string" },
+      },
+    ],
+    request: { body: { required: true, content: json(createExitExamRequestSchema) } },
+    responses: {
+      201: {
+        description: "Exit-exam request created successfully",
+        content: json(exitExamRequestViewSchema),
+      },
+      400: {
+        description:
+          "Validation issue, the student is not eligible for an exit exam, or a pending/approved request already exists",
+        content: message,
+      },
+      401: { description: "Unauthenticated" },
+      403: { description: "Advisor role required", content: message },
+      404: { description: "Student not found or not an advising student", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/graduation/students/{studentUserId}/exit-exam-requests",
+    summary:
+      "List an advising student's exit-exam requests (Requirement 108). Advisors and Coordinators may view any advising student; the student themself may view their own requests.",
+    parameters: [
+      {
+        name: "studentUserId",
+        in: "path",
+        required: true,
+        schema: { type: "string" },
+      },
+    ],
+    responses: {
+      200: {
+        description: "Exit-exam requests, newest first",
+        content: json(z.array(exitExamRequestViewSchema)),
+      },
+      401: { description: "Unauthenticated" },
+      403: {
+        description: "Advisor, Coordinator or the student themself required",
+        content: message,
+      },
+      404: { description: "Student not found or not an advising student", content: message },
       500: { description: "Service unavailable" },
     },
   });

@@ -2,11 +2,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Server } from "node:http";
 import type { Auth } from "../../infrastructure/auth.js";
 import { createApp } from "../../app.js";
-import { GraduationPlanValidationError, GraduationPlanNotFoundError } from "./service.js";
+import {
+  GraduationPlanValidationError,
+  GraduationPlanNotFoundError,
+  GraduationPlanForbiddenError,
+} from "./service.js";
 import type {
   GraduationPlanView,
   GraduationPlanContext,
   GraduationPlanListItem,
+  ExitExamRequestView,
 } from "./contract.js";
 
 let server: Server | undefined;
@@ -78,6 +83,14 @@ const mockContext: GraduationPlanContext = {
   completedCourses: [],
   currentCourses: [],
   approvedExitExam: null,
+  failedRemainingCourses: [],
+  exitExamEligibility: {
+    eligible: false,
+    blockedReason:
+      "The student has no failed remaining courses that could be replaced by an exit exam.",
+    unplaceableReasons: [],
+  },
+  exitExamRequest: null,
   approvedCreditHourLimit: null,
   existingPlan: null,
   availableTerms: [
@@ -88,6 +101,26 @@ const mockContext: GraduationPlanContext = {
       season: "winter",
     },
   ],
+};
+
+const mockExitExamRequest: ExitExamRequestView = {
+  id: "req123",
+  studentUserId,
+  advisorUserId,
+  courseCode: "CSEN 601",
+  course: {
+    code: "CSEN 601",
+    name: "Software Engineering",
+    creditHours: 4,
+    prerequisites: [],
+    offeringSeasons: ["winter"],
+  },
+  status: "pending",
+  reason: "Course is not offered in the next Winter, Spring or Summer term.",
+  responseNote: null,
+  createdAt: "2026-11-08T09:00:00.000Z",
+  decidedAt: null,
+  decidedBy: null,
 };
 
 async function setup(role: string | null = "advisor") {
@@ -114,6 +147,8 @@ async function setup(role: string | null = "advisor") {
     })),
     getPlanContext: vi.fn(async () => mockContext),
     getPlan: vi.fn(async () => mockPlanView),
+    requestExitExam: vi.fn(async () => mockExitExamRequest),
+    listExitExamRequests: vi.fn(async () => [mockExitExamRequest]),
     listPlans: vi.fn(async (): Promise<GraduationPlanListItem[]> => [
       {
         id: "plan123",
@@ -255,6 +290,170 @@ describe("Graduation plan routes - Requirement 103", () => {
     expect(response.status).toBe(404);
     const data = await response.json();
     expect(data.message).toBe("Student not found or is not an advising student.");
+  });
+
+  it("allows an advisor to request an exit exam (201)", async () => {
+    const { baseUrl, service } = await setup("advisor");
+
+    const response = await fetch(
+      `${baseUrl}/graduation/students/${studentUserId}/exit-exam-requests`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          courseCode: "CSEN 601",
+          reason: "Course is not offered in the next Winter, Spring or Summer term.",
+        }),
+      },
+    );
+
+    expect(response.status).toBe(201);
+    const data = await response.json();
+    expect(data.id).toBe("req123");
+    expect(service.requestExitExam).toHaveBeenCalledWith(advisorUserId, studentUserId, {
+      courseCode: "CSEN 601",
+      reason: "Course is not offered in the next Winter, Spring or Summer term.",
+    });
+  });
+
+  it("blocks non-advisors from requesting an exit exam (403)", async () => {
+    const { baseUrl, service } = await setup("coordinator");
+
+    const response = await fetch(
+      `${baseUrl}/graduation/students/${studentUserId}/exit-exam-requests`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          courseCode: "CSEN 601",
+          reason: "Course is not offered in the next Winter, Spring or Summer term.",
+        }),
+      },
+    );
+
+    expect(response.status).toBe(403);
+    expect(service.requestExitExam).not.toHaveBeenCalled();
+  });
+
+  it("returns 401 when requesting an exit exam without a session", async () => {
+    const { baseUrl } = await setup(null);
+
+    const response = await fetch(
+      `${baseUrl}/graduation/students/${studentUserId}/exit-exam-requests`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          courseCode: "CSEN 601",
+          reason: "Course is not offered in the next Winter, Spring or Summer term.",
+        }),
+      },
+    );
+
+    expect(response.status).toBe(401);
+  });
+
+  it("returns 400 when the exit-exam request body fails validation", async () => {
+    const { baseUrl, service } = await setup("advisor");
+
+    const response = await fetch(
+      `${baseUrl}/graduation/students/${studentUserId}/exit-exam-requests`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ courseCode: "CSEN 601", reason: "too short" }),
+      },
+    );
+
+    expect(response.status).toBe(400);
+    expect(service.requestExitExam).not.toHaveBeenCalled();
+  });
+
+  it("maps exit-exam service errors to 400, 403 and 404", async () => {
+    const { baseUrl, service } = await setup("advisor");
+    const body = JSON.stringify({
+      courseCode: "CSEN 601",
+      reason: "Course is not offered in the next Winter, Spring or Summer term.",
+    });
+
+    service.requestExitExam.mockRejectedValueOnce(
+      new GraduationPlanValidationError("A pending exit-exam request already exists."),
+    );
+    let response = await fetch(
+      `${baseUrl}/graduation/students/${studentUserId}/exit-exam-requests`,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body },
+    );
+    expect(response.status).toBe(400);
+
+    service.requestExitExam.mockRejectedValueOnce(
+      new GraduationPlanForbiddenError("Only advisors are authorized."),
+    );
+    response = await fetch(`${baseUrl}/graduation/students/${studentUserId}/exit-exam-requests`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+    expect(response.status).toBe(403);
+
+    service.requestExitExam.mockRejectedValueOnce(
+      new GraduationPlanNotFoundError("Student not found or is not an advising student."),
+    );
+    response = await fetch(`${baseUrl}/graduation/students/${studentUserId}/exit-exam-requests`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+    expect(response.status).toBe(404);
+  });
+
+  it.each(["advisor", "coordinator", "advising-student"] as const)(
+    "allows %s to list exit-exam requests (200)",
+    async (role) => {
+      const { baseUrl, service } = await setup(role);
+
+      const response = await fetch(
+        `${baseUrl}/graduation/students/${studentUserId}/exit-exam-requests`,
+      );
+
+      expect(response.status).toBe(200);
+      const data = await response.json();
+      expect(data).toHaveLength(1);
+      expect(data[0].id).toBe("req123");
+      expect(service.listExitExamRequests).toHaveBeenCalledWith(studentUserId, {
+        role,
+        id: role === "advisor" ? advisorUserId : studentUserId,
+      });
+    },
+  );
+
+  it("blocks other roles from listing exit-exam requests (403/401)", async () => {
+    const { baseUrl, service } = await setup("normal-student");
+
+    const response = await fetch(
+      `${baseUrl}/graduation/students/${studentUserId}/exit-exam-requests`,
+    );
+
+    expect(response.status).toBe(403);
+    expect(service.listExitExamRequests).not.toHaveBeenCalled();
+
+    const { baseUrl: anonUrl } = await setup(null);
+    const anonymous = await fetch(
+      `${anonUrl}/graduation/students/${studentUserId}/exit-exam-requests`,
+    );
+    expect(anonymous.status).toBe(401);
+  });
+
+  it("maps exit-exam list service errors to 404", async () => {
+    const { baseUrl, service } = await setup("advisor");
+    service.listExitExamRequests.mockRejectedValueOnce(
+      new GraduationPlanNotFoundError("Student not found or is not an advising student."),
+    );
+
+    const response = await fetch(
+      `${baseUrl}/graduation/students/${studentUserId}/exit-exam-requests`,
+    );
+
+    expect(response.status).toBe(404);
   });
 
   it("allows retrieving graduation plan context", async () => {

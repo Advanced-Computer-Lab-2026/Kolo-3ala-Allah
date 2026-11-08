@@ -229,6 +229,68 @@ export function useSubmitGraduationPlan() {
   });
 }
 
+// Requirement 108: an Advisor requests an exit exam for the student's single
+// failed remaining course that cannot be placed in the next Winter, Spring or
+// Summer term. The request stays pending until the Coordinator decides.
+export type ExitExamRequestView =
+  paths["/api/graduation/students/{studentUserId}/exit-exam-requests"]["get"]["responses"][200]["content"]["application/json"][number];
+
+export function exitExamRequestsQueryKey(studentUserId: string | null) {
+  return ["graduation-exit-exam-requests", studentUserId] as const;
+}
+
+export function useExitExamRequests(studentUserId: string | null) {
+  return useQuery({
+    queryKey: exitExamRequestsQueryKey(studentUserId),
+    enabled: Boolean(studentUserId),
+    queryFn: async () => {
+      if (!studentUserId) return [];
+      const { data, error, response } = await apiClient.GET(
+        "/api/graduation/students/{studentUserId}/exit-exam-requests",
+        { params: { path: { studentUserId } } },
+      );
+      if (!response.ok || !data) {
+        throw new Error(
+          (error as { message?: string })?.message ?? "Could not load exit-exam requests.",
+        );
+      }
+      return data;
+    },
+  });
+}
+
+export function useRequestExitExam() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      studentUserId,
+      input,
+    }: {
+      studentUserId: string;
+      input: { courseCode: string; reason: string };
+    }) => {
+      const { data, error, response } = await apiClient.POST(
+        "/api/graduation/students/{studentUserId}/exit-exam-requests",
+        { params: { path: { studentUserId } }, body: input },
+      );
+      if (!response.ok || !data) {
+        throw new Error(
+          (error as { message?: string })?.message ?? "Could not request an exit exam.",
+        );
+      }
+      return data;
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({
+        queryKey: graduationPlanContextQueryKey(data.studentUserId),
+      });
+      queryClient.invalidateQueries({
+        queryKey: exitExamRequestsQueryKey(data.studentUserId),
+      });
+    },
+  });
+}
+
 export function useDeleteGraduationPlan() {
   const queryClient = useQueryClient();
   return useMutation({

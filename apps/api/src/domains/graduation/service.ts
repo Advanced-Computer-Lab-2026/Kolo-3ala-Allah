@@ -9,12 +9,15 @@ import { courseService } from "../courses/service.js";
 import type {
   CreateGraduationPlanInput,
   UpdateGraduationPlanInput,
+  CreateExitExamRequestInput,
   GraduationPlanView,
   GraduationPlanContext,
   GraduationCourse,
   GraduationPlanTermView,
   GraduationPlanListItem,
+  ExitExamRequestView,
 } from "./contract.js";
+import type { AcademicHistory } from "../advising/contract.js";
 
 export class GraduationPlanValidationError extends Error {
   constructor(message: string) {
@@ -54,6 +57,96 @@ export interface PlanFilters {
   advisorUserId?: string | undefined;
   submittedFrom?: string | undefined;
   submittedTo?: string | undefined;
+}
+
+/**
+ * Requirement 108 eligibility. An exit exam may replace exactly one remaining
+ * failed course, and only when that course cannot be placed in the next Winter,
+ * Spring or Summer term: it is not offered in any of those terms, no term has a
+ * valid placement left for it (credit-hour capacity), or an unsatisfied
+ * prerequisite is itself not offered within the window.
+ */
+export interface ExitExamEligibility {
+  failedRemainingCourses: GraduationCourse[];
+  eligible: boolean;
+  blockedReason: string | null;
+  unplaceableReasons: string[];
+}
+
+export function computeExitExamEligibility(args: {
+  history: AcademicHistory;
+  allowedHours: number;
+  academicTerms: Array<{ season: string; academicYear: string }>;
+  failedCodes: Iterable<string>;
+}): ExitExamEligibility {
+  const { history, allowedHours, academicTerms } = args;
+  const failedSet = new Set([...args.failedCodes].map((code) => code.toUpperCase()));
+  const failedRemainingCourses = history.remainingCourses.filter((course) =>
+    failedSet.has(course.code.toUpperCase()),
+  );
+
+  if (failedRemainingCourses.length === 0) {
+    return {
+      failedRemainingCourses,
+      eligible: false,
+      blockedReason:
+        "The student has no failed remaining courses that could be replaced by an exit exam.",
+      unplaceableReasons: [],
+    };
+  }
+
+  if (failedRemainingCourses.length > 1) {
+    return {
+      failedRemainingCourses,
+      eligible: false,
+      blockedReason: `The student has ${failedRemainingCourses.length} failed remaining courses; an exit exam can replace exactly one.`,
+      unplaceableReasons: [],
+    };
+  }
+
+  const course = failedRemainingCourses[0]!;
+  // The plan can cover at most the next three terms (Winter, Spring, Summer).
+  const nextTerms = academicTerms.slice(0, 3);
+  const nextSeasons = new Set(nextTerms.map((term) => term.season));
+  const nextTermNames = nextTerms.map((term) => `${term.season} ${term.academicYear}`).join(", ");
+
+  const unplaceableReasons: string[] = [];
+  if (!course.offeringSeasons.some((season) => nextSeasons.has(season))) {
+    unplaceableReasons.push(
+      `Course ${course.code} is not offered in any of the next terms (${nextTermNames}).`,
+    );
+  }
+  if (course.creditHours !== null && course.creditHours > allowedHours) {
+    unplaceableReasons.push(
+      `Course ${course.code} (${course.creditHours} credit hours) exceeds the per-term limit of ${allowedHours} credit hours, so no valid placement remains.`,
+    );
+  }
+
+  const completedCodes = new Set(history.completedCourses.map((c) => c.code.toUpperCase()));
+  const currentCodes = new Set(history.currentCourses.map((c) => c.code.toUpperCase()));
+  const remainingByCode = new Map(history.remainingCourses.map((c) => [c.code.toUpperCase(), c]));
+  for (const rawPrerequisite of course.prerequisites) {
+    const prerequisite = rawPrerequisite.trim().toUpperCase();
+    if (completedCodes.has(prerequisite) || currentCodes.has(prerequisite)) continue;
+    const prerequisiteCourse = remainingByCode.get(prerequisite);
+    if (!prerequisiteCourse) continue;
+    if (!prerequisiteCourse.offeringSeasons.some((season) => nextSeasons.has(season))) {
+      unplaceableReasons.push(
+        `Prerequisite ${prerequisite} of course ${course.code} is also not offered in the next terms, so ${course.code} cannot be scheduled after it.`,
+      );
+    }
+  }
+
+  if (unplaceableReasons.length === 0) {
+    return {
+      failedRemainingCourses,
+      eligible: false,
+      blockedReason: `Course ${course.code} can still be placed in the next Winter, Spring or Summer term. Assign it to a term instead of requesting an exit exam.`,
+      unplaceableReasons: [],
+    };
+  }
+
+  return { failedRemainingCourses, eligible: true, blockedReason: null, unplaceableReasons };
 }
 
 export function createGraduationPlanService(
@@ -161,6 +254,34 @@ export function createGraduationPlanService(
     },
     listPlansByFilter: async (filter: Record<string, unknown>) => {
       return GraduationPlan.find(filter).sort({ submittedAt: -1, updatedAt: -1 }).lean();
+    },
+    // Requirement 108: failed-attempt and exit-exam request storage.
+    listFailedCourseCodes: async (studentUserId: string) => {
+      return AcademicCourseRecord.distinct("courseCode", {
+        studentUserId,
+        status: "failed",
+      });
+    },
+    findLatestExitExamRequest: async (studentUserId: string) => {
+      return ExitExamRequest.findOne({ studentUserId })
+        .sort({ createdAt: -1, updatedAt: -1 })
+        .lean();
+    },
+    findPendingExitExamRequest: async (studentUserId: string, courseCode: string) => {
+      return ExitExamRequest.findOne({
+        studentUserId,
+        courseCode: courseCode.toUpperCase(),
+        status: "pending",
+      }).lean();
+    },
+    saveExitExamRequest: async (
+      doc: Record<string, unknown>,
+    ): Promise<{ _id?: unknown; createdAt?: Date | string; updatedAt?: Date | string }> => {
+      const request = await ExitExamRequest.create(doc);
+      return request.toObject();
+    },
+    listExitExamRequestsByStudent: async (studentUserId: string) => {
+      return ExitExamRequest.find({ studentUserId }).sort({ createdAt: -1, updatedAt: -1 }).lean();
     },
   },
 ) {
@@ -607,12 +728,23 @@ export function createGraduationPlanService(
       throw new GraduationPlanValidationError("Invalid student identifier format.");
     }
 
-    const [identity, profile, history, existingPlanDoc, academicTerms] = await Promise.all([
+    const [
+      identity,
+      profile,
+      history,
+      existingPlanDoc,
+      academicTerms,
+      failedCodes,
+      latestRequestDoc,
+    ] = await Promise.all([
       deps.getAccountIdentity(studentUserId),
       deps.getStudentProfile(studentUserId),
       deps.getAcademicHistory(studentUserId),
       deps.findPlanByStudent(studentUserId),
       deps.getAcademicTerms(),
+      // Requirement 108: failed attempts and the latest exit-exam request.
+      deps.listFailedCourseCodes(studentUserId),
+      deps.findLatestExitExamRequest(studentUserId),
     ]);
 
     if (!identity || identity.role !== "advising-student" || !profile) {
@@ -641,10 +773,9 @@ export function createGraduationPlanService(
         : null;
 
     let existingPlan: GraduationPlanView | null = null;
+    const allCourses = existingPlanDoc || latestRequestDoc ? await deps.getCourses() : [];
+    const courseMap = new Map(allCourses.map((c) => [c.code.toUpperCase(), c]));
     if (existingPlanDoc) {
-      const allCourses = await deps.getCourses();
-      const courseMap = new Map(allCourses.map((c) => [c.code.toUpperCase(), c]));
-
       existingPlan = {
         id: existingPlanDoc._id?.toString() ?? "",
         studentUserId: existingPlanDoc.studentUserId,
@@ -715,6 +846,46 @@ export function createGraduationPlanService(
       existingPlan = null;
     }
 
+    // Requirement 108: expose the failed remaining courses, exit-exam eligibility
+    // and the student's latest exit-exam request so an Advisor can request an
+    // exit exam for the one failed course that cannot be placed.
+    const exitExamEligibility = computeExitExamEligibility({
+      history,
+      allowedHours: allowedCreditHours,
+      academicTerms,
+      failedCodes,
+    });
+
+    let exitExamRequest: ExitExamRequestView | null = null;
+    if (latestRequestDoc) {
+      const requestCourse = courseMap.get(latestRequestDoc.courseCode.toUpperCase());
+      exitExamRequest = {
+        id: latestRequestDoc._id?.toString() ?? "",
+        studentUserId: latestRequestDoc.studentUserId,
+        advisorUserId: latestRequestDoc.advisorUserId,
+        courseCode: latestRequestDoc.courseCode,
+        course: requestCourse
+          ? {
+              code: requestCourse.code,
+              name: requestCourse.name,
+              creditHours: requestCourse.creditHours ?? null,
+              prerequisites: requestCourse.prerequisites,
+              offeringSeasons: requestCourse.offeringSeasons,
+            }
+          : null,
+        status: latestRequestDoc.status as "pending" | "approved" | "rejected",
+        reason: latestRequestDoc.reason,
+        responseNote:
+          typeof latestRequestDoc.responseNote === "string" ? latestRequestDoc.responseNote : null,
+        createdAt: new Date(latestRequestDoc.createdAt).toISOString(),
+        decidedAt: latestRequestDoc.decidedAt
+          ? new Date(latestRequestDoc.decidedAt).toISOString()
+          : null,
+        decidedBy:
+          typeof latestRequestDoc.decidedBy === "string" ? latestRequestDoc.decidedBy : null,
+      };
+    }
+
     const availableTerms = academicTerms.map((t) => ({
       id: t._id?.toString(),
       name: t.name,
@@ -741,6 +912,13 @@ export function createGraduationPlanService(
       completedCourses: history.completedCourses,
       currentCourses: history.currentCourses,
       approvedExitExam,
+      failedRemainingCourses: exitExamEligibility.failedRemainingCourses,
+      exitExamEligibility: {
+        eligible: exitExamEligibility.eligible,
+        blockedReason: exitExamEligibility.blockedReason,
+        unplaceableReasons: exitExamEligibility.unplaceableReasons,
+      },
+      exitExamRequest,
       approvedCreditHourLimit: null,
       existingPlan,
       availableTerms,
@@ -995,6 +1173,170 @@ export function createGraduationPlanService(
     };
   }
 
+  // Requirement 108: an Advisor requests an exit exam for an advising student
+  // who has exactly one remaining failed course that cannot be repeated before
+  // graduation. The request identifies the course and explains why it cannot be
+  // placed in the next Winter, Spring or Summer term. It stays pending until the
+  // Coordinator approves or rejects it (Requirement 109).
+  async function requestExitExam(
+    advisorUserId: string,
+    studentUserId: string,
+    input: CreateExitExamRequestInput,
+  ): Promise<ExitExamRequestView> {
+    if (!Types.ObjectId.isValid(studentUserId)) {
+      throw new GraduationPlanValidationError("Invalid student identifier format.");
+    }
+
+    const advisor = await deps.getAccountIdentity(advisorUserId);
+    if (!advisor || advisor.role !== "advisor") {
+      throw new GraduationPlanForbiddenError(
+        "Only advisors are authorized to request an exit exam.",
+      );
+    }
+
+    const [identity, profile, history, academicTerms, failedCodes] = await Promise.all([
+      deps.getAccountIdentity(studentUserId),
+      deps.getStudentProfile(studentUserId),
+      deps.getAcademicHistory(studentUserId),
+      deps.getAcademicTerms(),
+      deps.listFailedCourseCodes(studentUserId),
+    ]);
+
+    if (!identity || identity.role !== "advising-student" || !profile) {
+      throw new GraduationPlanNotFoundError("Student not found or is not an advising student.");
+    }
+    if (!history) {
+      throw new GraduationPlanValidationError("Student academic history could not be retrieved.");
+    }
+
+    const allowance = calculateCreditHourAllowance(
+      profile.currentSemester,
+      profile.academicStanding,
+    );
+    const allowedHours = allowance?.allowedHours ?? 24;
+
+    const eligibility = computeExitExamEligibility({
+      history,
+      allowedHours,
+      academicTerms,
+      failedCodes,
+    });
+    if (!eligibility.eligible) {
+      throw new GraduationPlanValidationError(
+        eligibility.blockedReason ?? "The student is not eligible for an exit-exam request.",
+      );
+    }
+
+    const course = eligibility.failedRemainingCourses[0]!;
+    const code = input.courseCode.trim().toUpperCase();
+    if (code !== course.code.toUpperCase()) {
+      throw new GraduationPlanValidationError(
+        `The exit-exam request must identify the student's only failed remaining course (${course.code}).`,
+      );
+    }
+
+    const pendingRequest = await deps.findPendingExitExamRequest(studentUserId, code);
+    if (pendingRequest) {
+      throw new GraduationPlanValidationError(
+        `A pending exit-exam request for ${course.code} already exists. Wait for the Coordinator's decision before requesting again.`,
+      );
+    }
+
+    const latestRequest = await deps.findLatestExitExamRequest(studentUserId);
+    if (
+      latestRequest &&
+      latestRequest.status === "approved" &&
+      latestRequest.courseCode.toUpperCase() === code
+    ) {
+      throw new GraduationPlanValidationError(
+        `Course ${course.code} already has an approved exit-exam request.`,
+      );
+    }
+
+    const reason = input.reason.trim();
+    const saved = await deps.saveExitExamRequest({
+      studentUserId,
+      advisorUserId,
+      courseCode: code,
+      status: "pending",
+      reason,
+      responseNote: null,
+      decidedAt: null,
+      decidedBy: null,
+    });
+
+    return {
+      id: saved._id?.toString() ?? "",
+      studentUserId,
+      advisorUserId,
+      courseCode: code,
+      course,
+      status: "pending",
+      reason,
+      responseNote: null,
+      createdAt: saved.createdAt
+        ? new Date(saved.createdAt).toISOString()
+        : new Date().toISOString(),
+      decidedAt: null,
+      decidedBy: null,
+    };
+  }
+
+  // Requirement 108: list an advising student's exit-exam requests, newest
+  // first. Advisors and Coordinators may view any advising student; the student
+  // themself may view their own requests.
+  async function listExitExamRequests(
+    studentUserId: string,
+    actor: PlanActor,
+  ): Promise<ExitExamRequestView[]> {
+    if (!Types.ObjectId.isValid(studentUserId)) {
+      throw new GraduationPlanValidationError("Invalid student identifier format.");
+    }
+
+    const isSelf = actor.role === "advising-student" && actor.id === studentUserId;
+    if (actor.role !== "advisor" && actor.role !== "coordinator" && !isSelf) {
+      throw new GraduationPlanForbiddenError(
+        "Only advisors, coordinators and the student themself can view exit-exam requests.",
+      );
+    }
+
+    const identity = await deps.getAccountIdentity(studentUserId);
+    if (!identity || identity.role !== "advising-student") {
+      throw new GraduationPlanNotFoundError("Student not found or is not an advising student.");
+    }
+
+    const [requests, allCourses] = await Promise.all([
+      deps.listExitExamRequestsByStudent(studentUserId),
+      deps.getCourses(),
+    ]);
+    const courseMap = new Map(allCourses.map((c) => [c.code.toUpperCase(), c]));
+
+    return requests.map((request) => {
+      const course = courseMap.get(request.courseCode.toUpperCase());
+      return {
+        id: request._id?.toString() ?? "",
+        studentUserId: request.studentUserId,
+        advisorUserId: request.advisorUserId,
+        courseCode: request.courseCode,
+        course: course
+          ? {
+              code: course.code,
+              name: course.name,
+              creditHours: course.creditHours ?? null,
+              prerequisites: course.prerequisites,
+              offeringSeasons: course.offeringSeasons,
+            }
+          : null,
+        status: request.status as "pending" | "approved" | "rejected",
+        reason: request.reason,
+        responseNote: typeof request.responseNote === "string" ? request.responseNote : null,
+        createdAt: new Date(request.createdAt).toISOString(),
+        decidedAt: request.decidedAt ? new Date(request.decidedAt).toISOString() : null,
+        decidedBy: typeof request.decidedBy === "string" ? request.decidedBy : null,
+      };
+    });
+  }
+
   return {
     createPlan,
     updatePlan,
@@ -1003,6 +1345,8 @@ export function createGraduationPlanService(
     getPlanContext,
     getPlan,
     listPlans,
+    requestExitExam,
+    listExitExamRequests,
     validateAndComputeTerms,
   };
 }
