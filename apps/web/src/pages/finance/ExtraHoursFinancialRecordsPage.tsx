@@ -7,6 +7,7 @@ import {
   type ExtraHoursFinancialRecordSearch,
   type ExtraHoursFinancialRecordSearchCriterion,
 } from "../../shared/api/finance";
+import { Icon } from "../../shared/ui/Icon";
 import { formatInstant, humanize } from "../../shared/ui/labels";
 import {
   detailLabel,
@@ -18,6 +19,7 @@ import {
   pageTitle,
   primaryButton,
 } from "../../shared/ui/styles";
+import { downloadFinancialRecordsCsv } from "./extraHoursFinancialRecordsExport";
 
 type FinancialRecordsLocationState = {
   submitted?: ExtraHoursFinancialRecordSearch | null;
@@ -128,6 +130,9 @@ export function ExtraHoursFinancialRecordsPage() {
   const [inputError, setInputError] = useState<string | null>(null);
   const search = useExtraHoursFinancialRecordSearch(submitted);
   const criterionMeta = criterionOptions.find((option) => option.value === criterion)!;
+  const canExport = Boolean(
+    submitted && search.isSuccess && search.data && search.data.length > 0 && !search.isFetching,
+  );
 
   function detailLinkState(): FinancialRecordsLocationState {
     return {
@@ -143,6 +148,11 @@ export function ExtraHoursFinancialRecordsPage() {
 
   function clearSubmitted() {
     setSubmitted(null);
+  }
+
+  function exportSubmittedRecords() {
+    if (!canExport || !search.data) return;
+    downloadFinancialRecordsCsv(search.data);
   }
 
   if (
@@ -400,64 +410,80 @@ export function ExtraHoursFinancialRecordsPage() {
           </p>
         )}
         {submitted && search.isSuccess && search.data.length > 0 && (
-          <ul className="space-y-3" aria-label="Matching extra-hours financial records">
-            {search.data.map((record) => (
-              <li key={record.requestId} className={`${glassPanel} space-y-3 p-4`}>
-                <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
-                  <div className="min-w-0">
-                    <h3 className="break-words font-semibold text-ink">
-                      {record.student.fullName} · {record.student.studentId}
-                    </h3>
-                    <p className="mt-1 text-sm text-muted">Request {record.requestId}</p>
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-muted" aria-live="polite">
+                {search.data.length} matching record{search.data.length === 1 ? "" : "s"}
+              </p>
+              <button
+                className={glassButton}
+                type="button"
+                disabled={!canExport}
+                onClick={exportSubmittedRecords}
+              >
+                <Icon name="download" />
+                Export records
+              </button>
+            </div>
+            <ul className="space-y-3" aria-label="Matching extra-hours financial records">
+              {search.data.map((record) => (
+                <li key={record.requestId} className={`${glassPanel} space-y-3 p-4`}>
+                  <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                    <div className="min-w-0">
+                      <h3 className="break-words font-semibold text-ink">
+                        {record.student.fullName} · {record.student.studentId}
+                      </h3>
+                      <p className="mt-1 text-sm text-muted">Request {record.requestId}</p>
+                    </div>
+                    <p className="font-semibold tabular-nums text-ink">
+                      {money.format(record.amount)}
+                    </p>
                   </div>
-                  <p className="font-semibold tabular-nums text-ink">
-                    {money.format(record.amount)}
-                  </p>
-                </div>
-                <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
-                  <div className="min-w-0">
-                    <dt className="text-xs font-medium text-muted">Status</dt>
-                    <dd className="mt-1 text-ink">{humanize(record.status)}</dd>
+                  <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                    <div className="min-w-0">
+                      <dt className="text-xs font-medium text-muted">Status</dt>
+                      <dd className="mt-1 text-ink">{humanize(record.status)}</dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-xs font-medium text-muted">Settlement option</dt>
+                      <dd className="mt-1 text-ink">{humanize(record.settlementOption)}</dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-xs font-medium text-muted">Settlement status</dt>
+                      <dd className="mt-1 text-ink">
+                        {record.settlementStatus ? humanize(record.settlementStatus) : "—"}
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-xs font-medium text-muted">Transaction reference</dt>
+                      <dd className="mt-1 break-all text-ink">
+                        {record.transactionReference ?? "—"}
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-xs font-medium text-muted">Deferred-charge reference</dt>
+                      <dd className="mt-1 break-all text-ink">
+                        {record.deferredChargeReference ?? "—"}
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-xs font-medium text-muted">Recorded</dt>
+                      <dd className="mt-1 text-ink">{formatInstant(record.recordedAt)}</dd>
+                    </div>
+                  </dl>
+                  <div>
+                    <Link
+                      className={glassButton}
+                      to={`/extra-hours/financial-records/${record.requestId}`}
+                      state={detailLinkState()}
+                    >
+                      View details
+                    </Link>
                   </div>
-                  <div className="min-w-0">
-                    <dt className="text-xs font-medium text-muted">Settlement option</dt>
-                    <dd className="mt-1 text-ink">{humanize(record.settlementOption)}</dd>
-                  </div>
-                  <div className="min-w-0">
-                    <dt className="text-xs font-medium text-muted">Settlement status</dt>
-                    <dd className="mt-1 text-ink">
-                      {record.settlementStatus ? humanize(record.settlementStatus) : "—"}
-                    </dd>
-                  </div>
-                  <div className="min-w-0">
-                    <dt className="text-xs font-medium text-muted">Transaction reference</dt>
-                    <dd className="mt-1 break-all text-ink">
-                      {record.transactionReference ?? "—"}
-                    </dd>
-                  </div>
-                  <div className="min-w-0">
-                    <dt className="text-xs font-medium text-muted">Deferred-charge reference</dt>
-                    <dd className="mt-1 break-all text-ink">
-                      {record.deferredChargeReference ?? "—"}
-                    </dd>
-                  </div>
-                  <div className="min-w-0">
-                    <dt className="text-xs font-medium text-muted">Recorded</dt>
-                    <dd className="mt-1 text-ink">{formatInstant(record.recordedAt)}</dd>
-                  </div>
-                </dl>
-                <div>
-                  <Link
-                    className={glassButton}
-                    to={`/extra-hours/financial-records/${record.requestId}`}
-                    state={detailLinkState()}
-                  >
-                    View details
-                  </Link>
-                </div>
-              </li>
-            ))}
-          </ul>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </section>
     </div>
