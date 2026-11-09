@@ -42,6 +42,7 @@ import { addDraftCourseBodySchema } from "./calendar-contract.js";
 import {
   DraftCourseAdditionError,
   addAdvisingDraftCourse,
+  addMandatoryAdvisingDraftCourse,
   listEligibleAdvisingDraftCourses,
 } from "./draft-course-addition.js";
 import {
@@ -49,6 +50,7 @@ import {
   createAdvisingDraftSchedule,
 } from "./draft-schedule-creation.js";
 import { isTrustedRequestOrigin } from "../../infrastructure/request-origin.js";
+import { addBachelorProjectToAdvisingSchedule, BachelorProjectError } from "./bachelor-project.js";
 
 export function schedulesRouter(
   auth: Auth,
@@ -67,6 +69,7 @@ export function schedulesRouter(
     removeAdvisingDraftCourse?: typeof removeAdvisingDraftCourse;
     createAdvisingDraftSchedule?: typeof createAdvisingDraftSchedule;
     addAdvisingDraftCourse?: typeof addAdvisingDraftCourse;
+    addMandatoryAdvisingDraftCourse?: typeof addMandatoryAdvisingDraftCourse;
     listEligibleAdvisingDraftCourses?: typeof listEligibleAdvisingDraftCourses;
   } = {},
 ) {
@@ -76,6 +79,7 @@ export function schedulesRouter(
     create: templates.create ?? createStandardScheduleTemplate,
     creationOptions: templates.creationOptions ?? getTemplateCreationOptions,
   };
+
   const resolvedSchedule = {
     getStudentSchedule: scheduleHelpers.getStudentSchedule ?? getStudentSchedule,
     getRegisteredCourseDetails:
@@ -85,9 +89,12 @@ export function schedulesRouter(
     createAdvisingDraftSchedule:
       scheduleHelpers.createAdvisingDraftSchedule ?? createAdvisingDraftSchedule,
     addAdvisingDraftCourse: scheduleHelpers.addAdvisingDraftCourse ?? addAdvisingDraftCourse,
+    addMandatoryAdvisingDraftCourse:
+      scheduleHelpers.addMandatoryAdvisingDraftCourse ?? addMandatoryAdvisingDraftCourse,
     listEligibleAdvisingDraftCourses:
       scheduleHelpers.listEligibleAdvisingDraftCourses ?? listEligibleAdvisingDraftCourses,
   };
+
   const router = Router();
   router.use("/schedules", requireAuth(auth));
 
@@ -96,6 +103,7 @@ export function schedulesRouter(
       res.status(403).json({ message: "Only students have access to their registered schedule." });
       return;
     }
+
     try {
       const schedule = await resolvedSchedule.getStudentSchedule(res.locals.user);
       res.json(schedule);
@@ -104,6 +112,7 @@ export function schedulesRouter(
         res.status(403).json({ message: error.message, code: error.code });
         return;
       }
+
       throw error;
     }
   });
@@ -113,26 +122,32 @@ export function schedulesRouter(
       res.status(403).json({ message: "Only students have access to their registered schedule." });
       return;
     }
+
     const { courseCode } = req.params;
+
     if (!courseCode) {
       res.status(400).json({ message: "Course code is required." });
       return;
     }
+
     try {
       const details = await resolvedSchedule.getRegisteredCourseDetails(
         res.locals.user,
         courseCode,
       );
+
       if (!details) {
         res.status(404).json({ message: `Registered course "${courseCode}" not found.` });
         return;
       }
+
       res.json(details);
     } catch (error: unknown) {
       if (error instanceof DraftNotReadyError) {
         res.status(403).json({ message: error.message, code: error.code });
         return;
       }
+
       throw error;
     }
   });
@@ -166,58 +181,73 @@ export function schedulesRouter(
       res.status(403).json({ message: "Advisor or Coordinator access required." });
       return;
     }
+
     if (!isTrustedRequestOrigin(req.get("origin"))) {
       res.status(403).json({ message: "Untrusted request origin." });
       return;
     }
+
     const params = removeDraftCourseParamsSchema.safeParse(req.params);
     const body = removeDraftCourseBodySchema.safeParse(req.body);
+
     if (!params.success) {
       res.status(400).json({
         message: params.error.issues[0]?.message ?? "Invalid draft course removal.",
       });
       return;
     }
+
     if (!body.success) {
       res.status(400).json({ message: "A positive schedule revision is required." });
       return;
     }
+
     const schedule = await resolvedSchedule.removeAdvisingDraftCourse(
       res.locals.user,
       params.data.studentId,
       params.data.courseCode,
       body.data.expectedRevision,
     );
+
     res.json(schedule);
   });
+
   router.post("/schedules/students/:studentId/draft", async (req, res) => {
     if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
       res.status(403).json({ message: "Advisor or Coordinator access required." });
       return;
     }
+
     if (!isTrustedRequestOrigin(req.get("origin"))) {
       res.status(403).json({ message: "Untrusted request origin." });
       return;
     }
+
     const params = studentParameterSchema.safeParse(req.params);
+
     if (!params.success) {
       res.status(400).json({
         message: params.error.issues[0]?.message ?? "Invalid student identifier.",
       });
       return;
     }
+
     const schedule = await resolvedSchedule.createAdvisingDraftSchedule(
       res.locals.user,
       params.data.studentId,
     );
+
     res.status(201).json(schedule);
   });
+
   router.get("/schedules/students/:studentId/eligible-draft-courses", async (req, res) => {
     const params = studentParameterSchema.safeParse(req.params);
+
     if (!params.success) {
       res.status(400).json({ message: "Invalid student identifier." });
       return;
     }
+
     res.json(
       await resolvedSchedule.listEligibleAdvisingDraftCourses(
         res.locals.user,
@@ -225,17 +255,21 @@ export function schedulesRouter(
       ),
     );
   });
+
   router.post("/schedules/students/:studentId/draft-courses", async (req, res) => {
     if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
       res.status(403).json({ message: "Advisor or Coordinator access required." });
       return;
     }
+
     if (!isTrustedRequestOrigin(req.get("origin"))) {
       res.status(403).json({ message: "Untrusted request origin." });
       return;
     }
+
     const params = studentParameterSchema.safeParse(req.params);
     const body = addDraftCourseBodySchema.safeParse(req.body);
+
     if (!params.success || !body.success) {
       res.status(400).json({
         message:
@@ -245,14 +279,89 @@ export function schedulesRouter(
       });
       return;
     }
+
     const schedule = await resolvedSchedule.addAdvisingDraftCourse(
       res.locals.user,
       params.data.studentId,
       body.data.courseCode,
       body.data.expectedRevision,
     );
+
     res.json(schedule);
   });
+
+  router.post("/schedules/students/:studentId/mandatory-draft-courses", async (req, res) => {
+    if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
+      res.status(403).json({ message: "Advisor or Coordinator access required." });
+      return;
+    }
+
+    if (!isTrustedRequestOrigin(req.get("origin"))) {
+      res.status(403).json({ message: "Untrusted request origin." });
+      return;
+    }
+
+    const params = studentParameterSchema.safeParse(req.params);
+    const body = addDraftCourseBodySchema.safeParse(req.body);
+
+    if (!params.success || !body.success) {
+      res.status(400).json({
+        message:
+          (!params.success && params.error.issues[0]?.message) ||
+          (!body.success && body.error.issues[0]?.message) ||
+          "Invalid mandatory draft course addition.",
+      });
+      return;
+    }
+
+    const schedule = await resolvedSchedule.addMandatoryAdvisingDraftCourse(
+      res.locals.user,
+      params.data.studentId,
+      body.data.courseCode,
+      body.data.expectedRevision,
+    );
+
+    res.json(schedule);
+  });
+
+  // REQ-60: Add the bachelor project to an eligible advising student's schedule.
+  router.post("/schedules/students/:studentId/bachelor-project", async (req, res) => {
+    if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
+      res.status(403).json({ message: "Advisor or Coordinator access required." });
+      return;
+    }
+
+    if (!isTrustedRequestOrigin(req.get("origin"))) {
+      res.status(403).json({ message: "Untrusted request origin." });
+      return;
+    }
+
+    const params = studentParameterSchema.safeParse(req.params);
+    const selectedTerm = req.body?.selectedTerm;
+    const expectedRevision = req.body?.expectedRevision;
+
+    if (
+      !params.success ||
+      (selectedTerm !== "winter" && selectedTerm !== "spring") ||
+      !Number.isInteger(expectedRevision) ||
+      expectedRevision < 1
+    ) {
+      res.status(400).json({
+        message: "Valid student ID, Winter/Spring term, and schedule revision are required.",
+      });
+      return;
+    }
+
+    const schedule = await addBachelorProjectToAdvisingSchedule(
+      res.locals.user,
+      params.data.studentId,
+      selectedTerm,
+      expectedRevision,
+    );
+
+    res.json(schedule);
+  });
+
   router.get("/schedules/swap-destinations", async (req, res) => {
     const studentId = typeof req.query.studentId === "string" ? req.query.studentId : undefined;
     res.json(await reqService.getSwapDestinations(res.locals.user, studentId));
@@ -297,12 +406,14 @@ export function schedulesRouter(
     }
 
     const parsed = updateStandardScheduleTemplateSchema.safeParse(req.body);
+
     if (!parsed.success) {
       res.status(400).json({ message: "Invalid standard schedule template." });
       return;
     }
 
     const updated = await resolvedTemplates.update(parsed.data);
+
     if (!updated) {
       res.status(404).json({ message: "Standard schedule template not found." });
       return;
@@ -316,29 +427,37 @@ export function schedulesRouter(
       res.status(403).json({ message: "Coordinator access required." });
       return;
     }
+
     if (!isTrustedRequestOrigin(req.get("origin"))) {
       res.status(403).json({ message: "Untrusted request origin." });
       return;
     }
+
     const parsed = createStandardScheduleTemplateSchema.safeParse(req.body);
+
     if (!parsed.success) {
       res
         .status(400)
         .json({ message: parsed.error.issues[0]?.message ?? "Invalid standard template data." });
       return;
     }
+
     res.status(201).json(await resolvedTemplates.create(parsed.data));
   });
+
   router.get("/schedules/standard-templates/creation-options", async (req, res) => {
     if (res.locals.user.role !== "coordinator") {
       res.status(403).json({ message: "Coordinator access required." });
       return;
     }
+
     const parsed = templateCreationOptionsQuerySchema.safeParse(req.query);
+
     if (!parsed.success) {
       res.status(400).json({ message: "Select a valid academic term, major and semester." });
       return;
     }
+
     res.json(await resolvedTemplates.creationOptions(parsed.data));
   });
 
@@ -357,11 +476,13 @@ export function schedulesRouter(
         error instanceof StandardTemplateCreationError ||
         error instanceof DraftCourseRemovalError ||
         error instanceof DraftScheduleCreationError ||
-        error instanceof DraftCourseAdditionError
+        error instanceof DraftCourseAdditionError ||
+        error instanceof BachelorProjectError
       ) {
         res.status(error.status).json({ message: error.message });
         return;
       }
+
       if (error instanceof SwapDestinationError) {
         res.status(error.status).json({ message: error.message });
         return;
