@@ -30,7 +30,12 @@ vi.mock("../advising/components/StudentPreferencesCard", () => ({
 const studentId = "507f1f77bcf86cd799439011";
 
 function schedule(
-  courses: { courseCode: string; courseName: string; mandatory: boolean }[],
+  courses: {
+    courseCode: string;
+    courseName: string;
+    mandatory: boolean;
+    creditHours: number | null;
+  }[],
 ): WeeklySchedule {
   return {
     availability: "available",
@@ -59,13 +64,19 @@ function schedule(
       blockingIssues: [],
       updatedAt: "2026-02-01T00:00:00.000Z",
       courses,
+      creditHourSummary: {
+        selectedHours: 18,
+        allowedHours: 30,
+        extraHours: 2,
+        remainingHours: 14,
+      },
     },
   };
 }
 
 const draftCourses = [
-  { courseCode: "CSEN 401", courseName: "Algorithms", mandatory: true },
-  { courseCode: "HUM 201", courseName: "Humanities", mandatory: false },
+  { courseCode: "CSEN 401", courseName: "Algorithms", mandatory: true, creditHours: 4 },
+  { courseCode: "HUM 201", courseName: "Humanities", mandatory: false, creditHours: 2 },
 ];
 
 function renderPage(path = `/timetable?student=${studentId}`) {
@@ -83,7 +94,7 @@ function renderPage(path = `/timetable?student=${studentId}`) {
   );
 }
 
-describe("REQ-72 draft course removal", () => {
+describe("REQ-72 draft course removal and REQ-73 credit-hour summary", () => {
   afterEach(() => {
     cleanup();
     api.GET.mockReset();
@@ -119,12 +130,19 @@ describe("REQ-72 draft course removal", () => {
     account.data = { role, id: `${role}-1`, name: role };
     mockReads();
     api.DELETE.mockResolvedValue({
-      data: schedule([{ courseCode: "CSEN 401", courseName: "Algorithms", mandatory: true }]),
+      data: schedule([
+        { courseCode: "CSEN 401", courseName: "Algorithms", mandatory: true, creditHours: 4 },
+      ]),
       response: { ok: true },
     });
     renderPage();
 
     expect(await screen.findByRole("region", { name: "Draft courses" })).toBeTruthy();
+    expect(screen.getByLabelText("Credit hour summary")).toBeTruthy();
+    expect(screen.getByText("18 hours")).toBeTruthy();
+    expect(screen.getByText("30 hours")).toBeTruthy();
+    expect(screen.getByText("2 hours")).toBeTruthy();
+    expect(screen.getByText("14 hours")).toBeTruthy();
     expect(screen.getByText("Mandatory — cannot be removed")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Remove CSEN 401 Algorithms" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Remove HUM 201 Humanities" }));
@@ -182,7 +200,9 @@ describe("REQ-72 draft course removal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Please wait…" }));
     expect(api.DELETE).toHaveBeenCalledTimes(1);
     finish({
-      data: schedule([{ courseCode: "CSEN 401", courseName: "Algorithms", mandatory: true }]),
+      data: schedule([
+        { courseCode: "CSEN 401", courseName: "Algorithms", mandatory: true, creditHours: 4 },
+      ]),
       response: { ok: true },
     });
     await waitFor(() =>
@@ -218,8 +238,8 @@ describe("REQ-72 draft course removal", () => {
     mockReads();
     api.POST.mockResolvedValue({
       data: schedule([
-        { courseCode: "CSEN 401", courseName: "Algorithms", mandatory: true },
-        { courseCode: "HUM 201", courseName: "Humanities", mandatory: false },
+        { courseCode: "CSEN 401", courseName: "Algorithms", mandatory: true, creditHours: 4 },
+        { courseCode: "HUM 201", courseName: "Humanities", mandatory: false, creditHours: 2 },
       ]),
       response: { ok: true },
     });

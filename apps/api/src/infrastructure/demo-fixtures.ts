@@ -5,7 +5,7 @@ export type DemoUser = {
   key: string;
   role: (typeof roles)[number];
   name: string;
-  scheduleScenario?: "review-ready";
+  scheduleScenario?: "review-ready" | "draft";
 };
 
 export const comparisonDemoStudent: DemoUser = {
@@ -41,6 +41,12 @@ export const demoUsers: DemoUser[] = [
   })),
   { key: "advising-student-12", role: "advising-student", name: "Yara Req91 Gateway Demo" },
   comparisonDemoStudent,
+  {
+    key: "advising-student-13",
+    role: "advising-student",
+    name: "Mariam Req73 Credit Hours Demo",
+    scheduleScenario: "draft",
+  },
   ...["Dr. Amr Farouk", "Dr. Manal Youssef", "Dr. Hany Adel", "Dr. Tamer Ibrahim"].map(
     (name, i) => ({ key: `advisor-${i + 2}`, role: "advisor" as const, name }),
   ),

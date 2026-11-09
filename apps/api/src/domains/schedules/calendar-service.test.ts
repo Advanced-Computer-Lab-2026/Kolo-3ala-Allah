@@ -52,6 +52,7 @@ function setup() {
   const course = new Course({
     code: "CSEN 501",
     name: "Data Base I",
+    creditHours: 6,
     requiredSessions: { lecture: 1, tutorial: 1, lab: 1 },
   }).toObject();
   const offering = new CourseOffering({
@@ -101,6 +102,8 @@ function setup() {
       studentId: caller.id,
       candidates: [],
     })),
+    getProfile: vi.fn(async () => ({ academicStanding: "good-academic-standing" }) as never),
+    getExtraHours: vi.fn(async () => 2),
     getTemplate: vi.fn(async () => template),
   };
   return {
@@ -231,6 +234,16 @@ describe("weekly schedule reads", () => {
       expect(result.schedule?.stage).toBe("draft");
       expect(result.schedule?.sessions).toHaveLength(2);
       expect(result.schedule?.blockingIssues.length).toBeGreaterThan(0);
+      if (role === "administrator") {
+        expect(result.schedule?.creditHourSummary).toBeUndefined();
+      } else {
+        expect(result.schedule?.creditHourSummary).toEqual({
+          selectedHours: 6,
+          allowedHours: 30,
+          extraHours: 2,
+          remainingHours: 26,
+        });
+      }
     },
   );
   it("keeps processed advising schedules visible", async () => {

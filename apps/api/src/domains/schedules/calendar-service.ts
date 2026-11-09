@@ -12,6 +12,9 @@ import { inspectAssignments } from "./validation.js";
 import { deriveScheduleStatus } from "./workflow.js";
 import type { WeeklySchedule } from "./calendar-contract.js";
 import { Types } from "mongoose";
+import { getStudentProfile } from "../accounts/service.js";
+import { calculateCreditHourAllowance } from "../accounts/academic-policy.js";
+import { getActivatedExtraCreditHours } from "../finance/credit-hour-summary.js";
 
 export class ScheduleAccessError extends Error {
   constructor(
@@ -48,6 +51,8 @@ const defaultCalendarDeps = {
     ScheduleWorkflow.findOne({ studentUserId, academicTermId }).lean(),
   getTemplate: async (id: string) =>
     Types.ObjectId.isValid(id) ? StandardScheduleTemplate.findById(id).lean() : null,
+  getProfile: getStudentProfile,
+  getExtraHours: getActivatedExtraCreditHours,
 };
 
 export function createCalendarService(overrides: Partial<typeof defaultCalendarDeps> = {}) {
@@ -151,6 +156,17 @@ export function createCalendarService(overrides: Partial<typeof defaultCalendarD
       const draftCourses = showDraftCourses
         ? await advisingDraftCourses(deps.getCourses, deps.getMandatoryCandidates, record)
         : null;
+      const creditHourSummary = showDraftCourses
+        ? await advisingDraftCreditHourSummary(
+            deps.getProfile,
+            deps.getExtraHours,
+            student.id,
+            termId,
+            student.currentSemester,
+            record,
+            deps.getCourses,
+          )
+        : null;
       return {
         student: base.student,
         availability: "available",
@@ -176,6 +192,7 @@ export function createCalendarService(overrides: Partial<typeof defaultCalendarD
           blockingIssues: [...new Set(issues)],
           updatedAt: record.updatedAt.toISOString(),
           ...(draftCourses ? { courses: draftCourses } : {}),
+          ...(creditHourSummary ? { creditHourSummary } : {}),
         },
       };
     },
@@ -215,7 +232,51 @@ async function advisingDraftCourses(
     courseCode,
     courseName: names.get(normalizeCourseCode(courseCode)) || courseCode,
     mandatory: mandatory.has(normalizeCourseCode(courseCode)),
+    creditHours:
+      catalogue.find(
+        (course) => normalizeCourseCode(course.code) === normalizeCourseCode(courseCode),
+      )?.creditHours ?? null,
   }));
+}
+
+async function advisingDraftCreditHourSummary(
+  getProfile: typeof getStudentProfile,
+  getExtraHours: typeof getActivatedExtraCreditHours,
+  studentId: string,
+  termId: string,
+  semester: number | null,
+  record: { assignments: { courseCode: string }[]; requiredCourseCodes: string[] },
+  getCourses: typeof getCoursesByCodes,
+) {
+  const [profile, extraHours] = await Promise.all([
+    getProfile(studentId),
+    getExtraHours(studentId, termId),
+  ]);
+  const allowance = calculateCreditHourAllowance(semester, profile?.academicStanding);
+  const codes = [
+    ...new Set([
+      ...record.assignments.map((assignment) => assignment.courseCode),
+      ...record.requiredCourseCodes,
+    ]),
+  ];
+  const courses = await getCourses(codes);
+  const courseHours = new Map(
+    courses.map((course) => [
+      course.code.trim().replace(/\s+/g, " ").toUpperCase(),
+      course.creditHours,
+    ]),
+  );
+  const selectedHours = codes.reduce(
+    (total, code) => total + (courseHours.get(code.trim().replace(/\s+/g, " ").toUpperCase()) ?? 0),
+    0,
+  );
+  const allowedHours = allowance?.allowedHours ?? null;
+  return {
+    selectedHours,
+    allowedHours,
+    extraHours,
+    remainingHours: allowedHours === null ? null : allowedHours + extraHours - selectedHours,
+  };
 }
 
 export const calendarService = createCalendarService();

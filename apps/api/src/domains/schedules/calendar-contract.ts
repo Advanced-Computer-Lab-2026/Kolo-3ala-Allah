@@ -54,8 +54,17 @@ export const weeklyScheduleSchema = z.object({
             courseCode: z.string(),
             courseName: z.string(),
             mandatory: z.boolean(),
+            creditHours: z.number().nullable(),
           }),
         )
+        .optional(),
+      creditHourSummary: z
+        .object({
+          selectedHours: z.number().int().nonnegative(),
+          allowedHours: z.number().int().nonnegative().nullable(),
+          extraHours: z.number().int().nonnegative(),
+          remainingHours: z.number().int().nullable(),
+        })
         .optional(),
     })
     .nullable(),

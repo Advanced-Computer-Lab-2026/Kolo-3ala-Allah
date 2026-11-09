@@ -222,7 +222,7 @@ export async function provisionDemoSchedules(
           );
           const actions: ScheduleAction[] = normal
             ? ["schedule-assigned"]
-            : scenario === "incomplete" || scenario === "private"
+            : scenario === "incomplete" || scenario === "private" || scenario === "draft"
               ? ["draft"]
               : scenario === "reopened"
                 ? ["draft", "ready-for-student-review", "processed", "reopened"]
