@@ -8,6 +8,7 @@ import {
   getApprovedExtraHours,
   getExtraHoursFinancialRecordDetail,
   getOwnExtraHoursHistory,
+  getOwnExtraHoursReceipt,
   getOwnWallet,
   searchExtraHoursFinancialRecords,
 } from "./service.js";
@@ -16,6 +17,7 @@ import {
   deferExtraHoursParamsSchema,
   payExtraHoursParamsSchema,
   payExtraHoursBodySchema,
+  extraHoursReceiptParamsSchema,
   extraCreditHoursContextQuerySchema,
   extraCreditHoursSearchQuerySchema,
   extraHoursDecisionBodySchema,
@@ -24,6 +26,7 @@ import {
   extraHoursFinancialRecordSearchQuerySchema,
   extraHoursRequestingAdvisorsQuerySchema,
 } from "./contract.js";
+import { generateExtraHoursReceiptPdf } from "./receipt-pdf.js";
 import { extraCreditHoursService, ExtraCreditHoursRequestError } from "./extra-credit-hours.js";
 
 export function financeRouter(
@@ -31,6 +34,7 @@ export function financeRouter(
   service: {
     getOwnWallet?: typeof getOwnWallet;
     getOwnExtraHoursHistory?: typeof getOwnExtraHoursHistory;
+    getOwnExtraHoursReceipt?: typeof getOwnExtraHoursReceipt;
     getApprovedExtraHours?: typeof getApprovedExtraHours;
     confirmDeferredExtraHours?: typeof confirmDeferredExtraHours;
     confirmPaidExtraHours?: typeof confirmPaidExtraHours;
@@ -46,6 +50,7 @@ export function financeRouter(
   const resolvedService = {
     getOwnWallet: service.getOwnWallet ?? getOwnWallet,
     getOwnExtraHoursHistory: service.getOwnExtraHoursHistory ?? getOwnExtraHoursHistory,
+    getOwnExtraHoursReceipt: service.getOwnExtraHoursReceipt ?? getOwnExtraHoursReceipt,
     getApprovedExtraHours: service.getApprovedExtraHours ?? getApprovedExtraHours,
     confirmDeferredExtraHours: service.confirmDeferredExtraHours ?? confirmDeferredExtraHours,
     confirmPaidExtraHours: service.confirmPaidExtraHours ?? confirmPaidExtraHours,
@@ -86,6 +91,43 @@ export function financeRouter(
     }
 
     res.json(await resolvedService.getOwnExtraHoursHistory(res.locals.user.id));
+  });
+
+  router.get("/finance/extra-hours/:id/receipt", async (req, res) => {
+    if (res.locals.user.role !== "advising-student") {
+      res.status(403).json({ message: "Only advising students may view payment documents." });
+      return;
+    }
+    const parsed = extraHoursReceiptParamsSchema.safeParse(req.params);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid extra-hours request identifier." });
+      return;
+    }
+    res.json(await resolvedService.getOwnExtraHoursReceipt(res.locals.user.id, parsed.data.id));
+  });
+
+  router.get("/finance/extra-hours/:id/receipt.pdf", async (req, res) => {
+    if (res.locals.user.role !== "advising-student") {
+      res.status(403).json({ message: "Only advising students may download payment documents." });
+      return;
+    }
+    const parsed = extraHoursReceiptParamsSchema.safeParse(req.params);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid extra-hours request identifier." });
+      return;
+    }
+    const receipt = await resolvedService.getOwnExtraHoursReceipt(
+      res.locals.user.id,
+      parsed.data.id,
+    );
+    const pdf = await generateExtraHoursReceiptPdf(receipt);
+    const documentName =
+      receipt.type === "payment-receipt" ? "payment-receipt" : "deferred-payment-confirmation";
+    res
+      .status(200)
+      .type("application/pdf")
+      .set("Content-Disposition", `attachment; filename="${documentName}-${receipt.requestId}.pdf"`)
+      .send(pdf);
   });
 
   router.get("/finance/extra-hours/financial-records", async (req, res) => {

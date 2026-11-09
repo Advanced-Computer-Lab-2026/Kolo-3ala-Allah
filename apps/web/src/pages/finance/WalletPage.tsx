@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Navigate } from "react-router";
 import { useAccount } from "../accounts/session";
 import {
@@ -5,6 +6,7 @@ import {
   useConfirmDeferredExtraHours,
   useConfirmPaidExtraHours,
   useMyExtraHoursHistory,
+  useExtraHoursReceipt,
   useWallet,
 } from "../../shared/api/finance";
 import { QueryState } from "../../shared/ui/QueryState";
@@ -70,6 +72,8 @@ export function WalletPage() {
   const wallet = useWallet();
   const approvedExtraHours = useApprovedExtraHours(account.data?.id ?? null);
   const extraHoursHistory = useMyExtraHoursHistory(account.data?.id ?? null);
+  const [receiptRequestId, setReceiptRequestId] = useState<string | null>(null);
+  const receipt = useExtraHoursReceipt(receiptRequestId);
   const confirmDeferred = useConfirmDeferredExtraHours();
   const confirmPaid = useConfirmPaidExtraHours();
 
@@ -339,6 +343,124 @@ export function WalletPage() {
                       </dd>
                     </div>
                   </dl>
+                  {(record.status === "paid" || record.status === "deferred") && (
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className={glassButton}
+                        aria-expanded={receiptRequestId === record.id}
+                        onClick={() =>
+                          setReceiptRequestId((current) =>
+                            current === record.id ? null : record.id,
+                          )
+                        }
+                      >
+                        {record.status === "paid"
+                          ? "View payment receipt"
+                          : "View deferred confirmation"}
+                      </button>
+                      <a
+                        className={glassButton}
+                        href={`/api/finance/extra-hours/${record.id}/receipt.pdf`}
+                        download
+                      >
+                        {record.status === "paid" ? "Download receipt" : "Download confirmation"}
+                      </a>
+                    </div>
+                  )}
+                  {receiptRequestId === record.id && (
+                    <section
+                      className="rounded-lg border border-line bg-wash p-4"
+                      aria-live="polite"
+                    >
+                      <QueryState
+                        pending={receipt.isPending}
+                        error={receipt.isError}
+                        retry={() => receipt.refetch()}
+                        variant="compact"
+                        pendingMessage="Loading payment document…"
+                        errorMessage="This document could not be loaded. You can retry or download it."
+                      />
+                      {receipt.data && receipt.data.type === "payment-receipt" && (
+                        <div>
+                          <h4 className="font-semibold text-ink">Payment receipt</h4>
+                          <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+                            <div>
+                              <dt className="text-xs font-medium text-muted">Payment method</dt>
+                              <dd className="mt-1 text-ink">
+                                {receipt.data.paymentMethod === "wallet"
+                                  ? "Chronos wallet"
+                                  : "Gateway sandbox"}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium text-muted">
+                                Transaction reference
+                              </dt>
+                              <dd className="mt-1 break-all text-ink">
+                                {receipt.data.transactionReference}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium text-muted">Amount paid</dt>
+                              <dd className="mt-1 text-ink">{money.format(receipt.data.amount)}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium text-muted">Payment date</dt>
+                              <dd className="mt-1 text-ink">
+                                {formatCairoDate(
+                                  receipt.data.paidAt,
+                                  { dateStyle: "medium", timeStyle: "short" },
+                                  "en-EG",
+                                )}
+                              </dd>
+                            </div>
+                          </dl>
+                        </div>
+                      )}
+                      {receipt.data && receipt.data.type === "deferred-payment-confirmation" && (
+                        <div>
+                          <h4 className="font-semibold text-ink">Deferred-payment confirmation</h4>
+                          <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+                            <div>
+                              <dt className="text-xs font-medium text-muted">
+                                Related installment
+                              </dt>
+                              <dd className="mt-1 break-all text-ink">
+                                {receipt.data.installmentId}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium text-muted">Installment due</dt>
+                              <dd className="mt-1 text-ink">
+                                {formatCairoDate(
+                                  receipt.data.installmentDueAt,
+                                  { dateStyle: "medium" },
+                                  "en-EG",
+                                )}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium text-muted">Amount due</dt>
+                              <dd className="mt-1 text-ink">
+                                {money.format(receipt.data.amountDue)}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium text-muted">Confirmation date</dt>
+                              <dd className="mt-1 text-ink">
+                                {formatCairoDate(
+                                  receipt.data.confirmationDate,
+                                  { dateStyle: "medium", timeStyle: "short" },
+                                  "en-EG",
+                                )}
+                              </dd>
+                            </div>
+                          </dl>
+                        </div>
+                      )}
+                    </section>
+                  )}
                 </li>
               ))}
             </ul>

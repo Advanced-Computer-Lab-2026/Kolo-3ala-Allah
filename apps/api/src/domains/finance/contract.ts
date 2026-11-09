@@ -60,6 +60,31 @@ export const paidExtraHoursSchema = z.object({
   resultingBalance: z.number().nonnegative().nullable(),
   activatedCourses: z.array(z.string()),
 });
+export const extraHoursPaymentReceiptSchema = z.object({
+  type: z.literal("payment-receipt"),
+  requestId: z.string(),
+  amount: z.number().nonnegative(),
+  paymentMethod: z.enum(["wallet", "gateway"]),
+  transactionReference: z.string().min(1),
+  paidAt: z.iso.datetime(),
+  courses: z.array(z.object({ courseCode: z.string(), courseName: z.string() })),
+});
+export const extraHoursDeferredConfirmationSchema = z.object({
+  type: z.literal("deferred-payment-confirmation"),
+  requestId: z.string(),
+  amountDue: z.number().nonnegative(),
+  installmentId: z.string(),
+  installmentDueAt: z.iso.datetime(),
+  confirmationDate: z.iso.datetime(),
+  courses: z.array(z.object({ courseCode: z.string(), courseName: z.string() })),
+});
+export const extraHoursReceiptSchema = z.discriminatedUnion("type", [
+  extraHoursPaymentReceiptSchema,
+  extraHoursDeferredConfirmationSchema,
+]);
+export const extraHoursReceiptParamsSchema = z.object({
+  id: z.string().regex(/^[a-f\d]{24}$/i),
+});
 export const deferExtraHoursParamsSchema = z.object({ id: z.string().regex(/^[a-f\d]{24}$/i) });
 export const payExtraHoursParamsSchema = deferExtraHoursParamsSchema;
 export const payExtraHoursBodySchema = z.strictObject({
@@ -568,6 +593,47 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
       404: { description: "Approved request or next installment not found", content: message },
       409: { description: "Request is no longer awaiting settlement", content: message },
       500: { description: "Service unavailable" },
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/finance/extra-hours/{id}/receipt",
+    summary: "View an advising student's own paid receipt or deferred-payment confirmation",
+    request: { params: extraHoursReceiptParamsSchema },
+    responses: {
+      200: {
+        description: "Paid receipt or deferred-payment confirmation",
+        content: json(extraHoursReceiptSchema),
+      },
+      400: { description: "Invalid extra-hours request identifier", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Only advising students may view payment documents", content: message },
+      404: {
+        description: "Own paid/deferred record or linked confirmation not found",
+        content: message,
+      },
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/finance/extra-hours/{id}/receipt.pdf",
+    summary: "Download an advising student's own paid receipt or deferred-payment confirmation PDF",
+    request: { params: extraHoursReceiptParamsSchema },
+    responses: {
+      200: {
+        description: "PDF document for the own paid/deferred record",
+        content: { "application/pdf": { schema: z.string() } },
+      },
+      400: { description: "Invalid extra-hours request identifier", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: {
+        description: "Only advising students may download payment documents",
+        content: message,
+      },
+      404: {
+        description: "Own paid/deferred record or linked confirmation not found",
+        content: message,
+      },
     },
   });
   registry.registerPath({

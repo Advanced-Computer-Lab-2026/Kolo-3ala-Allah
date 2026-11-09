@@ -54,6 +54,18 @@ const mocks = vi.hoisted(() => ({
   historyPending: false,
   historyError: false,
   historyRefetch: vi.fn(),
+  receiptData: null as null | {
+    type: "payment-receipt" | "deferred-payment-confirmation";
+    requestId: string;
+    amount?: number;
+    amountDue?: number;
+    paymentMethod?: "wallet" | "gateway";
+    transactionReference?: string;
+    paidAt?: string;
+    installmentId?: string;
+    installmentDueAt?: string;
+    confirmationDate?: string;
+  },
 }));
 
 vi.mock("../accounts/session", () => ({
@@ -104,6 +116,12 @@ vi.mock("../../shared/api/finance", () => ({
     isError: mocks.historyError,
     refetch: mocks.historyRefetch,
   }),
+  useExtraHoursReceipt: () => ({
+    data: mocks.receiptData,
+    isPending: false,
+    isError: false,
+    refetch: vi.fn(),
+  }),
   useConfirmDeferredExtraHours: () => ({
     mutate: mocks.mutate,
     variables: mocks.isPending ? "approved-request-92" : undefined,
@@ -152,6 +170,7 @@ describe("REQ-90 wallet payment choice", () => {
     mocks.historyPending = false;
     mocks.historyError = false;
     mocks.historyRefetch.mockClear();
+    mocks.receiptData = null;
   });
 
   afterEach(cleanup);
@@ -414,6 +433,8 @@ describe("REQ-97 extra-hours settlement history", () => {
     mocks.historyRefetch.mockClear();
   });
 
+  afterEach(cleanup);
+
   it("shows each record's request status, settlement option, settlement status and courses", () => {
     mocks.history = [
       {
@@ -518,5 +539,73 @@ describe("REQ-97 extra-hours settlement history", () => {
     renderWallet();
 
     expect(screen.getByRole("status").textContent).toContain("Loading your extra-hours history");
+  });
+
+  it("views paid receipts and deferred confirmations with separate labels and downloadable files", () => {
+    mocks.history = [
+      {
+        id: "paid-history",
+        academicTermId: "winter-2026",
+        status: "paid",
+        settlementOption: "pay-now",
+        settlementStatus: "settled",
+        courses: [],
+        totalCost: 750,
+        approvedAt: "2026-09-28T09:00:00.000Z",
+        submittedAt: "2026-09-29T09:00:00.000Z",
+      },
+      {
+        id: "deferred-history",
+        academicTermId: "winter-2026",
+        status: "deferred",
+        settlementOption: "next-installment",
+        settlementStatus: "outstanding",
+        courses: [],
+        totalCost: 600,
+        approvedAt: "2026-10-02T09:00:00.000Z",
+        submittedAt: "2026-10-03T09:00:00.000Z",
+      },
+    ];
+    const view = renderWallet();
+    expect(screen.getAllByRole("link", { name: "Download receipt" })[0]?.getAttribute("href")).toBe(
+      "/api/finance/extra-hours/paid-history/receipt.pdf",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "View payment receipt" }));
+    mocks.receiptData = {
+      type: "payment-receipt",
+      requestId: "paid-history",
+      amount: 750,
+      paymentMethod: "wallet",
+      transactionReference: "wallet-ref-123",
+      paidAt: "2026-10-02T11:15:00.000Z",
+    };
+    view.rerender(
+      <MemoryRouter initialEntries={["/wallet"]}>
+        <WalletPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("heading", { name: "Payment receipt" })).toBeDefined();
+    expect(screen.getByText("wallet-ref-123")).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "View deferred confirmation" }));
+    mocks.receiptData = {
+      type: "deferred-payment-confirmation",
+      requestId: "deferred-history",
+      amountDue: 600,
+      installmentId: "installment-ref-1",
+      installmentDueAt: "2026-12-15T00:00:00.000Z",
+      confirmationDate: "2026-10-05T09:00:00.000Z",
+    };
+    view.rerender(
+      <MemoryRouter initialEntries={["/wallet"]}>
+        <WalletPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("heading", { name: "Deferred-payment confirmation" })).toBeDefined();
+    expect(screen.queryByRole("heading", { name: "Payment receipt" })).toBeNull();
+    expect(screen.getByText("installment-ref-1")).toBeDefined();
+    expect(screen.getByRole("link", { name: "Download confirmation" }).getAttribute("href")).toBe(
+      "/api/finance/extra-hours/deferred-history/receipt.pdf",
+    );
   });
 });

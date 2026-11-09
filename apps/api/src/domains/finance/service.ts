@@ -17,6 +17,7 @@ import type {
   deferredExtraHoursSchema,
   extraHoursFinancialRecordDetailSchema,
   extraHoursFinancialRecordSchema,
+  extraHoursReceiptSchema,
   myExtraHoursHistorySchema,
   paidExtraHoursSchema,
 } from "./contract.js";
@@ -155,6 +156,99 @@ export async function getOwnExtraHoursHistory(
       submittedAt: (request.createdAt ?? new Date(0)).toISOString(),
     };
   });
+}
+
+/** Return the canonical paid or deferred document data for one of the student's own records. */
+export async function getOwnExtraHoursReceipt(
+  userId: string,
+  requestId: string,
+): Promise<z.infer<typeof extraHoursReceiptSchema>> {
+  if (!Types.ObjectId.isValid(requestId)) {
+    throw new ExtraHoursSettlementError(404, "Payment document not found.");
+  }
+  const request = await ExtraHoursRequest.findOne({
+    _id: requestId,
+    studentUserId: userId,
+    status: { $in: ["paid", "deferred"] },
+  }).lean();
+  if (!request) throw new ExtraHoursSettlementError(404, "Payment document not found.");
+
+  const courses = request.courses.map(({ courseCode, courseName }) => ({ courseCode, courseName }));
+  if (request.status === "paid") {
+    const method =
+      request.paymentMethod ??
+      (request.paymentTransactionId
+        ? "wallet"
+        : request.gatewayPaymentReference
+          ? "gateway"
+          : null);
+    if (method === "wallet" && request.paymentTransactionId) {
+      const payment = await WalletTransaction.findOne({
+        _id: request.paymentTransactionId,
+        userId,
+        type: "payment-debit",
+      }).lean();
+      if (
+        !payment ||
+        !isExactExtraHoursPaymentLineage(payment, request._id.toString(), request.totalCost)
+      ) {
+        throw new ExtraHoursSettlementError(404, "Payment document not found.");
+      }
+      return {
+        type: "payment-receipt",
+        requestId: request._id.toString(),
+        amount: request.totalCost,
+        paymentMethod: "wallet",
+        transactionReference: payment._id.toString(),
+        paidAt: payment.occurredAt.toISOString(),
+        courses,
+      };
+    }
+    if (method === "gateway" && request.gatewayPaymentReference && request.activatedAt) {
+      return {
+        type: "payment-receipt",
+        requestId: request._id.toString(),
+        amount: request.totalCost,
+        paymentMethod: "gateway",
+        transactionReference: request.gatewayPaymentReference,
+        paidAt: request.activatedAt.toISOString(),
+        courses,
+      };
+    }
+    throw new ExtraHoursSettlementError(404, "Payment document not found.");
+  }
+
+  if (!request.deferredChargeId) {
+    throw new ExtraHoursSettlementError(404, "Deferred-payment confirmation not found.");
+  }
+  const charge = await DeferredCharge.findOne({
+    _id: request.deferredChargeId,
+    studentUserId: userId,
+  }).lean();
+  if (
+    !charge ||
+    !isExactExtraHoursDeferredChargeLineage(charge, request._id.toString(), request.totalCost)
+  ) {
+    throw new ExtraHoursSettlementError(404, "Deferred-payment confirmation not found.");
+  }
+  const installment = await UniversityInstallment.findOne({
+    _id: charge.installmentId,
+    studentUserId: userId,
+  })
+    .select("dueAt")
+    .lean();
+  if (!installment) {
+    throw new ExtraHoursSettlementError(404, "Deferred-payment confirmation not found.");
+  }
+  return {
+    type: "deferred-payment-confirmation",
+    requestId: request._id.toString(),
+    amountDue: charge.amount,
+    installmentId: installment._id.toString(),
+    installmentDueAt: installment.dueAt.toISOString(),
+    confirmationDate: charge.confirmedAt.toISOString(),
+    courses,
+  };
 }
 
 export async function confirmPaidExtraHours(
