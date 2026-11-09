@@ -12,7 +12,6 @@ import { inspectAssignments } from "./validation.js";
 import { deriveScheduleStatus } from "./workflow.js";
 import type { WeeklySchedule } from "./calendar-contract.js";
 import { Types } from "mongoose";
-import { getStudentProfile } from "../accounts/service.js";
 import { calculateCreditHourAllowance } from "../accounts/academic-policy.js";
 import { getActivatedExtraCreditHours } from "../finance/credit-hour-summary.js";
 
@@ -51,7 +50,8 @@ const defaultCalendarDeps = {
     ScheduleWorkflow.findOne({ studentUserId, academicTermId }).lean(),
   getTemplate: async (id: string) =>
     Types.ObjectId.isValid(id) ? StandardScheduleTemplate.findById(id).lean() : null,
-  getProfile: getStudentProfile,
+  getProfile: async (studentId: string) =>
+    (await import("../accounts/profile-service.js")).getStudentProfile(studentId),
   getExtraHours: getActivatedExtraCreditHours,
 };
 
@@ -240,7 +240,7 @@ async function advisingDraftCourses(
 }
 
 async function advisingDraftCreditHourSummary(
-  getProfile: typeof getStudentProfile,
+  getProfile: typeof defaultCalendarDeps.getProfile,
   getExtraHours: typeof getActivatedExtraCreditHours,
   studentId: string,
   termId: string,
