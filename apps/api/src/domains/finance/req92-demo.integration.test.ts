@@ -141,6 +141,84 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-92 seeded demo workflow", ()
       ]),
     );
 
+    const paidDemo = await ExtraHoursRequest.findOne({
+      studentUserId,
+      demoKey: "history-paid",
+    }).lean();
+    const deferredDemo = await ExtraHoursRequest.findOne({
+      studentUserId,
+      demoKey: "history-deferred",
+    }).lean();
+    if (!paidDemo || !deferredDemo) throw new Error("REQ-94 receipt demo records were not seeded.");
+    const paidReceiptResponse = await request(
+      `/api/finance/extra-hours/${paidDemo._id.toString()}/receipt`,
+    );
+    expect(paidReceiptResponse.status).toBe(200);
+    expect(await paidReceiptResponse.json()).toMatchObject({
+      type: "payment-receipt",
+      paymentMethod: "wallet",
+      amount: 750,
+      transactionReference: paidDemo.paymentTransactionId?.toString(),
+    });
+    const paidPdfResponse = await request(
+      `/api/finance/extra-hours/${paidDemo._id.toString()}/receipt.pdf`,
+    );
+    expect(paidPdfResponse.headers.get("content-type")).toContain("application/pdf");
+    expect(paidPdfResponse.headers.get("content-disposition")).toContain("payment-receipt-");
+    expect((await paidPdfResponse.arrayBuffer()).byteLength).toBeGreaterThan(500);
+
+    const deferredReceiptResponse = await request(
+      `/api/finance/extra-hours/${deferredDemo._id.toString()}/receipt`,
+    );
+    expect(deferredReceiptResponse.status).toBe(200);
+    expect(await deferredReceiptResponse.json()).toMatchObject({
+      type: "deferred-payment-confirmation",
+      amountDue: 600,
+      installmentDueAt: "2026-12-15T00:00:00.000Z",
+      confirmationDate: "2026-10-05T09:00:00.000Z",
+    });
+    const deferredPdfResponse = await request(
+      `/api/finance/extra-hours/${deferredDemo._id.toString()}/receipt.pdf`,
+    );
+    expect(deferredPdfResponse.headers.get("content-disposition")).toContain(
+      "deferred-payment-confirmation-",
+    );
+
+    expect(
+      await request(`/api/finance/extra-hours/${new mongoose.Types.ObjectId()}/receipt`).then(
+        (response) => response.status,
+      ),
+    ).toBe(404);
+    expect(
+      await request(`/api/finance/extra-hours/${approved!.id}/receipt`).then(
+        (response) => response.status,
+      ),
+    ).toBe(404);
+    const normalStudent = (await getTaggedDemoUsers(auth)).find(
+      ({ fixture }) => fixture.key === "normal-student",
+    );
+    if (!normalStudent) throw new Error("REQ-94 role-boundary demo student was not seeded.");
+    const normalSignIn = await fetch(`${base}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: origin },
+      body: JSON.stringify({ email: normalStudent.user.email, password }),
+    });
+    expect(normalSignIn.status).toBe(200);
+    const normalCookie = normalSignIn.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0])
+      .join("; ");
+    const forbiddenDocument = await fetch(
+      `${base}/api/finance/extra-hours/${paidDemo._id.toString()}/receipt`,
+      { headers: { Cookie: normalCookie, Origin: origin } },
+    );
+    expect(forbiddenDocument.status).toBe(403);
+    const forbiddenDownload = await fetch(
+      `${base}/api/finance/extra-hours/${paidDemo._id.toString()}/receipt.pdf`,
+      { headers: { Cookie: normalCookie, Origin: origin } },
+    );
+    expect(forbiddenDownload.status).toBe(403);
+
     const confirmation = await request(`/api/finance/extra-hours/${approved!.id}/defer`, {
       method: "POST",
     });

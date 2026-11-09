@@ -36,6 +36,23 @@ export function useMyExtraHoursHistory(studentUserId: string | null) {
   });
 }
 
+export function useExtraHoursReceipt(requestId: string | null) {
+  return useQuery({
+    queryKey: ["finance", "extra-hours", "receipt", requestId],
+    enabled: Boolean(requestId),
+    queryFn: async () => {
+      const { data, error, response } = await apiClient.GET(
+        "/api/finance/extra-hours/{id}/receipt",
+        { params: { path: { id: requestId! } } },
+      );
+      if (!data || !response.ok) {
+        throw new Error(apiErrorMessage(error, "Could not load this payment document."));
+      }
+      return data;
+    },
+  });
+}
+
 function apiErrorMessage(error: unknown, fallback: string) {
   return error &&
     typeof error === "object" &&

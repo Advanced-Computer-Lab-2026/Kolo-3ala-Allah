@@ -85,7 +85,7 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
         {
           userId: user.id,
           seedTag: demoSeedTag,
-          "related.id": transaction.related.id,
+          type: transaction.type,
         },
         accountExists ? { $setOnInsert: transaction } : { $set: transaction },
         { upsert: true, runValidators: true },
@@ -150,7 +150,7 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
       const paidTransaction = await WalletTransaction.findOne({
         userId: user.id,
         seedTag: demoSeedTag,
-        "related.id": `PAY-${fixture.key.toUpperCase()}`,
+        type: "payment-debit",
       }).lean();
       if (!paidTransaction)
         throw new Error("REQ-97 demo paid request requires its linked wallet transaction.");
@@ -177,6 +177,7 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
             activatedAt: new Date("2026-10-02T11:15:00.000Z"),
             activatedCreditHours: 5,
             activeCourseCodes: ["CSEN 502"],
+            paymentMethod: "wallet",
             paymentTransactionId: paidTransaction._id,
             createdAt: new Date("2026-09-29T09:00:00.000Z"),
           },
@@ -184,6 +185,15 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
         { upsert: true, returnDocument: "after", runValidators: true },
       );
       if (!paidRequest) throw new Error("REQ-97 paid demo request was not created.");
+      await WalletTransaction.updateOne(
+        { _id: paidTransaction._id, userId: user.id, seedTag: demoSeedTag },
+        {
+          $set: {
+            "related.type": "request",
+            "related.id": paidRequest._id.toString(),
+          },
+        },
+      );
       const nextInstallment = await UniversityInstallment.findOne({
         studentUserId: user.id,
         seedTag: demoSeedTag,
