@@ -184,6 +184,41 @@ export function SchedulesPage() {
                   <p className="mt-1 text-xs text-muted">
                     Mandatory courses stay on this draft. A non-mandatory course can be removed.
                   </p>
+                  {schedule.creditHourSummary && (
+                    <dl
+                      className="mt-4 grid grid-cols-2 gap-x-5 gap-y-3 border-y border-line py-4 sm:grid-cols-4"
+                      aria-label="Credit hour summary"
+                    >
+                      <div>
+                        <dt className="text-xs text-muted">Selected</dt>
+                        <dd className="mt-1 text-sm font-semibold">
+                          {schedule.creditHourSummary.selectedHours} hours
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-muted">Allowed</dt>
+                        <dd className="mt-1 text-sm font-semibold">
+                          {schedule.creditHourSummary.allowedHours === null
+                            ? "Unavailable"
+                            : `${schedule.creditHourSummary.allowedHours} hours`}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-muted">Extra</dt>
+                        <dd className="mt-1 text-sm font-semibold">
+                          {schedule.creditHourSummary.extraHours} hours
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-muted">Remaining</dt>
+                        <dd className="mt-1 text-sm font-semibold">
+                          {schedule.creditHourSummary.remainingHours === null
+                            ? "Unavailable"
+                            : `${schedule.creditHourSummary.remainingHours} hours`}
+                        </dd>
+                      </div>
+                    </dl>
+                  )}
                   {schedule.courses.length === 0 ? (
                     <p className="mt-3 text-sm text-muted">
                       No courses remain on this draft schedule.

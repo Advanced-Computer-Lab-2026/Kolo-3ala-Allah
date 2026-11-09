@@ -687,6 +687,18 @@ Source: [Requirement 62](../.agent/requirements/requirements.md#requirement-62).
 
 Live browser confirmation and a refreshed timetable screenshot remain pending.
 
+### Req 73 — View advising draft credit hours
+
+Source: [Requirement 73](../.agent/requirements/requirements.md#requirement-73). Actors: Advisor and Coordinator on `/timetable?student=<advising account id>`. The four values appear only while viewing an advising draft. Selected hours are summed from the draft's distinct selected courses; allowed hours use the student's current semester and academic standing; extra hours are currently activated paid/deferred hours for that term; remaining is allowed plus extra minus selected. Seeded review account: **Mariam Req73 Credit Hours Demo** (`chronos.advising-student-13@student.guc.edu.eg`; credentials use the local demo password configured by `SEED_USER_PASSWORD`).
+
+| ID         | Steps                                                                                                    | Expected outcome                                                                                                                   | Result                                                          |
+| ---------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| REQ-073-01 | As Advisor, open the seeded student's draft timetable and inspect the credit-hour summary.               | Selected, allowed, extra and remaining totals are visible and use the current draft, academic standing and term-scoped settlement. | Passed by API service and web component tests, 9 November 2026. |
+| REQ-073-02 | Repeat as Coordinator; add or remove a course and inspect the refreshed values.                          | Both permitted roles see the same current totals; selected and remaining update after the draft mutation.                          | Pending live browser verification.                              |
+| REQ-073-03 | Open a review-ready/processed schedule or use Administrator, Normal Student, or Advising Student access. | The draft-only summary is not exposed outside the Advisor/Coordinator draft view.                                                  | Passed by API service and web component tests, 9 November 2026. |
+
+Live browser confirmation and a refreshed timetable screenshot remain pending.
+
 ### Req 71 — Add an eligible non-mandatory course to an advising draft
 
 Source: [Requirement 71](../.agent/requirements/requirements.md#requirement-71). Actors: Advisor and Coordinator on `/timetable?student=<advising account id>`. The course list must contain only published, prerequisite-eligible, semester-appropriate courses from the student's current term, excluding completed courses, mandatory candidates, and courses already on the draft.

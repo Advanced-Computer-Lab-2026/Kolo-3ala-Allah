@@ -37,10 +37,15 @@ export async function provisionDemoProfiles(
           userId: user.id,
           studentId: fixture.key === "normal-student-2" ? "64-10099" : `64-${10001 + index}`,
           faculty: "MET",
-          major: index % 2 === 0 ? "CS" : "DMET",
+          major: fixture.key === "advising-student-13" ? "CS" : index % 2 === 0 ? "CS" : "DMET",
           currentSemester: 5,
-          academicStanding: index % 3 === 1 ? "probation" : "good-academic-standing",
-          gpa: index % 3 === 1 ? 3.8 : 1.9,
+          academicStanding:
+            fixture.key === "advising-student-13"
+              ? "good-academic-standing"
+              : index % 3 === 1
+                ? "probation"
+                : "good-academic-standing",
+          gpa: fixture.key === "advising-student-13" ? 1.9 : index % 3 === 1 ? 3.8 : 1.9,
           studyGroup:
             fixture.key === "normal-student"
               ? "1"
