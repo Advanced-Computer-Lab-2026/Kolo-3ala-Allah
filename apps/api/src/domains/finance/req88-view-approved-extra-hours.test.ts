@@ -18,6 +18,7 @@ describe("REQ-88 approved extra-hours view contract", () => {
       totalCost: 2400,
       approvedAt: "2026-11-05T10:00:00.000Z",
       nextInstallment: null,
+      gatewayPaymentStatus: null,
     });
     expect(parsed.courses[0]).toEqual({
       courseCode: "CSEN 401",

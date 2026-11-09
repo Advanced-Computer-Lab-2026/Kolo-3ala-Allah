@@ -44,6 +44,7 @@ async function start(
       totalCost: 2400,
       approvedAt: "2026-11-05T10:00:00.000Z",
       nextInstallment: null,
+      gatewayPaymentStatus: null,
     },
   ]),
   getOwnExtraHoursHistory = vi.fn(async () => [

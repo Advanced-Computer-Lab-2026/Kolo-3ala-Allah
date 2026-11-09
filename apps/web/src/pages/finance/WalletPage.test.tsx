@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
   payMutate: vi.fn(),
   walletBalance: 1500,
+  gatewayPaymentStatus: null as "failed" | "cancelled" | null,
   payPending: false,
   payErrorMessage: null as string | null,
   payResult: null as null | {
@@ -74,6 +75,7 @@ vi.mock("../../shared/api/finance", () => ({
         approvedAt: "2026-10-30T10:00:00.000Z",
         totalCost: 1000,
         nextInstallment: mocks.nextInstallment,
+        gatewayPaymentStatus: mocks.gatewayPaymentStatus,
         courses: [
           {
             courseCode: "CSEN 501",
@@ -137,6 +139,7 @@ describe("REQ-90 wallet payment choice", () => {
     mocks.mutate.mockClear();
     mocks.payMutate.mockClear();
     mocks.walletBalance = 1500;
+    mocks.gatewayPaymentStatus = null;
     mocks.payPending = false;
     mocks.payErrorMessage = null;
     mocks.payResult = null;
@@ -194,6 +197,12 @@ describe("REQ-90 wallet payment choice", () => {
     expect(
       screen.getByRole("button", { name: "Pay now from wallet" }).hasAttribute("disabled"),
     ).toBe(true);
+    expect(screen.getByRole("button", { name: "Pay now from wallet" }).className).toContain(
+      "disabled:cursor-not-allowed",
+    );
+    expect(screen.getByRole("button", { name: "Pay now from wallet" }).className).not.toContain(
+      "disabled:cursor-wait",
+    );
     expect(
       screen.getByRole("button", { name: "Pay with gateway sandbox" }).hasAttribute("disabled"),
     ).toBe(false);
@@ -201,6 +210,29 @@ describe("REQ-90 wallet payment choice", () => {
       screen.getByRole("button", { name: "Add to next installment" }).hasAttribute("disabled"),
     ).toBe(false);
   });
+
+  it.each(["failed", "cancelled"] as const)(
+    "offers a gateway retry after a %s attempt",
+    (status) => {
+      mocks.walletBalance = 250;
+      mocks.gatewayPaymentStatus = status;
+      renderWallet();
+      expect(
+        screen.getByRole("button", { name: "Pay now from wallet" }).hasAttribute("disabled"),
+      ).toBe(true);
+      expect(
+        screen.getByRole("button", { name: "Retry gateway payment" }).hasAttribute("disabled"),
+      ).toBe(false);
+      expect(screen.getByRole("status").textContent).toContain(
+        `previous gateway payment was ${status}`,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Retry gateway payment" }));
+      expect(mocks.payMutate).toHaveBeenCalledWith({
+        id: "approved-request-92",
+        method: "gateway",
+      });
+    },
+  );
 
   it("shows paid, deferred, and recoverable failure outcomes", () => {
     mocks.payErrorMessage = "Your wallet balance is not enough to pay this request.";

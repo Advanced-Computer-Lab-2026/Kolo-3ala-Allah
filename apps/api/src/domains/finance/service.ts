@@ -185,7 +185,7 @@ export async function confirmPaidExtraHours(
   }
   if (method === "wallet") await ensureWalletAccount(userId);
   try {
-    return await mongoose.connection.transaction(async (session) => {
+    const paymentResult = await mongoose.connection.transaction(async (session) => {
       const request = await ExtraHoursRequest.findOne({
         _id: requestId,
         studentUserId: userId,
@@ -197,6 +197,7 @@ export async function confirmPaidExtraHours(
       let resultingBalance: number | null = null;
       let paymentTransactionId: Types.ObjectId | null = null;
       let gatewayPaymentReference: string | null = null;
+      let gatewayPaymentAttempts: number | undefined;
       if (method === "wallet") {
         const wallet = await WalletAccount.findOneAndUpdate(
           { userId, balance: { $gte: request.totalCost } },
@@ -231,14 +232,38 @@ export async function confirmPaidExtraHours(
         resultingBalance = wallet.balance;
         paymentTransactionId = payment._id;
       } else {
-        const gatewayResult = await gatewayCharge({
-          requestId: request._id.toString(),
-          idempotencyKey: `extra-hours-${request._id.toString()}`,
-          amount: request.totalCost,
-          currency: "EGP",
-        });
-        if (gatewayResult.status !== "approved")
-          throw new ExtraHoursSettlementError(502, gatewayResult.message);
+        gatewayPaymentAttempts = (request.gatewayPaymentAttempts ?? 0) + 1;
+        let gatewayResult: SandboxGatewayResult;
+        try {
+          gatewayResult = await gatewayCharge({
+            requestId: request._id.toString(),
+            idempotencyKey: `extra-hours-${request._id.toString()}-${gatewayPaymentAttempts}`,
+            amount: request.totalCost,
+            currency: "EGP",
+          });
+        } catch {
+          gatewayResult = {
+            status: "declined",
+            message: "The gateway payment could not be completed. Please retry the payment.",
+          };
+        }
+        if (gatewayResult.status !== "approved") {
+          const failureStatus = gatewayResult.status === "cancelled" ? "cancelled" : "failed";
+          const update = await ExtraHoursRequest.updateOne(
+            { _id: request._id, studentUserId: userId, status: "awaiting-payment-choice" },
+            {
+              $set: { gatewayPaymentStatus: failureStatus },
+              $inc: { gatewayPaymentAttempts: 1 },
+            },
+            { session },
+          );
+          if (update.modifiedCount !== 1)
+            throw new ExtraHoursSettlementError(
+              409,
+              "This request is no longer awaiting settlement.",
+            );
+          return { gatewayFailure: { status: failureStatus, message: gatewayResult.message } };
+        }
         gatewayPaymentReference = gatewayResult.reference;
       }
 
@@ -250,6 +275,8 @@ export async function confirmPaidExtraHours(
             paymentMethod: method,
             paymentTransactionId,
             gatewayPaymentReference,
+            gatewayPaymentStatus: null,
+            ...(gatewayPaymentAttempts === undefined ? {} : { gatewayPaymentAttempts }),
             activatedAt: paidAt,
             activatedCreditHours: request.courses.reduce(
               (total, course) => total + course.creditHours,
@@ -273,6 +300,9 @@ export async function confirmPaidExtraHours(
         activatedCourses: request.courses.map((course) => course.courseCode),
       };
     });
+    if ("gatewayFailure" in paymentResult)
+      throw new ExtraHoursSettlementError(502, paymentResult.gatewayFailure.message);
+    return paymentResult;
   } catch (error) {
     if (isDuplicateKeyError(error)) {
       const stillAwaitingChoice = await ExtraHoursRequest.exists({
@@ -315,6 +345,7 @@ export async function getApprovedExtraHours(
     })),
     totalCost: request.totalCost,
     approvedAt: (request.approvedAt as Date).toISOString(),
+    gatewayPaymentStatus: request.gatewayPaymentStatus ?? null,
     nextInstallment: installment
       ? { id: installment._id.toString(), dueAt: installment.dueAt.toISOString() }
       : null,

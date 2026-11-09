@@ -173,7 +173,9 @@ export function WalletPage() {
                   >
                     {confirmPaid.isPending && confirmPaid.variables?.id === request.id
                       ? "Paying…"
-                      : "Pay with gateway sandbox"}
+                      : request.gatewayPaymentStatus
+                        ? "Retry gateway payment"
+                        : "Pay with gateway sandbox"}
                   </button>
                   <button
                     type="button"
@@ -198,6 +200,12 @@ export function WalletPage() {
                   The gateway sandbox simulates a hosted checkout. Chronos does not collect or store
                   card details or gateway credentials.
                 </p>
+                {request.gatewayPaymentStatus && (
+                  <p role="status" className="mt-2 text-sm text-amber-900">
+                    The previous gateway payment was {request.gatewayPaymentStatus}. You can retry
+                    it or choose another payment option.
+                  </p>
+                )}
                 {confirmPaid.isError && confirmPaid.variables?.id === request.id && (
                   <p role="alert" className="mt-3 text-sm text-red-800">
                     {confirmPaid.error.message}

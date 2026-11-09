@@ -165,7 +165,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
 
       expect(gatewayCharge).toHaveBeenCalledWith({
         requestId: request._id.toString(),
-        idempotencyKey: `extra-hours-${request._id.toString()}`,
+        idempotencyKey: `extra-hours-${request._id.toString()}-1`,
         amount: 600,
         currency: "EGP",
       });
@@ -208,12 +208,80 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         status: "awaiting-payment-choice",
         paymentMethod: null,
         gatewayPaymentReference: null,
+        gatewayPaymentStatus: "failed",
+        gatewayPaymentAttempts: 1,
         activatedAt: null,
         activeCourseCodes: [],
       });
       expect(await WalletAccount.findOne({ userId: studentUserId }).lean()).toBeNull();
       expect(await WalletTransaction.countDocuments({ userId: studentUserId })).toBe(0);
     });
+
+    it.each([
+      {
+        status: "cancelled" as const,
+        message: "The gateway checkout was cancelled.",
+        userId: "student-req93-gateway-cancelled",
+      },
+      {
+        status: "declined" as const,
+        message: "The sandbox gateway declined payment.",
+        userId: "student-req93-gateway-failed",
+      },
+    ])(
+      "retries a $status gateway attempt and activates only after approval",
+      async ({ status, message, userId }) => {
+        const studentUserId = userId;
+        const request = await createApproved(studentUserId);
+        const approvedReference = `sandbox_retry_${status}`;
+        const gatewayCharge = vi
+          .fn()
+          .mockResolvedValueOnce({ status, message })
+          .mockResolvedValueOnce({
+            status: "approved" as const,
+            reference: approvedReference,
+          });
+
+        await expect(
+          confirmPaidExtraHours(
+            studentUserId,
+            request._id.toString(),
+            "gateway",
+            now,
+            gatewayCharge,
+          ),
+        ).rejects.toMatchObject({ status: 502, message });
+        expect(await ExtraHoursRequest.findById(request._id).lean()).toMatchObject({
+          status: "awaiting-payment-choice",
+          gatewayPaymentStatus: status === "cancelled" ? "cancelled" : "failed",
+          gatewayPaymentAttempts: 1,
+          activatedAt: null,
+          activeCourseCodes: [],
+        });
+
+        const result = await confirmPaidExtraHours(
+          studentUserId,
+          request._id.toString(),
+          "gateway",
+          now,
+          gatewayCharge,
+        );
+        expect(gatewayCharge.mock.calls.map(([charge]) => charge.idempotencyKey)).toEqual([
+          `extra-hours-${request._id.toString()}-1`,
+          `extra-hours-${request._id.toString()}-2`,
+        ]);
+        expect(result.gatewayPaymentReference).toBe(approvedReference);
+        expect(await ExtraHoursRequest.findById(request._id).lean()).toMatchObject({
+          status: "paid",
+          gatewayPaymentStatus: null,
+          gatewayPaymentAttempts: 2,
+          activatedAt: now,
+          activeCourseCodes: ["CSEN 502"],
+        });
+        expect(await WalletAccount.findOne({ userId: studentUserId }).lean()).toBeNull();
+        expect(await WalletTransaction.countDocuments({ userId: studentUserId })).toBe(0);
+      },
+    );
 
     it("does not expose or debit a request belonging to a different student", async () => {
       await seedWallet("student-req90-owner", 1000);
