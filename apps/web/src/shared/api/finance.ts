@@ -262,6 +262,10 @@ export function useConfirmPaidExtraHours() {
       }
       return data;
     },
+    onError: (_error, input) => {
+      if (input.method === "gateway")
+        void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "approved"] });
+    },
     onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "approved"] });
       void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "history"] });

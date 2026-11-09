@@ -9,7 +9,8 @@ export type SandboxGatewayCharge = {
 
 export type SandboxGatewayResult =
   | { status: "approved"; reference: string }
-  | { status: "declined"; message: string };
+  | { status: "declined"; message: string }
+  | { status: "cancelled"; message: string };
 
 /**
  * Local sandbox adapter for the hosted third-party checkout boundary.

@@ -196,6 +196,21 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-92 seeded demo workflow", ()
     );
     if (!gatewayStudent) throw new Error("REQ-91 gateway demo account was not created.");
     expect(gatewayStudent.fixture.name).toBe("Yara Req91 Gateway Demo");
+    const legacyGatewayRequest = await ExtraHoursRequest.findOne({
+      studentUserId: gatewayStudent.user.id,
+      seedTag: demoSeedTag,
+      demoKey: "req91-gateway-choice",
+    });
+    if (!legacyGatewayRequest) throw new Error("REQ-93 retry demo request was not created.");
+    await ExtraHoursRequest.updateOne(
+      { _id: legacyGatewayRequest._id },
+      { $unset: { gatewayPaymentStatus: 1, gatewayPaymentAttempts: 1 } },
+    );
+    await provisionDemoWallets(auth, "create");
+    expect(await ExtraHoursRequest.findById(legacyGatewayRequest._id).lean()).toMatchObject({
+      gatewayPaymentStatus: "cancelled",
+      gatewayPaymentAttempts: 1,
+    });
 
     const signIn = await fetch(`${base}/api/auth/sign-in/email`, {
       method: "POST",
@@ -223,8 +238,12 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-92 seeded demo workflow", ()
     expect(await walletResponse.json()).toMatchObject({ balance: 250, currency: "EGP" });
     const approvedResponse = await request("/api/finance/extra-hours/approved");
     expect(approvedResponse.status).toBe(200);
-    const [approved] = (await approvedResponse.json()) as { id: string; totalCost: number }[];
-    expect(approved).toMatchObject({ totalCost: 600 });
+    const [approved] = (await approvedResponse.json()) as {
+      id: string;
+      totalCost: number;
+      gatewayPaymentStatus: "failed" | "cancelled" | null;
+    }[];
+    expect(approved).toMatchObject({ totalCost: 600, gatewayPaymentStatus: "cancelled" });
 
     const paymentResponse = await request(`/api/finance/extra-hours/${approved!.id}/pay`, {
       method: "POST",
@@ -263,5 +282,11 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-92 seeded demo workflow", ()
         type: "payment-debit",
       }),
     ).toBe(0);
+    await provisionDemoWallets(auth, "create");
+    expect(await ExtraHoursRequest.findById(approved!.id).lean()).toMatchObject({
+      status: "paid",
+      gatewayPaymentAttempts: 2,
+      gatewayPaymentStatus: null,
+    });
   }, 15_000);
 });

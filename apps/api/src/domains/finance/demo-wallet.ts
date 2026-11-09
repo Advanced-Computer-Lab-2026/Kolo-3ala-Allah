@@ -282,9 +282,22 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
             ],
             totalCost: 600,
             approvedAt: new Date("2026-11-06T10:00:00.000Z"),
+            gatewayPaymentStatus: "cancelled",
+            gatewayPaymentAttempts: 1,
           },
         },
         { upsert: true, runValidators: true },
+      );
+      await ExtraHoursRequest.updateOne(
+        {
+          studentUserId: user.id,
+          seedTag: demoSeedTag,
+          demoKey: "req91-gateway-choice",
+          gatewayPaymentAttempts: { $exists: false },
+          gatewayPaymentStatus: null,
+        },
+        { $set: { gatewayPaymentStatus: "cancelled", gatewayPaymentAttempts: 1 } },
+        { runValidators: true },
       );
     }
   }
