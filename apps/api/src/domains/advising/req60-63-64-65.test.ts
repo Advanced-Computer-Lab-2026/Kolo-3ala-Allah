@@ -138,6 +138,7 @@ describe("REQ-64 mandatory-course removal request API", () => {
       "student-1",
       "CSEN 301",
       "first-makeup",
+      "staff-1",
     );
   });
 

@@ -10,6 +10,10 @@ import {
   getPendingMandatoryCourseRemovalRequests,
   searchAdvisingStudentRoster,
   submitMandatoryCourseRemovalRequest,
+  searchMandatoryCourseRemovalRequests,
+  getMandatoryCourseRemovalRequestDetails,
+  decideMandatoryCourseRemovalRequest,
+  MandatoryCourseRemovalDecisionError,
 } from "./service.js";
 import { getStudentDetails, isAdvisorAssignedToAdvisingStudent } from "../accounts/service.js";
 import { advisingStudentsQuerySchema } from "./contract.js";
@@ -24,9 +28,12 @@ export function advisingRouter(
     getMandatoryCourseCandidates?: typeof getMandatoryCourseCandidates;
     getPendingMandatoryCourseRemovalRequests?: typeof getPendingMandatoryCourseRemovalRequests;
     submitMandatoryCourseRemovalRequest?: typeof submitMandatoryCourseRemovalRequest;
+    searchMandatoryCourseRemovalRequests?: typeof searchMandatoryCourseRemovalRequests;
     getStudentDetails?: typeof getStudentDetails;
     isAdvisorAssignedToAdvisingStudent?: typeof isAdvisorAssignedToAdvisingStudent;
     getAcademicHistory?: typeof getAcademicHistory;
+    getMandatoryCourseRemovalRequestDetails?: typeof getMandatoryCourseRemovalRequestDetails;
+    decideMandatoryCourseRemovalRequest?: typeof decideMandatoryCourseRemovalRequest;
   } = {},
 ) {
   const resolvedService = {
@@ -45,6 +52,12 @@ export function advisingRouter(
     isAdvisorAssignedToAdvisingStudent:
       service.isAdvisorAssignedToAdvisingStudent ?? isAdvisorAssignedToAdvisingStudent,
     getAcademicHistory: service.getAcademicHistory ?? getAcademicHistory,
+    searchMandatoryCourseRemovalRequests:
+      service.searchMandatoryCourseRemovalRequests ?? searchMandatoryCourseRemovalRequests,
+    getMandatoryCourseRemovalRequestDetails:
+      service.getMandatoryCourseRemovalRequestDetails ?? getMandatoryCourseRemovalRequestDetails,
+    decideMandatoryCourseRemovalRequest:
+      service.decideMandatoryCourseRemovalRequest ?? decideMandatoryCourseRemovalRequest,
   };
 
   const router = Router();
@@ -223,6 +236,7 @@ export function advisingRouter(
         id,
         courseCode,
         reason,
+        res.locals.user.id,
       );
 
       res.status(201).json(request);
@@ -242,6 +256,141 @@ export function advisingRouter(
       const requests = await resolvedService.getPendingMandatoryCourseRemovalRequests();
 
       res.json(requests);
+    },
+  );
+
+  // REQ-66 and REQ-67: Coordinator searches and filters removal requests.
+  router.get("/advising/mandatory-course-removal-requests", requireAuth(auth), async (req, res) => {
+    if (res.locals.user.role !== "coordinator") {
+      res.status(403).json({ message: "Forbidden" });
+      return;
+    }
+
+    const { q, advisorUserId, status, submittedFrom, submittedTo } = req.query;
+
+    if (
+      [q, advisorUserId, status, submittedFrom, submittedTo].some(
+        (value) => value !== undefined && typeof value !== "string",
+      )
+    ) {
+      res.status(400).json({ message: "Invalid search or filter parameters." });
+      return;
+    }
+
+    if (
+      status !== undefined &&
+      status !== "pending" &&
+      status !== "approved" &&
+      status !== "rejected"
+    ) {
+      res.status(400).json({ message: "Invalid request status." });
+      return;
+    }
+
+    const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+
+    for (const date of [submittedFrom, submittedTo]) {
+      if (typeof date === "string" && (!datePattern.test(date) || Number.isNaN(Date.parse(date)))) {
+        res.status(400).json({ message: "Invalid submission date." });
+        return;
+      }
+    }
+
+    if (
+      typeof submittedFrom === "string" &&
+      typeof submittedTo === "string" &&
+      submittedFrom > submittedTo
+    ) {
+      res.status(400).json({
+        message: "Submission start date cannot be after the end date.",
+      });
+      return;
+    }
+
+    const requests = await resolvedService.searchMandatoryCourseRemovalRequests({
+      ...(typeof q === "string" ? { q } : {}),
+      ...(typeof advisorUserId === "string" ? { advisorUserId } : {}),
+      ...(status === "pending" || status === "approved" || status === "rejected" ? { status } : {}),
+      ...(typeof submittedFrom === "string" ? { submittedFrom } : {}),
+      ...(typeof submittedTo === "string" ? { submittedTo } : {}),
+    });
+
+    res.json(requests);
+  });
+
+  // REQ-68: Coordinator views a mandatory-course removal request's details.
+  router.get(
+    "/advising/mandatory-course-removal-requests/:requestId",
+    requireAuth(auth),
+    async (req, res) => {
+      if (res.locals.user.role !== "coordinator") {
+        res.status(403).json({ message: "Forbidden" });
+        return;
+      }
+
+      const requestId = req.params.requestId;
+
+      if (typeof requestId !== "string" || !requestId.trim()) {
+        res.status(400).json({ message: "Request ID is required." });
+        return;
+      }
+
+      const request = await resolvedService.getMandatoryCourseRemovalRequestDetails(requestId);
+
+      if (!request) {
+        res.status(404).json({ message: "Removal request not found." });
+        return;
+      }
+
+      res.json(request);
+    },
+  );
+
+  // REQ-69: Coordinator approves or rejects a mandatory-course removal request.
+  router.patch(
+    "/advising/mandatory-course-removal-requests/:requestId/decision",
+    requireAuth(auth),
+    async (req, res) => {
+      if (res.locals.user.role !== "coordinator") {
+        res.status(403).json({ message: "Forbidden" });
+        return;
+      }
+
+      const requestId = req.params.requestId;
+      const { decision, responseNote } = req.body ?? {};
+
+      if (typeof requestId !== "string" || !requestId.trim()) {
+        res.status(400).json({ message: "Request ID is required." });
+        return;
+      }
+
+      if (decision !== "approved" && decision !== "rejected") {
+        res.status(400).json({ message: "Decision must be approved or rejected." });
+        return;
+      }
+
+      if (typeof responseNote !== "string" || !responseNote.trim()) {
+        res.status(400).json({ message: "A response note is required." });
+        return;
+      }
+
+      try {
+        const result = await resolvedService.decideMandatoryCourseRemovalRequest(
+          requestId,
+          decision,
+          responseNote,
+          res.locals.user.id,
+        );
+
+        res.json(result);
+      } catch (error) {
+        if (error instanceof MandatoryCourseRemovalDecisionError) {
+          res.status(error.status).json({ message: error.message });
+          return;
+        }
+
+        throw error;
+      }
     },
   );
 
