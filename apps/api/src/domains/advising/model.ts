@@ -14,11 +14,14 @@ const academicCourseRecordSchema = new Schema(
   },
   { timestamps: true },
 );
+
 academicCourseRecordSchema.index({ studentUserId: 1, courseCode: 1, status: 1 });
+
 academicCourseRecordSchema.index(
   { seedTag: 1, demoRecordKey: 1 },
   { unique: true, partialFilterExpression: { demoRecordKey: { $type: "string" } } },
 );
+
 export const AcademicCourseRecord = mongoose.model(
   "AcademicCourseRecord",
   academicCourseRecordSchema,
@@ -27,6 +30,7 @@ export const AcademicCourseRecord = mongoose.model(
 const mandatoryCourseRemovalRequestSchema = new Schema(
   {
     studentUserId: { type: String, required: true, index: true },
+    advisorUserId: { type: String, required: false, default: null, index: true },
     courseCode: { type: String, required: true, trim: true, uppercase: true },
     status: {
       type: String,
@@ -37,16 +41,26 @@ const mandatoryCourseRemovalRequestSchema = new Schema(
     reason: { type: String, default: null, trim: true },
     responseNote: { type: String, default: null, trim: true },
     decidedAt: { type: Date, default: null },
+    decidedBy: { type: String, default: null },
     seedTag: { type: String, default: null },
     demoRecordKey: { type: String, default: null },
   },
   { timestamps: true },
 );
+
 mandatoryCourseRemovalRequestSchema.index({ studentUserId: 1, courseCode: 1, status: 1 });
+
+mandatoryCourseRemovalRequestSchema.index({
+  advisorUserId: 1,
+  status: 1,
+  createdAt: -1,
+});
+
 mandatoryCourseRemovalRequestSchema.index(
   { seedTag: 1, demoRecordKey: 1 },
   { unique: true, partialFilterExpression: { demoRecordKey: { $type: "string" } } },
 );
+
 export const MandatoryCourseRemovalRequest = mongoose.model(
   "MandatoryCourseRemovalRequest",
   mandatoryCourseRemovalRequestSchema,

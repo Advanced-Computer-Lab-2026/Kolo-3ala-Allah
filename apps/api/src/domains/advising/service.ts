@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import type { RosterStudent } from "../accounts/service.js";
 import {
   findStudentUserIdsByProfile,
@@ -17,6 +18,9 @@ import {
 } from "./contract.js";
 import { getCoursesByCodes } from "../courses/service.js";
 import { AcademicCourseRecord, MandatoryCourseRemovalRequest } from "./model.js";
+import { StudentSchedule, ScheduleWorkflow } from "../schedules/model.js";
+import { scheduleStage } from "../schedules/visibility.js";
+import { moveScheduleGroupSeats, withOfferingMutation } from "../offerings/service.js";
 import type { z } from "zod";
 
 export type AdvisingStudent = RosterStudent;
@@ -281,6 +285,7 @@ export async function submitMandatoryCourseRemovalRequest(
   studentUserId: string,
   courseCode: string,
   reason: string,
+  advisorUserId?: string,
 ) {
   const normalizedCourseCode = normalizeCourseCode(courseCode);
   const normalizedReason = reason.trim();
@@ -369,6 +374,7 @@ export async function submitMandatoryCourseRemovalRequest(
 
   const request = await MandatoryCourseRemovalRequest.create({
     studentUserId,
+    advisorUserId: advisorUserId ?? null,
     courseCode: normalizedCourseCode,
     reason: normalizedReason,
     status: "pending",
@@ -398,4 +404,317 @@ export async function getPendingMandatoryCourseRemovalRequests() {
     reason: request.reason,
     status: request.status,
   }));
+}
+
+export type MandatoryCourseRemovalRequestFilters = {
+  q?: string;
+  advisorUserId?: string;
+  status?: "pending" | "approved" | "rejected";
+  submittedFrom?: string;
+  submittedTo?: string;
+};
+
+// REQ-66 and REQ-67: Search and filter mandatory-course removal requests.
+export async function searchMandatoryCourseRemovalRequests(
+  filters: MandatoryCourseRemovalRequestFilters = {},
+) {
+  const { q, advisorUserId, status, submittedFrom, submittedTo } = filters;
+
+  const query: {
+    advisorUserId?: string;
+    status?: "pending" | "approved" | "rejected";
+    createdAt?: {
+      $gte?: Date;
+      $lte?: Date;
+    };
+  } = {};
+
+  if (advisorUserId) {
+    query.advisorUserId = advisorUserId;
+  }
+
+  if (status) {
+    query.status = status;
+  }
+
+  if (submittedFrom || submittedTo) {
+    query.createdAt = {};
+
+    if (submittedFrom) {
+      query.createdAt.$gte = new Date(submittedFrom);
+    }
+
+    if (submittedTo) {
+      const endDate = new Date(submittedTo);
+      endDate.setUTCHours(23, 59, 59, 999);
+      query.createdAt.$lte = endDate;
+    }
+  }
+
+  const [requests, advisors] = await Promise.all([
+    MandatoryCourseRemovalRequest.find(query).sort({ createdAt: -1 }).lean(),
+    listActiveAdvisors(),
+  ]);
+
+  const advisorMap = new Map(advisors.map((advisor) => [advisor.id, advisor]));
+
+  const search = q?.trim().toLowerCase();
+
+  return requests
+    .map((request) => {
+      const advisor = request.advisorUserId ? advisorMap.get(request.advisorUserId) : undefined;
+
+      return {
+        id: request._id.toString(),
+        studentUserId: request.studentUserId,
+        advisorUserId: request.advisorUserId ?? null,
+        advisorName: advisor?.fullName ?? null,
+        advisorEmail: advisor?.email ?? null,
+        courseCode: request.courseCode,
+        reason: request.reason,
+        status: request.status,
+        submittedAt: request.createdAt,
+        responseNote: request.responseNote,
+        decidedAt: request.decidedAt,
+        decidedBy: request.decidedBy ?? null,
+      };
+    })
+    .filter((request) => {
+      if (!search) return true;
+
+      return [
+        request.studentUserId,
+        request.courseCode,
+        request.advisorName,
+        request.advisorEmail,
+      ].some((value) => value?.toLowerCase().includes(search));
+    });
+}
+
+/**
+ * REQ-68: Retrieve the details of a mandatory-course removal request.
+ */
+export async function getMandatoryCourseRemovalRequestDetails(requestId: string) {
+  if (!mongoose.isValidObjectId(requestId)) {
+    return null;
+  }
+
+  const request = await MandatoryCourseRemovalRequest.findById(requestId).lean();
+
+  if (!request) {
+    return null;
+  }
+
+  const advisors = await listActiveAdvisors();
+
+  const advisor = advisors.find((advisor) => advisor.id === request.advisorUserId);
+
+  return {
+    id: request._id.toString(),
+    studentUserId: request.studentUserId,
+    advisorUserId: request.advisorUserId ?? null,
+    advisorName: advisor?.fullName ?? null,
+    advisorEmail: advisor?.email ?? null,
+    courseCode: request.courseCode,
+    reason: request.reason,
+    status: request.status,
+    submittedAt: request.createdAt,
+    responseNote: request.responseNote,
+    decidedAt: request.decidedAt,
+    decidedBy: request.decidedBy ?? null,
+  };
+}
+
+export class MandatoryCourseRemovalDecisionError extends Error {
+  constructor(
+    message: string,
+    readonly status: 400 | 404 | 409,
+  ) {
+    super(message);
+    this.name = "MandatoryCourseRemovalDecisionError";
+  }
+}
+
+export async function decideMandatoryCourseRemovalRequest(
+  requestId: string,
+  decision: "approved" | "rejected",
+  responseNote: string,
+  coordinatorUserId: string,
+) {
+  if (!mongoose.isValidObjectId(requestId)) {
+    throw new MandatoryCourseRemovalDecisionError("Invalid request ID.", 400);
+  }
+
+  const note = responseNote.trim();
+
+  if (!note) {
+    throw new MandatoryCourseRemovalDecisionError("A response note is required.", 400);
+  }
+
+  const reference = await MandatoryCourseRemovalRequest.findById(requestId).lean();
+
+  if (!reference) {
+    throw new MandatoryCourseRemovalDecisionError("Removal request not found.", 404);
+  }
+
+  if (reference.status !== "pending") {
+    throw new MandatoryCourseRemovalDecisionError(
+      "This removal request has already been decided.",
+      409,
+    );
+  }
+
+  const decideInSession = async (session: mongoose.ClientSession) => {
+    const request = await MandatoryCourseRemovalRequest.findById(requestId).session(session).lean();
+
+    if (!request) {
+      throw new MandatoryCourseRemovalDecisionError("Removal request not found.", 404);
+    }
+
+    if (request.status !== "pending") {
+      throw new MandatoryCourseRemovalDecisionError(
+        "This removal request has already been decided.",
+        409,
+      );
+    }
+
+    if (decision === "approved") {
+      const schedules = await StudentSchedule.find({
+        studentUserId: request.studentUserId,
+        kind: "advising",
+      }).session(session);
+
+      for (const schedule of schedules) {
+        const workflow = await ScheduleWorkflow.findOne({
+          studentUserId: request.studentUserId,
+          academicTermId: schedule.academicTermId,
+        })
+          .session(session)
+          .lean();
+
+        const stage = scheduleStage(
+          schedule.kind,
+          schedule._id.toString(),
+          schedule.revision,
+          workflow?.actions ?? [],
+        );
+
+        if (stage !== "draft") {
+          continue;
+        }
+
+        const target = normalizeCourseCode(request.courseCode);
+
+        const nextAssignments = schedule.assignments
+          .filter((assignment) => normalizeCourseCode(assignment.courseCode) !== target)
+          .map((assignment) => ({
+            courseCode: assignment.courseCode,
+            offeringRevision: assignment.offeringRevision,
+            slotIds: [...assignment.slotIds],
+          }));
+
+        const nextRequired = schedule.requiredCourseCodes.filter(
+          (courseCode) => normalizeCourseCode(courseCode) !== target,
+        );
+
+        const changed =
+          nextAssignments.length !== schedule.assignments.length ||
+          nextRequired.length !== schedule.requiredCourseCodes.length;
+
+        if (!changed) {
+          continue;
+        }
+
+        await moveScheduleGroupSeats({
+          academicTermId: schedule.academicTermId,
+          from: schedule.assignments,
+          to: nextAssignments,
+          session,
+        });
+
+        const updated = await StudentSchedule.findOneAndUpdate(
+          { _id: schedule._id, revision: schedule.revision },
+          {
+            $set: {
+              assignments: nextAssignments,
+              requiredCourseCodes: nextRequired,
+            },
+            $inc: { revision: 1 },
+          },
+          { session, runValidators: true, returnDocument: "after" },
+        );
+
+        if (!updated) {
+          throw new MandatoryCourseRemovalDecisionError(
+            "The student's draft schedule changed. Please try again.",
+            409,
+          );
+        }
+      }
+    }
+
+    const updatedRequest = await MandatoryCourseRemovalRequest.findOneAndUpdate(
+      { _id: request._id, status: "pending" },
+      {
+        $set: {
+          status: decision,
+          responseNote: note,
+          decidedAt: new Date(),
+          decidedBy: coordinatorUserId,
+        },
+      },
+      { session, runValidators: true, returnDocument: "after" },
+    );
+
+    if (!updatedRequest) {
+      throw new MandatoryCourseRemovalDecisionError(
+        "This removal request has already been decided.",
+        409,
+      );
+    }
+
+    return {
+      id: updatedRequest._id.toString(),
+      studentUserId: updatedRequest.studentUserId,
+      courseCode: updatedRequest.courseCode,
+      status: updatedRequest.status,
+      responseNote: updatedRequest.responseNote,
+      decidedAt: updatedRequest.decidedAt,
+      decidedBy: updatedRequest.decidedBy,
+    };
+  };
+
+  if (decision === "rejected") {
+    return mongoose.connection.transaction(decideInSession);
+  }
+
+  const student = await getStudentProfile(reference.studentUserId);
+
+  if (!student) {
+    throw new MandatoryCourseRemovalDecisionError("Student not found.", 404);
+  }
+
+  const schedules = await StudentSchedule.find({
+    studentUserId: reference.studentUserId,
+    kind: "advising",
+  })
+    .select("academicTermId")
+    .lean();
+
+  if (schedules.length === 0) {
+    return mongoose.connection.transaction(decideInSession);
+  }
+
+  // The term mutation lock must be acquired before modifying schedule seats.
+  // This implementation handles one academic term at a time.
+  const termIds = [...new Set(schedules.map((schedule) => schedule.academicTermId))];
+
+  if (termIds.length !== 1) {
+    throw new MandatoryCourseRemovalDecisionError(
+      "Multiple schedule terms require coordinated processing.",
+      409,
+    );
+  }
+
+  return withOfferingMutation(termIds[0]!, decideInSession);
 }
