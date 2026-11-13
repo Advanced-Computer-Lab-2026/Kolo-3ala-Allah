@@ -1,13 +1,17 @@
 import type { Auth } from "../../infrastructure/auth.js";
 import { getTaggedDemoUsers } from "../../infrastructure/demo-users.js";
-import { demoSeedTag } from "../../infrastructure/demo-fixtures.js";
+import { demoSeedTag, demoUsers, type DemoUser } from "../../infrastructure/demo-fixtures.js";
 import type { ClientSession } from "mongoose";
 import { StudentProfile } from "./model.js";
 
 const seedTag = demoSeedTag;
-export async function provisionDemoProfiles(auth: Auth, mode: "create" | "delete") {
+export async function provisionDemoProfiles(
+  auth: Auth,
+  mode: "create" | "delete",
+  fixtures: readonly DemoUser[] = demoUsers,
+) {
   if (mode === "create") await StudentProfile.init();
-  const entries = await getTaggedDemoUsers(auth);
+  const entries = await getTaggedDemoUsers(auth, fixtures);
   const advisors = entries.filter((entry) => entry.fixture.role === "advisor");
   const students = entries.filter((entry) => entry.fixture.role.endsWith("student"));
   for (const { fixture, user } of students) {
@@ -33,10 +37,15 @@ export async function provisionDemoProfiles(auth: Auth, mode: "create" | "delete
           userId: user.id,
           studentId: fixture.key === "normal-student-2" ? "64-10099" : `64-${10001 + index}`,
           faculty: "MET",
-          major: index % 2 === 0 ? "CS" : "DMET",
+          major: fixture.key === "advising-student-13" ? "CS" : index % 2 === 0 ? "CS" : "DMET",
           currentSemester: 5,
-          academicStanding: index % 3 === 1 ? "probation" : "good-academic-standing",
-          gpa: index % 3 === 1 ? 3.8 : 1.9,
+          academicStanding:
+            fixture.key === "advising-student-13"
+              ? "good-academic-standing"
+              : index % 3 === 1
+                ? "probation"
+                : "good-academic-standing",
+          gpa: fixture.key === "advising-student-13" ? 1.9 : index % 3 === 1 ? 3.8 : 1.9,
           studyGroup:
             fixture.key === "normal-student"
               ? "1"

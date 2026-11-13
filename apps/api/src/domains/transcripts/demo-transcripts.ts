@@ -137,6 +137,11 @@ const studentVariants: Record<string, StudentVariant> = {
       },
     ],
   },
+  "advising-student-12": {
+    winter: { result: "C" },
+    spring: { result: "B" },
+    extras: [],
+  },
 };
 
 const legacyResults = new Map<string, ResultFixture>([
@@ -207,7 +212,7 @@ export async function provisionDemoTranscripts(auth: Auth) {
     CourseAttemptResult.init(),
   ]);
   const students = (await getTaggedDemoUsers(auth)).filter(
-    (entry) => entry.fixture.role === "advising-student",
+    (entry) => entry.fixture.role === "advising-student" && !entry.fixture.scheduleScenario,
   );
   if (students.length === 0) return;
 

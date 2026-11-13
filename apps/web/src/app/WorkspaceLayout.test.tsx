@@ -41,23 +41,47 @@ describe("role navigation", () => {
     [
       "normal-student",
       ["/timetable", "/schedule", "/requests"],
-      ["/wallet", "/roster", "/courses"],
+      ["/wallet", "/roster", "/courses", "/extra-hours", "/extra-hours/financial-records"],
     ],
     [
       "advising-student",
       ["/schedule", "/academic-history", "/transcript", "/scheduling-preferences", "/wallet"],
-      ["/requests", "/roster", "/courses"],
+      ["/requests", "/roster", "/courses", "/extra-hours", "/extra-hours/financial-records"],
     ],
-    ["advisor", ["/roster", "/advising"], ["/schedule", "/courses", "/schedule-templates"]],
+    [
+      "advisor",
+      ["/roster", "/advising"],
+      [
+        "/schedule",
+        "/courses",
+        "/schedule-templates",
+        "/extra-hours",
+        "/extra-hours/financial-records",
+      ],
+    ],
     [
       "coordinator",
-      ["/roster", "/requests", "/schedule-templates", "/accounts/advisors"],
+      [
+        "/roster",
+        "/requests",
+        "/schedule-templates",
+        "/accounts/advisors",
+        "/extra-hours",
+        "/extra-hours/financial-records",
+      ],
       ["/advising", "/courses", "/wallet"],
     ],
     [
       "administrator",
-      ["/roster", "/requests", "/courses", "/offerings", "/terms"],
-      ["/advising", "/schedule-templates", "/wallet"],
+      [
+        "/roster",
+        "/requests",
+        "/courses",
+        "/offerings",
+        "/terms",
+        "/extra-hours/financial-records",
+      ],
+      ["/advising", "/schedule-templates", "/wallet", "/extra-hours"],
     ],
   ])("shows the expected destinations for %s", (role, present, absent) => {
     const paths = workspaceNavigation(role).map((item) => item.to);

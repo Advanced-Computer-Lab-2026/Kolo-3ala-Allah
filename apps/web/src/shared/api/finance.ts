@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "./client";
 
 export function useWallet() {
@@ -8,6 +8,286 @@ export function useWallet() {
       const { data, response } = await apiClient.GET("/api/finance/wallet");
       if (!data || !response.ok) throw new Error("Could not load your wallet.");
       return data;
+    },
+  });
+}
+
+export function useApprovedExtraHours(studentUserId: string | null) {
+  return useQuery({
+    queryKey: ["finance", "extra-hours", "approved", studentUserId],
+    enabled: Boolean(studentUserId),
+    queryFn: async () => {
+      const { data, response } = await apiClient.GET("/api/finance/extra-hours/approved");
+      if (!data || !response.ok) throw new Error("Could not load approved extra-hours requests.");
+      return data;
+    },
+  });
+}
+
+export function useMyExtraHoursHistory(studentUserId: string | null) {
+  return useQuery({
+    queryKey: ["finance", "extra-hours", "history", studentUserId],
+    enabled: Boolean(studentUserId),
+    queryFn: async () => {
+      const { data, response } = await apiClient.GET("/api/finance/extra-hours/history");
+      if (!data || !response.ok) throw new Error("Could not load your extra-hours history.");
+      return data;
+    },
+  });
+}
+
+export function useExtraHoursReceipt(requestId: string | null) {
+  return useQuery({
+    queryKey: ["finance", "extra-hours", "receipt", requestId],
+    enabled: Boolean(requestId),
+    queryFn: async () => {
+      const { data, error, response } = await apiClient.GET(
+        "/api/finance/extra-hours/{id}/receipt",
+        { params: { path: { id: requestId! } } },
+      );
+      if (!data || !response.ok) {
+        throw new Error(apiErrorMessage(error, "Could not load this payment document."));
+      }
+      return data;
+    },
+  });
+}
+
+function apiErrorMessage(error: unknown, fallback: string) {
+  return error &&
+    typeof error === "object" &&
+    "message" in error &&
+    typeof error.message === "string"
+    ? error.message
+    : fallback;
+}
+
+export function useExtraCreditHoursContext(studentId: string | null) {
+  return useQuery({
+    queryKey: ["finance", "extra-hours", "context", studentId],
+    enabled: Boolean(studentId),
+    queryFn: async () => {
+      const { data, error, response } = await apiClient.GET("/api/finance/extra-hours/context", {
+        params: { query: { studentId: studentId! } },
+      });
+      if (!data || !response.ok) {
+        throw new Error(apiErrorMessage(error, "Could not load extra credit hours."));
+      }
+      return data;
+    },
+  });
+}
+
+export function useRequestExtraCreditHours(studentId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { courseCodes: string[]; requestedHours: number }) => {
+      const { data, error, response } = await apiClient.POST("/api/finance/extra-hours", {
+        body: { studentId, ...input },
+      });
+      if (!data || !response.ok) {
+        throw new Error(apiErrorMessage(error, "Could not request extra credit hours."));
+      }
+      return data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["finance", "extra-hours", "context", studentId],
+      });
+    },
+  });
+}
+
+export type ExtraHoursSearchFilters = {
+  advisorId?: string;
+  decision?: "pending" | "approved" | "rejected";
+  settlementOption?: "pay-now" | "next-installment";
+  settlementStatus?: "outstanding" | "settled" | "cancelled";
+};
+
+export function useExtraHoursRequestingAdvisors(studentId: string | null) {
+  return useQuery({
+    queryKey: ["finance", "extra-hours", "advisors", studentId],
+    enabled: Boolean(studentId),
+    queryFn: async () => {
+      const { data, error, response } = await apiClient.GET("/api/finance/extra-hours/advisors", {
+        params: { query: { studentId: studentId! } },
+      });
+      if (!data || !response.ok) {
+        throw new Error(apiErrorMessage(error, "Could not load requesting Advisors."));
+      }
+      return data;
+    },
+  });
+}
+
+export function useExtraHoursSearch(
+  studentId: string | null,
+  filters: ExtraHoursSearchFilters = {},
+) {
+  return useQuery({
+    queryKey: ["finance", "extra-hours", "search", studentId, filters],
+    enabled: Boolean(studentId),
+    queryFn: async () => {
+      const { data, error, response } = await apiClient.GET("/api/finance/extra-hours", {
+        params: { query: { studentId: studentId!, ...filters } },
+      });
+      if (!data || !response.ok) {
+        throw new Error(apiErrorMessage(error, "Could not search extra-hours requests."));
+      }
+      return data;
+    },
+  });
+}
+
+export type ExtraHoursFinancialRecordSearchCriterion =
+  | "studentId"
+  | "requestId"
+  | "transactionReference"
+  | "deferredChargeReference";
+
+export type ExtraHoursFinancialRecordFilters = {
+  dateFrom?: string;
+  dateTo?: string;
+  settlementOption?: "pay-now" | "next-installment";
+  status?: "outstanding" | "settled" | "cancelled";
+};
+
+export type ExtraHoursFinancialRecordSearch = {
+  criterion?: ExtraHoursFinancialRecordSearchCriterion;
+  value?: string;
+  filters?: ExtraHoursFinancialRecordFilters;
+};
+
+export function useExtraHoursFinancialRecordSearch(search: ExtraHoursFinancialRecordSearch | null) {
+  const filters = search?.filters ?? {};
+  const hasSearch = Boolean(search?.value);
+  const hasFilters = Boolean(
+    filters.dateFrom || filters.dateTo || filters.settlementOption || filters.status,
+  );
+  return useQuery({
+    queryKey: [
+      "finance",
+      "extra-hours",
+      "financial-records",
+      "search",
+      search?.criterion ?? null,
+      search?.value ?? null,
+      filters.dateFrom ?? null,
+      filters.dateTo ?? null,
+      filters.settlementOption ?? null,
+      filters.status ?? null,
+    ],
+    enabled: Boolean(search && (hasSearch || hasFilters)),
+    queryFn: async () => {
+      const query: Record<string, string> = { ...filters };
+      if (search?.criterion && search.value) query[search.criterion] = search.value;
+      const { data, error, response } = await apiClient.GET(
+        "/api/finance/extra-hours/financial-records",
+        {
+          params: { query },
+        },
+      );
+      if (!data || !response.ok) {
+        throw new Error(apiErrorMessage(error, "Could not search extra-hours financial records."));
+      }
+      return data;
+    },
+  });
+}
+
+export function useExtraHoursFinancialRecordDetail(requestId: string | null) {
+  return useQuery({
+    queryKey: ["finance", "extra-hours", "financial-records", "detail", requestId],
+    enabled: Boolean(requestId),
+    queryFn: async () => {
+      const { data, error, response } = await apiClient.GET(
+        "/api/finance/extra-hours/financial-records/{requestId}",
+        {
+          params: { path: { requestId: requestId! } },
+        },
+      );
+      if (response.status === 404) {
+        throw new Error("Extra-hours financial record not found.");
+      }
+      if (!data || !response.ok) {
+        throw new Error(
+          apiErrorMessage(error, "Could not load this extra-hours financial record."),
+        );
+      }
+      return data;
+    },
+  });
+}
+
+export function useDecideExtraHoursRequest(studentId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      id: string;
+      decision: "approved" | "rejected";
+      responseNote: string;
+    }) => {
+      const { data, error, response } = await apiClient.POST(
+        "/api/finance/extra-hours/{id}/decision",
+        {
+          params: { path: { id: input.id } },
+          body: { decision: input.decision, responseNote: input.responseNote },
+        },
+      );
+      if (!data || !response.ok) {
+        throw new Error(apiErrorMessage(error, "Could not save the extra-hours decision."));
+      }
+      return data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["finance", "extra-hours", "search", studentId],
+      });
+    },
+  });
+}
+
+export function useConfirmDeferredExtraHours() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { data, response } = await apiClient.POST("/api/finance/extra-hours/{id}/defer", {
+        params: { path: { id } },
+      });
+      if (!data || !response.ok)
+        throw new Error("Could not add this amount to your next installment.");
+      return data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "approved"] });
+      void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "history"] });
+    },
+  });
+}
+
+export function useConfirmPaidExtraHours() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { id: string; method: "wallet" | "gateway" }) => {
+      const { data, error, response } = await apiClient.POST("/api/finance/extra-hours/{id}/pay", {
+        params: { path: { id: input.id } },
+        body: { method: input.method },
+      });
+      if (!data || !response.ok) {
+        throw new Error(apiErrorMessage(error, "Could not pay this extra-hours request."));
+      }
+      return data;
+    },
+    onError: (_error, input) => {
+      if (input.method === "gateway")
+        void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "approved"] });
+    },
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "approved"] });
+      void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "history"] });
+      if (result.paymentMethod === "wallet")
+        void queryClient.invalidateQueries({ queryKey: ["finance", "wallet"] });
     },
   });
 }

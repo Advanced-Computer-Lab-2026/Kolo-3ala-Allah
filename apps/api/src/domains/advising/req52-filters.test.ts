@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Server } from "node:http";
+import { request, type Server } from "node:http";
 import type { Auth } from "../../infrastructure/auth.js";
 import { createApp } from "../../app.js";
 import type { AdvisingStudent } from "./service.js";
@@ -75,7 +75,24 @@ async function start(
   server = createApp(auth, { advising }).listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server!.once("listening", resolve));
   const { port } = server.address() as { port: number };
-  return (path: string) => fetch(`http://127.0.0.1:${port}${path}`);
+  return (path: string) =>
+    new Promise<{ status: number; json: () => Promise<unknown> }>((resolve, reject) => {
+      const outgoing = request({ host: "127.0.0.1", port, path }, (incoming) => {
+        let responseBody = "";
+        incoming.setEncoding("utf8");
+        incoming.on("data", (chunk: string) => {
+          responseBody += chunk;
+        });
+        incoming.on("end", () => {
+          resolve({
+            status: incoming.statusCode ?? 0,
+            json: async () => JSON.parse(responseBody) as unknown,
+          });
+        });
+      });
+      outgoing.on("error", reject);
+      outgoing.end();
+    });
 }
 
 function routeServices() {

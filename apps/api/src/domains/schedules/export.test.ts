@@ -3,6 +3,7 @@ import type { Server } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Auth } from "../../infrastructure/auth.js";
 import type { WeeklySchedule } from "./calendar-contract.js";
+import { requestLocal as fetch } from "../../test-utils/local-http.js";
 import { schedulesRouter } from "./routes.js";
 
 let server: Server | undefined;

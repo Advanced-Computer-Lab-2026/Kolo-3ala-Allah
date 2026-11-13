@@ -1,5 +1,6 @@
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
+import { courseViewSchema } from "../courses/contract.js";
 import { calendarSessionSchema } from "../schedules/calendar-contract.js";
 
 export const destinationGroupScheduleSchema = z.object({
@@ -137,6 +138,12 @@ export const staffSlotChangeRequestSchema = z
 export const staffSlotChangeRequestsSchema = z.array(staffSlotChangeRequestSchema);
 export type StaffSlotChangeRequestView = z.infer<typeof staffSlotChangeRequestSchema>;
 
+const slotCapacitySchema = z.object({
+  maximumCapacity: z.number().int().nonnegative(),
+  assignedStudentCount: z.number().int().nonnegative(),
+  remainingCapacity: z.number().int().nonnegative(),
+});
+
 export const reviewSlotChangeRequestSchema = z.discriminatedUnion("decision", [
   z.strictObject({
     decision: z.literal("Approved"),
@@ -172,6 +179,57 @@ export const slotChangeDecisionSchema = z.object({
   reviewedAt: z.iso.datetime(),
   scheduleRevision: z.number().int().positive().nullable(),
 });
+
+export const staffSlotChangeRequestDetailSchema = staffSlotChangeRequestSchema.safeExtend({
+  academicTermId: z.string(),
+  scheduleRevision: z.number().int().positive(),
+  course: courseViewSchema,
+  currentSlot: calendarSessionSchema.extend({ capacity: slotCapacitySchema.nullable() }),
+});
+export type StaffSlotChangeRequestDetailView = z.infer<typeof staffSlotChangeRequestDetailSchema>;
+
+export const staffSlotChangeReviewDetailsSchema = staffSlotChangeRequestDetailSchema.safeExtend({
+  reviewedAt: slotChangeReviewDetailsSchema.shape.reviewedAt,
+  approvalUnavailableReason: slotChangeReviewDetailsSchema.shape.approvalUnavailableReason,
+  alternatives: slotChangeReviewDetailsSchema.shape.alternatives,
+});
+
+const comparisonMeetingSchema = calendarSessionSchema.extend({
+  slotId: z.string(),
+  capacity: slotCapacitySchema,
+});
+const comparisonGroupSchema = z.object({
+  groupNumber: z.string(),
+  slotIds: z.array(z.string()).min(1),
+  meetings: z.array(comparisonMeetingSchema).min(1),
+  remainingSeats: z.number().int().nonnegative(),
+  hasCapacity: z.boolean(),
+});
+export const slotChangeComparisonSchema = z.object({
+  requestId: z.string(),
+  academicTermId: z.string(),
+  scheduleRevision: z.number().int().positive(),
+  observedAt: z.iso.datetime(),
+  course: z.object({ code: z.string(), name: z.string() }),
+  componentType: z.enum(["lecture", "tutorial", "lab"]),
+  requestedSlotSnapshot: calendarSessionSchema,
+  current: comparisonGroupSchema,
+  alternatives: z.array(
+    comparisonGroupSchema.extend({
+      hasClashes: z.boolean(),
+      clashes: z.array(
+        z.object({
+          candidateSlotId: z.string(),
+          candidate: calendarSessionSchema,
+          conflictingSession: calendarSessionSchema,
+        }),
+      ),
+      usable: z.boolean(),
+      unavailableReasons: z.array(z.enum(["full", "timetable-clash"])),
+    }),
+  ),
+});
+export type SlotChangeComparison = z.infer<typeof slotChangeComparisonSchema>;
 
 const cairoDateSchema = z.iso.date();
 export const staffSlotChangeRequestQuerySchema = z
@@ -315,26 +373,10 @@ export type CompleteSwapRequestView = z.infer<typeof completeSwapRequestSchema>;
 export type EligibleSwapRequestView = z.infer<typeof eligibleSwapRequestSchema>;
 
 export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
+  registry.register("SlotChangeReviewDetails", slotChangeReviewDetailsSchema);
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
   const message = json(z.object({ message: z.string() }));
 
-  registry.registerPath({
-    method: "get",
-    path: "/api/requests/slot-change-requests/{id}",
-    summary: "Open a permitted slot-change request and load exact replacement choices",
-    request: { params: withdrawSlotChangeRequestParamsSchema },
-    responses: {
-      200: {
-        description:
-          "Request details and current replacement availability; approval revalidates all choices",
-        content: json(slotChangeReviewDetailsSchema),
-      },
-      400: { description: "Invalid request identifier", content: message },
-      401: { description: "Authentication required" },
-      403: { description: "Advisor or Coordinator role required", content: message },
-      404: { description: "Request not found or outside the Advisor's roster", content: message },
-    },
-  });
   registry.registerPath({
     method: "patch",
     path: "/api/requests/slot-change-requests/{id}/review",
@@ -417,6 +459,54 @@ export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
         content: message,
       },
       400: { description: "Invalid search or filter parameters", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/requests/slot-change-requests/{id}/comparison",
+    summary: "Compare complete replacement component groups without reserving seats (REQ-47)",
+    request: { params: withdrawSlotChangeRequestParamsSchema },
+    responses: {
+      200: {
+        description:
+          "Observed live assignment, historical snapshot, seats and clashes. Availability is not reserved.",
+        content: json(slotChangeComparisonSchema),
+      },
+      400: { description: "Invalid request identifier", content: message },
+      401: { description: "Authentication required" },
+      403: { description: "Advisor or Coordinator access required", content: message },
+      404: { description: "Request missing or outside assigned students", content: message },
+      409: {
+        description: "Stale request or inconsistent schedule/offering data",
+        content: message,
+      },
+      500: { description: "Service unavailable" },
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/requests/slot-change-requests/{id}",
+    summary: "View full details for an advising-student slot-change request",
+    request: { params: withdrawSlotChangeRequestParamsSchema },
+    responses: {
+      200: {
+        description:
+          "Request, advising-student identity, full course details, current slot capacity, preference, and status",
+        content: json(staffSlotChangeReviewDetailsSchema),
+      },
+      400: { description: "Invalid slot-change request identifier", content: message },
+      401: { description: "Authentication required" },
+      403: {
+        description: "Only Advisors and Coordinators may view request details",
+        content: message,
+      },
+      404: {
+        description: "Request not found or outside the Advisor's assigned students",
+        content: message,
+      },
       500: { description: "Service unavailable" },
     },
   });

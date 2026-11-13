@@ -1,7 +1,7 @@
+import { SlotChangeReviewError } from "./slot-change-review-service.js";
 import { Router } from "express";
 import type { Auth } from "../../infrastructure/auth.js";
 import { requireAuth } from "../../infrastructure/auth-middleware.js";
-import { SlotChangeReviewError } from "./slot-change-review-service.js";
 import {
   requestsService,
   SlotChangeRequestError,
@@ -13,8 +13,8 @@ import {
   createSlotChangeRequestSchema,
   createSwapRequestSchema,
   staffSlotChangeRequestQuerySchema,
-  reviewSlotChangeRequestSchema,
   withdrawSlotChangeRequestParamsSchema,
+  reviewSlotChangeRequestSchema,
   withdrawSwapRequestParamsSchema,
 } from "./contract.js";
 
@@ -77,19 +77,42 @@ export function requestsRouter(
     res.json(await service.getMySlotChangeRequests(res.locals.user));
   });
 
-  router.get("/requests/slot-change-requests/:id", async (req, res) => {
+  router.get("/requests/slot-change-requests/:id/comparison", async (req, res) => {
+    const parsed = withdrawSlotChangeRequestParamsSchema.safeParse(req.params);
+    // Service shares the REQ-46 role and assignment checks.
     if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
       res
         .status(403)
-        .json({ message: "Only Advisors and Coordinators may review slot-change requests." });
+        .json({ message: "Only Advisors and Coordinators may compare slot-change requests." });
       return;
     }
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid slot-change request identifier." });
+      return;
+    }
+    res.set("Cache-Control", "no-store");
+    res.json(await service.getSlotChangeComparison(res.locals.user, parsed.data.id));
+  });
+
+  router.get("/requests/slot-change-requests/:id", async (req, res) => {
+    if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
+      res.status(403).json({
+        message:
+          "Only Advisors and Coordinators may view advising-student slot-change request details.",
+      });
+      return;
+    }
+
     const parsed = withdrawSlotChangeRequestParamsSchema.safeParse(req.params);
     if (!parsed.success) {
       res.status(400).json({ message: "Invalid slot-change request identifier." });
       return;
     }
-    res.json(await service.getSlotChangeRequestDetails(res.locals.user, parsed.data.id));
+
+    // Both names are retained for callers of the public REQ-46/48 service interfaces.
+    const getDetails = service.getSlotChangeRequestDetails ?? service.getStaffSlotChangeRequestById;
+    res.set("Cache-Control", "no-store");
+    res.json(await getDetails(res.locals.user, parsed.data.id));
   });
 
   router.patch("/requests/slot-change-requests/:id/review", async (req, res) => {

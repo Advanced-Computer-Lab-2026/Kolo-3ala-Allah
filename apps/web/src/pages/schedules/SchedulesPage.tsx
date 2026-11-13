@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useAccount } from "../accounts/session";
 import { QueryState } from "../../shared/ui/QueryState";
+import { ConfirmDialog } from "../../shared/ui/Dialog";
 import { Icon } from "../../shared/ui/Icon";
 import { glassPanel, pageIntro, pageTitle, glassButton, fieldInput } from "../../shared/ui/styles";
 import { humanize, formatInstant } from "../../shared/ui/labels";
@@ -13,6 +15,12 @@ import { ScheduleSummaryCard } from "./components/ScheduleSummaryCard";
 import { WeeklyCalendar } from "./components/WeeklyCalendar";
 import { ScheduleExportActions } from "./components/ScheduleExportActions";
 import { StudentPreferencesCard } from "../advising/components/StudentPreferencesCard";
+import {
+  useAddAdvisingDraftCourse,
+  useCreateAdvisingDraftSchedule,
+  useEligibleAdvisingDraftCourses,
+  useRemoveAdvisingDraftCourse,
+} from "./queries";
 
 export function SchedulesPage() {
   const account = useAccount();
@@ -24,6 +32,14 @@ export function SchedulesPage() {
   const studentId = staff ? params.get("student") : null;
   const students = useScheduleStudents(staff);
   const weekly = useWeeklySchedule(studentId, own);
+  const removeCourse = useRemoveAdvisingDraftCourse(studentId);
+  const createDraft = useCreateAdvisingDraftSchedule(studentId);
+  const addCourse = useAddAdvisingDraftCourse(studentId);
+  const [courseToRemove, setCourseToRemove] = useState<{
+    courseCode: string;
+    courseName: string;
+  } | null>(null);
+  const [courseToAdd, setCourseToAdd] = useState("");
   const result = weekly.data;
   const schedule = result?.schedule;
   const selectedStudent =
@@ -31,6 +47,27 @@ export function SchedulesPage() {
   const isAdvisingStudent =
     selectedStudent?.studentType === "advising-student" ||
     result?.student.studentType === "advising-student";
+  const canEditDraft =
+    (account.data?.role === "advisor" || account.data?.role === "coordinator") &&
+    isAdvisingStudent &&
+    schedule?.kind === "advising" &&
+    schedule.stage === "draft" &&
+    schedule.courses !== undefined;
+  const canCreateDraft =
+    (account.data?.role === "advisor" || account.data?.role === "coordinator") &&
+    isAdvisingStudent &&
+    result?.availability === "no-schedule";
+  const eligibleCourses = useEligibleAdvisingDraftCourses(studentId, canEditDraft);
+
+  function confirmRemoval() {
+    if (!courseToRemove || !schedule) return;
+    removeCourse.mutate(
+      { courseCode: courseToRemove.courseCode, expectedRevision: schedule.revision },
+      {
+        onSuccess: () => setCourseToRemove(null),
+      },
+    );
+  }
   return (
     <div className="mx-auto w-full max-w-[1600px]">
       <div className={pageIntro}>
@@ -107,6 +144,31 @@ export function SchedulesPage() {
               {scheduleUnavailableMessages[result.availability]}
             </div>
           )}
+          {canCreateDraft && (
+            <section className={`${glassPanel} mt-4 p-5`} aria-label="Create draft schedule">
+              <h2 className="text-sm font-semibold text-ink">Create open draft schedule</h2>
+              <p className="mt-1 text-xs text-muted">
+                Create an initial open draft schedule for this advising student. Any submitted
+                scheduling preferences are shown above for reference; preferences are optional and
+                their absence does not block schedule creation.
+              </p>
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  className={glassButton}
+                  disabled={createDraft.isPending}
+                  onClick={() => createDraft.mutate()}
+                >
+                  {createDraft.isPending ? "Creating draft schedule…" : "Create draft schedule"}
+                </button>
+                {createDraft.isError && (
+                  <p role="alert" className="text-xs text-red-700">
+                    {createDraft.error.message}
+                  </p>
+                )}
+              </div>
+            </section>
+          )}
           {schedule && (
             <>
               {own && schedule.stage === "processed" && <ScheduleExportActions />}
@@ -115,6 +177,160 @@ export function SchedulesPage() {
                   This completed schedule is ready for student review and is not yet final.
                   {own && " Download and printing become available after processing."}
                 </p>
+              )}
+              {canEditDraft && schedule.courses && (
+                <section className={`${glassPanel} mb-5 p-5`} aria-label="Draft courses">
+                  <h2 className="text-sm font-semibold">Draft courses</h2>
+                  <p className="mt-1 text-xs text-muted">
+                    Mandatory courses stay on this draft. A non-mandatory course can be removed.
+                  </p>
+                  {schedule.creditHourSummary && (
+                    <dl
+                      className="mt-4 grid grid-cols-2 gap-x-5 gap-y-3 border-y border-line py-4 sm:grid-cols-4"
+                      aria-label="Credit hour summary"
+                    >
+                      <div>
+                        <dt className="text-xs text-muted">Selected</dt>
+                        <dd className="mt-1 text-sm font-semibold">
+                          {schedule.creditHourSummary.selectedHours} hours
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-muted">Allowed</dt>
+                        <dd className="mt-1 text-sm font-semibold">
+                          {schedule.creditHourSummary.allowedHours === null
+                            ? "Unavailable"
+                            : `${schedule.creditHourSummary.allowedHours} hours`}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-muted">Extra</dt>
+                        <dd className="mt-1 text-sm font-semibold">
+                          {schedule.creditHourSummary.extraHours} hours
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-muted">Remaining</dt>
+                        <dd className="mt-1 text-sm font-semibold">
+                          {schedule.creditHourSummary.remainingHours === null
+                            ? "Unavailable"
+                            : `${schedule.creditHourSummary.remainingHours} hours`}
+                        </dd>
+                      </div>
+                    </dl>
+                  )}
+                  {schedule.courses.length === 0 ? (
+                    <p className="mt-3 text-sm text-muted">
+                      No courses remain on this draft schedule.
+                    </p>
+                  ) : (
+                    <ul className="mt-3">
+                      {schedule.courses.map((course) => (
+                        <li
+                          key={course.courseCode}
+                          className="flex flex-wrap items-center justify-between gap-3 border-t border-line py-3 first:border-t-0"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold">
+                              {course.courseCode}
+                              <span className="font-medium text-muted"> · {course.courseName}</span>
+                            </p>
+                            <p className="mt-1 text-xs text-muted">
+                              {course.mandatory
+                                ? "Mandatory — cannot be removed"
+                                : "Non-mandatory course"}
+                            </p>
+                          </div>
+                          {course.mandatory ? (
+                            <span className="text-xs font-semibold text-muted">Protected</span>
+                          ) : (
+                            <button
+                              type="button"
+                              className={glassButton}
+                              disabled={removeCourse.isPending}
+                              aria-label={`Remove ${course.courseCode} ${course.courseName}`}
+                              onClick={() =>
+                                setCourseToRemove({
+                                  courseCode: course.courseCode,
+                                  courseName: course.courseName,
+                                })
+                              }
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              )}
+              {canEditDraft && schedule && (
+                <section className={`${glassPanel} mb-5 p-5`} aria-label="Add eligible course">
+                  <h2 className="text-sm font-semibold">Add an eligible course</h2>
+                  <p className="mt-1 text-xs text-muted">
+                    Add a published, prerequisite-eligible non-mandatory course to this draft.
+                  </p>
+                  <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
+                    <div className="min-w-0 flex-1">
+                      <label
+                        className="mb-1 block text-xs font-semibold"
+                        htmlFor="eligible-draft-course"
+                      >
+                        Eligible course
+                      </label>
+                      <select
+                        id="eligible-draft-course"
+                        className={fieldInput}
+                        value={courseToAdd}
+                        disabled={eligibleCourses.isPending || addCourse.isPending}
+                        onChange={(event) => setCourseToAdd(event.target.value)}
+                      >
+                        <option value="">Select a course</option>
+                        {eligibleCourses.data?.map((course) => (
+                          <option key={course.code} value={course.code}>
+                            {course.code} · {course.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <button
+                      type="button"
+                      className={glassButton}
+                      disabled={!courseToAdd || addCourse.isPending || eligibleCourses.isPending}
+                      onClick={() =>
+                        addCourse.mutate(
+                          { courseCode: courseToAdd, expectedRevision: schedule.revision },
+                          { onSuccess: () => setCourseToAdd("") },
+                        )
+                      }
+                    >
+                      {addCourse.isPending ? "Adding course…" : "Add course"}
+                    </button>
+                  </div>
+                  {eligibleCourses.isPending && (
+                    <p className="mt-2 text-xs text-muted" role="status">
+                      Loading eligible courses…
+                    </p>
+                  )}
+                  {eligibleCourses.isError && (
+                    <p className="mt-2 text-xs text-red-700" role="alert">
+                      {eligibleCourses.error.message}
+                    </p>
+                  )}
+                  {!eligibleCourses.isPending &&
+                    !eligibleCourses.isError &&
+                    eligibleCourses.data?.length === 0 && (
+                      <p className="mt-2 text-xs text-muted">
+                        No eligible non-mandatory courses are available to add.
+                      </p>
+                    )}
+                  {addCourse.isError && (
+                    <p className="mt-3 text-xs text-red-700" role="alert">
+                      {addCourse.error.message}
+                    </p>
+                  )}
+                </section>
               )}
               {staff && schedule.blockingIssues.length > 0 && (
                 <section
@@ -136,6 +352,31 @@ export function SchedulesPage() {
             </>
           )}
         </>
+      )}
+      {courseToRemove && (
+        <ConfirmDialog
+          title={`Remove ${courseToRemove.courseCode}?`}
+          description={
+            <>
+              <p>
+                Remove {courseToRemove.courseCode} {courseToRemove.courseName} from this advising
+                student's draft schedule. Other courses stay on the draft.
+              </p>
+              {removeCourse.isError && (
+                <p role="alert" className="mt-3 text-sm text-red-800">
+                  {removeCourse.error.message}
+                </p>
+              )}
+            </>
+          }
+          confirmLabel={removeCourse.isPending ? "Removing course…" : "Remove course"}
+          danger
+          pending={removeCourse.isPending}
+          onCancel={() => {
+            if (!removeCourse.isPending) setCourseToRemove(null);
+          }}
+          onConfirm={confirmRemoval}
+        />
       )}
     </div>
   );

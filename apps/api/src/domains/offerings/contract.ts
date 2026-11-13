@@ -1,5 +1,6 @@
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
+import { academicYearSchema, seasons } from "../terms/contract.js";
 
 export const components = ["lecture", "tutorial", "lab"] as const;
 export type SlotComponent = (typeof components)[number];
@@ -183,6 +184,52 @@ export const offeringPublicationSchema = z.object({
 });
 export type OfferingPublicationInput = z.infer<typeof offeringPublicationSchema>;
 
+export const duplicateOfferingsSchema = z.object({
+  sourceAcademicYear: academicYearSchema,
+  sourceSeason: z.enum(seasons),
+  targetAcademicTermId: z.string().regex(/^[a-f\d]{24}$/i, "Invalid academic term identifier."),
+});
+export type DuplicateOfferingsInput = z.infer<typeof duplicateOfferingsSchema>;
+
+const duplicationTermSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  academicYear: z.string(),
+  season: z.enum(seasons),
+});
+
+const duplicationConflictSchema = z.object({
+  kind: z.enum(["room", "instructor", "group"]),
+  message: z.string(),
+  courseCode: z.string(),
+  slotId: z.string(),
+  component: z.enum(components),
+  groupNumber: z.string(),
+  conflictingCourseCode: z.string(),
+  conflictingSlotId: z.string(),
+  conflictingComponent: z.enum(components),
+  conflictingGroupNumber: z.string(),
+});
+
+export const duplicateOfferingsResultSchema = z.object({
+  sourceTerm: duplicationTermSchema,
+  targetTerm: duplicationTermSchema,
+  copied: z.array(
+    z.object({
+      offeringId: z.string(),
+      courseCode: z.string(),
+      conflicts: z.array(duplicationConflictSchema),
+    }),
+  ),
+  skipped: z.array(
+    z.object({
+      courseCode: z.string(),
+      reason: z.literal("already-exists"),
+    }),
+  ),
+});
+export type DuplicateOfferingsResult = z.infer<typeof duplicateOfferingsResultSchema>;
+
 export function registerOfferingsOpenApi(registry: OpenAPIRegistry) {
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
   const message = json(z.object({ message: z.string() }));
@@ -222,6 +269,27 @@ export function registerOfferingsOpenApi(registry: OpenAPIRegistry) {
         description: "Duplicate course offering or overlapping term resource booking",
         content: message,
       },
+      500: { description: "Service unavailable" },
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/offerings/duplications",
+    summary: "Duplicate course offerings from a previous term into an existing target term",
+    request: { body: { required: true, content: json(duplicateOfferingsSchema) } },
+    responses: {
+      200: {
+        description:
+          "Unpublished draft copies, courses skipped because they already exist, and flagged room or instructor conflicts",
+        content: json(duplicateOfferingsResultSchema),
+      },
+      400: {
+        description:
+          "Invalid year, season or target term, missing source or target term, or a source that is not a previous term",
+        content: message,
+      },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Administrator role or trusted origin required", content: message },
       500: { description: "Service unavailable" },
     },
   });

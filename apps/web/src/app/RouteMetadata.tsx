@@ -23,13 +23,22 @@ const titles: Record<string, string> = {
   "/advising": "Advisees",
   "/academic-history": "Academic history",
   "/wallet": "Wallet",
+  "/extra-hours": "Extra hours",
+  "/extra-hours/financial-records": "Extra-hours financial records",
   "/scheduling-preferences": "Scheduling preferences",
 };
+
+function titleFor(pathname: string) {
+  if (/^\/extra-hours\/financial-records\/[a-f\d]{24}$/i.test(pathname)) {
+    return "Extra-hours financial record";
+  }
+  return titles[pathname] ?? "Workspace";
+}
 
 export function RouteMetadata() {
   const { pathname } = useLocation();
   useEffect(() => {
-    document.title = (titles[pathname] ?? "Workspace") + " | Chronos";
+    document.title = `${titleFor(pathname)} | Chronos`;
   }, [pathname]);
   return null;
 }

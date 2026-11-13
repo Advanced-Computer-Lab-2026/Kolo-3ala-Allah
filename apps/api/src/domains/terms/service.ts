@@ -13,6 +13,29 @@ export async function getAcademicTerm(id: string, session: ClientSession | null 
   return (session ? query.session(session) : query).lean();
 }
 
+export async function findAcademicTermByYearAndSeason(
+  academicYear: string,
+  season: AcademicTermView["season"],
+  session: ClientSession | null = null,
+) {
+  const query = AcademicTerm.findOne({ academicYear, season });
+  return (session ? query.session(session) : query).lean();
+}
+
+/**
+ * Term order follows each term's stored `startsAt` instant, the same field used to sort term lists.
+ * A source is previous only when it is a different term and that instant is strictly earlier.
+ */
+export function academicTermPrecedes(
+  source: { _id: { toString(): string }; startsAt: Date },
+  target: { _id: { toString(): string }; startsAt: Date },
+) {
+  return (
+    source._id.toString() !== target._id.toString() &&
+    source.startsAt.getTime() < target.startsAt.getTime()
+  );
+}
+
 export class DuplicateTermError extends Error {
   constructor() {
     super("A term already exists for this academic year and season.");

@@ -2,6 +2,7 @@ import type { Server } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Auth } from "../../infrastructure/auth.js";
 import { createApp } from "../../app.js";
+import { requestLocal as fetch } from "../../test-utils/local-http.js";
 import type { CreateOfferingInput, OfferingDetailView, OfferingListItemView } from "./contract.js";
 import {
   DuplicateOfferingError,
@@ -116,6 +117,7 @@ async function start(sessionUser: unknown) {
         published,
       }),
     ),
+    duplicateOfferings: vi.fn(async () => duplicationResult),
   };
   server = createApp(auth, { offerings }).listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server!.once("listening", resolve));
@@ -557,9 +559,10 @@ describe("course offering deletion (REQ-26)", () => {
     origin: string | null = "http://localhost:5173",
     offering = offeringId,
   ) {
-    const init: RequestInit = { method: "DELETE" };
-    if (origin) init.headers = { Origin: origin };
-    return fetch(`${url}/${offering}`, init);
+    return fetch(`${url}/${offering}`, {
+      method: "DELETE",
+      headers: origin ? { Origin: origin } : {},
+    });
   }
 
   async function removeSlot(
@@ -568,9 +571,10 @@ describe("course offering deletion (REQ-26)", () => {
     origin: string | null = "http://localhost:5173",
     offering = offeringId,
   ) {
-    const init: RequestInit = { method: "DELETE" };
-    if (origin) init.headers = { Origin: origin };
-    return fetch(`${url}/${offering}/slots/${slot}`, init);
+    return fetch(`${url}/${offering}/slots/${slot}`, {
+      method: "DELETE",
+      headers: origin ? { Origin: origin } : {},
+    });
   }
 
   it("lets an administrator delete an unassigned offering", async () => {
@@ -775,5 +779,133 @@ describe("course offering publication HTTP boundary (REQ-27)", () => {
     const response = await publish(url, { published: false });
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ message: error.message });
+  });
+});
+
+const duplicationResult = {
+  sourceTerm: {
+    id: "c31000000000000000000011",
+    name: "Winter 2025",
+    academicYear: "2025/2026",
+    season: "winter" as const,
+  },
+  targetTerm: {
+    id: termId,
+    name: "Spring 2026",
+    academicYear: "2025/2026",
+    season: "spring" as const,
+  },
+  copied: [
+    {
+      offeringId: offeringId,
+      courseCode: "CSEN 501",
+      conflicts: [
+        {
+          kind: "room" as const,
+          message: "Room H1 overlaps CSEN 502.",
+          courseCode: "CSEN 501",
+          slotId: "lecture-1-1",
+          component: "lecture" as const,
+          groupNumber: "1",
+          conflictingCourseCode: "CSEN 502",
+          conflictingSlotId: "lecture-1-1",
+          conflictingComponent: "lecture" as const,
+          conflictingGroupNumber: "1",
+        },
+      ],
+    },
+  ],
+  skipped: [{ courseCode: "MATH 501", reason: "already-exists" as const }],
+};
+
+describe("duplicate course offerings HTTP boundary (REQ-24)", () => {
+  const body = {
+    sourceAcademicYear: "2025/2026",
+    sourceSeason: "winter",
+    targetAcademicTermId: termId,
+  };
+  const duplicate = (
+    url: string,
+    payload: unknown,
+    origin: string | null = "http://localhost:5173",
+  ) =>
+    fetch(`${url}/duplications`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(origin ? { Origin: origin } : {}) },
+      body: JSON.stringify(payload),
+    });
+
+  it("lets an administrator duplicate from a source year and season into a target term", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    const response = await duplicate(url, body);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(duplicationResult);
+    expect(offerings.duplicateOfferings).toHaveBeenCalledWith(body);
+  });
+
+  it.each([null, user("administrator", false)])(
+    "rejects unauthenticated or inactive duplication",
+    async (sessionUser) => {
+      const { offerings, url } = await start(sessionUser);
+      expect((await duplicate(url, body)).status).toBe(401);
+      expect(offerings.duplicateOfferings).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["normal-student", "advising-student", "advisor", "coordinator"])(
+    "forbids %s from duplicating offerings",
+    async (role) => {
+      const { offerings, url } = await start(user(role));
+      expect((await duplicate(url, body)).status).toBe(403);
+      expect(offerings.duplicateOfferings).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects duplication from an untrusted origin", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    const response = await duplicate(url, body, "https://attacker.example");
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ message: "Untrusted request origin." });
+    expect(offerings.duplicateOfferings).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ ...body, sourceAcademicYear: "2025-2026" }, "Academic year must look like 2026/2027."],
+    [
+      { ...body, sourceAcademicYear: "2025/2027" },
+      "Academic year must span two consecutive years.",
+    ],
+    [{ ...body, sourceSeason: "autumn" }, undefined],
+    [{ ...body, targetAcademicTermId: "not-an-id" }, "Invalid academic term identifier."],
+    [{}, undefined],
+  ])("rejects invalid duplication input %j", async (payload, message) => {
+    const { offerings, url } = await start(user("administrator"));
+    const response = await duplicate(url, payload);
+    expect(response.status).toBe(400);
+    if (message) expect(await response.json()).toEqual({ message });
+    expect(offerings.duplicateOfferings).not.toHaveBeenCalled();
+  });
+
+  it("maps a missing or non-previous term to a validation error", async () => {
+    const { offerings, url } = await start(user("administrator"));
+    offerings.duplicateOfferings.mockRejectedValueOnce(
+      new OfferingReferenceError("The selected source term does not exist."),
+    );
+    const missing = await duplicate(url, body);
+    expect(missing.status).toBe(400);
+    expect(await missing.json()).toEqual({
+      message: "The selected source term does not exist.",
+    });
+
+    offerings.duplicateOfferings.mockRejectedValueOnce(
+      new InvalidOfferingError(
+        "Choose a previous term. The source term must start before the target term.",
+      ),
+    );
+    const future = await duplicate(url, body);
+    expect(future.status).toBe(400);
+    expect(await future.json()).toEqual({
+      message: "Choose a previous term. The source term must start before the target term.",
+    });
   });
 });

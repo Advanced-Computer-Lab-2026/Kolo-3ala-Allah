@@ -11,11 +11,16 @@ export async function findTaggedDemoUser(auth: Auth, key: string) {
   return found && (found.user as { seedTag?: string }).seedTag === seedTag ? found.user : null;
 }
 
-export async function provisionDemoUsers(auth: Auth, mode: "create" | "delete", password?: string) {
+export async function provisionDemoUsers(
+  auth: Auth,
+  mode: "create" | "delete",
+  password?: string,
+  fixtures: readonly DemoUser[] = demoUsers,
+) {
   const context = await auth.$context;
   if (mode === "create" && (!password || password.length < 8 || password.length > 128))
     throw new Error("Set SEED_USER_PASSWORD to 8–128 characters.");
-  for (const fixture of demoUsers) {
+  for (const fixture of fixtures) {
     const { role } = fixture;
     const email = demoEmail(fixture);
     const existing = await context.internalAdapter.findUserByEmail(email);
@@ -62,13 +67,16 @@ export async function provisionDemoUsers(auth: Auth, mode: "create" | "delete", 
   }
 }
 
-export async function getTaggedDemoUsers(auth: Auth) {
+export async function getTaggedDemoUsers(auth: Auth, fixtures: readonly DemoUser[] = demoUsers) {
   const entries: {
     fixture: DemoUser;
     user: NonNullable<Awaited<ReturnType<typeof findTaggedDemoUser>>>;
   }[] = [];
-  for (const fixture of demoUsers) {
-    const user = await findTaggedDemoUser(auth, fixture.key);
+  for (const fixture of fixtures) {
+    const context = await auth.$context;
+    const found = await context.internalAdapter.findUserByEmail(demoEmail(fixture));
+    const user =
+      found && (found.user as { seedTag?: string }).seedTag === seedTag ? found.user : null;
     if (user) entries.push({ fixture, user });
   }
   return entries;

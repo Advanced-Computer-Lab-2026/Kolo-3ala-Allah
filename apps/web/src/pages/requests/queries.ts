@@ -1,11 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../../shared/api/client";
-import type { paths } from "../../shared/api/schema";
+import type { components, paths } from "../../shared/api/schema";
 
 export type StaffSlotChangeRequest =
   paths["/api/requests/slot-change-requests"]["get"]["responses"][200]["content"]["application/json"][number];
-export type SlotChangeReviewDetails =
-  paths["/api/requests/slot-change-requests/{id}"]["get"]["responses"][200]["content"]["application/json"];
+export type SlotChangeReviewDetails = components["schemas"]["SlotChangeReviewDetails"];
 export type SlotChangeReviewInput = NonNullable<
   paths["/api/requests/slot-change-requests/{id}/review"]["patch"]["requestBody"]
 >["content"]["application/json"];
@@ -99,6 +98,8 @@ export function useReviewSlotChangeRequest(id: string) {
       if (!data || !response.ok) {
         if ([403, 404, 409].includes(response.status)) {
           await cache.invalidateQueries({ queryKey: ["slot-change-review", id] });
+          await cache.invalidateQueries({ queryKey: ["staff-slot-change-request-details", id] });
+          await cache.invalidateQueries({ queryKey: ["staff-slot-change-comparison", id] });
           await cache.invalidateQueries({ queryKey: ["staff-slot-change-requests"] });
         }
         throw new Error(error?.message ?? "Could not record this decision. Please try again.");
@@ -109,6 +110,8 @@ export function useReviewSlotChangeRequest(id: string) {
       await Promise.all(
         [
           ["slot-change-review", id],
+          ["staff-slot-change-request-details", id],
+          ["staff-slot-change-comparison", id],
           ["staff-slot-change-requests"],
           ["my-slot-change-requests"],
           ["weekly-schedule"],
@@ -117,6 +120,50 @@ export function useReviewSlotChangeRequest(id: string) {
           ["profile"],
         ].map((queryKey) => cache.invalidateQueries({ queryKey })),
       );
+    },
+  });
+}
+
+export type StaffSlotChangeRequestDetail =
+  paths["/api/requests/slot-change-requests/{id}"]["get"]["responses"][200]["content"]["application/json"];
+
+export function useStaffSlotChangeRequestDetails(requestId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["staff-slot-change-request-details", requestId],
+    enabled: enabled && requestId !== null,
+    queryFn: async () => {
+      if (!requestId) throw new Error("Select a slot-change request to view its details.");
+      const result = await apiClient.GET("/api/requests/slot-change-requests/{id}", {
+        params: { path: { id: requestId } },
+      });
+      if (!result.data || !result.response.ok) {
+        const responseError = result.error;
+        const message =
+          responseError && typeof responseError === "object" && "message" in responseError
+            ? String(responseError.message)
+            : "Could not load slot-change request details. Please try again.";
+        throw new Error(message);
+      }
+      return result.data;
+    },
+  });
+}
+
+export type SlotChangeComparison =
+  paths["/api/requests/slot-change-requests/{id}/comparison"]["get"]["responses"][200]["content"]["application/json"];
+
+export function useSlotChangeComparison(requestId: string) {
+  return useQuery({
+    queryKey: ["staff-slot-change-comparison", requestId],
+    enabled: Boolean(requestId),
+    queryFn: async () => {
+      const result = await apiClient.GET("/api/requests/slot-change-requests/{id}/comparison", {
+        params: { path: { id: requestId } },
+      });
+      if (!result.data || !result.response.ok) {
+        throw new Error(result.error?.message ?? "Could not compare slots. Please try again.");
+      }
+      return result.data;
     },
   });
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { AcademicTerm } from "./model.js";
 import {
+  academicTermPrecedes,
   assertBeforeTermDeadline,
   createTermService,
   DuplicateTermError,
@@ -298,5 +299,38 @@ describe("term deadline policy", () => {
 
   it("reports a forbidden status for blocked actions", () => {
     expect(new TermDeadlinePassedError("advising").status).toBe(403);
+  });
+});
+
+describe("academicTermPrecedes", () => {
+  const term = (id: string, startsAt: string) => ({
+    _id: { toString: () => id },
+    startsAt: new Date(startsAt),
+  });
+
+  it("treats an earlier startsAt on a different term as previous", () => {
+    expect(
+      academicTermPrecedes(
+        term("source", "2025-09-01T00:00:00Z"),
+        term("target", "2026-02-01T00:00:00Z"),
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects the same term and a source that does not start earlier", () => {
+    const shared = term("same", "2026-02-01T00:00:00Z");
+    expect(academicTermPrecedes(shared, shared)).toBe(false);
+    expect(
+      academicTermPrecedes(
+        term("later", "2026-09-01T00:00:00Z"),
+        term("earlier", "2026-02-01T00:00:00Z"),
+      ),
+    ).toBe(false);
+    expect(
+      academicTermPrecedes(
+        term("equal-a", "2026-02-01T00:00:00Z"),
+        term("equal-b", "2026-02-01T00:00:00Z"),
+      ),
+    ).toBe(false);
   });
 });

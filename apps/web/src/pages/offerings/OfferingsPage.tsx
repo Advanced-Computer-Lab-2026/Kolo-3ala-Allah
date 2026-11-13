@@ -7,6 +7,7 @@ import { humanize } from "../../shared/ui/labels";
 import { QueryState } from "../../shared/ui/QueryState";
 import { eyebrow, fieldInput, glassPanel, pageIntro, pageTitle } from "../../shared/ui/styles";
 import { CreateOfferingForm } from "./components/CreateOfferingForm";
+import { DuplicateOfferingsPanel } from "./components/DuplicateOfferingsPanel";
 import {
   CapacityMeter,
   OfferingDetailView,
@@ -97,6 +98,16 @@ export function OfferingsPage() {
           </select>
         )}
       </section>
+
+      {terms.data && terms.data.length > 0 && (
+        <DuplicateOfferingsPanel
+          terms={terms.data}
+          onCompleted={(result) => {
+            setSelectedTermId(result.targetTerm.id);
+            setSelectedOfferingId(result.copied[0]?.offeringId ?? null);
+          }}
+        />
+      )}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(300px,0.85fr)_minmax(0,1.6fr)]">
         <section className={`${glassPanel} h-fit p-5`} aria-labelledby="offerings-list-heading">

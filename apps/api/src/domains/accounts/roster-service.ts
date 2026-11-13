@@ -4,7 +4,11 @@ import { getScheduleSummary } from "../schedules/service.js";
 import { getAccountIdentity } from "./identity-service.js";
 import { studentAcademicFields, advisorView } from "./student-mappers.js";
 import { Types } from "mongoose";
-import { calculateCreditHourAllowance } from "./academic-policy.js";
+import {
+  calculateCreditHourAllowance,
+  calculateAcademicStanding,
+  calculateBachelorProjectEligibility,
+} from "./academic-policy.js";
 import type { AdvisingReason } from "./contract.js";
 
 export type RosterStudent = z.infer<typeof import("./contract.js").rosterStudentSchema>;
@@ -185,6 +189,27 @@ export async function searchAdvisingStudents(query: string): Promise<RosterStude
   });
 }
 
+/** Exact GUC student ID lookup used by REQ-51. Returns advising students only. */
+export async function findAdvisingStudentsByStudentId(
+  studentId: string,
+): Promise<{ id: string; fullName: string; studentId: string }[]> {
+  const term = studentId.trim();
+  if (!/^\d{2}-\d{4,5}$/.test(term)) return [];
+
+  const profiles = await StudentProfile.find({ studentId: term }).select("userId").lean();
+  const userIds = profiles
+    .map((profile) => profile.userId)
+    .filter((userId) => Types.ObjectId.isValid(userId));
+  if (userIds.length === 0) return [];
+
+  const users = await AccountIdentity.find({ _id: { $in: userIds }, role: "advising-student" })
+    .select("name")
+    .lean();
+  return users.flatMap((user) =>
+    user.name ? [{ id: user._id.toString(), fullName: user.name, studentId: term }] : [],
+  );
+}
+
 export type StudentProfileFilter = {
   assignedAdvisorId?: string | undefined;
   major?: string | undefined;
@@ -199,6 +224,27 @@ export async function findStudentUserIdsByProfile(filter: StudentProfileFilter):
   if (filter.advisingReason) query.advisingReasons = filter.advisingReason;
   const profiles = await StudentProfile.find(query).select("userId").lean();
   return profiles.map((profile) => profile.userId);
+}
+
+/**
+ * Whether an Advisor account is the assigned advisor for an advising student.
+ * Used by other domains (for example Finance REQ-83) without reading StudentProfile directly.
+ */
+export async function isAdvisorAssignedToAdvisingStudent(
+  advisorUserId: string,
+  studentUserId: string,
+): Promise<boolean> {
+  if (!Types.ObjectId.isValid(advisorUserId) || !Types.ObjectId.isValid(studentUserId)) {
+    return false;
+  }
+  const [advisor, student, profile] = await Promise.all([
+    AccountIdentity.findOne({ _id: advisorUserId, role: "advisor" }).select("_id").lean(),
+    AccountIdentity.findOne({ _id: studentUserId, role: "advising-student" }).select("_id").lean(),
+    StudentProfile.findOne({ userId: studentUserId, assignedAdvisorId: advisorUserId })
+      .select("_id")
+      .lean(),
+  ]);
+  return Boolean(advisor && student && profile);
 }
 
 /** Profile ObjectIds for advising students assigned to one Advisor account. */
@@ -251,6 +297,7 @@ export async function findAdvisingStudentProfileIdsBySearch(
       .filter((userId) => /^[a-f\d]{24}$/i.test(userId))
       .map((userId) => userId.toString()),
   );
+
   const advisingUserIds = new Set(
     matchedUserIds.size
       ? (
@@ -263,11 +310,13 @@ export async function findAdvisingStudentProfileIdsBySearch(
         ).map((identity) => identity._id.toString())
       : [],
   );
+
   const profilesByMatchedUser = advisingUserIds.size
     ? await StudentProfile.find({ userId: { $in: [...advisingUserIds] } })
         .select("_id userId")
         .lean()
     : [];
+
   const matchedProfiles = [...profiles, ...profilesByMatchedUser];
   const profileIds = new Map<string, Types.ObjectId>();
   for (const profile of matchedProfiles) {
@@ -321,7 +370,11 @@ export async function getStudentDetails(identifier: string): Promise<StudentDeta
     faculty: profile?.faculty ?? null,
     creditHourAllowance: calculateCreditHourAllowance(
       profile?.currentSemester,
-      profile?.academicStanding,
+      profile?.gpa == null ? profile?.academicStanding : calculateAcademicStanding(profile.gpa),
+    ),
+    bachelorProjectEligibility: calculateBachelorProjectEligibility(
+      profile?.major,
+      profile?.completedCourses ?? [],
     ),
     gpa: profile?.gpa ?? null,
     studyGroup: profile?.studyGroup ?? null,

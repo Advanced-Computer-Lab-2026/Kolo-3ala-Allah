@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import { useAccount } from "../session";
 import { notify } from "../../../shared/ui/messages";
 import { StudentPreferencesCard } from "../../advising/components/StudentPreferencesCard";
+import { canRequestExtraCreditHours, ExtraCreditHoursForm } from "./ExtraCreditHoursForm";
 import { Icon } from "../../../shared/ui/Icon";
 import { DialogClose } from "../../../shared/ui/Dialog";
 
@@ -159,6 +160,15 @@ export function StudentDetailsDrawer({
                   View academic history
                 </Link>
               )}
+            {student.studentType === "advising-student" &&
+              (account.data?.role === "advisor" || account.data?.role === "coordinator") && (
+                <Link
+                  className={glassButton}
+                  to={`/graduation-plan?student=${encodeURIComponent(student.id)}`}
+                >
+                  Graduation plan
+                </Link>
+              )}
           </div>
           {canManageStatus && (
             <div className="flex flex-col gap-3 border-t border-line pt-3 ">
@@ -251,6 +261,10 @@ export function StudentDetailsDrawer({
               )}
             </section>
           )}
+
+          {canRequestExtraCreditHours(account.data?.role, student?.studentType) ? (
+            <ExtraCreditHoursForm studentId={studentId} />
+          ) : null}
 
           {canViewMandatoryCandidates && (
             <div className="space-y-3">

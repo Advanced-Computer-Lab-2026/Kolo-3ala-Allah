@@ -47,6 +47,13 @@ export function workspaceNavigation(role?: string): NavigationItem[] {
     items.push({ to: "/roster", label: "Students", icon: "users", group: "Academic work" });
   if (role === "advisor")
     items.push({ to: "/advising", label: "Advisees", icon: "person", group: "Academic work" });
+  if (role === "advisor" || role === "coordinator")
+    items.push({
+      to: "/graduation-plans",
+      label: "Graduation plans",
+      icon: "file",
+      group: "Academic work",
+    });
   if (role === "administrator")
     items.push(
       { to: "/courses", label: "Courses", icon: "book", group: "Administration" },
@@ -57,7 +64,15 @@ export function workspaceNavigation(role?: string): NavigationItem[] {
     items.push(
       { to: "/schedule-templates", label: "Templates", icon: "layers", group: "Administration" },
       { to: "/accounts/advisors", label: "Advisors", icon: "person", group: "Administration" },
+      { to: "/extra-hours", label: "Extra hours", icon: "search", group: "Academic work" },
     );
+  if (role === "coordinator" || role === "administrator")
+    items.push({
+      to: "/extra-hours/financial-records",
+      label: "Extra-hours records",
+      icon: "wallet",
+      group: "Academic work",
+    });
   return [...items, { to: "/profile", label: "My profile", icon: "person", group: "My account" }];
 }
 
