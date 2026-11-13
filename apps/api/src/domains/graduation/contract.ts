@@ -184,6 +184,21 @@ export const exitExamRequestViewSchema = z.object({
 });
 export type ExitExamRequestView = z.infer<typeof exitExamRequestViewSchema>;
 
+// Requirement 113: a Coordinator accepts or rejects a submitted graduation plan
+// and provides a response note. Acceptance confirms that the student can
+// complete the remaining graduation requirements within one year; rejection
+// returns the plan to its creating Advisor as a private draft that can be
+// corrected and resubmitted.
+export const decideGraduationPlanSchema = z.strictObject({
+  decision: z.enum(["accepted", "rejected"], { error: "Select accept or reject." }),
+  responseNote: z
+    .string()
+    .trim()
+    .min(1, "Enter a response note.")
+    .max(500, "Enter a response note of at most 500 characters."),
+});
+export type DecideGraduationPlanInput = z.infer<typeof decideGraduationPlanSchema>;
+
 export const graduationPlanContextSchema = z.object({
   student: z.object({
     id: z.string(),
@@ -374,6 +389,36 @@ export function registerGraduationOpenApi(registry: OpenAPIRegistry) {
         description: "Only the creating advisor can submit a draft plan",
         content: message,
       },
+      404: { description: "Graduation plan not found", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
+
+  registry.registerPath({
+    method: "post",
+    path: "/api/graduation/plans/{planId}/decision",
+    summary:
+      "Accept or reject a submitted graduation plan with a response note (Requirement 113). Acceptance confirms that the student can complete the remaining graduation requirements within one year. Rejection returns the plan to its creating Advisor as a private draft that can be corrected and resubmitted.",
+    parameters: [
+      {
+        name: "planId",
+        in: "path",
+        required: true,
+        schema: { type: "string" },
+      },
+    ],
+    request: { body: { required: true, content: json(decideGraduationPlanSchema) } },
+    responses: {
+      200: {
+        description: "Graduation plan decided successfully",
+        content: json(graduationPlanViewSchema),
+      },
+      400: {
+        description: "Validation issue or the plan is not a submitted plan awaiting a decision",
+        content: message,
+      },
+      401: { description: "Unauthenticated" },
+      403: { description: "Coordinator role required", content: message },
       404: { description: "Graduation plan not found", content: message },
       500: { description: "Service unavailable" },
     },

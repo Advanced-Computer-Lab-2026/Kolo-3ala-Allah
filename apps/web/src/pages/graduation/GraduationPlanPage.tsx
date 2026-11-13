@@ -19,6 +19,7 @@ import {
   useDeleteGraduationPlan,
   useRequestExitExam,
   useDecideExitExam,
+  useDecideGraduationPlan,
 } from "./queries";
 import { computePlanExitExamEligibility } from "./exit-exam-eligibility";
 
@@ -47,6 +48,7 @@ export function GraduationPlanPage() {
   const deleteMutation = useDeleteGraduationPlan();
   const requestExitExamMutation = useRequestExitExam();
   const decideExitExamMutation = useDecideExitExam();
+  const decidePlanMutation = useDecideGraduationPlan();
 
   const [terms, setTerms] = useState<TermDraft[]>([]);
   const [approvedCreditLimit, setApprovedCreditLimit] = useState<number | "">("");
@@ -58,10 +60,20 @@ export function GraduationPlanPage() {
   const [exitExamDecisionOpen, setExitExamDecisionOpen] = useState(false);
   const [exitExamDecision, setExitExamDecision] = useState<"approved" | "rejected">("approved");
   const [exitExamResponseNote, setExitExamResponseNote] = useState("");
+  // Requirement 113: Coordinator decision dialog state for a submitted plan.
+  const [planDecisionOpen, setPlanDecisionOpen] = useState(false);
+  const [planDecision, setPlanDecision] = useState<"accepted" | "rejected">("accepted");
+  const [planResponseNote, setPlanResponseNote] = useState("");
 
   const context = contextQuery.data;
   const existingPlan = context?.existingPlan ?? null;
-  const isDraft = existingPlan ? existingPlan.status === "draft" : true;
+  // Requirement 113: a rejected plan is back with its creating Advisor as a
+  // private draft that can be corrected and resubmitted, so it edits like a
+  // draft.
+  const isDraft = existingPlan
+    ? existingPlan.status === "draft" || existingPlan.status === "rejected"
+    : true;
+  const isSubmitted = existingPlan?.status === "submitted";
   const isCreator = existingPlan ? existingPlan.advisorUserId === account.data?.id : true;
   const canEdit = isAdvisor && (!existingPlan || (isDraft && isCreator));
   // Requirement 107: a complete draft owned by this advisor can be submitted.
@@ -407,6 +419,47 @@ export function GraduationPlanPage() {
               : "Exit exam rejected. The Advisor must place the course in a valid term before submitting the plan.",
           );
           closeExitExamDecisionDialog();
+        },
+        onError: (err) => {
+          notify.error(err.message);
+        },
+      },
+    );
+  };
+
+  // Requirement 113: a Coordinator accepts or rejects a submitted graduation
+  // plan with a response note.
+  const openPlanDecisionDialog = (decision: "accepted" | "rejected") => {
+    setPlanDecision(decision);
+    setPlanResponseNote("");
+    setPlanDecisionOpen(true);
+  };
+
+  const closePlanDecisionDialog = () => {
+    setPlanDecisionOpen(false);
+    setPlanResponseNote("");
+  };
+
+  const planResponseNoteError =
+    planResponseNote.trim().length > 500 ? "Keep the response note under 500 characters." : null;
+
+  const handleDecidePlan = () => {
+    if (!existingPlan) return;
+    const note = planResponseNote.trim();
+    if (note.length === 0 || note.length > 500) {
+      notify.error("Enter a response note of at most 500 characters.");
+      return;
+    }
+    decidePlanMutation.mutate(
+      { planId: existingPlan.id, input: { decision: planDecision, responseNote: note } },
+      {
+        onSuccess: () => {
+          notify.success(
+            planDecision === "accepted"
+              ? "Graduation plan accepted. The student can complete the remaining graduation requirements within one year."
+              : "Graduation plan rejected. It was returned to the Advisor as a private draft to correct and resubmit.",
+          );
+          closePlanDecisionDialog();
         },
         onError: (err) => {
           notify.error(err.message);
@@ -830,17 +883,49 @@ export function GraduationPlanPage() {
 
       {/* Existing Plan Status Notice */}
       {existingPlan && (
-        <section className={`${glassPanel} flex items-center justify-between p-4 bg-surface/50`}>
-          <div>
+        <section
+          className={`${glassPanel} flex flex-col gap-4 p-4 bg-surface/50 md:flex-row md:items-center md:justify-between`}
+        >
+          <div className="min-w-0">
             <p className="text-xs font-medium text-muted">Current Plan Status</p>
             <p className="text-sm font-semibold text-ink">
               Status: <span className="capitalize font-bold">{existingPlan.status}</span> ·{" "}
               {existingPlan.totalCreditHours} total credit hours
             </p>
-            {!isDraft && (
+            {isSubmitted && (
               <p className="mt-1 text-xs text-amber-800 font-semibold">
-                A submitted plan cannot be updated.
+                {isCoordinator
+                  ? "Awaiting your decision. Acceptance confirms the student can complete the remaining graduation requirements within one year; rejection returns the plan to the Advisor as a private draft."
+                  : "A submitted plan cannot be updated."}
               </p>
+            )}
+            {existingPlan.status === "rejected" && (
+              <div className="mt-2 rounded-lg border border-red-200 bg-red-50/60 p-3 text-xs text-red-900">
+                <p className="font-semibold">
+                  Rejected by the Coordinator
+                  {existingPlan.decidedAt
+                    ? ` on ${new Date(existingPlan.decidedAt).toLocaleDateString()}`
+                    : ""}
+                  . The plan was returned to you as a private draft — correct it and resubmit.
+                </p>
+                {existingPlan.responseNote && (
+                  <p className="mt-1">Coordinator's response: {existingPlan.responseNote}</p>
+                )}
+              </div>
+            )}
+            {existingPlan.status === "accepted" && (
+              <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50/60 p-3 text-xs text-emerald-900">
+                <p className="font-semibold">
+                  Accepted by the Coordinator
+                  {existingPlan.decidedAt
+                    ? ` on ${new Date(existingPlan.decidedAt).toLocaleDateString()}`
+                    : ""}
+                  . The student can complete the remaining graduation requirements within one year.
+                </p>
+                {existingPlan.responseNote && (
+                  <p className="mt-1">Coordinator's response: {existingPlan.responseNote}</p>
+                )}
+              </div>
             )}
             {isDraft && !isCreator && (
               <p className="mt-1 text-xs text-amber-800 font-semibold">
@@ -848,9 +933,31 @@ export function GraduationPlanPage() {
               </p>
             )}
           </div>
-          <span className="text-xs text-muted">
-            Created: {new Date(existingPlan.createdAt).toLocaleDateString()}
-          </span>
+          <div className="flex shrink-0 flex-wrap items-center gap-3">
+            {isCoordinator && isSubmitted && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => openPlanDecisionDialog("accepted")}
+                  disabled={decidePlanMutation.isPending}
+                  className={primaryButton}
+                >
+                  Accept plan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openPlanDecisionDialog("rejected")}
+                  disabled={decidePlanMutation.isPending}
+                  className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-red-800 bg-red-800 px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:border-red-900 hover:bg-red-900 disabled:cursor-wait disabled:opacity-55"
+                >
+                  Reject plan
+                </button>
+              </>
+            )}
+            <span className="text-xs text-muted">
+              Created: {new Date(existingPlan.createdAt).toLocaleDateString()}
+            </span>
+          </div>
         </section>
       )}
 
@@ -1514,6 +1621,124 @@ export function GraduationPlanPage() {
                   : exitExamDecision === "approved"
                     ? "Approve exit exam"
                     : "Reject exit exam"}
+              </button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+
+      {/* Plan Decision Dialog (Requirement 113) */}
+      {planDecisionOpen && existingPlan && isSubmitted && (
+        <Dialog
+          labelledBy="plan-decision-title"
+          onClose={closePlanDecisionDialog}
+          className="max-w-xl"
+        >
+          <header className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold text-secondary">Graduation plan decision</p>
+              <h2
+                id="plan-decision-title"
+                tabIndex={-1}
+                className="mt-1 text-xl font-semibold text-ink"
+              >
+                {planDecision === "accepted" ? "Accept graduation plan" : "Reject graduation plan"}
+              </h2>
+            </div>
+            <DialogClose className={glassButton} data-dialog-initial-focus>
+              Close
+            </DialogClose>
+          </header>
+
+          <div className="mt-4 flex flex-col gap-4">
+            <div className="rounded-lg border border-line bg-surface/60 p-3 text-sm">
+              <strong className="text-ink">{student.fullName}</strong>
+              <span className="text-muted">
+                {" "}
+                — {existingPlan.totalCreditHours} total credit hours across{" "}
+                {existingPlan.terms.length} term(s)
+              </span>
+              <p className="mt-2 text-xs text-muted">
+                Submitted{" "}
+                {existingPlan.submittedAt
+                  ? new Date(existingPlan.submittedAt).toLocaleDateString()
+                  : ""}
+                .
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor="plan-response-note" className="text-sm font-semibold text-ink">
+                Response note
+              </label>
+              <textarea
+                id="plan-response-note"
+                rows={4}
+                maxLength={500}
+                value={planResponseNote}
+                onChange={(e) => setPlanResponseNote(e.target.value)}
+                placeholder="Explain your decision to the Advisor."
+                className={`${fieldInput} mt-1 text-sm`}
+                aria-invalid={Boolean(planResponseNoteError)}
+                aria-describedby={
+                  planResponseNoteError ? "plan-response-note-error" : "plan-response-note-help"
+                }
+              />
+              {planResponseNoteError ? (
+                <p
+                  id="plan-response-note-error"
+                  className="mt-1 text-xs font-semibold text-red-600"
+                  role="alert"
+                >
+                  {planResponseNoteError}
+                </p>
+              ) : (
+                <p id="plan-response-note-help" className="mt-1 text-[11px] text-muted">
+                  Explain your decision to the Advisor (at most 500 characters).
+                </p>
+              )}
+            </div>
+
+            <p
+              className={`rounded-lg border p-3 text-xs font-medium ${
+                planDecision === "accepted"
+                  ? "border-teal-200 bg-teal-50/60 text-teal-900"
+                  : "border-red-200 bg-red-50/60 text-red-900"
+              }`}
+            >
+              {planDecision === "accepted"
+                ? "Acceptance confirms that the student can complete the remaining graduation requirements within one year. The plan becomes read-only."
+                : "Rejection returns the plan to its creating Advisor as a private draft that can be corrected and resubmitted."}
+            </p>
+
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={closePlanDecisionDialog}
+                disabled={decidePlanMutation.isPending}
+                className={glassButton}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDecidePlan}
+                disabled={
+                  decidePlanMutation.isPending ||
+                  planResponseNote.trim().length === 0 ||
+                  planResponseNote.trim().length > 500
+                }
+                className={
+                  planDecision === "accepted"
+                    ? primaryButton
+                    : "inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-red-800 bg-red-800 px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:border-red-900 hover:bg-red-900 disabled:cursor-wait disabled:opacity-55"
+                }
+              >
+                {decidePlanMutation.isPending
+                  ? "Saving decision…"
+                  : planDecision === "accepted"
+                    ? "Accept graduation plan"
+                    : "Reject graduation plan"}
               </button>
             </div>
           </div>

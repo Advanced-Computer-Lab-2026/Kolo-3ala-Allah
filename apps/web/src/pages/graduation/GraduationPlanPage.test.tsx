@@ -11,6 +11,7 @@ const mockSubmitMutate = vi.fn();
 const mockDeleteMutate = vi.fn();
 const mockRequestExitExamMutate = vi.fn();
 const mockDecideExitExamMutate = vi.fn();
+const mockDecidePlanMutate = vi.fn();
 
 const mockContext: GraduationPlanContext = {
   student: {
@@ -113,6 +114,10 @@ vi.mock("./queries", () => ({
     mutate: mockDecideExitExamMutate,
     isPending: false,
   }),
+  useDecideGraduationPlan: () => ({
+    mutate: mockDecidePlanMutate,
+    isPending: false,
+  }),
 }));
 
 describe("GraduationPlanPage component - Requirement 103", () => {
@@ -124,6 +129,7 @@ describe("GraduationPlanPage component - Requirement 103", () => {
     mockDeleteMutate.mockClear();
     mockRequestExitExamMutate.mockClear();
     mockDecideExitExamMutate.mockClear();
+    mockDecidePlanMutate.mockClear();
     currentMockContext = { ...mockContext };
     currentMockContextPending = false;
     currentMockAccount = { id: "adv1", role: "advisor", fullName: "Dr. Karim" };
@@ -997,6 +1003,172 @@ describe("GraduationPlanPage component - Requirement 103", () => {
       expect(screen.getByText("Pending")).toBeDefined();
       expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
+    });
+  });
+
+  describe("Plan decision - Requirement 113", () => {
+    function planWithStatus(
+      status: "submitted" | "accepted" | "rejected",
+      responseNote: string | null = null,
+    ) {
+      return {
+        id: "plan-1",
+        studentUserId: "student123",
+        advisorUserId: "adv1",
+        status,
+        terms: [
+          {
+            termId: null,
+            season: "winter" as const,
+            academicYear: "2026/2027",
+            courses: [
+              {
+                code: "CSEN 601",
+                name: "Software Engineering",
+                creditHours: 4,
+                prerequisites: [],
+                offeringSeasons: ["winter", "spring"] as Array<"winter" | "spring" | "summer">,
+              },
+            ],
+            totalCreditHours: 4,
+            maxCreditHours: 24,
+          },
+        ],
+        totalCreditHours: 4,
+        exitExamCourseCode: null,
+        exitExamCourse: null,
+        responseNote,
+        submittedAt: "2026-11-03T09:00:00.000Z",
+        decidedAt: status === "submitted" ? null : "2026-11-09T10:00:00.000Z",
+        decidedBy: status === "submitted" ? null : "coord1",
+        createdAt: "2026-11-01T12:00:00.000Z",
+        updatedAt: "2026-11-01T12:00:00.000Z",
+      };
+    }
+
+    function planContext(plan: NonNullable<GraduationPlanContext["existingPlan"]>) {
+      return {
+        ...mockContext,
+        approvedExitExam: null,
+        exitExamRequest: null,
+        existingPlan: plan,
+      };
+    }
+
+    function renderPage() {
+      return render(
+        <MemoryRouter initialEntries={["/graduation-plan?student=student123"]}>
+          <GraduationPlanPage />
+        </MemoryRouter>,
+      );
+    }
+
+    it("lets a coordinator accept a submitted plan with a response note", () => {
+      currentMockAccount = { id: "coord1", role: "coordinator", fullName: "Dr. Coordinator" };
+      currentMockContext = planContext(planWithStatus("submitted"));
+
+      renderPage();
+
+      expect(screen.getByText(/Awaiting your decision/)).toBeDefined();
+      expect(screen.getByRole("button", { name: "Accept plan" })).toBeDefined();
+      expect(screen.getByRole("button", { name: "Reject plan" })).toBeDefined();
+
+      fireEvent.click(screen.getByRole("button", { name: "Accept plan" }));
+
+      const dialog = screen.getByRole("dialog");
+      expect(dialog.textContent).toContain(
+        "Acceptance confirms that the student can complete the remaining graduation requirements within one year.",
+      );
+
+      // The submit button stays disabled until a response note is entered.
+      const submitButton = screen.getByRole("button", {
+        name: "Accept graduation plan",
+      }) as HTMLButtonElement;
+      expect(submitButton.disabled).toBe(true);
+
+      fireEvent.change(screen.getByLabelText(/^Response note$/), {
+        target: { value: "The student can finish the remaining requirements within one year." },
+      });
+      expect(submitButton.disabled).toBe(false);
+
+      fireEvent.click(submitButton);
+
+      expect(mockDecidePlanMutate).toHaveBeenCalledWith(
+        {
+          planId: "plan-1",
+          input: {
+            decision: "accepted",
+            responseNote: "The student can finish the remaining requirements within one year.",
+          },
+        },
+        expect.objectContaining({ onSuccess: expect.any(Function) }),
+      );
+    });
+
+    it("lets a coordinator reject a submitted plan with the rejection consequence", () => {
+      currentMockAccount = { id: "coord1", role: "coordinator", fullName: "Dr. Coordinator" };
+      currentMockContext = planContext(planWithStatus("submitted"));
+
+      renderPage();
+
+      fireEvent.click(screen.getByRole("button", { name: "Reject plan" }));
+
+      const dialog = screen.getByRole("dialog");
+      expect(dialog.textContent).toContain(
+        "Rejection returns the plan to its creating Advisor as a private draft that can be corrected and resubmitted.",
+      );
+
+      fireEvent.change(screen.getByLabelText(/^Response note$/), {
+        target: { value: "CSEN 701 must be moved to a term it is actually offered in." },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Reject graduation plan" }));
+
+      expect(mockDecidePlanMutate).toHaveBeenCalledWith(
+        {
+          planId: "plan-1",
+          input: {
+            decision: "rejected",
+            responseNote: "CSEN 701 must be moved to a term it is actually offered in.",
+          },
+        },
+        expect.objectContaining({ onSuccess: expect.any(Function) }),
+      );
+    });
+
+    it("shows the rejection note and returns the plan to the advisor as an editable draft", () => {
+      currentMockAccount = { id: "adv1", role: "advisor", fullName: "Dr. Karim" };
+      currentMockContext = planContext(
+        planWithStatus("rejected", "CSEN 701 must be moved to a term it is actually offered in."),
+      );
+
+      renderPage();
+
+      expect(screen.getByText(/Rejected by the Coordinator/)).toBeDefined();
+      expect(
+        screen.getByText(
+          "Coordinator's response: CSEN 701 must be moved to a term it is actually offered in.",
+        ),
+      ).toBeDefined();
+
+      // The rejected plan behaves as a private draft: the creating advisor can
+      // correct and delete it, and no decision buttons are shown.
+      expect(screen.getByRole("button", { name: "Delete draft plan" })).toBeDefined();
+      expect(screen.queryByRole("button", { name: "Accept plan" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Reject plan" })).toBeNull();
+    });
+
+    it("shows the acceptance note and no decision buttons for an accepted plan", () => {
+      currentMockAccount = { id: "coord1", role: "coordinator", fullName: "Dr. Coordinator" };
+      currentMockContext = planContext(planWithStatus("accepted", "Looks feasible within a year."));
+
+      renderPage();
+
+      expect(screen.getByText(/Accepted by the Coordinator/)).toBeDefined();
+      expect(
+        screen.getByText("Coordinator's response: Looks feasible within a year."),
+      ).toBeDefined();
+      expect(screen.queryByRole("button", { name: "Accept plan" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Reject plan" })).toBeNull();
     });
   });
 });

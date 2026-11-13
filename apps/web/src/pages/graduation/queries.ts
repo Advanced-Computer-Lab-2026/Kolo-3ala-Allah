@@ -229,6 +229,44 @@ export function useSubmitGraduationPlan() {
   });
 }
 
+// Requirement 113: a Coordinator accepts or rejects a submitted graduation
+// plan and provides a response note. Acceptance confirms that the student can
+// complete the remaining graduation requirements within one year; rejection
+// returns the plan to its creating Advisor as a private draft that can be
+// corrected and resubmitted.
+export function useDecideGraduationPlan() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      planId,
+      input,
+    }: {
+      planId: string;
+      input: { decision: "accepted" | "rejected"; responseNote: string };
+    }) => {
+      const { data, error, response } = await apiClient.POST(
+        "/api/graduation/plans/{planId}/decision",
+        { params: { path: { planId } }, body: input },
+      );
+      if (!response.ok || !data) {
+        throw new Error(
+          (error as { message?: string })?.message ?? "Could not decide the graduation plan.",
+        );
+      }
+      return data;
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({
+        queryKey: graduationPlanContextQueryKey(data.studentUserId),
+      });
+      queryClient.invalidateQueries({
+        queryKey: graduationPlanQueryKey(data.studentUserId),
+      });
+      queryClient.invalidateQueries({ queryKey: ["graduation-plans"] });
+    },
+  });
+}
+
 // Requirement 108: an Advisor requests an exit exam for the student's single
 // failed remaining course that cannot be placed in the next Winter, Spring or
 // Summer term. The request stays pending until the Coordinator decides.
