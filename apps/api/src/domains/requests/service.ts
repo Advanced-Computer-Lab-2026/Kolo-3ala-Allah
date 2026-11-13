@@ -12,7 +12,11 @@ import { calendarService } from "../schedules/calendar-service.js";
 import { getEligibleDestinationGroups, getStoredStudentSchedule } from "../schedules/service.js";
 import { ScheduleWorkflow, StandardScheduleTemplate, StudentSchedule } from "../schedules/model.js";
 import { scheduleStage } from "../schedules/visibility.js";
-import { acquireOfferingTermMutation, prepareOfferingTermMutation } from "../offerings/mutation.js";
+import {
+  acquireOfferingTermMutation,
+  prepareOfferingTermMutation,
+  withOfferingMutation,
+} from "../offerings/mutation.js";
 import { getOfferingSlotCapacity, getTermOfferings, slotCapacity } from "../offerings/service.js";
 import { getAcademicTerm, isBeforeTermDeadline } from "../terms/service.js";
 import "../courses/model.js";
@@ -20,6 +24,7 @@ import { inspectAssignments, sessionsOverlap } from "../schedules/validation.js"
 import { getCoursesByCodes } from "../courses/service.js";
 import { getCourseCodeById } from "../courses/service.js";
 import { SlotChangeRequest, SwapRequest } from "./model.js";
+import { slotChangeReviewService } from "./slot-change-review-service.js";
 import {
   type CreateSlotChangeRequest,
   slotChangeRequestStatusSchema,
@@ -35,6 +40,7 @@ import {
   type StaffSlotChangeRequestDetailView,
   type StaffSlotChangeRequestFilters,
   staffSlotChangeRequestDetailSchema,
+  staffSlotChangeReviewDetailsSchema,
   slotChangeComparisonSchema,
   type SlotChangeComparison,
   type WithdrawSwapRequestView,
@@ -347,21 +353,38 @@ const defaultDependencies = {
   },
   createSlotChangeRequest: async (
     input: CreateSlotChangeRequestRecord,
-  ): Promise<SlotChangeRequestView> => {
-    const request = await SlotChangeRequest.create(input);
-    return {
-      id: request._id.toString(),
-      academicTermId: request.academicTermId,
-      scheduleId: request.scheduleId,
-      scheduleRevision: request.scheduleRevision,
-      courseCode: request.courseCode,
-      componentType: request.componentType as SlotChangeRequestView["componentType"],
-      currentSlot: request.currentSlot as unknown as SlotChangeRequestView["currentSlot"],
-      preferenceNote: request.preferenceNote,
-      submittedAt: request.createdAt.toISOString(),
-      status: request.status as SlotChangeRequestView["status"],
-    };
-  },
+  ): Promise<SlotChangeRequestView> =>
+    withOfferingMutation(input.academicTermId, async (session) => {
+      // The term lock serializes duplicate checks and inserts, including concurrent submissions.
+      const pending = await SlotChangeRequest.exists({
+        requester: input.requester,
+        academicTermId: input.academicTermId,
+        courseCode: input.courseCode,
+        componentType: input.componentType,
+        "currentSlot.id": input.currentSlot.id,
+        status: "Pending",
+      }).session(session);
+      if (pending) {
+        throw new SlotChangeRequestError(
+          409,
+          "You already have a pending change request for this slot. Withdraw it before submitting another.",
+        );
+      }
+      const [request] = await SlotChangeRequest.create([input], { session });
+      if (!request) throw new Error("Could not create the slot-change request.");
+      return {
+        id: request._id.toString(),
+        academicTermId: request.academicTermId,
+        scheduleId: request.scheduleId,
+        scheduleRevision: request.scheduleRevision,
+        courseCode: request.courseCode,
+        componentType: request.componentType as SlotChangeRequestView["componentType"],
+        currentSlot: request.currentSlot as unknown as SlotChangeRequestView["currentSlot"],
+        preferenceNote: request.preferenceNote,
+        submittedAt: request.createdAt.toISOString(),
+        status: request.status as SlotChangeRequestView["status"],
+      };
+    }),
   findMySlotChangeRequests: async (
     requester: Types.ObjectId,
   ): Promise<MySlotChangeRequestRecord[]> =>
@@ -553,7 +576,56 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
     return { request, identity, profile };
   }
 
+  async function getStaffSlotChangeRequestById(
+    caller: CurrentAccount,
+    requestId: string,
+  ): Promise<StaffSlotChangeRequestDetailView> {
+    const { request, identity, profile } = await staffRequest(caller, requestId);
+    if (!request.course) {
+      throw new SlotChangeRequestError(404, "Course details for this request were not found.");
+    }
+    const capacity = await deps.getOfferingSlotCapacity(
+      request.academicTermId,
+      request.course.code,
+      request.currentSlot.id,
+    );
+    return staffSlotChangeRequestDetailSchema.parse({
+      id: request._id.toString(),
+      academicTermId: request.academicTermId,
+      scheduleRevision: request.scheduleRevision,
+      student: { fullName: identity.fullName, studentId: profile.studentId ?? null },
+      course: {
+        id: request.course._id.toString(),
+        code: request.course.code,
+        name: request.course.name,
+        creditHours: request.course.creditHours,
+        courseType: request.course.courseType,
+        faculty: request.course.faculty,
+        majors: request.course.majors,
+        recommendedSemesters: request.course.recommendedSemesters,
+        offeringSeasons: request.course.offeringSeasons,
+        prerequisites: request.course.prerequisites,
+        ...(request.course.requiredSessions !== undefined
+          ? { requiredSessions: request.course.requiredSessions }
+          : {}),
+      },
+      componentType: request.componentType,
+      currentSlot: { ...request.currentSlot, capacity },
+      replacementSlot: request.replacementSlot ?? null,
+      preferenceNote: request.preferenceNote ?? "",
+      responseNote: request.responseNote ?? null,
+      submittedAt: request.createdAt.toISOString(),
+      status: slotChangeRequestStatusSchema.parse(request.status),
+    });
+  }
+
   return {
+    async getSlotChangeRequestDetails(caller: CurrentAccount, requestId: string) {
+      const detail = await getStaffSlotChangeRequestById(caller, requestId);
+      const review = await slotChangeReviewService.getDetails(caller, requestId);
+      return staffSlotChangeReviewDetailsSchema.parse({ ...review, ...detail });
+    },
+    reviewSlotChangeRequest: slotChangeReviewService.review,
     async withdrawSwapRequest(
       caller: CurrentAccount,
       requestId: string,
@@ -1699,48 +1771,7 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
       });
     },
 
-    async getStaffSlotChangeRequestById(
-      caller: CurrentAccount,
-      requestId: string,
-    ): Promise<StaffSlotChangeRequestDetailView> {
-      const { request, identity, profile } = await staffRequest(caller, requestId);
-      if (!request.course) {
-        throw new SlotChangeRequestError(404, "Course details for this request were not found.");
-      }
-      const capacity = await deps.getOfferingSlotCapacity(
-        request.academicTermId,
-        request.course.code,
-        request.currentSlot.id,
-      );
-      return staffSlotChangeRequestDetailSchema.parse({
-        id: request._id.toString(),
-        academicTermId: request.academicTermId,
-        scheduleRevision: request.scheduleRevision,
-        student: { fullName: identity.fullName, studentId: profile.studentId ?? null },
-        course: {
-          id: request.course._id.toString(),
-          code: request.course.code,
-          name: request.course.name,
-          creditHours: request.course.creditHours,
-          courseType: request.course.courseType,
-          faculty: request.course.faculty,
-          majors: request.course.majors,
-          recommendedSemesters: request.course.recommendedSemesters,
-          offeringSeasons: request.course.offeringSeasons,
-          prerequisites: request.course.prerequisites,
-          ...(request.course.requiredSessions !== undefined
-            ? { requiredSessions: request.course.requiredSessions }
-            : {}),
-        },
-        componentType: request.componentType,
-        currentSlot: { ...request.currentSlot, capacity },
-        replacementSlot: request.replacementSlot ?? null,
-        preferenceNote: request.preferenceNote ?? "",
-        responseNote: request.responseNote ?? null,
-        submittedAt: request.createdAt.toISOString(),
-        status: slotChangeRequestStatusSchema.parse(request.status),
-      });
-    },
+    getStaffSlotChangeRequestById,
 
     async getSlotChangeComparison(
       caller: CurrentAccount,

@@ -1,3 +1,4 @@
+import { StaffSlotChangeReviewDialog } from "./components/StaffSlotChangeReviewDialog";
 import { SlotChangeComparison } from "./components/SlotChangeComparison";
 import { useEffect, useState } from "react";
 import { Link, Navigate } from "react-router";
@@ -34,9 +35,11 @@ const statusStyles: Record<StaffSlotChangeRequest["status"], string> = {
 function SlotChangeRequestRow({
   request,
   onSelect,
+  onReview,
 }: {
   request: StaffSlotChangeRequest;
   onSelect: (requestId: string) => void;
+  onReview: (requestId: string) => void;
 }) {
   const dayName =
     calendarDays.find((day) => day.day === request.currentSlot.day)?.name ?? "Day unavailable";
@@ -108,6 +111,14 @@ function SlotChangeRequestRow({
           </div>
         )}
       </dl>
+      <button
+        type="button"
+        className={`${glassButton} relative z-20 mt-4`}
+        onClick={() => onReview(request.id)}
+        aria-label={`Review request from ${request.student.fullName}, ${request.course.code}`}
+      >
+        Review request
+      </button>
     </article>
   );
 }
@@ -126,6 +137,7 @@ export function StaffSlotChangeRequestsPage() {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
+  const [reviewRequestId, setReviewRequestId] = useState<string | null>(null);
   const courses = useStaffCourseOptions(canViewRequests);
   const advisors = useStaffAdvisorOptions(isCoordinator);
 
@@ -370,6 +382,7 @@ export function StaffSlotChangeRequestsPage() {
                 key={request.id}
                 request={request}
                 onSelect={setSelectedRequestId}
+                onReview={setReviewRequestId}
               />
             ))}
           </div>
@@ -500,11 +513,11 @@ export function StaffSlotChangeRequestsPage() {
                       {requestDetails.data.preferenceNote || "No preference note provided."}
                     </dd>
                   </div>
-                  {requestDetails.data.course.prerequisites.length > 0 && (
+                  {(requestDetails.data.course.prerequisites?.length ?? 0) > 0 && (
                     <div className="sm:col-span-2">
                       <dt className="text-xs font-medium text-muted">Prerequisites</dt>
                       <dd className="mt-1 break-words text-sm text-ink">
-                        {requestDetails.data.course.prerequisites.join(", ")}
+                        {requestDetails.data.course.prerequisites?.join(", ")}
                       </dd>
                     </div>
                   )}
@@ -523,16 +536,36 @@ export function StaffSlotChangeRequestsPage() {
 
               <section
                 className={`${glassPanel} border-dashed bg-surface p-4 sm:p-5`}
-                aria-label="Review actions placeholder"
+                aria-label="Review actions"
               >
                 <h3 className="text-sm font-semibold text-ink">Review actions</h3>
-                <p className="mt-1 text-sm text-muted">
-                  Approve and reject actions will be available here.
-                </p>
+                {requestDetails.data.alternatives ? (
+                  <button
+                    type="button"
+                    className={`${glassButton} mt-3`}
+                    onClick={() => {
+                      setReviewRequestId(selectedRequestId);
+                      setSelectedRequestId(null);
+                    }}
+                  >
+                    Review request
+                  </button>
+                ) : (
+                  <p className="mt-1 text-sm text-muted">
+                    Approve and reject actions will be available here.
+                  </p>
+                )}
               </section>
             </div>
           )}
         </Dialog>
+      )}
+      {reviewRequestId && (
+        <StaffSlotChangeReviewDialog
+          key={reviewRequestId}
+          requestId={reviewRequestId}
+          onClose={() => setReviewRequestId(null)}
+        />
       )}
     </div>
   );

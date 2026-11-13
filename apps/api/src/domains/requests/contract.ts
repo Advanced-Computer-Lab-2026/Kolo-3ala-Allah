@@ -143,6 +143,43 @@ const slotCapacitySchema = z.object({
   assignedStudentCount: z.number().int().nonnegative(),
   remainingCapacity: z.number().int().nonnegative(),
 });
+
+export const reviewSlotChangeRequestSchema = z.discriminatedUnion("decision", [
+  z.strictObject({
+    decision: z.literal("Approved"),
+    replacementSlotId: z.string().trim().min(1).max(200),
+    responseNote: z.string().trim().max(500).optional(),
+  }),
+  z.strictObject({
+    decision: z.literal("Rejected"),
+    responseNote: z.string().trim().max(500).optional(),
+  }),
+]);
+export type ReviewSlotChangeRequestInput = z.infer<typeof reviewSlotChangeRequestSchema>;
+export const slotChangeReviewDetailsSchema = staffSlotChangeRequestSchema.safeExtend({
+  academicTermId: z.string(),
+  scheduleRevision: z.number().int().positive(),
+  reviewedAt: z.iso.datetime().nullable(),
+  approvalUnavailableReason: z.string().nullable(),
+  alternatives: z.array(
+    z.object({
+      slotId: z.string(),
+      slot: calendarSessionSchema,
+      remainingCapacity: z.number().int().nonnegative(),
+      blockingIssues: z.array(z.string()),
+    }),
+  ),
+});
+export type SlotChangeReviewDetails = z.infer<typeof slotChangeReviewDetailsSchema>;
+export const slotChangeDecisionSchema = z.object({
+  id: z.string(),
+  status: z.enum(["Approved", "Rejected"]),
+  responseNote: z.string().nullable(),
+  replacementSlot: calendarSessionSchema.nullable(),
+  reviewedAt: z.iso.datetime(),
+  scheduleRevision: z.number().int().positive().nullable(),
+});
+
 export const staffSlotChangeRequestDetailSchema = staffSlotChangeRequestSchema.safeExtend({
   academicTermId: z.string(),
   scheduleRevision: z.number().int().positive(),
@@ -150,6 +187,12 @@ export const staffSlotChangeRequestDetailSchema = staffSlotChangeRequestSchema.s
   currentSlot: calendarSessionSchema.extend({ capacity: slotCapacitySchema.nullable() }),
 });
 export type StaffSlotChangeRequestDetailView = z.infer<typeof staffSlotChangeRequestDetailSchema>;
+
+export const staffSlotChangeReviewDetailsSchema = staffSlotChangeRequestDetailSchema.safeExtend({
+  reviewedAt: slotChangeReviewDetailsSchema.shape.reviewedAt,
+  approvalUnavailableReason: slotChangeReviewDetailsSchema.shape.approvalUnavailableReason,
+  alternatives: slotChangeReviewDetailsSchema.shape.alternatives,
+});
 
 const comparisonMeetingSchema = calendarSessionSchema.extend({
   slotId: z.string(),
@@ -330,8 +373,35 @@ export type CompleteSwapRequestView = z.infer<typeof completeSwapRequestSchema>;
 export type EligibleSwapRequestView = z.infer<typeof eligibleSwapRequestSchema>;
 
 export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
+  registry.register("SlotChangeReviewDetails", slotChangeReviewDetailsSchema);
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
   const message = json(z.object({ message: z.string() }));
+
+  registry.registerPath({
+    method: "patch",
+    path: "/api/requests/slot-change-requests/{id}/review",
+    summary: "Approve with an exact replacement slot or reject a pending request atomically",
+    request: {
+      params: withdrawSlotChangeRequestParamsSchema,
+      body: { required: true, content: json(reviewSlotChangeRequestSchema) },
+    },
+    responses: {
+      200: {
+        description:
+          "Recorded decision; approval exchanges seats and changes only one slot, leaving the schedule review-ready",
+        content: json(slotChangeDecisionSchema),
+      },
+      400: { description: "Invalid request, decision or replacement identifier", content: message },
+      401: { description: "Authentication required" },
+      403: { description: "Advisor or Coordinator role required", content: message },
+      404: { description: "Request not found or outside the Advisor's roster", content: message },
+      409: {
+        description:
+          "Terminal request, stale schedule, full slot or timetable clash; no changes committed",
+        content: message,
+      },
+    },
+  });
   const errors = {
     400: { description: "Invalid request parameters", content: message },
     401: { description: "Authentication required" },
@@ -362,7 +432,8 @@ export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
       },
       404: { description: "Student profile or academic term not found", content: message },
       409: {
-        description: "The schedule is not ready for student review",
+        description:
+          "The schedule is not ready for student review or this slot already has a pending request",
         content: message,
       },
       500: { description: "Service unavailable" },
@@ -424,7 +495,7 @@ export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
       200: {
         description:
           "Request, advising-student identity, full course details, current slot capacity, preference, and status",
-        content: json(staffSlotChangeRequestDetailSchema),
+        content: json(staffSlotChangeReviewDetailsSchema),
       },
       400: { description: "Invalid slot-change request identifier", content: message },
       401: { description: "Authentication required" },

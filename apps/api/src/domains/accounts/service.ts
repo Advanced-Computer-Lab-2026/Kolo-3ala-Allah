@@ -40,6 +40,9 @@ export async function getEligibleCourses(studentUserId: string, academicTermId: 
 
   return eligibleWithOfferings;
 }
+
+// Public account services for routes and other domains.
+export { getRequestReviewStudent } from "./request-review-context.js";
 export {
   getAccountIdentity,
   getAcademicAdvisorIdentity,

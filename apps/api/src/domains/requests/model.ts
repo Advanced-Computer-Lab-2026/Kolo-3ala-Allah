@@ -121,6 +121,8 @@ const slotChangeRequestSchema = new Schema(
     },
     preferenceNote: { type: String, trim: true, maxlength: 500, default: "" },
     responseNote: { type: String, trim: true, maxlength: 500, default: null },
+    reviewedAt: { type: Date, default: null },
+    reviewedBy: { type: String, default: null },
     status: {
       type: String,
       enum: ["Pending", "Approved", "Rejected", "Withdrawn"],

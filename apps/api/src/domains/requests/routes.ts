@@ -1,3 +1,4 @@
+import { SlotChangeReviewError } from "./slot-change-review-service.js";
 import { Router } from "express";
 import type { Auth } from "../../infrastructure/auth.js";
 import { requireAuth } from "../../infrastructure/auth-middleware.js";
@@ -13,6 +14,7 @@ import {
   createSwapRequestSchema,
   staffSlotChangeRequestQuerySchema,
   withdrawSlotChangeRequestParamsSchema,
+  reviewSlotChangeRequestSchema,
   withdrawSwapRequestParamsSchema,
 } from "./contract.js";
 
@@ -107,7 +109,32 @@ export function requestsRouter(
       return;
     }
 
-    res.json(await service.getStaffSlotChangeRequestById(res.locals.user, parsed.data.id));
+    // Both names are retained for callers of the public REQ-46/48 service interfaces.
+    const getDetails = service.getSlotChangeRequestDetails ?? service.getStaffSlotChangeRequestById;
+    res.set("Cache-Control", "no-store");
+    res.json(await getDetails(res.locals.user, parsed.data.id));
+  });
+
+  router.patch("/requests/slot-change-requests/:id/review", async (req, res) => {
+    if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
+      res
+        .status(403)
+        .json({ message: "Only Advisors and Coordinators may review slot-change requests." });
+      return;
+    }
+    const params = withdrawSlotChangeRequestParamsSchema.safeParse(req.params);
+    const body = reviewSlotChangeRequestSchema.safeParse(req.body);
+    if (!params.success || !body.success) {
+      res.status(400).json({
+        message: !params.success
+          ? "Invalid slot-change request identifier."
+          : !body.success
+            ? body.error.issues[0]?.message
+            : "Invalid review.",
+      });
+      return;
+    }
+    res.json(await service.reviewSlotChangeRequest(res.locals.user, params.data.id, body.data));
   });
 
   router.patch("/requests/slot-change-requests/:id/withdraw", async (req, res) => {
@@ -220,7 +247,7 @@ export function requestsRouter(
         res.status(error.status).json({ message: error.message });
         return;
       }
-      if (error instanceof SlotChangeRequestError) {
+      if (error instanceof SlotChangeRequestError || error instanceof SlotChangeReviewError) {
         res.status(error.status).json({ message: error.message });
         return;
       }

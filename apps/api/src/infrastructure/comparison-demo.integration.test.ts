@@ -75,6 +75,13 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
           (s) => s.courseCode === "CSEN 501" && s.component === "lab",
         )!;
         expect(await SlotChangeRequest.countDocuments({ requester: profile!._id })).toBe(2);
+        const seededLabRequest = await SlotChangeRequest.findOne({
+          requester: profile!._id,
+          "currentSlot.id": slot.id,
+          status: "Pending",
+        });
+        expect(seededLabRequest).not.toBeNull();
+        await requestsService.withdrawSlotChangeRequest(caller, seededLabRequest!._id.toString());
         const request = await requestsService.createSlotChangeRequest(caller, {
           courseCode: slot.courseCode,
           componentType: slot.component,
