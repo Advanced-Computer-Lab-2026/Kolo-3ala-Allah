@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createGraduationPlanService,
   computeExitExamEligibility,
+  openAcademicTerms,
   GraduationPlanValidationError,
   GraduationPlanNotFoundError,
   GraduationPlanForbiddenError,
@@ -149,6 +150,9 @@ function createMockDeps(overrides: Record<string, unknown> = {}) {
       updatedAt: new Date("2026-11-08T09:00:00.000Z"),
     })),
     listExitExamRequestsByStudent: vi.fn(async () => []),
+    // Requirement 109 defaults: no request found and no conditional update.
+    findExitExamRequestById: vi.fn(async () => null),
+    decideExitExamRequest: vi.fn(async () => null),
     savedPlans,
     ...overrides,
   };
@@ -1849,6 +1853,37 @@ describe("Graduation plan service - Requirement 111 (Coordinator filters)", () =
   });
 });
 
+describe("Graduation plan service - getPlanContext available terms", () => {
+  it("includes every term from the academic term list, ended ones included", async () => {
+    const deps = createMockDeps({
+      getAcademicTerms: vi.fn(async () => [
+        {
+          _id: "t0",
+          name: "Spring 2026",
+          academicYear: "2025/2026",
+          season: "spring" as const,
+          endsAt: new Date("2026-04-30T00:00:00.000Z"),
+        },
+        {
+          _id: "t1",
+          name: "Winter 2026",
+          academicYear: "2025/2026",
+          season: "winter" as const,
+          endsAt: new Date("2099-08-31T00:00:00.000Z"),
+        },
+      ]),
+    });
+    const service = createGraduationPlanService(deps);
+
+    const context = await service.getPlanContext(studentUserId, {
+      role: "advisor",
+      id: advisorUserId,
+    });
+
+    expect(context.availableTerms.map((t) => t.season)).toEqual(["spring", "winter"]);
+  });
+});
+
 describe("Graduation plan service - Requirement 108 (exit exam request)", () => {
   const fullWindowTerms = [
     { _id: "t1", name: "Winter 2026", academicYear: "2026/2027", season: "winter" as const },
@@ -1944,6 +1979,69 @@ describe("Graduation plan service - Requirement 108 (exit exam request)", () => 
 
       expect(result.eligible).toBe(false);
       expect(result.blockedReason).toMatch(/can still be placed/);
+    });
+
+    it("counts an already-ended term from the list as a placement target", () => {
+      // Spring 2026 has already ended, but it is still part of the academic
+      // term list, so the spring-only CSEN 602 can be placed there and the
+      // student is not eligible for an exit exam.
+      const result = computeExitExamEligibility({
+        history: baseHistory(),
+        allowedHours: 24,
+        academicTerms: [
+          {
+            academicYear: "2025/2026",
+            season: "spring" as const,
+            endsAt: new Date("2026-04-30T00:00:00.000Z"),
+          },
+          {
+            academicYear: "2025/2026",
+            season: "winter" as const,
+            endsAt: new Date("2099-08-31T00:00:00.000Z"),
+          },
+        ],
+        failedCodes: ["CSEN 602"],
+      });
+
+      expect(result.eligible).toBe(false);
+      expect(result.failedRemainingCourses[0]!.code).toBe("CSEN 602");
+      expect(result.blockedReason).toMatch(/can still be placed/);
+    });
+
+    it("keeps terms without an endsAt value in the placement window", () => {
+      // Backward compatibility: fixtures that omit endsAt are treated as open,
+      // so a winter/spring course is still placeable in the full window.
+      const result = computeExitExamEligibility({
+        history: baseHistory(),
+        allowedHours: 24,
+        academicTerms: fullWindowTerms,
+        failedCodes: ["CSEN 602"],
+      });
+
+      expect(result.eligible).toBe(false);
+      expect(result.blockedReason).toMatch(/can still be placed/);
+    });
+
+    it("openAcademicTerms keeps terms without endsAt and drops already-ended terms", () => {
+      const now = new Date("2026-11-08T00:00:00.000Z");
+      const result = openAcademicTerms(
+        [
+          {
+            season: "spring",
+            academicYear: "2025/2026",
+            endsAt: new Date("2026-04-30T00:00:00.000Z"),
+          },
+          { season: "winter", academicYear: "2025/2026" },
+          {
+            season: "summer",
+            academicYear: "2025/2026",
+            endsAt: new Date("2027-08-31T00:00:00.000Z"),
+          },
+        ],
+        now,
+      );
+
+      expect(result.map((t) => t.season)).toEqual(["winter", "summer"]);
     });
 
     it("allows when the single failed course is not offered in the remaining window", () => {
@@ -2161,6 +2259,45 @@ describe("Graduation plan service - Requirement 108 (exit exam request)", () => 
 
       expect(request.status).toBe("pending");
     });
+
+    it("accepts a request when the advisor's plan rows omit the course's season", async () => {
+      // The academic term list still contains a summer term, but the advisor's
+      // plan has no summer row, so CSEN 701 (summer-only) cannot be placed.
+      const deps = exitExamDeps({
+        getAcademicTerms: vi.fn(async () => fullWindowTerms),
+      });
+      const service = createGraduationPlanService(deps);
+
+      const request = await service.requestExitExam(advisorUserId, studentUserId, {
+        courseCode: "CSEN 701",
+        reason: "No summer term remains in the plan.",
+        planTerms: [
+          { season: "winter", academicYear: "2026/2027" },
+          { season: "spring", academicYear: "2026/2027" },
+        ],
+      });
+
+      expect(request.status).toBe("pending");
+    });
+
+    it("rejects a request when the advisor's plan rows still offer the course's season", async () => {
+      const deps = exitExamDeps({
+        getAcademicTerms: vi.fn(async () => fullWindowTerms),
+      });
+      const service = createGraduationPlanService(deps);
+
+      await expect(
+        service.requestExitExam(advisorUserId, studentUserId, {
+          courseCode: "CSEN 701",
+          reason: "No summer term remains in the plan.",
+          planTerms: [
+            { season: "winter", academicYear: "2026/2027" },
+            { season: "spring", academicYear: "2026/2027" },
+            { season: "summer", academicYear: "2026/2027" },
+          ],
+        }),
+      ).rejects.toThrow(/can still be placed/);
+    });
   });
 
   describe("listExitExamRequests", () => {
@@ -2294,4 +2431,182 @@ describe("Graduation plan service - Requirement 108 (exit exam request)", () => 
       },
     ];
   }
+});
+
+describe("Graduation plan service - Requirement 109 (Coordinator decision)", () => {
+  const coordinatorUserId = "631000000000000000000003";
+  const requestId = "631000000000000000000088";
+
+  const pendingRequestDoc = {
+    _id: requestId,
+    studentUserId,
+    advisorUserId,
+    courseCode: "CSEN 701",
+    status: "pending",
+    reason: "Course is not offered in the next Winter, Spring or Summer term.",
+    responseNote: null,
+    createdAt: new Date("2026-11-08T09:00:00.000Z"),
+    updatedAt: new Date("2026-11-08T09:00:00.000Z"),
+    decidedAt: null,
+    decidedBy: null,
+  };
+
+  function decisionDeps(overrides: Record<string, unknown> = {}) {
+    return createMockDeps({
+      getAccountIdentity: vi.fn(async (id: string) => {
+        if (id === coordinatorUserId) {
+          return {
+            id,
+            fullName: "Test Coordinator",
+            email: "coordinator@guc.edu.eg",
+            role: "coordinator" as const,
+            active: true,
+          };
+        }
+        if (id === advisorUserId) {
+          return {
+            id,
+            fullName: "Test Advisor",
+            email: "advisor@guc.edu.eg",
+            role: "advisor" as const,
+            active: true,
+          };
+        }
+        if (id === studentUserId) {
+          return {
+            id,
+            fullName: "Test Advising Student",
+            email: "student@guc.edu.eg",
+            role: "advising-student" as const,
+            active: true,
+          };
+        }
+        return null;
+      }),
+      findExitExamRequestById: vi.fn(async (id: string) =>
+        id === requestId ? pendingRequestDoc : null,
+      ),
+      decideExitExamRequest: vi.fn(
+        async (id: string, studentId: string, doc: Record<string, unknown>) => {
+          if (id !== requestId || studentId !== studentUserId) return null;
+          return { ...pendingRequestDoc, ...doc, updatedAt: new Date() };
+        },
+      ),
+      getCourses: vi.fn(async () => [
+        {
+          code: "CSEN 701",
+          name: "Distributed Systems",
+          creditHours: 4,
+          prerequisites: ["CSEN 602"],
+          offeringSeasons: ["summer"],
+        },
+      ]),
+      ...overrides,
+    });
+  }
+
+  it("approves a pending request and records the response note, decision time and decider", async () => {
+    const deps = decisionDeps();
+    const service = createGraduationPlanService(deps);
+
+    const view = await service.decideExitExam(coordinatorUserId, studentUserId, requestId, {
+      decision: "approved",
+      responseNote: "  Approved: the course will be covered by an exit exam.  ",
+    });
+
+    expect(view.status).toBe("approved");
+    expect(view.responseNote).toBe("Approved: the course will be covered by an exit exam.");
+    expect(typeof view.decidedAt).toBe("string");
+    expect(view.decidedBy).toBe(coordinatorUserId);
+    // The view is enriched with the requested course.
+    expect(view.courseCode).toBe("CSEN 701");
+    expect(view.course?.name).toBe("Distributed Systems");
+    expect(deps.decideExitExamRequest).toHaveBeenCalledWith(
+      requestId,
+      studentUserId,
+      expect.objectContaining({
+        status: "approved",
+        responseNote: "Approved: the course will be covered by an exit exam.",
+        decidedBy: coordinatorUserId,
+      }),
+    );
+  });
+
+  it("rejects a pending request with the response note", async () => {
+    const deps = decisionDeps();
+    const service = createGraduationPlanService(deps);
+
+    const view = await service.decideExitExam(coordinatorUserId, studentUserId, requestId, {
+      decision: "rejected",
+      responseNote: "Please place the course in a valid term before submitting the plan.",
+    });
+
+    expect(view.status).toBe("rejected");
+    expect(view.responseNote).toBe(
+      "Please place the course in a valid term before submitting the plan.",
+    );
+    expect(view.decidedBy).toBe(coordinatorUserId);
+  });
+
+  it("forbids a non-coordinator (advisor) from deciding", async () => {
+    const deps = decisionDeps();
+    const service = createGraduationPlanService(deps);
+
+    await expect(
+      service.decideExitExam(advisorUserId, studentUserId, requestId, {
+        decision: "approved",
+        responseNote: "Approved.",
+      }),
+    ).rejects.toThrow(GraduationPlanForbiddenError);
+    expect(deps.decideExitExamRequest).not.toHaveBeenCalled();
+  });
+
+  it("throws not found for a student that is not an advising student", async () => {
+    const service = createGraduationPlanService(decisionDeps());
+
+    await expect(
+      service.decideExitExam(coordinatorUserId, "631000000000000000000099", requestId, {
+        decision: "approved",
+        responseNote: "Approved.",
+      }),
+    ).rejects.toThrow(GraduationPlanNotFoundError);
+  });
+
+  it("throws not found when the request does not exist or belongs to another student", async () => {
+    const service = createGraduationPlanService(decisionDeps());
+
+    await expect(
+      service.decideExitExam(coordinatorUserId, studentUserId, "631000000000000000000077", {
+        decision: "approved",
+        responseNote: "Approved.",
+      }),
+    ).rejects.toThrow(GraduationPlanNotFoundError);
+  });
+
+  it("throws a validation error when the request has already been decided", async () => {
+    const deps = decisionDeps({
+      decideExitExamRequest: vi.fn(async () => null),
+    });
+    const service = createGraduationPlanService(deps);
+
+    await expect(
+      service.decideExitExam(coordinatorUserId, studentUserId, requestId, {
+        decision: "approved",
+        responseNote: "Approved.",
+      }),
+    ).rejects.toThrow(GraduationPlanValidationError);
+  });
+
+  it("throws a validation error for an invalid request id format", async () => {
+    const deps = decisionDeps();
+    const service = createGraduationPlanService(deps);
+
+    await expect(
+      service.decideExitExam(coordinatorUserId, studentUserId, "not-a-request-id", {
+        decision: "approved",
+        responseNote: "Approved.",
+      }),
+    ).rejects.toThrow(GraduationPlanValidationError);
+    expect(deps.decideExitExamRequest).not.toHaveBeenCalled();
+  });
 });

@@ -10,6 +10,7 @@ import type {
   CreateGraduationPlanInput,
   UpdateGraduationPlanInput,
   CreateExitExamRequestInput,
+  DecideExitExamRequestInput,
   GraduationPlanView,
   GraduationPlanContext,
   GraduationCourse,
@@ -73,10 +74,21 @@ export interface ExitExamEligibility {
   unplaceableReasons: string[];
 }
 
+/**
+ * Terms that are still open, i.e. their `endsAt` is missing (kept for backward
+ * compatibility with fixtures that omit it) or has not passed yet.
+ */
+export function openAcademicTerms<T extends { endsAt?: Date | string | null }>(
+  terms: T[],
+  now: Date = new Date(),
+): T[] {
+  return terms.filter((term) => term.endsAt == null || new Date(term.endsAt) >= now);
+}
+
 export function computeExitExamEligibility(args: {
   history: AcademicHistory;
   allowedHours: number;
-  academicTerms: Array<{ season: string; academicYear: string }>;
+  academicTerms: Array<{ season: string; academicYear: string; endsAt?: Date | string | null }>;
   failedCodes: Iterable<string>;
 }): ExitExamEligibility {
   const { history, allowedHours, academicTerms } = args;
@@ -105,7 +117,10 @@ export function computeExitExamEligibility(args: {
   }
 
   const course = failedRemainingCourses[0]!;
-  // The plan can cover at most the next three terms (Winter, Spring, Summer).
+  // The plan can cover at most the next three terms (Winter, Spring, Summer)
+  // from the academic term list. Any term present in that list counts as a
+  // possible placement target, so a spring-only course is placeable as long as
+  // a spring term exists in the list.
   const nextTerms = academicTerms.slice(0, 3);
   const nextSeasons = new Set(nextTerms.map((term) => term.season));
   const nextTermNames = nextTerms.map((term) => `${term.season} ${term.academicYear}`).join(", ");
@@ -174,6 +189,7 @@ export function createGraduationPlanService(
         name: string;
         academicYear: string;
         season: "winter" | "spring" | "summer" | string;
+        endsAt?: Date | string | null;
       }>
     > => {
       return AcademicTerm.find().sort({ startsAt: 1 }).lean();
@@ -282,6 +298,26 @@ export function createGraduationPlanService(
     },
     listExitExamRequestsByStudent: async (studentUserId: string) => {
       return ExitExamRequest.find({ studentUserId }).sort({ createdAt: -1, updatedAt: -1 }).lean();
+    },
+    // Requirement 109: Coordinator decision on a pending exit-exam request.
+    findExitExamRequestById: async (requestId: string) => {
+      if (!Types.ObjectId.isValid(requestId)) return null;
+      return ExitExamRequest.findById(requestId).lean();
+    },
+    decideExitExamRequest: async (
+      requestId: string,
+      studentUserId: string,
+      doc: Record<string, unknown>,
+    ) => {
+      if (!Types.ObjectId.isValid(requestId)) return null;
+      // Conditional on the pending status so two Coordinators cannot both decide
+      // the same request; scoped to the student so a foreign request id cannot
+      // be decided through another student's route.
+      return ExitExamRequest.findOneAndUpdate(
+        { _id: requestId, studentUserId, status: "pending" },
+        { $set: doc },
+        { new: true },
+      ).lean();
     },
   },
 ) {
@@ -886,6 +922,8 @@ export function createGraduationPlanService(
       };
     }
 
+    // Every term in the academic term list is offered as a placement target so
+    // the UI defaults mirror the terms an advisor can actually plan against.
     const availableTerms = academicTerms.map((t) => ({
       id: t._id?.toString(),
       name: t.name,
@@ -1215,10 +1253,14 @@ export function createGraduationPlanService(
     );
     const allowedHours = allowance?.allowedHours ?? 24;
 
+    // The advisor's plan rows are the placement window they are working with:
+    // if they removed a season from the plan, a course only offered in that
+    // season cannot be placed. Fall back to the full academic term list when
+    // no plan rows are provided.
     const eligibility = computeExitExamEligibility({
       history,
       allowedHours,
-      academicTerms,
+      academicTerms: input.planTerms?.length ? input.planTerms : academicTerms,
       failedCodes,
     });
     if (!eligibility.eligible) {
@@ -1337,6 +1379,79 @@ export function createGraduationPlanService(
     });
   }
 
+  // Requirement 109: a Coordinator approves or rejects a pending exit-exam
+  // request and provides a response note for the Advisor. Approval allows the
+  // course to be represented by an exit exam in the graduation plan; rejection
+  // requires the Advisor to place the course in a valid term before submitting
+  // the plan.
+  async function decideExitExam(
+    coordinatorUserId: string,
+    studentUserId: string,
+    requestId: string,
+    input: DecideExitExamRequestInput,
+  ): Promise<ExitExamRequestView> {
+    if (!Types.ObjectId.isValid(requestId)) {
+      throw new GraduationPlanValidationError("Invalid exit-exam request identifier format.");
+    }
+    if (!Types.ObjectId.isValid(studentUserId)) {
+      throw new GraduationPlanValidationError("Invalid student identifier format.");
+    }
+
+    const coordinator = await deps.getAccountIdentity(coordinatorUserId);
+    if (!coordinator || coordinator.role !== "coordinator") {
+      throw new GraduationPlanForbiddenError(
+        "Only coordinators are authorized to decide exit-exam requests.",
+      );
+    }
+
+    const identity = await deps.getAccountIdentity(studentUserId);
+    if (!identity || identity.role !== "advising-student") {
+      throw new GraduationPlanNotFoundError("Student not found or is not an advising student.");
+    }
+
+    const existingRequest = await deps.findExitExamRequestById(requestId);
+    if (!existingRequest || existingRequest.studentUserId !== studentUserId) {
+      throw new GraduationPlanNotFoundError("Exit-exam request not found.");
+    }
+
+    const updated = await deps.decideExitExamRequest(requestId, studentUserId, {
+      status: input.decision,
+      responseNote: input.responseNote.trim(),
+      decidedAt: new Date(),
+      decidedBy: coordinatorUserId,
+    });
+
+    if (!updated) {
+      throw new GraduationPlanValidationError("This exit-exam request has already been decided.");
+    }
+
+    const allCourses = await deps.getCourses();
+    const courseMap = new Map(allCourses.map((c) => [c.code.toUpperCase(), c]));
+    const course = courseMap.get(updated.courseCode.toUpperCase());
+
+    return {
+      id: updated._id?.toString() ?? requestId,
+      studentUserId: updated.studentUserId,
+      advisorUserId: updated.advisorUserId,
+      courseCode: updated.courseCode,
+      course: course
+        ? {
+            code: course.code,
+            name: course.name,
+            creditHours: course.creditHours ?? null,
+            prerequisites: course.prerequisites,
+            offeringSeasons: course.offeringSeasons,
+          }
+        : null,
+      status: updated.status as "pending" | "approved" | "rejected",
+      reason: updated.reason,
+      responseNote: typeof updated.responseNote === "string" ? updated.responseNote : null,
+      createdAt: new Date(updated.createdAt).toISOString(),
+      decidedAt: updated.decidedAt ? new Date(updated.decidedAt).toISOString() : null,
+      decidedBy: typeof updated.decidedBy === "string" ? updated.decidedBy : null,
+    };
+  }
+
   return {
     createPlan,
     updatePlan,
@@ -1347,6 +1462,7 @@ export function createGraduationPlanService(
     listPlans,
     requestExitExam,
     listExitExamRequests,
+    decideExitExam,
     validateAndComputeTerms,
   };
 }

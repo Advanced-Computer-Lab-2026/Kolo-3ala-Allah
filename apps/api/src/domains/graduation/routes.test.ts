@@ -123,6 +123,14 @@ const mockExitExamRequest: ExitExamRequestView = {
   decidedBy: null,
 };
 
+const mockDecidedExitExamRequest: ExitExamRequestView = {
+  ...mockExitExamRequest,
+  status: "approved",
+  responseNote: "Approved: the course will be covered by an exit exam.",
+  decidedAt: "2026-11-09T10:00:00.000Z",
+  decidedBy: "coordinator1",
+};
+
 async function setup(role: string | null = "advisor") {
   const domain = role?.endsWith("student") ? "student.guc.edu.eg" : "guc.edu.eg";
   const user = role
@@ -149,6 +157,7 @@ async function setup(role: string | null = "advisor") {
     getPlan: vi.fn(async () => mockPlanView),
     requestExitExam: vi.fn(async () => mockExitExamRequest),
     listExitExamRequests: vi.fn(async () => [mockExitExamRequest]),
+    decideExitExam: vi.fn(async () => mockDecidedExitExamRequest),
     listPlans: vi.fn(async (): Promise<GraduationPlanListItem[]> => [
       {
         id: "plan123",
@@ -717,6 +726,109 @@ describe("Graduation plan routes - Requirement 103", () => {
       expect(response.status).toBe(400);
       expect(await response.json()).toEqual({ message });
       expect(service.listPlans).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("Requirement 109 - Coordinator decides an exit-exam request", () => {
+    const requestId = "631000000000000000000088";
+    const decisionBody = JSON.stringify({
+      decision: "approved",
+      responseNote: "Approved: the course will be covered by an exit exam.",
+    });
+
+    it("allows a coordinator to approve a pending request (200)", async () => {
+      const { baseUrl, service } = await setup("coordinator");
+
+      const response = await fetch(
+        `${baseUrl}/graduation/students/${studentUserId}/exit-exam-requests/${requestId}/decision`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: decisionBody },
+      );
+
+      expect(response.status).toBe(200);
+      const data = await response.json();
+      expect(data.status).toBe("approved");
+      expect(data.responseNote).toBe("Approved: the course will be covered by an exit exam.");
+      expect(service.decideExitExam).toHaveBeenCalledWith(
+        studentUserId, // coordinator id in this fixture
+        studentUserId,
+        requestId,
+        {
+          decision: "approved",
+          responseNote: "Approved: the course will be covered by an exit exam.",
+        },
+      );
+    });
+
+    it("returns 403 when a non-coordinator attempts to decide", async () => {
+      const { baseUrl, service } = await setup("advisor");
+
+      const response = await fetch(
+        `${baseUrl}/graduation/students/${studentUserId}/exit-exam-requests/${requestId}/decision`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: decisionBody },
+      );
+
+      expect(response.status).toBe(403);
+      expect(service.decideExitExam).not.toHaveBeenCalled();
+    });
+
+    it("returns 401 when unauthenticated", async () => {
+      const { baseUrl } = await setup(null);
+
+      const response = await fetch(
+        `${baseUrl}/graduation/students/${studentUserId}/exit-exam-requests/${requestId}/decision`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: decisionBody },
+      );
+
+      expect(response.status).toBe(401);
+    });
+
+    it("returns 400 when the decision body fails validation", async () => {
+      const { baseUrl, service } = await setup("coordinator");
+
+      const response = await fetch(
+        `${baseUrl}/graduation/students/${studentUserId}/exit-exam-requests/${requestId}/decision`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ decision: "maybe", responseNote: "" }),
+        },
+      );
+
+      expect(response.status).toBe(400);
+      expect(service.decideExitExam).not.toHaveBeenCalled();
+    });
+
+    it("maps decision service errors to 400, 403 and 404", async () => {
+      const { baseUrl, service } = await setup("coordinator");
+
+      service.decideExitExam.mockRejectedValueOnce(
+        new GraduationPlanValidationError("This exit-exam request has already been decided."),
+      );
+      let response = await fetch(
+        `${baseUrl}/graduation/students/${studentUserId}/exit-exam-requests/${requestId}/decision`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: decisionBody },
+      );
+      expect(response.status).toBe(400);
+
+      service.decideExitExam.mockRejectedValueOnce(
+        new GraduationPlanForbiddenError(
+          "Only coordinators are authorized to decide exit-exam requests.",
+        ),
+      );
+      response = await fetch(
+        `${baseUrl}/graduation/students/${studentUserId}/exit-exam-requests/${requestId}/decision`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: decisionBody },
+      );
+      expect(response.status).toBe(403);
+
+      service.decideExitExam.mockRejectedValueOnce(
+        new GraduationPlanNotFoundError("Exit-exam request not found."),
+      );
+      response = await fetch(
+        `${baseUrl}/graduation/students/${studentUserId}/exit-exam-requests/${requestId}/decision`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: decisionBody },
+      );
+      expect(response.status).toBe(404);
     });
   });
 

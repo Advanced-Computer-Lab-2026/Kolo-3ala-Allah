@@ -267,7 +267,11 @@ export function useRequestExitExam() {
       input,
     }: {
       studentUserId: string;
-      input: { courseCode: string; reason: string };
+      input: {
+        courseCode: string;
+        reason: string;
+        planTerms?: Array<{ season: "winter" | "spring" | "summer"; academicYear: string }>;
+      };
     }) => {
       const { data, error, response } = await apiClient.POST(
         "/api/graduation/students/{studentUserId}/exit-exam-requests",
@@ -276,6 +280,44 @@ export function useRequestExitExam() {
       if (!response.ok || !data) {
         throw new Error(
           (error as { message?: string })?.message ?? "Could not request an exit exam.",
+        );
+      }
+      return data;
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({
+        queryKey: graduationPlanContextQueryKey(data.studentUserId),
+      });
+      queryClient.invalidateQueries({
+        queryKey: exitExamRequestsQueryKey(data.studentUserId),
+      });
+    },
+  });
+}
+
+// Requirement 109: a Coordinator approves or rejects a pending exit-exam request
+// and provides a response note for the Advisor. Approval allows the course to be
+// represented by an exit exam in the graduation plan; rejection requires the
+// Advisor to place the course in a valid term before submitting the plan.
+export function useDecideExitExam() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      studentUserId,
+      requestId,
+      input,
+    }: {
+      studentUserId: string;
+      requestId: string;
+      input: { decision: "approved" | "rejected"; responseNote: string };
+    }) => {
+      const { data, error, response } = await apiClient.POST(
+        "/api/graduation/students/{studentUserId}/exit-exam-requests/{requestId}/decision",
+        { params: { path: { studentUserId, requestId } }, body: input },
+      );
+      if (!response.ok || !data) {
+        throw new Error(
+          (error as { message?: string })?.message ?? "Could not decide the exit-exam request.",
         );
       }
       return data;
