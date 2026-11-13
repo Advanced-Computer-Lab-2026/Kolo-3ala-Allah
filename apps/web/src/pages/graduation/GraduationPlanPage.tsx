@@ -20,6 +20,7 @@ import {
   useRequestExitExam,
   useDecideExitExam,
 } from "./queries";
+import { computePlanExitExamEligibility } from "./exit-exam-eligibility";
 
 type TermDraft = {
   tempId: string;
@@ -307,7 +308,22 @@ export function GraduationPlanPage() {
   // single failed remaining course when it cannot be placed in the next Winter,
   // Spring or Summer term. The request stays pending until the Coordinator decides.
   const failedRemainingCourses = context.failedRemainingCourses;
-  const exitExamEligibility = context.exitExamEligibility;
+  // Eligibility follows the advisor's current plan term rows, so removing a
+  // season from the plan (e.g. Spring) unlocks the exit exam for a failed
+  // course that can only be taken in that season. Until the rows are
+  // initialized, fall back to the server-computed view.
+  // NOTE: plain computation on purpose — no hooks may run after the early
+  // returns above, or the pending → loaded transition would crash React.
+  const planExitExamEligibility = computePlanExitExamEligibility({
+    planTerms: terms.map((t) => ({ season: t.season, academicYear: t.academicYear })),
+    failedRemainingCourses,
+    remainingCourses: context.remainingCourses,
+    completedCourseCodes: context.completedCourses.map((c) => c.code),
+    currentCourseCodes: context.currentCourses.map((c) => c.code),
+    allowedHours: context.student.allowedCreditHours,
+  });
+  const exitExamEligibility =
+    terms.length > 0 ? planExitExamEligibility : context.exitExamEligibility;
   const latestExitExamRequest = context.exitExamRequest;
   const showExitExamPanel = failedRemainingCourses.length > 0 || Boolean(latestExitExamRequest);
   const canRequestExitExam =
@@ -331,7 +347,13 @@ export function GraduationPlanPage() {
     requestExitExamMutation.mutate(
       {
         studentUserId: student.id,
-        input: { courseCode: exitExamCourse.code, reason: exitExamReason.trim() },
+        input: {
+          courseCode: exitExamCourse.code,
+          reason: exitExamReason.trim(),
+          // The plan rows the advisor is working with define the placement
+          // window the server validates the request against.
+          planTerms: terms.map((t) => ({ season: t.season, academicYear: t.academicYear })),
+        },
       },
       {
         onSuccess: () => {

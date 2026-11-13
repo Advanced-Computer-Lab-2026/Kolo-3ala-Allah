@@ -74,10 +74,21 @@ export interface ExitExamEligibility {
   unplaceableReasons: string[];
 }
 
+/**
+ * Terms that are still open, i.e. their `endsAt` is missing (kept for backward
+ * compatibility with fixtures that omit it) or has not passed yet.
+ */
+export function openAcademicTerms<T extends { endsAt?: Date | string | null }>(
+  terms: T[],
+  now: Date = new Date(),
+): T[] {
+  return terms.filter((term) => term.endsAt == null || new Date(term.endsAt) >= now);
+}
+
 export function computeExitExamEligibility(args: {
   history: AcademicHistory;
   allowedHours: number;
-  academicTerms: Array<{ season: string; academicYear: string }>;
+  academicTerms: Array<{ season: string; academicYear: string; endsAt?: Date | string | null }>;
   failedCodes: Iterable<string>;
 }): ExitExamEligibility {
   const { history, allowedHours, academicTerms } = args;
@@ -106,7 +117,10 @@ export function computeExitExamEligibility(args: {
   }
 
   const course = failedRemainingCourses[0]!;
-  // The plan can cover at most the next three terms (Winter, Spring, Summer).
+  // The plan can cover at most the next three terms (Winter, Spring, Summer)
+  // from the academic term list. Any term present in that list counts as a
+  // possible placement target, so a spring-only course is placeable as long as
+  // a spring term exists in the list.
   const nextTerms = academicTerms.slice(0, 3);
   const nextSeasons = new Set(nextTerms.map((term) => term.season));
   const nextTermNames = nextTerms.map((term) => `${term.season} ${term.academicYear}`).join(", ");
@@ -175,6 +189,7 @@ export function createGraduationPlanService(
         name: string;
         academicYear: string;
         season: "winter" | "spring" | "summer" | string;
+        endsAt?: Date | string | null;
       }>
     > => {
       return AcademicTerm.find().sort({ startsAt: 1 }).lean();
@@ -907,6 +922,8 @@ export function createGraduationPlanService(
       };
     }
 
+    // Every term in the academic term list is offered as a placement target so
+    // the UI defaults mirror the terms an advisor can actually plan against.
     const availableTerms = academicTerms.map((t) => ({
       id: t._id?.toString(),
       name: t.name,
@@ -1236,10 +1253,14 @@ export function createGraduationPlanService(
     );
     const allowedHours = allowance?.allowedHours ?? 24;
 
+    // The advisor's plan rows are the placement window they are working with:
+    // if they removed a season from the plan, a course only offered in that
+    // season cannot be placed. Fall back to the full academic term list when
+    // no plan rows are provided.
     const eligibility = computeExitExamEligibility({
       history,
       allowedHours,
-      academicTerms,
+      academicTerms: input.planTerms?.length ? input.planTerms : academicTerms,
       failedCodes,
     });
     if (!eligibility.eligible) {

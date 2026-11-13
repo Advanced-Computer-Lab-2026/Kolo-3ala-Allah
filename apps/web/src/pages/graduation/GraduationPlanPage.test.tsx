@@ -68,6 +68,7 @@ const mockContext: GraduationPlanContext = {
 };
 
 let currentMockContext: GraduationPlanContext = { ...mockContext };
+let currentMockContextPending = false;
 
 // Requirement 109: the signed-in account is role-switchable so coordinator-only
 // workflows can be exercised.
@@ -84,7 +85,7 @@ vi.mock("../accounts/session", () => ({
 vi.mock("./queries", () => ({
   useGraduationPlanContext: () => ({
     data: currentMockContext,
-    isPending: false,
+    isPending: currentMockContextPending,
     isError: false,
     refetch: vi.fn(),
   }),
@@ -124,6 +125,7 @@ describe("GraduationPlanPage component - Requirement 103", () => {
     mockRequestExitExamMutate.mockClear();
     mockDecideExitExamMutate.mockClear();
     currentMockContext = { ...mockContext };
+    currentMockContextPending = false;
     currentMockAccount = { id: "adv1", role: "advisor", fullName: "Dr. Karim" };
   });
 
@@ -139,6 +141,28 @@ describe("GraduationPlanPage component - Requirement 103", () => {
     expect(screen.getByText("Remaining courses")).toBeDefined();
     expect(screen.getByText("CSEN 601")).toBeDefined();
     expect(screen.getByText("Software Engineering")).toBeDefined();
+  });
+
+  it("survives the pending → loaded context transition without a hook-order crash", () => {
+    // A cold query cache renders the loading screen first; resolving it must
+    // not change the number of hooks the component runs (white-screen bug).
+    currentMockContextPending = true;
+    const { rerender } = render(
+      <MemoryRouter initialEntries={["/graduation-plan?student=student123"]}>
+        <GraduationPlanPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText(/Loading graduation plan context/)).toBeDefined();
+
+    currentMockContextPending = false;
+    rerender(
+      <MemoryRouter initialEntries={["/graduation-plan?student=student123"]}>
+        <GraduationPlanPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Mariam Advising")).toBeDefined();
   });
 
   it("shows approved exit exam notice and checkbox", () => {
@@ -619,6 +643,14 @@ describe("GraduationPlanPage component - Requirement 103", () => {
       offeringSeasons: ["summer"] as Array<"winter" | "spring" | "summer">,
     };
 
+    // The plan rows are the placement window for the exit-exam eligibility, so
+    // these tests use a term list without a summer row to make the summer-only
+    // failed course unplaceable.
+    const winterSpringTerms = [
+      { name: "Winter 2026", academicYear: "2026/2027", season: "winter" as const },
+      { name: "Spring 2027", academicYear: "2026/2027", season: "spring" as const },
+    ];
+
     function renderPage() {
       return render(
         <MemoryRouter initialEntries={["/graduation-plan?student=student123"]}>
@@ -645,6 +677,7 @@ describe("GraduationPlanPage component - Requirement 103", () => {
           ],
         },
         exitExamRequest: null,
+        availableTerms: winterSpringTerms,
       };
 
       renderPage();
@@ -670,6 +703,7 @@ describe("GraduationPlanPage component - Requirement 103", () => {
           ],
         },
         exitExamRequest: null,
+        availableTerms: winterSpringTerms,
       };
 
       renderPage();
@@ -695,6 +729,10 @@ describe("GraduationPlanPage component - Requirement 103", () => {
           input: {
             courseCode: "CSEN 701",
             reason: "The course is not offered in any remaining term.",
+            planTerms: [
+              { season: "winter", academicYear: "2026/2027" },
+              { season: "spring", academicYear: "2026/2027" },
+            ],
           },
         },
         expect.objectContaining({ onSuccess: expect.any(Function) }),
@@ -726,6 +764,7 @@ describe("GraduationPlanPage component - Requirement 103", () => {
           decidedAt: null,
           decidedBy: null,
         },
+        availableTerms: winterSpringTerms,
       };
 
       renderPage();
@@ -760,6 +799,7 @@ describe("GraduationPlanPage component - Requirement 103", () => {
           decidedAt: "2026-11-09T10:00:00.000Z",
           decidedBy: "coordinator-1",
         },
+        availableTerms: winterSpringTerms,
       };
 
       renderPage();
@@ -791,6 +831,40 @@ describe("GraduationPlanPage component - Requirement 103", () => {
         screen.getByText(/can still be placed in the next Winter, Spring or Summer term/),
       ).toBeDefined();
       expect(screen.queryByRole("button", { name: "Request exit exam" })).toBeNull();
+    });
+
+    it("toggles the exit-exam option when the advisor removes a plan term row", () => {
+      currentMockContext = {
+        ...mockContext,
+        approvedExitExam: null,
+        failedRemainingCourses: [failedCourse],
+        exitExamEligibility: {
+          eligible: false,
+          blockedReason:
+            "Course CSEN 701 can still be placed in the next Winter, Spring or Summer term. Assign it to a term instead of requesting an exit exam.",
+          unplaceableReasons: [],
+        },
+        exitExamRequest: null,
+      };
+
+      renderPage();
+
+      // The default rows include Summer 2027, so the summer-only course is
+      // still placeable and the request button stays hidden.
+      expect(
+        screen.getByText(/can still be placed in the next Winter, Spring or Summer term/),
+      ).toBeDefined();
+      expect(screen.queryByRole("button", { name: "Request exit exam" })).toBeNull();
+
+      // Remove the summer term row (the third default row).
+      fireEvent.click(screen.getAllByText("Remove term")[2]!);
+
+      // Without a summer row the course cannot be placed, so the advisor can
+      // request an exit exam.
+      expect(screen.getByRole("button", { name: "Request exit exam" })).toBeDefined();
+      expect(
+        screen.getByText(/Course CSEN 701 is not offered in any of the next terms/),
+      ).toBeDefined();
     });
   });
 

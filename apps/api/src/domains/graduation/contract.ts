@@ -139,6 +139,19 @@ export const createExitExamRequestSchema = z.object({
     .trim()
     .min(10, "Explain why the course cannot be placed in the next Winter, Spring or Summer term.")
     .max(1000, "Keep the explanation under 1000 characters."),
+  // The term rows the advisor is planning against. When provided, eligibility
+  // is validated against these rows instead of the full academic term list, so
+  // removing a season from the plan (e.g. Spring) can unlock an exit exam for
+  // a failed course that can only be taken in that season.
+  planTerms: z
+    .array(
+      z.object({
+        season: z.enum(seasons),
+        academicYear: z.string().trim().min(1).max(16),
+      }),
+    )
+    .max(10, "Too many plan terms.")
+    .optional(),
 });
 export type CreateExitExamRequestInput = z.infer<typeof createExitExamRequestSchema>;
 

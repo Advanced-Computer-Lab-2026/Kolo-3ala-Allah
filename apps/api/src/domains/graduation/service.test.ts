@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createGraduationPlanService,
   computeExitExamEligibility,
+  openAcademicTerms,
   GraduationPlanValidationError,
   GraduationPlanNotFoundError,
   GraduationPlanForbiddenError,
@@ -1852,6 +1853,37 @@ describe("Graduation plan service - Requirement 111 (Coordinator filters)", () =
   });
 });
 
+describe("Graduation plan service - getPlanContext available terms", () => {
+  it("includes every term from the academic term list, ended ones included", async () => {
+    const deps = createMockDeps({
+      getAcademicTerms: vi.fn(async () => [
+        {
+          _id: "t0",
+          name: "Spring 2026",
+          academicYear: "2025/2026",
+          season: "spring" as const,
+          endsAt: new Date("2026-04-30T00:00:00.000Z"),
+        },
+        {
+          _id: "t1",
+          name: "Winter 2026",
+          academicYear: "2025/2026",
+          season: "winter" as const,
+          endsAt: new Date("2099-08-31T00:00:00.000Z"),
+        },
+      ]),
+    });
+    const service = createGraduationPlanService(deps);
+
+    const context = await service.getPlanContext(studentUserId, {
+      role: "advisor",
+      id: advisorUserId,
+    });
+
+    expect(context.availableTerms.map((t) => t.season)).toEqual(["spring", "winter"]);
+  });
+});
+
 describe("Graduation plan service - Requirement 108 (exit exam request)", () => {
   const fullWindowTerms = [
     { _id: "t1", name: "Winter 2026", academicYear: "2026/2027", season: "winter" as const },
@@ -1947,6 +1979,69 @@ describe("Graduation plan service - Requirement 108 (exit exam request)", () => 
 
       expect(result.eligible).toBe(false);
       expect(result.blockedReason).toMatch(/can still be placed/);
+    });
+
+    it("counts an already-ended term from the list as a placement target", () => {
+      // Spring 2026 has already ended, but it is still part of the academic
+      // term list, so the spring-only CSEN 602 can be placed there and the
+      // student is not eligible for an exit exam.
+      const result = computeExitExamEligibility({
+        history: baseHistory(),
+        allowedHours: 24,
+        academicTerms: [
+          {
+            academicYear: "2025/2026",
+            season: "spring" as const,
+            endsAt: new Date("2026-04-30T00:00:00.000Z"),
+          },
+          {
+            academicYear: "2025/2026",
+            season: "winter" as const,
+            endsAt: new Date("2099-08-31T00:00:00.000Z"),
+          },
+        ],
+        failedCodes: ["CSEN 602"],
+      });
+
+      expect(result.eligible).toBe(false);
+      expect(result.failedRemainingCourses[0]!.code).toBe("CSEN 602");
+      expect(result.blockedReason).toMatch(/can still be placed/);
+    });
+
+    it("keeps terms without an endsAt value in the placement window", () => {
+      // Backward compatibility: fixtures that omit endsAt are treated as open,
+      // so a winter/spring course is still placeable in the full window.
+      const result = computeExitExamEligibility({
+        history: baseHistory(),
+        allowedHours: 24,
+        academicTerms: fullWindowTerms,
+        failedCodes: ["CSEN 602"],
+      });
+
+      expect(result.eligible).toBe(false);
+      expect(result.blockedReason).toMatch(/can still be placed/);
+    });
+
+    it("openAcademicTerms keeps terms without endsAt and drops already-ended terms", () => {
+      const now = new Date("2026-11-08T00:00:00.000Z");
+      const result = openAcademicTerms(
+        [
+          {
+            season: "spring",
+            academicYear: "2025/2026",
+            endsAt: new Date("2026-04-30T00:00:00.000Z"),
+          },
+          { season: "winter", academicYear: "2025/2026" },
+          {
+            season: "summer",
+            academicYear: "2025/2026",
+            endsAt: new Date("2027-08-31T00:00:00.000Z"),
+          },
+        ],
+        now,
+      );
+
+      expect(result.map((t) => t.season)).toEqual(["winter", "summer"]);
     });
 
     it("allows when the single failed course is not offered in the remaining window", () => {
@@ -2163,6 +2258,45 @@ describe("Graduation plan service - Requirement 108 (exit exam request)", () => 
       });
 
       expect(request.status).toBe("pending");
+    });
+
+    it("accepts a request when the advisor's plan rows omit the course's season", async () => {
+      // The academic term list still contains a summer term, but the advisor's
+      // plan has no summer row, so CSEN 701 (summer-only) cannot be placed.
+      const deps = exitExamDeps({
+        getAcademicTerms: vi.fn(async () => fullWindowTerms),
+      });
+      const service = createGraduationPlanService(deps);
+
+      const request = await service.requestExitExam(advisorUserId, studentUserId, {
+        courseCode: "CSEN 701",
+        reason: "No summer term remains in the plan.",
+        planTerms: [
+          { season: "winter", academicYear: "2026/2027" },
+          { season: "spring", academicYear: "2026/2027" },
+        ],
+      });
+
+      expect(request.status).toBe("pending");
+    });
+
+    it("rejects a request when the advisor's plan rows still offer the course's season", async () => {
+      const deps = exitExamDeps({
+        getAcademicTerms: vi.fn(async () => fullWindowTerms),
+      });
+      const service = createGraduationPlanService(deps);
+
+      await expect(
+        service.requestExitExam(advisorUserId, studentUserId, {
+          courseCode: "CSEN 701",
+          reason: "No summer term remains in the plan.",
+          planTerms: [
+            { season: "winter", academicYear: "2026/2027" },
+            { season: "spring", academicYear: "2026/2027" },
+            { season: "summer", academicYear: "2026/2027" },
+          ],
+        }),
+      ).rejects.toThrow(/can still be placed/);
     });
   });
 

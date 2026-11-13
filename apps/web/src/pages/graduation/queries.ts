@@ -267,7 +267,11 @@ export function useRequestExitExam() {
       input,
     }: {
       studentUserId: string;
-      input: { courseCode: string; reason: string };
+      input: {
+        courseCode: string;
+        reason: string;
+        planTerms?: Array<{ season: "winter" | "spring" | "summer"; academicYear: string }>;
+      };
     }) => {
       const { data, error, response } = await apiClient.POST(
         "/api/graduation/students/{studentUserId}/exit-exam-requests",
