@@ -83,6 +83,7 @@ export function SchedulePage() {
   const activeCourseCode = selectedCourseCode ?? courses[0]?.courseCode ?? null;
   const activeCourse = courses.find((course) => course.courseCode === activeCourseCode) ?? null;
   const canRequestChange = canRequestSlotChange(schedule?.studentRole ?? "", weeklyQuery.data);
+  const canViewSlotChangeRequests = weeklyQuery.data?.student?.studentType === "advising-student";
 
   async function submitSlotChangeRequest(preferenceNote: string) {
     if (!slotChangeTarget) return;
@@ -112,7 +113,7 @@ export function SchedulePage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1280px]">
+    <div className="mx-auto w-full min-w-0 max-w-[1280px] space-y-6">
       <div className={pageIntro}>
         <div>
           <h1 className={pageTitle}>Registered schedule</h1>
@@ -197,11 +198,13 @@ export function SchedulePage() {
               </div>
             </dl>
           </section>
-          {schedule.studentRole === "advising-student" &&
-            weeklyQuery.data?.availability === "available" &&
-            weeklyQuery.data.schedule?.kind === "advising" && (
-              <SlotChangeRequestsPanel refreshKey={slotChangeRequestsRefreshKey} />
-            )}
+        </div>
+      )}
+      {canViewSlotChangeRequests && (
+        <SlotChangeRequestsPanel refreshKey={slotChangeRequestsRefreshKey} />
+      )}
+      {schedule && (
+        <div>
           <div className="grid items-start gap-6 lg:grid-cols-12">
             <section className="lg:col-span-5" aria-labelledby="registered-courses-title">
               <h2 id="registered-courses-title" className="mb-3 font-editorial text-2xl">

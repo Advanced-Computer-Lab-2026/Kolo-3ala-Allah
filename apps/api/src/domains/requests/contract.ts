@@ -390,7 +390,8 @@ export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
       },
       404: { description: "Student profile or academic term not found", content: message },
       409: {
-        description: "The schedule is not ready for student review",
+        description:
+          "The schedule is not ready for student review or this slot already has a pending request",
         content: message,
       },
       500: { description: "Service unavailable" },

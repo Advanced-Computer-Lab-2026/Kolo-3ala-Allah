@@ -706,6 +706,16 @@ Source: [Requirement 40](../.agent/requirements/requirements.md#requirement-40).
 
 The isolated REQ-40 API and web tests pass locally; they do not establish the manual database/browser results above. The standard demo seed now sets the advising deadline to 31 January 2027, so rerun `pnpm demo:init` before positive manual testing if the database still has the old deadline.
 
+**Duplicate Pending follow-up, 13 November 2026.** Setup: isolated replica-set database, fictional Advising Student with a review-ready schedule and an open advising deadline. The same-slot restriction is the user's requested follow-up to REQ-40; different slots may still have independent requests. Existing test files were not changed.
+
+| ID         | Steps                                                                                                                         | Expected outcome                                                                                               | Result                                                                            |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| REQ-040-07 | Submit the same slot twice, changing the optional note or schedule revision on the second attempt.                            | One Pending request; the second POST returns 409 and the dialog explains how to withdraw the existing request. | Passed: database/HTTP tests and live browser, 13 Nov 2026                         |
+| REQ-040-08 | Submit the same slot concurrently three times.                                                                                | Exactly one creation succeeds; the other calls return 409.                                                     | Passed: replica-set concurrency test, 13 Nov 2026                                 |
+| REQ-040-09 | Submit different assigned components, or use different students for the same slot.                                            | Independent requests are accepted.                                                                             | Passed: replica-set tests, 13 Nov 2026                                            |
+| REQ-040-10 | Resolve the existing request to Approved, Rejected or Withdrawn; submit again if the slot is still assigned and review-ready. | A terminal request does not block a new Pending request; all creation rules still apply.                       | Passed: replica-set tests; Withdrawn reuse also exercised in browser, 13 Nov 2026 |
+| REQ-040-11 | Start with legacy duplicate Pending records and submit again.                                                                 | No extra duplicate is stored; the existing records remain intact.                                              | Passed: replica-set test, 13 Nov 2026                                             |
+
 ### Req 41 — View my slot-change requests and responses
 
 Source: [Requirement 41](../.agent/requirements/requirements.md#requirement-41). Actor: Advising Student on `/schedule`; requests are scoped to the signed-in student's profile. The stored current slot and course are displayed with each request; Approved requests include their replacement slot. Manual cases remain pending until exercised against an isolated database and the running app.
@@ -718,7 +728,11 @@ Source: [Requirement 41](../.agent/requirements/requirements.md#requirement-41).
 | REQ-041-04 | Sign in as an Advising Student with no slot-change requests.                                                                    | The page shows an empty state without exposing another student's data.                                                                   | Pending |
 | REQ-041-05 | Create requests with distinct timestamps, course codes and notes; reload the page and retry after a read failure.               | Requests appear newest first with course/current-slot details; errors offer retry without hiding previously loaded data.                 | Pending |
 
-The isolated REQ-41 API service/route tests and web panel tests pass locally. They do not establish the manual database/browser outcomes above; the `/schedule` screenshot and live role/session check remain pending.
+The isolated REQ-41 API service/route tests and web panel tests pass locally. The original manual cases above retain their recorded status. On 13 November 2026, the Draft follow-up below was exercised with a real Better Auth session and disposable data; [the refreshed screenshot](screenshots/09-slot-change-draft-history.jpg) records that state.
+
+| ID         | Steps                                                                                                                               | Expected outcome                                                                                        | Result                                                                           |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| REQ-041-06 | Keep existing requests, return the schedule to Draft, and open `/schedule`; also test no-schedule and no-current-term availability. | History remains accessible without exposing unreleased assignments. Request Change remains unavailable. | Passed: Draft live browser; all three states in new component tests, 13 Nov 2026 |
 
 ### Req 42 — Withdraw my pending slot-change request
 
@@ -732,7 +746,13 @@ Source: [Requirement 42](../.agent/requirements/requirements.md#requirement-42).
 | REQ-042-04 | Try the endpoint as a Normal Student, Advisor, Coordinator and Administrator.                         | Only Advising Students can use the endpoint; other roles receive 403.                                                 | Pending |
 | REQ-042-05 | Send a malformed request ID, then simulate a review changing Pending before the conditional update.   | Invalid IDs return 400; if the status changes concurrently, withdrawal returns 409 and does not overwrite the review. | Pending |
 
-The isolated REQ-42 API service/route and web tests verify ownership, terminal-state rejection, concurrent status protection and pending-only UI behavior. They do not establish the manual database/browser outcomes above; the `/schedule` screenshot and live role/session check remain pending.
+The isolated REQ-42 API service/route and web tests verify ownership, terminal-state rejection, concurrent status protection and pending-only UI behavior. The original manual cases above retain their recorded status; the new Draft case below was exercised on 13 November 2026.
+
+| ID         | Steps                                                                           | Expected outcome                                                                                  | Result                                                   |
+| ---------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| REQ-042-06 | As the owner, withdraw an existing Pending request while the schedule is Draft. | Withdrawal succeeds, the status changes to Withdrawn without a reload, and the button disappears. | Passed: live browser and new component test, 13 Nov 2026 |
+
+**Validation for these fixes, 13 November 2026:** `pnpm check` passed 970 API and 275 web tests, with the replica set enabled and no skips, plus formatting, lint, types and both builds. Local runs used `VITEST_MAX_WORKERS=4`. The Draft page was checked at 320 × 568, 390 × 844, 768 × 1024 and 1440 × 900; no page-level horizontal overflow remained after removing the body's fixed minimum width. The duplicate-error dialog was checked at 320 px with keyboard navigation and focus restoration on Cancel. 200% zoom, OS reduced motion, screen-reader/device checks and remote CI remain Pending.
 
 ### Req 43 — View advising-student slot-change requests
 

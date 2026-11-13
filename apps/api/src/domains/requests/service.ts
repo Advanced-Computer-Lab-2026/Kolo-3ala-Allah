@@ -12,7 +12,11 @@ import { calendarService } from "../schedules/calendar-service.js";
 import { getEligibleDestinationGroups, getStoredStudentSchedule } from "../schedules/service.js";
 import { ScheduleWorkflow, StandardScheduleTemplate, StudentSchedule } from "../schedules/model.js";
 import { scheduleStage } from "../schedules/visibility.js";
-import { acquireOfferingTermMutation, prepareOfferingTermMutation } from "../offerings/mutation.js";
+import {
+  acquireOfferingTermMutation,
+  prepareOfferingTermMutation,
+  withOfferingMutation,
+} from "../offerings/mutation.js";
 import { getAcademicTerm, isBeforeTermDeadline } from "../terms/service.js";
 import "../courses/model.js";
 import { getCourseCodeById } from "../courses/service.js";
@@ -332,21 +336,38 @@ const defaultDependencies = {
   },
   createSlotChangeRequest: async (
     input: CreateSlotChangeRequestRecord,
-  ): Promise<SlotChangeRequestView> => {
-    const request = await SlotChangeRequest.create(input);
-    return {
-      id: request._id.toString(),
-      academicTermId: request.academicTermId,
-      scheduleId: request.scheduleId,
-      scheduleRevision: request.scheduleRevision,
-      courseCode: request.courseCode,
-      componentType: request.componentType as SlotChangeRequestView["componentType"],
-      currentSlot: request.currentSlot as unknown as SlotChangeRequestView["currentSlot"],
-      preferenceNote: request.preferenceNote,
-      submittedAt: request.createdAt.toISOString(),
-      status: request.status as SlotChangeRequestView["status"],
-    };
-  },
+  ): Promise<SlotChangeRequestView> =>
+    withOfferingMutation(input.academicTermId, async (session) => {
+      // The term lock serializes duplicate checks and inserts, including concurrent submissions.
+      const pending = await SlotChangeRequest.exists({
+        requester: input.requester,
+        academicTermId: input.academicTermId,
+        courseCode: input.courseCode,
+        componentType: input.componentType,
+        "currentSlot.id": input.currentSlot.id,
+        status: "Pending",
+      }).session(session);
+      if (pending) {
+        throw new SlotChangeRequestError(
+          409,
+          "You already have a pending change request for this slot. Withdraw it before submitting another.",
+        );
+      }
+      const [request] = await SlotChangeRequest.create([input], { session });
+      if (!request) throw new Error("Could not create the slot-change request.");
+      return {
+        id: request._id.toString(),
+        academicTermId: request.academicTermId,
+        scheduleId: request.scheduleId,
+        scheduleRevision: request.scheduleRevision,
+        courseCode: request.courseCode,
+        componentType: request.componentType as SlotChangeRequestView["componentType"],
+        currentSlot: request.currentSlot as unknown as SlotChangeRequestView["currentSlot"],
+        preferenceNote: request.preferenceNote,
+        submittedAt: request.createdAt.toISOString(),
+        status: request.status as SlotChangeRequestView["status"],
+      };
+    }),
   findMySlotChangeRequests: async (
     requester: Types.ObjectId,
   ): Promise<MySlotChangeRequestRecord[]> =>

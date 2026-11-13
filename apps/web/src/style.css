@@ -63,7 +63,7 @@
     text-rendering: optimizeLegibility;
   }
   body {
-    @apply min-w-[320px] bg-surface font-chronos text-ink antialiased;
+    @apply min-w-0 bg-surface font-chronos text-ink antialiased;
   }
   :focus-visible {
     @apply outline-[3px] outline-offset-4 outline-accent;
