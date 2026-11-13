@@ -729,6 +729,44 @@ describe("Graduation plan routes - Requirement 103", () => {
     });
   });
 
+  describe("Requirement 112 - Coordinator search for submitted graduation plans", () => {
+    it("passes the search term to the service for a coordinator", async () => {
+      const { baseUrl, service } = await setup("coordinator");
+
+      const response = await fetch(`${baseUrl}/graduation/plans?search=64-12345`);
+      expect(response.status).toBe(200);
+      expect(service.listPlans).toHaveBeenCalledWith(
+        { role: "coordinator", id: studentUserId },
+        { search: "64-12345" },
+      );
+    });
+
+    it("combines the search term with the other filters", async () => {
+      const { baseUrl, service } = await setup("coordinator");
+
+      const response = await fetch(
+        `${baseUrl}/graduation/plans?status=submitted&search=salma@guc.edu.eg`,
+      );
+      expect(response.status).toBe(200);
+      expect(service.listPlans).toHaveBeenCalledWith(
+        { role: "coordinator", id: studentUserId },
+        { status: "submitted", search: "salma@guc.edu.eg" },
+      );
+    });
+
+    it("rejects an empty or oversized search term with 400", async () => {
+      const { baseUrl, service } = await setup("coordinator");
+
+      const empty = await fetch(`${baseUrl}/graduation/plans?search=`);
+      expect(empty.status).toBe(400);
+      expect(await empty.json()).toEqual({ message: "Enter a search term." });
+
+      const oversized = await fetch(`${baseUrl}/graduation/plans?search=${"a".repeat(121)}`);
+      expect(oversized.status).toBe(400);
+      expect(service.listPlans).not.toHaveBeenCalled();
+    });
+  });
+
   describe("Requirement 109 - Coordinator decides an exit-exam request", () => {
     const requestId = "631000000000000000000088";
     const decisionBody = JSON.stringify({

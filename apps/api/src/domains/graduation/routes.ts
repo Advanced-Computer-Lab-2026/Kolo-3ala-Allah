@@ -30,7 +30,8 @@ export function graduationRouter(
       return;
     }
 
-    // Requirement 111: optional status / Advisor / submission-date filters.
+    // Requirement 111: optional status / Advisor / submission-date filters;
+    // Requirement 112: optional search by student ID, Advisor name or GUC email.
     const parsed = graduationPlansQuerySchema.safeParse(req.query);
     if (!parsed.success) {
       res.status(400).json({

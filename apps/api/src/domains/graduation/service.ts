@@ -1,6 +1,7 @@
 import { Types } from "mongoose";
 import { GraduationPlan, ExitExamRequest } from "./model.js";
 import { AcademicCourseRecord } from "../advising/model.js";
+import { AccountIdentity, StudentProfile } from "../accounts/model.js";
 import { AcademicTerm } from "../terms/model.js";
 import { getAcademicHistory } from "../advising/academic-history-service.js";
 import { getStudentProfile, getAccountIdentity } from "../accounts/service.js";
@@ -50,14 +51,20 @@ export interface PlanActor {
 /**
  * Optional filters for the graduation plan list (Requirement 111). A Coordinator
  * can narrow the submitted plans by status, Advisor and submission date range.
- * Private drafts stay excluded because they are visible only to their creating
- * Advisor.
+ * Requirement 112: `search` matches a student ID, an Advisor's name or a GUC
+ * email. Private drafts stay excluded because they are visible only to their
+ * creating Advisor.
  */
 export interface PlanFilters {
   status?: "draft" | "submitted" | "accepted" | "rejected" | undefined;
   advisorUserId?: string | undefined;
   submittedFrom?: string | undefined;
   submittedTo?: string | undefined;
+  search?: string | undefined;
+}
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /**
@@ -270,6 +277,27 @@ export function createGraduationPlanService(
     },
     listPlansByFilter: async (filter: Record<string, unknown>) => {
       return GraduationPlan.find(filter).sort({ submittedAt: -1, updatedAt: -1 }).lean();
+    },
+    // Requirement 112: resolve a search term to Advisor account ids matching
+    // the Advisor's name or GUC email.
+    findAdvisorIdsMatchingSearch: async (term: string) => {
+      const match = new RegExp(escapeRegExp(term), "i");
+      return (
+        await AccountIdentity.find({
+          role: "advisor",
+          $or: [{ name: match }, { email: match }],
+        })
+          .select("_id")
+          .lean()
+      ).map((user) => user._id.toString());
+    },
+    // Requirement 112: resolve a search term to student account ids whose
+    // student ID contains the term.
+    findStudentUserIdsMatchingSearch: async (term: string) => {
+      const match = new RegExp(escapeRegExp(term), "i");
+      return (await StudentProfile.find({ studentId: match }).select("userId").lean()).map(
+        (profile) => profile.userId,
+      );
     },
     // Requirement 108: failed-attempt and exit-exam request storage.
     listFailedCourseCodes: async (studentUserId: string) => {
@@ -1006,6 +1034,24 @@ export function createGraduationPlanService(
 
     if (actor.role === "coordinator" && filters.advisorUserId) {
       filter.advisorUserId = filters.advisorUserId;
+    }
+
+    // Requirement 112: a Coordinator searches the submitted plans by student
+    // ID, Advisor name or GUC email. The term is resolved to account ids and
+    // applied with OR semantics inside the search, AND semantics with the
+    // other filters.
+    if (actor.role === "coordinator" && filters.search?.trim()) {
+      const [advisorIds, studentUserIds] = await Promise.all([
+        deps.findAdvisorIdsMatchingSearch(filters.search.trim()),
+        deps.findStudentUserIdsMatchingSearch(filters.search.trim()),
+      ]);
+      if (advisorIds.length === 0 && studentUserIds.length === 0) {
+        return [];
+      }
+      filter.$or = [
+        ...(advisorIds.length > 0 ? [{ advisorUserId: { $in: advisorIds } }] : []),
+        ...(studentUserIds.length > 0 ? [{ studentUserId: { $in: studentUserIds } }] : []),
+      ];
     }
 
     const submittedAt: Record<string, unknown> = {};

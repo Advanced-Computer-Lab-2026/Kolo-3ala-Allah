@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router";
+import { Icon } from "../../shared/ui/Icon";
 import { useAccount } from "../accounts/session";
 import {
   detailLabel,
@@ -42,6 +43,16 @@ export function GraduationPlansPage() {
   const [submittedFrom, setSubmittedFrom] = useState("");
   const [submittedTo, setSubmittedTo] = useState("");
 
+  // Requirement 112: a Coordinator searches submitted plans by student ID,
+  // Advisor name or GUC email. The term is debounced before it hits the API.
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setDebouncedSearch(search.trim()), 250);
+    return () => window.clearTimeout(timeout);
+  }, [search]);
+
   const advisorOptions = useGraduationAdvisorOptions(isCoordinator);
 
   const filters: GraduationPlanFilters = {
@@ -49,6 +60,7 @@ export function GraduationPlansPage() {
     ...(isCoordinator && advisorFilter ? { advisorUserId: advisorFilter } : {}),
     ...(submittedFrom ? { submittedFrom } : {}),
     ...(submittedTo ? { submittedTo } : {}),
+    ...(isCoordinator && debouncedSearch ? { search: debouncedSearch } : {}),
   };
   const hasActiveFilters = Object.keys(filters).length > 0;
 
@@ -65,6 +77,8 @@ export function GraduationPlansPage() {
     setAdvisorFilter("");
     setSubmittedFrom("");
     setSubmittedTo("");
+    setSearch("");
+    setDebouncedSearch("");
   }
 
   if (!canView) {
@@ -88,6 +102,36 @@ export function GraduationPlansPage() {
         className={`${glassPanel} space-y-4 p-5 sm:p-6`}
         aria-label="Filter graduation plans"
       >
+        {isCoordinator && (
+          <div className="relative min-w-0 flex items-center">
+            <span className="pointer-events-none absolute left-3.5 text-muted">
+              <Icon name="search" />
+            </span>
+            <input
+              id="graduation-plan-search"
+              type="text"
+              className={`${fieldInput} pr-10 pl-11`}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Student ID, Advisor name or GUC email"
+              aria-label="Search graduation plans by student ID, Advisor name or GUC email"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  setDebouncedSearch("");
+                }}
+                aria-label="Clear search"
+                className="absolute right-0 grid size-11 place-items-center rounded-lg text-sm text-muted hover:text-ink"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+        )}
+
         <div className={filterGrid}>
           <div>
             <label className={detailLabel} htmlFor="graduation-plan-status-filter">

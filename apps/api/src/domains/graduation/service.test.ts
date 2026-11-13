@@ -139,6 +139,9 @@ function createMockDeps(overrides: Record<string, unknown> = {}) {
         return true;
       }) as any[];
     }),
+    // Requirement 112 defaults: the search term matches no advisor or student.
+    findAdvisorIdsMatchingSearch: vi.fn(async () => []),
+    findStudentUserIdsMatchingSearch: vi.fn(async () => []),
     // Requirement 108 defaults: no failed attempts and no exit-exam requests.
     listFailedCourseCodes: vi.fn(async () => []),
     findLatestExitExamRequest: vi.fn(async () => null),
@@ -1850,6 +1853,90 @@ describe("Graduation plan service - Requirement 111 (Coordinator filters)", () =
 
     expect(lastFilter(deps).advisorUserId).toBe(advisorUserId);
     expect(lastFilter(deps).status).toBe("draft");
+  });
+});
+
+describe("Graduation plan service - Requirement 112 (Coordinator search)", () => {
+  const secondAdvisorUserId = "631000000000000000000003";
+
+  function buildService(overrides: Record<string, unknown> = {}) {
+    const deps = createMockDeps({
+      // Simulate the account lookups: "salma" matches the second advisor by
+      // name or GUC email; "64-12345" matches the student ID.
+      findAdvisorIdsMatchingSearch: vi.fn(async (term: string) =>
+        term.toLowerCase() === "salma" ? [secondAdvisorUserId] : [],
+      ),
+      findStudentUserIdsMatchingSearch: vi.fn(async (term: string) =>
+        term.toLowerCase() === "64-12345" ? [studentUserId] : [],
+      ),
+      ...overrides,
+    });
+    return { deps, service: createGraduationPlanService(deps) };
+  }
+
+  function lastFilter(deps: ReturnType<typeof buildService>["deps"]): Record<string, unknown> {
+    const calls = deps.listPlansByFilter.mock.calls as Array<[Record<string, unknown>]>;
+    return calls[calls.length - 1]![0];
+  }
+
+  it("resolves an Advisor name or GUC email search term to advisor ids", async () => {
+    const { deps, service } = buildService();
+
+    const items = await service.listPlans(
+      { role: "coordinator", id: "coordinator-1" },
+      { search: "  Salma  " },
+    );
+
+    expect(deps.findAdvisorIdsMatchingSearch).toHaveBeenCalledWith("Salma");
+    expect(deps.findStudentUserIdsMatchingSearch).toHaveBeenCalledWith("Salma");
+    expect(lastFilter(deps).$or).toEqual([{ advisorUserId: { $in: [secondAdvisorUserId] } }]);
+    expect(items).toHaveLength(0); // no seeded plan belongs to that advisor
+  });
+
+  it("resolves a student ID search term to student ids and ORs it with advisor matches", async () => {
+    const { deps, service } = buildService();
+
+    await service.listPlans({ role: "coordinator", id: "coordinator-1" }, { search: "64-12345" });
+
+    expect(lastFilter(deps).$or).toEqual([{ studentUserId: { $in: [studentUserId] } }]);
+  });
+
+  it("returns no plans when the search term matches neither an advisor nor a student", async () => {
+    const { deps, service } = buildService();
+
+    const items = await service.listPlans(
+      { role: "coordinator", id: "coordinator-1" },
+      { search: "nobody" },
+    );
+
+    expect(items).toEqual([]);
+    expect(deps.listPlansByFilter).not.toHaveBeenCalled();
+  });
+
+  it("combines the search with status and advisor filters using AND semantics", async () => {
+    const { deps, service } = buildService({
+      findAdvisorIdsMatchingSearch: vi.fn(async () => [secondAdvisorUserId]),
+    });
+
+    await service.listPlans(
+      { role: "coordinator", id: "coordinator-1" },
+      { status: "accepted", search: "salma" },
+    );
+
+    const filter = lastFilter(deps);
+    expect(filter.status).toEqual({ $in: ["accepted"] });
+    expect(filter.$or).toEqual([{ advisorUserId: { $in: [secondAdvisorUserId] } }]);
+  });
+
+  it("ignores a search term for an advisor, who only sees their own plans", async () => {
+    const { deps, service } = buildService();
+
+    await service.listPlans({ role: "advisor", id: advisorUserId }, { search: "salma" });
+
+    expect(deps.findAdvisorIdsMatchingSearch).not.toHaveBeenCalled();
+    expect(deps.findStudentUserIdsMatchingSearch).not.toHaveBeenCalled();
+    expect(lastFilter(deps).advisorUserId).toBe(advisorUserId);
+    expect(lastFilter(deps).$or).toBeUndefined();
   });
 });
 

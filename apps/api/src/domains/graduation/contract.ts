@@ -250,10 +250,17 @@ export const graduationPlanStatuses = ["draft", "submitted", "accepted", "reject
 
 // Requirement 111: optional filters for the graduation plan list. A Coordinator
 // can narrow the submitted plans by status, Advisor and submission date range.
-// Private drafts are still excluded because they are visible only to their
-// creating Advisor.
+// Requirement 112: an optional search term matches a student ID, an Advisor's
+// name or a GUC email. Private drafts are still excluded because they are
+// visible only to their creating Advisor.
 export const graduationPlansQuerySchema = z.object({
   status: z.enum(graduationPlanStatuses, "Select a valid plan status.").optional(),
+  search: z
+    .string("Enter a search term.")
+    .trim()
+    .min(1, "Enter a search term.")
+    .max(120, "Keep the search term under 120 characters.")
+    .optional(),
   advisorUserId: z
     .string("Select a valid advisor.")
     .regex(/^[a-f\d]{24}$/i, "Select a valid advisor.")
@@ -276,9 +283,9 @@ export function registerGraduationOpenApi(registry: OpenAPIRegistry) {
     method: "get",
     path: "/api/graduation/plans",
     summary:
-      "List graduation plans visible to the caller (Requirement 110) with optional filters (Requirement 111). An Advisor sees the plans they created, including private drafts. A Coordinator sees every submitted, accepted or rejected plan from all advisors and can filter by status, Advisor and submission date. Private drafts remain visible only to their creating Advisor.",
+      "List graduation plans visible to the caller (Requirement 110) with optional filters (Requirement 111) and search (Requirement 112). An Advisor sees the plans they created, including private drafts. A Coordinator sees every submitted, accepted or rejected plan from all advisors and can filter by status, Advisor and submission date, or search by student ID, Advisor name or GUC email. Private drafts remain visible only to their creating Advisor.",
     description:
-      "Omitted filters match every plan the caller can already see. Filters are combined with AND semantics.",
+      "Omitted filters match every plan the caller can already see. Filters are combined with AND semantics. The search term matches a student ID, an Advisor's name or a GUC email (OR semantics within the term).",
     request: { query: graduationPlansQuerySchema },
     responses: {
       200: {

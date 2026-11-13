@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, act } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
 import { GraduationPlansPage } from "./GraduationPlansPage";
 import type { GraduationPlanListItem } from "./queries";
@@ -72,15 +72,24 @@ vi.mock("../accounts/session", () => ({
 }));
 
 vi.mock("./queries", () => ({
-  // Simulate the server-side filtering that Requirement 111 performs.
+  // Simulate the server-side filtering (Requirement 111) and search
+  // (Requirement 112) that the API performs.
   useGraduationPlans: (
     _enabled: boolean,
-    filters: { status?: string; advisorUserId?: string } = {},
+    filters: { status?: string; advisorUserId?: string; search?: string } = {},
   ) => {
     let data = currentPlans;
     if (filters.status) data = data.filter((plan) => plan.status === filters.status);
     if (filters.advisorUserId) {
       data = data.filter((plan) => plan.advisorUserId === filters.advisorUserId);
+    }
+    if (filters.search) {
+      const term = filters.search.toLowerCase();
+      data = data.filter(
+        (plan) =>
+          (plan.student.studentId ?? "").toLowerCase().includes(term) ||
+          (plan.advisorName ?? "").toLowerCase().includes(term),
+      );
     }
     return { data, isPending: false, isError: false, refetch: vi.fn() };
   },
@@ -200,5 +209,75 @@ describe("GraduationPlansPage - Requirement 111 (Coordinator filters)", () => {
     expect(screen.getByLabelText("Status")).toBeDefined();
     expect(screen.queryByLabelText("Advisor")).toBeNull();
     expect(screen.queryByLabelText("Submitted from")).toBeNull();
+  });
+});
+
+describe("GraduationPlansPage - Requirement 112 (Coordinator search)", () => {
+  const searchLabel = "Search graduation plans by student ID, Advisor name or GUC email";
+
+  beforeEach(() => {
+    cleanup();
+    currentRole = "coordinator";
+    currentPlans = coordinatorPlans;
+  });
+
+  function searchFor(value: string): Promise<void> {
+    fireEvent.change(screen.getByLabelText(searchLabel), { target: { value } });
+    // Let the 250 ms debounce settle before asserting on the filtered list.
+    return act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+  }
+
+  it("shows a search bar to a coordinator and hides it from an advisor", () => {
+    renderPage();
+    expect(screen.getByLabelText(searchLabel)).toBeDefined();
+
+    cleanup();
+    currentRole = "advisor";
+    currentPlans = advisorPlans;
+    renderPage();
+    expect(screen.queryByLabelText(searchLabel)).toBeNull();
+  });
+
+  it("searches submitted plans by student ID", async () => {
+    renderPage();
+
+    await searchFor("64-99999");
+
+    expect(screen.queryByText("Omar Advising")).toBeNull();
+    expect(screen.getByText("Lina Advising")).toBeDefined();
+  });
+
+  it("searches submitted plans by Advisor name", async () => {
+    renderPage();
+
+    await searchFor("salma");
+
+    expect(screen.queryByText("Omar Advising")).toBeNull();
+    expect(screen.getByText("Lina Advising")).toBeDefined();
+  });
+
+  it("shows an empty state when the search matches no plan", async () => {
+    renderPage();
+
+    await searchFor("nobody@nowhere.edu");
+
+    expect(screen.getByText("No graduation plans match the selected filters.")).toBeDefined();
+  });
+
+  it("clears the search with the clear button and the clear filters action", async () => {
+    renderPage();
+    const input = screen.getByLabelText(searchLabel);
+
+    await searchFor("64-99999");
+    expect(screen.getByLabelText("Clear search")).toBeDefined();
+
+    fireEvent.click(screen.getByLabelText("Clear search"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+    expect((input as HTMLInputElement).value).toBe("");
+    expect(screen.getByText("Omar Advising")).toBeDefined();
   });
 });
