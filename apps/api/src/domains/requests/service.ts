@@ -17,6 +17,7 @@ import { getAcademicTerm, isBeforeTermDeadline } from "../terms/service.js";
 import "../courses/model.js";
 import { getCourseCodeById } from "../courses/service.js";
 import { SlotChangeRequest, SwapRequest } from "./model.js";
+import { slotChangeReviewService } from "./slot-change-review-service.js";
 import {
   type CreateSlotChangeRequest,
   slotChangeRequestStatusSchema,
@@ -483,6 +484,8 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
   const deps = { ...defaultDependencies, ...overrides };
 
   return {
+    getSlotChangeRequestDetails: slotChangeReviewService.getDetails,
+    reviewSlotChangeRequest: slotChangeReviewService.review,
     async withdrawSwapRequest(
       caller: CurrentAccount,
       requestId: string,

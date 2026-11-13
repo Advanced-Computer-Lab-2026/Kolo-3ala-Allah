@@ -13,6 +13,7 @@ import {
 } from "../../shared/ui/styles";
 import { formatInstant, humanize } from "../../shared/ui/labels";
 import { calendarDays } from "../schedules/calendar";
+import { StaffSlotChangeReviewDialog } from "./components/StaffSlotChangeReviewDialog";
 import {
   useStaffAdvisorOptions,
   useStaffCourseOptions,
@@ -28,7 +29,13 @@ const statusStyles: Record<StaffSlotChangeRequest["status"], string> = {
   Withdrawn: "border-slate-200 bg-slate-100 text-slate-700",
 };
 
-function SlotChangeRequestRow({ request }: { request: StaffSlotChangeRequest }) {
+function SlotChangeRequestRow({
+  request,
+  onSelect,
+}: {
+  request: StaffSlotChangeRequest;
+  onSelect: (id: string) => void;
+}) {
   const dayName =
     calendarDays.find((day) => day.day === request.currentSlot.day)?.name ?? "Day unavailable";
 
@@ -93,6 +100,14 @@ function SlotChangeRequestRow({ request }: { request: StaffSlotChangeRequest }) 
           </div>
         )}
       </dl>
+      <button
+        type="button"
+        className={`${glassButton} mt-4`}
+        onClick={() => onSelect(request.id)}
+        aria-label={`Review request from ${request.student.fullName}, ${request.course.code}`}
+      >
+        View request
+      </button>
     </article>
   );
 }
@@ -110,6 +125,7 @@ export function StaffSlotChangeRequestsPage() {
   const [course, setCourse] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
   const courses = useStaffCourseOptions(canViewRequests);
   const advisors = useStaffAdvisorOptions(isCoordinator);
 
@@ -349,10 +365,21 @@ export function StaffSlotChangeRequestsPage() {
           </div>
           <div aria-busy={requests.isFetching}>
             {requests.data.map((request) => (
-              <SlotChangeRequestRow key={request.id} request={request} />
+              <SlotChangeRequestRow
+                key={request.id}
+                request={request}
+                onSelect={setSelectedRequestId}
+              />
             ))}
           </div>
         </section>
+      )}
+      {selectedRequestId && (
+        <StaffSlotChangeReviewDialog
+          key={selectedRequestId}
+          requestId={selectedRequestId}
+          onClose={() => setSelectedRequestId(null)}
+        />
       )}
     </div>
   );

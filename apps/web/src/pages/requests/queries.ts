@@ -1,9 +1,14 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../../shared/api/client";
 import type { paths } from "../../shared/api/schema";
 
 export type StaffSlotChangeRequest =
   paths["/api/requests/slot-change-requests"]["get"]["responses"][200]["content"]["application/json"][number];
+export type SlotChangeReviewDetails =
+  paths["/api/requests/slot-change-requests/{id}"]["get"]["responses"][200]["content"]["application/json"];
+export type SlotChangeReviewInput = NonNullable<
+  paths["/api/requests/slot-change-requests/{id}/review"]["patch"]["requestBody"]
+>["content"]["application/json"];
 
 export type StaffSlotChangeRequestFilters = NonNullable<
   paths["/api/requests/slot-change-requests"]["get"]["parameters"]["query"]
@@ -65,6 +70,53 @@ export function useStaffAdvisorOptions(enabled = true) {
         throw new Error("Could not load Advisor options. Please try again.");
       }
       return result.data;
+    },
+  });
+}
+
+export function useSlotChangeReviewDetails(id: string) {
+  return useQuery({
+    queryKey: ["slot-change-review", id],
+    queryFn: async () => {
+      const { data, error, response } = await apiClient.GET(
+        "/api/requests/slot-change-requests/{id}",
+        { params: { path: { id } } },
+      );
+      if (!data || !response.ok) throw new Error(error?.message ?? "Could not load this request.");
+      return data;
+    },
+  });
+}
+
+export function useReviewSlotChangeRequest(id: string) {
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: SlotChangeReviewInput) => {
+      const { data, error, response } = await apiClient.PATCH(
+        "/api/requests/slot-change-requests/{id}/review",
+        { params: { path: { id } }, body },
+      );
+      if (!data || !response.ok) {
+        if ([403, 404, 409].includes(response.status)) {
+          await cache.invalidateQueries({ queryKey: ["slot-change-review", id] });
+          await cache.invalidateQueries({ queryKey: ["staff-slot-change-requests"] });
+        }
+        throw new Error(error?.message ?? "Could not record this decision. Please try again.");
+      }
+      return data;
+    },
+    onSuccess: async () => {
+      await Promise.all(
+        [
+          ["slot-change-review", id],
+          ["staff-slot-change-requests"],
+          ["my-slot-change-requests"],
+          ["weekly-schedule"],
+          ["my-schedule"],
+          ["my-course-details"],
+          ["profile"],
+        ].map((queryKey) => cache.invalidateQueries({ queryKey })),
+      );
     },
   });
 }

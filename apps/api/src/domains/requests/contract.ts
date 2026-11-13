@@ -137,6 +137,42 @@ export const staffSlotChangeRequestSchema = z
 export const staffSlotChangeRequestsSchema = z.array(staffSlotChangeRequestSchema);
 export type StaffSlotChangeRequestView = z.infer<typeof staffSlotChangeRequestSchema>;
 
+export const reviewSlotChangeRequestSchema = z.discriminatedUnion("decision", [
+  z.strictObject({
+    decision: z.literal("Approved"),
+    replacementSlotId: z.string().trim().min(1).max(200),
+    responseNote: z.string().trim().max(500).optional(),
+  }),
+  z.strictObject({
+    decision: z.literal("Rejected"),
+    responseNote: z.string().trim().max(500).optional(),
+  }),
+]);
+export type ReviewSlotChangeRequestInput = z.infer<typeof reviewSlotChangeRequestSchema>;
+export const slotChangeReviewDetailsSchema = staffSlotChangeRequestSchema.safeExtend({
+  academicTermId: z.string(),
+  scheduleRevision: z.number().int().positive(),
+  reviewedAt: z.iso.datetime().nullable(),
+  approvalUnavailableReason: z.string().nullable(),
+  alternatives: z.array(
+    z.object({
+      slotId: z.string(),
+      slot: calendarSessionSchema,
+      remainingCapacity: z.number().int().nonnegative(),
+      blockingIssues: z.array(z.string()),
+    }),
+  ),
+});
+export type SlotChangeReviewDetails = z.infer<typeof slotChangeReviewDetailsSchema>;
+export const slotChangeDecisionSchema = z.object({
+  id: z.string(),
+  status: z.enum(["Approved", "Rejected"]),
+  responseNote: z.string().nullable(),
+  replacementSlot: calendarSessionSchema.nullable(),
+  reviewedAt: z.iso.datetime(),
+  scheduleRevision: z.number().int().positive().nullable(),
+});
+
 const cairoDateSchema = z.iso.date();
 export const staffSlotChangeRequestQuerySchema = z
   .object({
@@ -281,6 +317,49 @@ export type EligibleSwapRequestView = z.infer<typeof eligibleSwapRequestSchema>;
 export function registerRequestsOpenApi(registry: OpenAPIRegistry) {
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
   const message = json(z.object({ message: z.string() }));
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/requests/slot-change-requests/{id}",
+    summary: "Open a permitted slot-change request and load exact replacement choices",
+    request: { params: withdrawSlotChangeRequestParamsSchema },
+    responses: {
+      200: {
+        description:
+          "Request details and current replacement availability; approval revalidates all choices",
+        content: json(slotChangeReviewDetailsSchema),
+      },
+      400: { description: "Invalid request identifier", content: message },
+      401: { description: "Authentication required" },
+      403: { description: "Advisor or Coordinator role required", content: message },
+      404: { description: "Request not found or outside the Advisor's roster", content: message },
+    },
+  });
+  registry.registerPath({
+    method: "patch",
+    path: "/api/requests/slot-change-requests/{id}/review",
+    summary: "Approve with an exact replacement slot or reject a pending request atomically",
+    request: {
+      params: withdrawSlotChangeRequestParamsSchema,
+      body: { required: true, content: json(reviewSlotChangeRequestSchema) },
+    },
+    responses: {
+      200: {
+        description:
+          "Recorded decision; approval exchanges seats and changes only one slot, leaving the schedule review-ready",
+        content: json(slotChangeDecisionSchema),
+      },
+      400: { description: "Invalid request, decision or replacement identifier", content: message },
+      401: { description: "Authentication required" },
+      403: { description: "Advisor or Coordinator role required", content: message },
+      404: { description: "Request not found or outside the Advisor's roster", content: message },
+      409: {
+        description:
+          "Terminal request, stale schedule, full slot or timetable clash; no changes committed",
+        content: message,
+      },
+    },
+  });
   const errors = {
     400: { description: "Invalid request parameters", content: message },
     401: { description: "Authentication required" },

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import type { Auth } from "../../infrastructure/auth.js";
 import { requireAuth } from "../../infrastructure/auth-middleware.js";
+import { SlotChangeReviewError } from "./slot-change-review-service.js";
 import {
   requestsService,
   SlotChangeRequestError,
@@ -12,6 +13,7 @@ import {
   createSlotChangeRequestSchema,
   createSwapRequestSchema,
   staffSlotChangeRequestQuerySchema,
+  reviewSlotChangeRequestSchema,
   withdrawSlotChangeRequestParamsSchema,
   withdrawSwapRequestParamsSchema,
 } from "./contract.js";
@@ -73,6 +75,43 @@ export function requestsRouter(
     }
 
     res.json(await service.getMySlotChangeRequests(res.locals.user));
+  });
+
+  router.get("/requests/slot-change-requests/:id", async (req, res) => {
+    if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
+      res
+        .status(403)
+        .json({ message: "Only Advisors and Coordinators may review slot-change requests." });
+      return;
+    }
+    const parsed = withdrawSlotChangeRequestParamsSchema.safeParse(req.params);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid slot-change request identifier." });
+      return;
+    }
+    res.json(await service.getSlotChangeRequestDetails(res.locals.user, parsed.data.id));
+  });
+
+  router.patch("/requests/slot-change-requests/:id/review", async (req, res) => {
+    if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
+      res
+        .status(403)
+        .json({ message: "Only Advisors and Coordinators may review slot-change requests." });
+      return;
+    }
+    const params = withdrawSlotChangeRequestParamsSchema.safeParse(req.params);
+    const body = reviewSlotChangeRequestSchema.safeParse(req.body);
+    if (!params.success || !body.success) {
+      res.status(400).json({
+        message: !params.success
+          ? "Invalid slot-change request identifier."
+          : !body.success
+            ? body.error.issues[0]?.message
+            : "Invalid review.",
+      });
+      return;
+    }
+    res.json(await service.reviewSlotChangeRequest(res.locals.user, params.data.id, body.data));
   });
 
   router.patch("/requests/slot-change-requests/:id/withdraw", async (req, res) => {
@@ -185,7 +224,7 @@ export function requestsRouter(
         res.status(error.status).json({ message: error.message });
         return;
       }
-      if (error instanceof SlotChangeRequestError) {
+      if (error instanceof SlotChangeRequestError || error instanceof SlotChangeReviewError) {
         res.status(error.status).json({ message: error.message });
         return;
       }
