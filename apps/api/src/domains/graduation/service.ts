@@ -12,6 +12,7 @@ import type {
   UpdateGraduationPlanInput,
   CreateExitExamRequestInput,
   DecideExitExamRequestInput,
+  DecideGraduationPlanInput,
   GraduationPlanView,
   GraduationPlanContext,
   GraduationCourse,
@@ -331,6 +332,17 @@ export function createGraduationPlanService(
     findExitExamRequestById: async (requestId: string) => {
       if (!Types.ObjectId.isValid(requestId)) return null;
       return ExitExamRequest.findById(requestId).lean();
+    },
+    // Requirement 113: Coordinator decision on a submitted graduation plan.
+    // Conditional on the submitted status so two Coordinators cannot both
+    // decide the same plan.
+    decidePlanById: async (planId: string, doc: Record<string, unknown>) => {
+      if (!Types.ObjectId.isValid(planId)) return null;
+      return GraduationPlan.findOneAndUpdate(
+        { _id: planId, status: "submitted" },
+        { $set: doc },
+        { new: true },
+      ).lean();
     },
     decideExitExamRequest: async (
       requestId: string,
@@ -720,7 +732,9 @@ export function createGraduationPlanService(
       );
     }
 
-    if (existingPlan.status !== "draft") {
+    // Requirement 113: a rejected plan is back with its creating Advisor as a
+    // private draft that can be corrected, so it updates like any other draft.
+    if (existingPlan.status !== "draft" && existingPlan.status !== "rejected") {
       throw new GraduationPlanValidationError("A submitted plan cannot be updated.");
     }
 
@@ -746,11 +760,16 @@ export function createGraduationPlanService(
     }));
 
     const updated = await deps.updatePlanById(planId, {
+      // Correcting a rejected plan starts a fresh decision cycle.
+      status: "draft",
       terms: termRecords,
       totalCreditHours: totalPlanHours,
       exitExamCourseCode: exitExamCourseCode ?? null,
       approvedCreditHourLimit: input.approvedCreditHourLimit ?? null,
       submittedAt: null,
+      responseNote: null,
+      decidedAt: null,
+      decidedBy: null,
       updatedAt: new Date(),
     });
 
@@ -1143,7 +1162,9 @@ export function createGraduationPlanService(
       );
     }
 
-    if (existingPlan.status !== "draft") {
+    // Requirement 113: a rejected plan is a private draft again and can be
+    // deleted like any other draft.
+    if (existingPlan.status !== "draft" && existingPlan.status !== "rejected") {
       throw new GraduationPlanValidationError("A submitted plan cannot be deleted.");
     }
 
@@ -1183,7 +1204,10 @@ export function createGraduationPlanService(
       );
     }
 
-    if (existingPlan.status !== "draft") {
+    // Requirement 113: a rejected plan behaves as a private draft again, so
+    // the creating Advisor may correct it and resubmit it (or resubmit it
+    // unchanged).
+    if (existingPlan.status !== "draft" && existingPlan.status !== "rejected") {
       throw new GraduationPlanValidationError(
         "Only a draft plan can be submitted. A submitted plan is awaiting the Coordinator's decision.",
       );
@@ -1224,6 +1248,10 @@ export function createGraduationPlanService(
       totalCreditHours: totalPlanHours,
       exitExamCourseCode: exitExamCourseCode ?? null,
       submittedAt: new Date(),
+      // A resubmission starts a fresh decision cycle (Requirement 113).
+      responseNote: null,
+      decidedAt: null,
+      decidedBy: null,
       updatedAt: new Date(),
     });
 
@@ -1498,11 +1526,117 @@ export function createGraduationPlanService(
     };
   }
 
+  // Requirement 113: a Coordinator accepts or rejects a submitted graduation
+  // plan and provides a response note. Acceptance confirms that the student can
+  // complete the remaining graduation requirements within one year. Rejection
+  // returns the plan to its creating Advisor as a private draft that can be
+  // corrected and resubmitted.
+  async function decidePlan(
+    coordinatorUserId: string,
+    planId: string,
+    input: DecideGraduationPlanInput,
+  ): Promise<GraduationPlanView> {
+    if (!Types.ObjectId.isValid(planId)) {
+      throw new GraduationPlanValidationError("Invalid graduation plan identifier format.");
+    }
+
+    const coordinator = await deps.getAccountIdentity(coordinatorUserId);
+    if (!coordinator || coordinator.role !== "coordinator") {
+      throw new GraduationPlanForbiddenError(
+        "Only coordinators are authorized to decide graduation plans.",
+      );
+    }
+
+    const existingPlan = await deps.findPlanById(planId);
+    if (!existingPlan) {
+      throw new GraduationPlanNotFoundError("Graduation plan not found.");
+    }
+
+    if (existingPlan.status !== "submitted") {
+      throw new GraduationPlanValidationError(
+        "Only a submitted graduation plan can be decided. A draft is still private to its Advisor, and an accepted or rejected plan has already been decided.",
+      );
+    }
+
+    const updated = await deps.decidePlanById(planId, {
+      status: input.decision,
+      responseNote: input.responseNote.trim(),
+      decidedAt: new Date(),
+      decidedBy: coordinatorUserId,
+    });
+
+    if (!updated) {
+      throw new GraduationPlanValidationError("This graduation plan has already been decided.");
+    }
+
+    // Resolve the stored course codes back to full course views. Every assigned
+    // course was a remaining course at submission time, so the academic history
+    // covers them; unknown codes fall back to a minimal view.
+    const history = await deps.getAcademicHistory(updated.studentUserId);
+    const courseMap = new Map<string, GraduationCourse>();
+    if (history) {
+      for (const course of [
+        ...history.remainingCourses,
+        ...history.completedCourses.map((c): GraduationCourse => ({
+          code: c.code,
+          name: c.name,
+          creditHours: c.creditHours,
+          prerequisites: [],
+          offeringSeasons: ["winter", "spring", "summer"],
+        })),
+      ]) {
+        courseMap.set(course.code.toUpperCase(), course);
+      }
+    }
+
+    const resolveCourse = (code: string): GraduationCourse =>
+      courseMap.get(code.toUpperCase()) ?? {
+        code,
+        name: code,
+        creditHours: null,
+        prerequisites: [],
+        offeringSeasons: ["winter", "spring", "summer"],
+      };
+
+    const terms: GraduationPlanTermView[] = (updated.terms ?? []).map((term) => ({
+      termId: term.termId ?? null,
+      season: term.season,
+      academicYear: term.academicYear,
+      courses: term.courseCodes.map(resolveCourse),
+      totalCreditHours: term.totalCreditHours,
+      maxCreditHours: term.maxCreditHours,
+    }));
+
+    const exitExamCourseCode = updated.exitExamCourseCode ?? null;
+
+    return {
+      id: planId,
+      studentUserId: updated.studentUserId,
+      advisorUserId: updated.advisorUserId,
+      status: input.decision,
+      terms,
+      totalCreditHours: updated.totalCreditHours,
+      exitExamCourseCode,
+      exitExamCourse: exitExamCourseCode ? resolveCourse(exitExamCourseCode) : null,
+      responseNote: typeof updated.responseNote === "string" ? updated.responseNote : null,
+      submittedAt: updated.submittedAt ? new Date(updated.submittedAt).toISOString() : null,
+      decidedAt: updated.decidedAt ? new Date(updated.decidedAt).toISOString() : null,
+      decidedBy: typeof updated.decidedBy === "string" ? updated.decidedBy : null,
+      createdAt: updated.createdAt
+        ? new Date(updated.createdAt).toISOString()
+        : new Date().toISOString(),
+      updatedAt: updated.updatedAt
+        ? new Date(updated.updatedAt).toISOString()
+        : new Date().toISOString(),
+    };
+  }
+
   return {
     createPlan,
     updatePlan,
     submitPlan,
     deletePlan,
+    decidePlan,
     getPlanContext,
     getPlan,
     listPlans,

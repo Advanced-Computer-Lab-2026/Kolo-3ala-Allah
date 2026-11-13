@@ -156,6 +156,13 @@ function createMockDeps(overrides: Record<string, unknown> = {}) {
     // Requirement 109 defaults: no request found and no conditional update.
     findExitExamRequestById: vi.fn(async () => null),
     decideExitExamRequest: vi.fn(async () => null),
+    // Requirement 113 default: conditional decision on a submitted plan only.
+    decidePlanById: vi.fn(async (id: string, doc: Record<string, unknown>) => {
+      const idx = savedPlans.findIndex((p) => p._id === id);
+      if (idx === -1 || (savedPlans[idx] as any).status !== "submitted") return null;
+      savedPlans[idx] = { ...savedPlans[idx], ...doc, updatedAt: new Date() };
+      return savedPlans[idx] as any;
+    }),
     savedPlans,
     ...overrides,
   };
@@ -1591,6 +1598,190 @@ describe("Graduation plan service - Requirement 107 (submit finalized plan)", ()
     await expect(service.submitPlan(advisorUserId, "631000000000000000000010")).rejects.toThrow(
       GraduationPlanNotFoundError,
     );
+  });
+});
+
+describe("Graduation plan service - Requirement 113 (Coordinator plan decision)", () => {
+  const coordinatorUserId = "631000000000000000000004";
+  const completeTerms = [
+    { season: "winter" as const, academicYear: "2026/2027", courseCodes: ["CSEN 601"] },
+    { season: "spring" as const, academicYear: "2026/2027", courseCodes: ["CSEN 602"] },
+    { season: "summer" as const, academicYear: "2026/2027", courseCodes: ["CSEN 701"] },
+  ];
+
+  function withCoordinator(overrides: Record<string, unknown> = {}) {
+    const base = createMockDeps();
+    return {
+      ...base,
+      getAccountIdentity: vi.fn(async (id: string) => {
+        if (id === coordinatorUserId) {
+          return {
+            id,
+            fullName: "Test Coordinator",
+            email: "coordinator@guc.edu.eg",
+            role: "coordinator" as const,
+            active: true,
+          };
+        }
+        return base.getAccountIdentity(id);
+      }),
+      ...overrides,
+    };
+  }
+
+  async function createSubmittedPlan(deps: Parameters<typeof createGraduationPlanService>[0]) {
+    const service = createGraduationPlanService(deps);
+    const created = await service.createPlan(advisorUserId, {
+      studentUserId,
+      terms: completeTerms,
+    });
+    await service.submitPlan(advisorUserId, created.id);
+    return { service, planId: created.id };
+  }
+
+  it("accepts a submitted plan and records the response note and decision", async () => {
+    const deps = withCoordinator();
+    const { service, planId } = await createSubmittedPlan(deps);
+
+    const decided = await service.decidePlan(coordinatorUserId, planId, {
+      decision: "accepted",
+      responseNote: "The student can complete the remaining requirements within one year.",
+    });
+
+    expect(decided.status).toBe("accepted");
+    expect(decided.responseNote).toBe(
+      "The student can complete the remaining requirements within one year.",
+    );
+    expect(decided.decidedAt).toBeTruthy();
+    expect(decided.decidedBy).toBe(coordinatorUserId);
+    // Acceptance keeps the plan read-only: it is no longer a draft.
+    await expect(
+      service.updatePlan(advisorUserId, planId, { terms: completeTerms }),
+    ).rejects.toThrow(GraduationPlanValidationError);
+  });
+
+  it("rejects a submitted plan and returns it to the Advisor as a correctable private draft", async () => {
+    const deps = withCoordinator();
+    const { service, planId } = await createSubmittedPlan(deps);
+
+    const decided = await service.decidePlan(coordinatorUserId, planId, {
+      decision: "rejected",
+      responseNote: "CSEN 701 is not offered in summer; move it to a valid term.",
+    });
+    expect(decided.status).toBe("rejected");
+    expect(decided.responseNote).toBe(
+      "CSEN 701 is not offered in summer; move it to a valid term.",
+    );
+
+    // The creating Advisor can correct the rejected plan like a private draft.
+    const corrected = await service.updatePlan(advisorUserId, planId, { terms: completeTerms });
+    expect(corrected.status).toBe("draft");
+    expect(corrected.responseNote).toBeNull();
+
+    // ...and resubmit it; the fresh cycle clears the previous decision fields.
+    const resubmitted = await service.submitPlan(advisorUserId, planId);
+    expect(resubmitted.status).toBe("submitted");
+    expect(resubmitted.responseNote).toBeNull();
+    expect(resubmitted.decidedAt).toBeNull();
+    expect(resubmitted.decidedBy).toBeNull();
+  });
+
+  it("allows the creating Advisor to resubmit a rejected plan without changes", async () => {
+    const deps = withCoordinator();
+    const { service, planId } = await createSubmittedPlan(deps);
+
+    await service.decidePlan(coordinatorUserId, planId, {
+      decision: "rejected",
+      responseNote: "Please double-check the summer term.",
+    });
+
+    const resubmitted = await service.submitPlan(advisorUserId, planId);
+    expect(resubmitted.status).toBe("submitted");
+  });
+
+  it("lets the creating Advisor delete a rejected plan like a draft", async () => {
+    const deps = withCoordinator();
+    const { service, planId } = await createSubmittedPlan(deps);
+
+    await service.decidePlan(coordinatorUserId, planId, {
+      decision: "rejected",
+      responseNote: "Rejected for correction.",
+    });
+
+    const result = await service.deletePlan(advisorUserId, planId);
+    expect(result.id).toBe(planId);
+  });
+
+  it("rejects a non-coordinator from deciding a plan", async () => {
+    const deps = withCoordinator();
+    const { service, planId } = await createSubmittedPlan(deps);
+
+    await expect(
+      service.decidePlan(advisorUserId, planId, {
+        decision: "accepted",
+        responseNote: "note",
+      }),
+    ).rejects.toThrow(GraduationPlanForbiddenError);
+  });
+
+  it("rejects deciding a draft plan that is still private to its Advisor", async () => {
+    const deps = withCoordinator();
+    const service = createGraduationPlanService(deps);
+    const created = await service.createPlan(advisorUserId, {
+      studentUserId,
+      terms: completeTerms,
+    });
+
+    await expect(
+      service.decidePlan(coordinatorUserId, created.id, {
+        decision: "accepted",
+        responseNote: "note",
+      }),
+    ).rejects.toThrow(/Only a submitted graduation plan can be decided/);
+  });
+
+  it("rejects deciding an already accepted or rejected plan", async () => {
+    const deps = withCoordinator();
+    const { service, planId } = await createSubmittedPlan(deps);
+
+    await service.decidePlan(coordinatorUserId, planId, {
+      decision: "accepted",
+      responseNote: "note",
+    });
+
+    await expect(
+      service.decidePlan(coordinatorUserId, planId, {
+        decision: "rejected",
+        responseNote: "second decision",
+      }),
+    ).rejects.toThrow(/Only a submitted graduation plan can be decided/);
+  });
+
+  it("survives concurrent decisions: only one conditional write wins", async () => {
+    const deps = withCoordinator({
+      // Simulate a race: the plan was already decided between read and write.
+      decidePlanById: vi.fn(async () => null),
+    });
+    const { service, planId } = await createSubmittedPlan(deps);
+
+    await expect(
+      service.decidePlan(coordinatorUserId, planId, {
+        decision: "accepted",
+        responseNote: "note",
+      }),
+    ).rejects.toThrow(/already been decided/);
+  });
+
+  it("throws not found when deciding a non-existent plan", async () => {
+    const deps = withCoordinator();
+    const service = createGraduationPlanService(deps);
+
+    await expect(
+      service.decidePlan(coordinatorUserId, "631000000000000000000010", {
+        decision: "accepted",
+        responseNote: "note",
+      }),
+    ).rejects.toThrow(GraduationPlanNotFoundError);
   });
 });
 

@@ -123,6 +123,15 @@ const mockExitExamRequest: ExitExamRequestView = {
   decidedBy: null,
 };
 
+const mockDecidedPlanView: GraduationPlanView = {
+  ...mockPlanView,
+  status: "accepted",
+  responseNote: "Accepted: the student can finish the remaining requirements within one year.",
+  submittedAt: "2026-11-03T09:00:00.000Z",
+  decidedAt: "2026-11-09T10:00:00.000Z",
+  decidedBy: studentUserId,
+};
+
 const mockDecidedExitExamRequest: ExitExamRequestView = {
   ...mockExitExamRequest,
   status: "approved",
@@ -158,6 +167,7 @@ async function setup(role: string | null = "advisor") {
     requestExitExam: vi.fn(async () => mockExitExamRequest),
     listExitExamRequests: vi.fn(async () => [mockExitExamRequest]),
     decideExitExam: vi.fn(async () => mockDecidedExitExamRequest),
+    decidePlan: vi.fn(async () => mockDecidedPlanView),
     listPlans: vi.fn(async (): Promise<GraduationPlanListItem[]> => [
       {
         id: "plan123",
@@ -866,6 +876,135 @@ describe("Graduation plan routes - Requirement 103", () => {
         `${baseUrl}/graduation/students/${studentUserId}/exit-exam-requests/${requestId}/decision`,
         { method: "POST", headers: { "Content-Type": "application/json" }, body: decisionBody },
       );
+      expect(response.status).toBe(404);
+    });
+  });
+
+  describe("Requirement 113 - Coordinator decides a submitted graduation plan", () => {
+    const planId = "631000000000000000000099";
+    const decisionBody = JSON.stringify({
+      decision: "accepted",
+      responseNote: "Accepted: the student can finish the remaining requirements within one year.",
+    });
+
+    it("allows a coordinator to accept a submitted graduation plan (200)", async () => {
+      const { baseUrl, service } = await setup("coordinator");
+
+      const response = await fetch(`${baseUrl}/graduation/plans/${planId}/decision`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: decisionBody,
+      });
+
+      expect(response.status).toBe(200);
+      const data = await response.json();
+      expect(data.status).toBe("accepted");
+      expect(data.decidedBy).toBe(studentUserId); // coordinator id in this fixture
+      expect(service.decidePlan).toHaveBeenCalledWith(studentUserId, planId, {
+        decision: "accepted",
+        responseNote:
+          "Accepted: the student can finish the remaining requirements within one year.",
+      });
+    });
+
+    it("allows a coordinator to reject a submitted graduation plan (200)", async () => {
+      const { baseUrl, service } = await setup("coordinator");
+
+      const response = await fetch(`${baseUrl}/graduation/plans/${planId}/decision`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          decision: "rejected",
+          responseNote: "CSEN 701 must be moved to a term it is actually offered in.",
+        }),
+      });
+
+      expect(response.status).toBe(200);
+      expect(service.decidePlan).toHaveBeenCalledWith(
+        studentUserId,
+        planId,
+        expect.objectContaining({ decision: "rejected" }),
+      );
+    });
+
+    it("returns 403 when a non-coordinator attempts to decide", async () => {
+      const { baseUrl, service } = await setup("advisor");
+
+      const response = await fetch(`${baseUrl}/graduation/plans/${planId}/decision`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: decisionBody,
+      });
+
+      expect(response.status).toBe(403);
+      expect(service.decidePlan).not.toHaveBeenCalled();
+    });
+
+    it("returns 401 when unauthenticated", async () => {
+      const { baseUrl } = await setup(null);
+
+      const response = await fetch(`${baseUrl}/graduation/plans/${planId}/decision`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: decisionBody,
+      });
+
+      expect(response.status).toBe(401);
+    });
+
+    it("returns 400 when the decision body fails validation", async () => {
+      const { baseUrl, service } = await setup("coordinator");
+
+      const invalidDecision = await fetch(`${baseUrl}/graduation/plans/${planId}/decision`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision: "maybe", responseNote: "note" }),
+      });
+      expect(invalidDecision.status).toBe(400);
+
+      const missingNote = await fetch(`${baseUrl}/graduation/plans/${planId}/decision`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision: "accepted", responseNote: "  " }),
+      });
+      expect(missingNote.status).toBe(400);
+
+      expect(service.decidePlan).not.toHaveBeenCalled();
+    });
+
+    it("maps decision service errors to 400, 403 and 404", async () => {
+      const { baseUrl, service } = await setup("coordinator");
+
+      service.decidePlan.mockRejectedValueOnce(
+        new GraduationPlanValidationError("This graduation plan has already been decided."),
+      );
+      let response = await fetch(`${baseUrl}/graduation/plans/${planId}/decision`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: decisionBody,
+      });
+      expect(response.status).toBe(400);
+
+      service.decidePlan.mockRejectedValueOnce(
+        new GraduationPlanForbiddenError(
+          "Only coordinators are authorized to decide graduation plans.",
+        ),
+      );
+      response = await fetch(`${baseUrl}/graduation/plans/${planId}/decision`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: decisionBody,
+      });
+      expect(response.status).toBe(403);
+
+      service.decidePlan.mockRejectedValueOnce(
+        new GraduationPlanNotFoundError("Graduation plan not found."),
+      );
+      response = await fetch(`${baseUrl}/graduation/plans/${planId}/decision`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: decisionBody,
+      });
       expect(response.status).toBe(404);
     });
   });

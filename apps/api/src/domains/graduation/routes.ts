@@ -7,6 +7,7 @@ import {
   graduationPlansQuerySchema,
   createExitExamRequestSchema,
   decideExitExamRequestSchema,
+  decideGraduationPlanSchema,
 } from "./contract.js";
 import {
   graduationPlanService,
@@ -173,6 +174,52 @@ export function graduationRouter(
     try {
       const result = await service.deletePlan(actor.id, planId);
       res.status(200).json(result);
+    } catch (error) {
+      if (error instanceof GraduationPlanValidationError) {
+        res.status(400).json({ message: error.message });
+        return;
+      }
+      if (error instanceof GraduationPlanNotFoundError) {
+        res.status(404).json({ message: error.message });
+        return;
+      }
+      if (error instanceof GraduationPlanForbiddenError) {
+        res.status(403).json({ message: error.message });
+        return;
+      }
+      throw error;
+    }
+  });
+
+  // Requirement 113: a Coordinator accepts or rejects a submitted graduation
+  // plan and provides a response note. Acceptance confirms that the student can
+  // complete the remaining graduation requirements within one year; rejection
+  // returns the plan to its creating Advisor as a private draft that can be
+  // corrected and resubmitted.
+  router.post("/graduation/plans/:planId/decision", requireAuth(auth), async (req, res) => {
+    const actor = res.locals.user;
+    if (actor.role !== "coordinator") {
+      res.status(403).json({ message: "Only coordinators can decide graduation plans." });
+      return;
+    }
+
+    const planId = typeof req.params.planId === "string" ? req.params.planId : "";
+    if (!planId) {
+      res.status(400).json({ message: "Plan ID is required." });
+      return;
+    }
+
+    const parsed = decideGraduationPlanSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        message: parsed.error.issues[0]?.message ?? "Invalid graduation plan decision data.",
+      });
+      return;
+    }
+
+    try {
+      const plan = await service.decidePlan(actor.id, planId, parsed.data);
+      res.status(200).json(plan);
     } catch (error) {
       if (error instanceof GraduationPlanValidationError) {
         res.status(400).json({ message: error.message });
