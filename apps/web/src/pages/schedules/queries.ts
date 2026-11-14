@@ -236,6 +236,31 @@ export function useEligibleAdvisingDraftCourses(studentId: string | null, enable
   });
 }
 
+export function useAdvisingDraftCourseSlots(
+  studentId: string | null,
+  courseCode: string,
+  scheduleRevision: number | null,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ["advising-draft-course-slots", studentId, scheduleRevision, courseCode],
+    enabled: enabled && Boolean(studentId) && Boolean(courseCode),
+    queryFn: async () => {
+      const { data, error, response } = await apiClient.GET(
+        "/api/schedules/students/{studentId}/draft-courses/{courseCode}/slots",
+        { params: { path: { studentId: studentId!, courseCode } } },
+      );
+      if (!data || !response.ok)
+        throw new Error(
+          error && typeof error === "object" && "message" in error
+            ? String(error.message)
+            : "Could not load published course slots.",
+        );
+      return data;
+    },
+  });
+}
+
 export function useAddAdvisingDraftCourse(studentId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
