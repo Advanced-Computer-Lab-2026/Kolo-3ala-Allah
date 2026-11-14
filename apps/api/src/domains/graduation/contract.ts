@@ -448,7 +448,8 @@ export function registerGraduationOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "get",
     path: "/api/graduation/students/{studentUserId}/plan",
-    summary: "Get existing graduation plan for an advising student",
+    summary:
+      "Get the graduation plan for an advising student (Requirement 114). An Advisor sees their own plans (private drafts included) and a Coordinator sees every non-draft plan. The advising student themself only sees the plan after Coordinator acceptance; otherwise the response is null.",
     parameters: [
       {
         name: "studentUserId",
@@ -459,11 +460,14 @@ export function registerGraduationOpenApi(registry: OpenAPIRegistry) {
     ],
     responses: {
       200: {
-        description: "Graduation plan view or null",
+        description: "Graduation plan view, or null when no plan is visible to the caller",
         content: json(graduationPlanViewSchema.nullable()),
       },
       401: { description: "Unauthenticated" },
-      403: { description: "Forbidden", content: message },
+      403: {
+        description: "Advisor, Coordinator or the advising student themself required",
+        content: message,
+      },
       404: { description: "Student or plan not found", content: message },
       500: { description: "Service unavailable" },
     },

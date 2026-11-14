@@ -39,6 +39,8 @@ export function workspaceNavigation(role?: string): NavigationItem[] {
   if (role === "advising-student")
     items.push(
       { to: "/academic-history", label: "Academic history", icon: "book", group: "My studies" },
+      // Requirement 114: the student's accepted graduation plan.
+      { to: "/my-graduation-plan", label: "Graduation plan", icon: "file", group: "My studies" },
       { to: "/transcript", label: "Transcript", icon: "file", group: "My studies" },
       { to: "/scheduling-preferences", label: "Preferences", icon: "sliders", group: "My studies" },
       { to: "/wallet", label: "Wallet", icon: "wallet", group: "My account" },

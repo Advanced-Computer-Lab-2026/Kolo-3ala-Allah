@@ -1463,6 +1463,122 @@ describe("Graduation plan service - Requirement 103", () => {
   });
 });
 
+describe("Graduation plan service - Requirement 114 (student views accepted plan)", () => {
+  function planDocWithStatus(status: "draft" | "submitted" | "accepted" | "rejected") {
+    return {
+      _id: "631000000000000000000099",
+      studentUserId,
+      advisorUserId,
+      status,
+      terms: [
+        {
+          termId: null,
+          season: "winter",
+          academicYear: "2026/2027",
+          courseCodes: ["CSEN 601"],
+          totalCreditHours: 4,
+          maxCreditHours: 24,
+        },
+      ],
+      totalCreditHours: 4,
+      exitExamCourseCode: null,
+      responseNote:
+        status === "accepted"
+          ? "Accepted: the student can finish the remaining requirements within one year."
+          : null,
+      submittedAt: status === "draft" ? null : new Date("2026-11-03T09:00:00.000Z"),
+      decidedAt:
+        status === "accepted" || status === "rejected"
+          ? new Date("2026-11-09T10:00:00.000Z")
+          : null,
+      decidedBy: status === "accepted" || status === "rejected" ? "coord-123" : null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+  }
+
+  function contextDepsFor(status: "draft" | "submitted" | "accepted" | "rejected") {
+    return createMockDeps({
+      findPlanByStudent: vi.fn(async () => planDocWithStatus(status)),
+      getCourses: vi.fn(async () => [
+        {
+          code: "CSEN 601",
+          name: "Software Engineering",
+          creditHours: 4,
+          prerequisites: ["CSEN 101"],
+          offeringSeasons: ["winter", "spring"],
+        },
+      ]),
+    });
+  }
+
+  it("shows an accepted plan to the advising student in getPlanContext", async () => {
+    const deps = contextDepsFor("accepted");
+    const service = createGraduationPlanService(deps);
+
+    const studentContext = await service.getPlanContext(studentUserId, {
+      role: "advising-student",
+      id: studentUserId,
+    });
+    expect(studentContext.existingPlan).not.toBeNull();
+    expect(studentContext.existingPlan!.status).toBe("accepted");
+    expect(studentContext.existingPlan!.responseNote).toBe(
+      "Accepted: the student can finish the remaining requirements within one year.",
+    );
+  });
+
+  it("returns the accepted plan to the student through getPlan", async () => {
+    const deps = contextDepsFor("accepted");
+    const service = createGraduationPlanService(deps);
+
+    const plan = await service.getPlan(studentUserId, {
+      role: "advising-student",
+      id: studentUserId,
+    });
+    expect(plan).not.toBeNull();
+    expect(plan!.status).toBe("accepted");
+  });
+
+  it.each(["submitted", "rejected"] as const)(
+    "hides a %s plan from the advising student until acceptance",
+    async (status) => {
+      const deps = contextDepsFor(status);
+      const service = createGraduationPlanService(deps);
+
+      const studentContext = await service.getPlanContext(studentUserId, {
+        role: "advising-student",
+        id: studentUserId,
+      });
+      expect(studentContext.existingPlan).toBeNull();
+
+      const plan = await service.getPlan(studentUserId, {
+        role: "advising-student",
+        id: studentUserId,
+      });
+      expect(plan).toBeNull();
+    },
+  );
+
+  it("still shows a rejected plan to its creating advisor and to coordinators", async () => {
+    const deps = contextDepsFor("rejected");
+    const service = createGraduationPlanService(deps);
+
+    const advisorContext = await service.getPlanContext(studentUserId, {
+      role: "advisor",
+      id: advisorUserId,
+    });
+    expect(advisorContext.existingPlan).not.toBeNull();
+    expect(advisorContext.existingPlan!.status).toBe("rejected");
+
+    const coordContext = await service.getPlanContext(studentUserId, {
+      role: "coordinator",
+      id: "coord-123",
+    });
+    expect(coordContext.existingPlan).not.toBeNull();
+    expect(coordContext.existingPlan!.status).toBe("rejected");
+  });
+});
+
 describe("Graduation plan service - Requirement 107 (submit finalized plan)", () => {
   const completeTerms = [
     { season: "winter" as const, academicYear: "2026/2027", courseCodes: ["CSEN 601"] },

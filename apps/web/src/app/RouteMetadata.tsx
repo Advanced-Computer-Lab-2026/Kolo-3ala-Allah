@@ -22,6 +22,7 @@ const titles: Record<string, string> = {
   "/swaps": "Schedule swaps",
   "/advising": "Advisees",
   "/academic-history": "Academic history",
+  "/my-graduation-plan": "Graduation plan",
   "/wallet": "Wallet",
   "/extra-hours": "Extra hours",
   "/extra-hours/financial-records": "Extra-hours financial records",

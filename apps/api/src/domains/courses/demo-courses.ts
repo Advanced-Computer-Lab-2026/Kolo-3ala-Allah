@@ -2,6 +2,20 @@ import { Course } from "./model.js";
 import { curriculumFixtures } from "./curriculum-fixtures.js";
 import { demoSeedTag } from "../../infrastructure/demo-fixtures.js";
 
+export const demoElectiveFixtures = Array.from({ length: 10 }, (_, i) => ({
+  code: `DEMO-E${String(i + 1).padStart(2, "0")}`,
+  name: `Demo elective ${i + 1}`,
+  creditHours: 4,
+  courseType: "elective" as const,
+  faculty: "MET",
+  majors: ["CS", "DMET"] as ("CS" | "DMET")[],
+  recommendedSemesters: [9, 10],
+  offeringSeasons: ["winter", "spring"] as ("winter" | "spring")[],
+  prerequisites: [] as string[],
+  requiredSessions: { lecture: 1, tutorial: 1, lab: 0 },
+  sourceRows: [] as number[],
+}));
+
 export async function provisionDemoCourses(
   mode: "create" | "delete",
   protectedCodes: readonly string[] = [],
@@ -27,20 +41,7 @@ export async function provisionDemoCourses(
     return;
   }
   await Course.init();
-  const electives = Array.from({ length: 10 }, (_, i) => ({
-    code: `DEMO-E${String(i + 1).padStart(2, "0")}`,
-    name: `Demo elective ${i + 1}`,
-    creditHours: 4,
-    courseType: "elective",
-    faculty: "MET",
-    majors: ["CS", "DMET"],
-    recommendedSemesters: [9, 10],
-    offeringSeasons: ["winter", "spring"],
-    prerequisites: [],
-    requiredSessions: { lecture: 1, tutorial: 1, lab: 0 },
-    sourceRows: [],
-  }));
-  for (const course of [...curriculumFixtures, ...electives]) {
+  for (const course of [...curriculumFixtures, ...demoElectiveFixtures]) {
     await Course.updateOne(
       { code: course.code },
       { $setOnInsert: { ...course, seedTag: demoSeedTag } },
