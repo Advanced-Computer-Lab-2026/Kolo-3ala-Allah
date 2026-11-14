@@ -198,6 +198,46 @@ export function schedulesRouter(
     res.json(await service.listStudents(res.locals.user));
   });
 
+  router.get("/schedules/students/:studentId/validation", async (req, res) => {
+    if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
+      res.status(403).json({ message: "Advisor or Coordinator access required." });
+      return;
+    }
+
+    const parsed = studentParameterSchema.safeParse(req.params);
+
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid student identifier." });
+      return;
+    }
+
+    const schedule = await service.getWeeklySchedule(res.locals.user, parsed.data.studentId);
+    if (schedule.availability !== "available" || !schedule.schedule) {
+      res.status(404).json({ message: "Draft schedule not found." });
+      return;
+    }
+
+    if (
+      schedule.student.studentType !== "advising-student" ||
+      schedule.schedule.kind !== "advising"
+    ) {
+      res.status(400).json({ message: "Only an advising student's schedule can be validated." });
+      return;
+    }
+
+    if (schedule.schedule.stage !== "draft") {
+      res.status(409).json({ message: "Only a draft schedule can be validated." });
+      return;
+    }
+
+    res.json({
+      studentId: parsed.data.studentId,
+      stage: schedule.schedule.stage,
+      valid: schedule.schedule.blockingIssues.length === 0,
+      blockingIssues: schedule.schedule.blockingIssues,
+    });
+  });
+
   router.get("/schedules/students/:studentId", async (req, res) => {
     const parsed = studentParameterSchema.safeParse(req.params);
 

@@ -1,4 +1,7 @@
-import { getScheduleStudent } from "../accounts/service.js";
+import { getScheduleStudent, getStudentProfile } from "../accounts/service.js";
+import { getMandatoryCourseCandidates } from "../advising/service.js";
+import { calculateCreditHourAllowance } from "../accounts/academic-policy.js";
+import { getActivatedExtraCreditHours } from "../finance/credit-hour-summary.js";
 import { getCoursesByCodes } from "../courses/service.js";
 import { getTermOfferings, withOfferingMutation } from "../offerings/service.js";
 import { calendarService } from "./calendar-service.js";
@@ -91,10 +94,33 @@ export async function saveAdvisingDraftSchedule(
     const now = new Date();
 
     const codes = schedule.assignments.map((a) => a.courseCode);
-    const [courses, offerings] = await Promise.all([
+    const [courses, offerings, candidates, profile, extraHours] = await Promise.all([
       deps.getCourses(codes, session),
       deps.getOfferings(academicTermId, codes, session),
+      getMandatoryCourseCandidates(student.id),
+      getStudentProfile(student.id),
+      getActivatedExtraCreditHours(student.id, academicTermId),
     ]);
+
+    const mandatoryCourseCodes = candidates?.candidates.map((c) => c.courseCode);
+    const completedCourseCodes = profile
+      ? (profile.completedCourses ?? []).map((c) => c.courseCode)
+      : undefined;
+    const allowance = calculateCreditHourAllowance(
+      student.currentSemester,
+      profile?.academicStanding,
+    );
+    const maxCreditHours =
+      allowance?.allowedHours !== null && allowance?.allowedHours !== undefined
+        ? allowance.allowedHours + extraHours
+        : undefined;
+    const ruleDataIssues = [
+      ...(candidates ? [] : ["Mandatory course requirements could not be verified."]),
+      ...(profile ? [] : ["Completed course history could not be verified."]),
+      ...(!allowance && student.currentSemester !== 1 && student.currentSemester !== 2
+        ? ["Allowed credit-hour limit could not be verified."]
+        : []),
+    ];
 
     const inspected = inspectAssignments(
       academicTermId,
@@ -102,6 +128,11 @@ export async function saveAdvisingDraftSchedule(
       schedule.assignments,
       courses,
       offerings,
+      {
+        ...(mandatoryCourseCodes ? { mandatoryCourseCodes } : {}),
+        ...(completedCourseCodes ? { completedCourseCodes } : {}),
+        ...(maxCreditHours !== undefined ? { maxCreditHours } : {}),
+      },
     );
 
     const updated = await StudentSchedule.findOneAndUpdate(
@@ -113,7 +144,7 @@ export async function saveAdvisingDraftSchedule(
             revision: nextRevision,
             checkedAt: now,
             checkedBy: actor.id,
-            blockingIssues: inspected.issues,
+            blockingIssues: [...inspected.issues, ...ruleDataIssues],
           },
         },
       },

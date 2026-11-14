@@ -108,14 +108,64 @@ export function createCalendarService(overrides: Partial<typeof defaultCalendarD
         deps.getCourses(codes),
         deps.getOfferings(termId, codes),
       ]);
+      const isAdvising = student.studentType === "advising-student" && record.kind === "advising";
+      let mandatoryCourseCodes: string[] | undefined;
+      let completedCourseCodes: string[] | undefined;
+      let maxCreditHours: number | undefined;
+      const ruleDataIssues: string[] = [];
+
+      if (isAdvising && stage === "draft") {
+        const [candidates, profile, extraHours] = await Promise.all([
+          deps.getMandatoryCandidates(student.id),
+          deps.getProfile(student.id),
+          deps.getExtraHours(student.id, termId),
+        ]);
+        if (candidates) {
+          mandatoryCourseCodes = candidates.candidates.map((c) => c.courseCode);
+        } else {
+          ruleDataIssues.push("Mandatory course requirements could not be verified.");
+        }
+        if (profile) {
+          completedCourseCodes = (profile.completedCourses ?? []).map((c) => c.courseCode);
+          const allowance = calculateCreditHourAllowance(
+            student.currentSemester,
+            profile.academicStanding,
+          );
+          if (allowance?.allowedHours !== null && allowance?.allowedHours !== undefined) {
+            maxCreditHours = allowance.allowedHours + extraHours;
+          }
+          if (!allowance && student.currentSemester !== 1 && student.currentSemester !== 2) {
+            ruleDataIssues.push("Allowed credit-hour limit could not be verified.");
+          }
+        } else {
+          ruleDataIssues.push("Completed course history could not be verified.");
+          if (student.currentSemester !== 1 && student.currentSemester !== 2) {
+            ruleDataIssues.push("Allowed credit-hour limit could not be verified.");
+          }
+        }
+      }
+
       const inspected = inspectAssignments(
         termId,
         record.requiredCourseCodes,
         record.assignments,
         courses,
         offerings,
+        {
+          ...(mandatoryCourseCodes ? { mandatoryCourseCodes } : {}),
+          ...(completedCourseCodes ? { completedCourseCodes } : {}),
+          ...(maxCreditHours !== undefined ? { maxCreditHours } : {}),
+        },
       );
-      const issues = [...inspected.issues, ...(record.validation?.blockingIssues ?? [])];
+      const currentValidation =
+        record.validation?.revision === record.revision &&
+        Boolean(record.validation.checkedAt) &&
+        Boolean(record.validation.checkedBy);
+      const issues = [
+        ...inspected.issues,
+        ...ruleDataIssues,
+        ...(currentValidation ? (record.validation?.blockingIssues ?? []) : []),
+      ];
       if (!kindMatches) issues.push("Schedule type does not match the student.");
       if (
         record.validation?.revision !== record.revision ||

@@ -4,13 +4,17 @@ import type { Auth } from "../../infrastructure/auth.js";
 import { createApp } from "../../app.js";
 import type { AdvisingStudent } from "./service.js";
 
-vi.mock("../accounts/service.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../accounts/service.js")>()),
+vi.mock("../accounts/roster-service.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../accounts/roster-service.js")>()),
   getAllStudents: vi.fn(),
   searchAdvisingStudents: vi.fn(),
   findStudentUserIdsByProfile: vi.fn(),
-  listActiveAdvisors: vi.fn(),
   listAdvisingStudentMajors: vi.fn(),
+}));
+
+vi.mock("../accounts/advisor-assignment-service.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../accounts/advisor-assignment-service.js")>()),
+  listActiveAdvisors: vi.fn(),
 }));
 
 import {

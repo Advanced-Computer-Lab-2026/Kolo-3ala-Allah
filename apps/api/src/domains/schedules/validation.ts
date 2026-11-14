@@ -9,6 +9,8 @@ export type Assignment = {
 export type CalendarCourse = {
   code: string;
   name: string;
+  creditHours?: number | null;
+  prerequisites?: readonly string[];
   requiredSessions?: { lecture: number; tutorial: number; lab: number } | null;
 };
 export type CalendarOffering = {
@@ -39,12 +41,19 @@ export function sessionsOverlap(
   return a.day === b.day && a.startTime < b.endTime && b.startTime < a.endTime;
 }
 
+export type AssignmentInspectionOptions = {
+  mandatoryCourseCodes?: readonly string[];
+  completedCourseCodes?: readonly string[];
+  maxCreditHours?: number | null;
+};
+
 export function inspectAssignments(
   termId: string,
   requiredCourseCodes: readonly string[],
   assignments: readonly Assignment[],
   courses: readonly CalendarCourse[],
   offerings: readonly CalendarOffering[],
+  options?: AssignmentInspectionOptions,
 ) {
   const issues: string[] = [];
   const sessions: CalendarSession[] = [];
@@ -53,6 +62,54 @@ export function inspectAssignments(
   if (codes.size !== assignments.length) issues.push("A course is assigned more than once.");
   for (const code of requiredCourseCodes)
     if (!codes.has(code)) issues.push(`${code}: required course is missing.`);
+
+  if (options?.mandatoryCourseCodes) {
+    const assignedNormalized = new Set(
+      assignments.map((a) => a.courseCode.trim().replace(/\s+/g, " ").toUpperCase()),
+    );
+    for (const mandatoryCode of options.mandatoryCourseCodes) {
+      const normalized = mandatoryCode.trim().replace(/\s+/g, " ").toUpperCase();
+      if (!assignedNormalized.has(normalized)) {
+        issues.push(`${mandatoryCode}: mandatory course is missing.`);
+      }
+    }
+  }
+
+  if (options?.completedCourseCodes) {
+    const completedNormalized = new Set(
+      options.completedCourseCodes.map((c) => c.trim().replace(/\s+/g, " ").toUpperCase()),
+    );
+    for (const assignment of assignments) {
+      const course = courses.find(
+        (c) =>
+          c.code.trim().replace(/\s+/g, " ").toUpperCase() ===
+          assignment.courseCode.trim().replace(/\s+/g, " ").toUpperCase(),
+      );
+      if (course?.prerequisites) {
+        for (const prereq of course.prerequisites) {
+          if (!completedNormalized.has(prereq.trim().replace(/\s+/g, " ").toUpperCase())) {
+            issues.push(`${course.code}: prerequisite ${prereq} is not completed.`);
+          }
+        }
+      }
+    }
+  }
+
+  if (options?.maxCreditHours !== null && options?.maxCreditHours !== undefined) {
+    const distinctCourseCodes = new Set(
+      assignments.map((a) => a.courseCode.trim().replace(/\s+/g, " ").toUpperCase()),
+    );
+    let selectedCreditHours = 0;
+    for (const code of distinctCourseCodes) {
+      const course = courses.find((c) => c.code.trim().replace(/\s+/g, " ").toUpperCase() === code);
+      selectedCreditHours += course?.creditHours ?? 0;
+    }
+    if (selectedCreditHours > options.maxCreditHours) {
+      issues.push(
+        `Selected credit hours (${selectedCreditHours}) exceed allowed limit (${options.maxCreditHours} hours).`,
+      );
+    }
+  }
   for (const assignment of assignments) {
     const course = courses.find((c) => c.code === assignment.courseCode);
     const offering = offerings.find(
