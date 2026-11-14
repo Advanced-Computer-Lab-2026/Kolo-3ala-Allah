@@ -47,6 +47,20 @@ export function workspaceNavigation(role?: string): NavigationItem[] {
     );
   if (["advisor", "coordinator", "administrator"].includes(role ?? ""))
     items.push({ to: "/roster", label: "Students", icon: "users", group: "Academic work" });
+  if (role === "coordinator")
+    items.push({
+      to: "/pending-work",
+      label: "Pending work",
+      icon: "list",
+      group: "Academic work",
+    });
+  if (role === "coordinator" || role === "administrator")
+    items.push({
+      to: "/schedule-history",
+      label: "Schedule history",
+      icon: "file",
+      group: "Academic work",
+    });
   if (role === "advisor")
     items.push({ to: "/advising", label: "Advisees", icon: "person", group: "Academic work" });
   if (role === "advisor" || role === "coordinator")

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "verify:smtp": "tsx scripts/verify-smtp.ts",
     "dev": "tsx watch src/server.ts",
     "generate:openapi": "tsx scripts/generate-openapi.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",

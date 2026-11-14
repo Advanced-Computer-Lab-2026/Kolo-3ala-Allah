@@ -1,3 +1,6 @@
+import { historyQuerySchema } from "./activity-contract.js";
+import { getPendingWork } from "./activity-service.js";
+import { filteredHistory, historyCsv } from "./activity-filter.js";
 import { Router } from "express";
 import type { Auth } from "../../infrastructure/auth.js";
 import { requireAuth } from "../../infrastructure/auth-middleware.js";
@@ -98,6 +101,32 @@ export function schedulesRouter(
   const router = Router();
   router.use("/schedules", requireAuth(auth));
 
+  router.get("/schedules/pending-work", async (_req, res) => {
+    if (res.locals.user.role !== "coordinator") {
+      res.status(403).json({ message: "Coordinator access required." });
+      return;
+    }
+    res.json(await getPendingWork());
+  });
+  router.get(["/schedules/history", "/schedules/history/export"], async (req, res) => {
+    if (!["coordinator", "administrator"].includes(res.locals.user.role)) {
+      res.status(403).json({ message: "Coordinator or administrator access required." });
+      return;
+    }
+    const parsed = historyQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid history filters." });
+      return;
+    }
+    const entries = await filteredHistory(parsed.data);
+    res.set("Cache-Control", "no-store");
+    if (req.path.endsWith("/export")) {
+      res.set("Content-Disposition", 'attachment; filename="schedule-history.csv"');
+      res.type("text/csv").send(historyCsv(entries));
+      return;
+    }
+    res.json(entries);
+  });
   router.get("/schedules/my-schedule", async (_req, res) => {
     if (res.locals.user.role !== "normal-student" && res.locals.user.role !== "advising-student") {
       res.status(403).json({ message: "Only students have access to their registered schedule." });

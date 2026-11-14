@@ -95,3 +95,5 @@ export {
   type AccountStatus,
   type AccountStatusUpdate,
 } from "./account-status-service.js";
+
+export { findReminderRecipients } from "./reminder-query.js";

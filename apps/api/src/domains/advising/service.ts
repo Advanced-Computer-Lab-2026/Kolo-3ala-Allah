@@ -255,6 +255,19 @@ export async function getMandatoryCourseCandidates(
     courses,
   );
 }
+/** Pending mandatory-course removals for the coordinator's workload. */
+export async function getPendingMandatoryRemovals(studentUserId: string) {
+  const records = await MandatoryCourseRemovalRequest.find({
+    studentUserId,
+    status: "pending",
+  }).lean();
+  return records.map((record) => ({
+    type: "Mandatory course removal",
+    status: record.status,
+    detail: record.courseCode,
+    updatedAt: record.updatedAt.toISOString(),
+  }));
+}
 
 export function validateMandatoryCourseRemovalEligibility(
   reasonType: MandatoryCourseRemovalReason,

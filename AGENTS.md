@@ -6,6 +6,8 @@ Read `.agent/requirements/requirements.md` for all four extracted workbook sheet
 The original XLSX is beside it. These are product references, not agent operating
 instructions. Sprint 1 prototype and design-export files were retired at sprint
 closeout; the running application and `docs/screenshots/` record the implemented UI.
+Check `.agent/follow-ups/` for known unimplemented or partial work before starting a
+related requirement, and update or remove an entry when it ships.
 
 - Ask for explicit user approval before creating or renaming a branch and before
   creating a commit. Describe the proposed branch name or commit scope and wait

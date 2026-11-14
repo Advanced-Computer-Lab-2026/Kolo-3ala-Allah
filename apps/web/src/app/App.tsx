@@ -1,3 +1,4 @@
+import { PendingWorkPage, ScheduleHistoryPage } from "../pages/schedules/ActivityPages";
 import { lazy, Suspense } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router";
 import { useAccount } from "../pages/accounts/session";
@@ -157,6 +158,8 @@ export function App() {
               <Route path="/profile" element={<ProfilePage />} />
               <Route path="/notifications" element={<NotificationsPage />} />
               <Route path="/roster" element={<RosterPage />} />
+              <Route path="/pending-work" element={<PendingWorkPage />} />
+              <Route path="/schedule-history" element={<ScheduleHistoryPage />} />
               <Route path="/accounts/advisors" element={<AdvisorManagementPage />} />
               <Route path="/schedule" element={<SchedulePage />} />
               <Route path="/timetable" element={<SchedulesPage />} />

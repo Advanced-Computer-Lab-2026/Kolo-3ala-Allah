@@ -8,6 +8,8 @@ const titles: Record<string, string> = {
   "/profile": "My profile",
   "/notifications": "Notifications",
   "/roster": "Students",
+  "/pending-work": "Pending work",
+  "/schedule-history": "Schedule activity history",
   "/accounts/advisors": "Advisor management",
   "/schedule": "Registered schedule",
   "/timetable": "Timetable",

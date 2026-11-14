@@ -551,6 +551,8 @@ export async function getRegisteredCourseDetails(
   return course ?? null;
 }
 
+export { listOpenAdvisingSchedules } from "./reminder-query.js";
+export { recordScheduleActivity } from "./activity-recording.js";
 export {
   createAdvisingDraftSchedule,
   DraftScheduleCreationError,

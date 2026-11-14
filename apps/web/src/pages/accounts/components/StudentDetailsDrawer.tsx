@@ -78,6 +78,15 @@ export function StudentDetailsDrawer({
       }
       className={`relative w-full min-w-0 space-y-3 wrap-anywhere ${embedded ? "" : `${glassPanel} p-4 sm:p-6`}`}
     >
+      {student?.studentType === "advising-student" &&
+        (account.data?.role === "coordinator" || account.data?.role === "administrator") && (
+          <Link
+            className="inline-flex min-h-11 items-center text-sm font-semibold text-secondary underline"
+            to={`/schedule-history?studentUserId=${encodeURIComponent(student.id)}`}
+          >
+            View schedule activity history
+          </Link>
+        )}
       {/* Header */}
       <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-line bg-white pb-3 before:absolute before:inset-x-0 before:-top-4 before:h-4 before:bg-white before:content-['']">
         <div className="min-w-0">
