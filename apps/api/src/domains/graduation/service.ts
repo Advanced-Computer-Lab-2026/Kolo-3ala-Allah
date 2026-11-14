@@ -929,6 +929,14 @@ export function createGraduationPlanService(
       existingPlan = null;
     }
 
+    // Requirement 114: the plan becomes visible to the advising student only
+    // after Coordinator acceptance. Draft, submitted and rejected plans stay
+    // hidden from the student — a rejection returns the plan to its creating
+    // Advisor as a private draft that can be corrected and resubmitted.
+    if (existingPlan && actor.role === "advising-student" && existingPlan.status !== "accepted") {
+      existingPlan = null;
+    }
+
     // Requirement 108: expose the failed remaining courses, exit-exam eligibility
     // and the student's latest exit-exam request so an Advisor can request an
     // exit exam for the one failed course that cannot be placed.

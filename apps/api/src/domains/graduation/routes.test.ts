@@ -163,7 +163,8 @@ async function setup(role: string | null = "advisor") {
       id: "631000000000000000000099",
     })),
     getPlanContext: vi.fn(async () => mockContext),
-    getPlan: vi.fn(async () => mockPlanView),
+    // Requirement 114: resolves to null when no plan is visible to the caller.
+    getPlan: vi.fn(async (): Promise<GraduationPlanView | null> => mockPlanView),
     requestExitExam: vi.fn(async () => mockExitExamRequest),
     listExitExamRequests: vi.fn(async () => [mockExitExamRequest]),
     decideExitExam: vi.fn(async () => mockDecidedExitExamRequest),
@@ -499,6 +500,36 @@ describe("Graduation plan routes - Requirement 103", () => {
       studentUserId,
       expect.objectContaining({ role: "advisor", id: advisorUserId }),
     );
+  });
+
+  // Requirement 114: an advising student retrieves their own plan. The service
+  // only returns it after Coordinator acceptance; otherwise it resolves to null.
+  it("allows an advising student to retrieve their own plan (200)", async () => {
+    const { baseUrl, service } = await setup("advising-student");
+
+    const response = await fetch(`${baseUrl}/graduation/students/${studentUserId}/plan`);
+    expect(response.status).toBe(200);
+    expect(service.getPlan).toHaveBeenCalledWith(
+      studentUserId,
+      expect.objectContaining({ role: "advising-student", id: studentUserId }),
+    );
+  });
+
+  it("returns null for an advising student when no accepted plan is visible", async () => {
+    const { baseUrl, service } = await setup("advising-student");
+    service.getPlan.mockResolvedValueOnce(null);
+
+    const response = await fetch(`${baseUrl}/graduation/students/${studentUserId}/plan`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toBeNull();
+  });
+
+  it("blocks a normal student from retrieving an advising student's plan (403)", async () => {
+    const { baseUrl, service } = await setup("normal-student");
+
+    const response = await fetch(`${baseUrl}/graduation/students/${studentUserId}/plan`);
+    expect(response.status).toBe(403);
+    expect(service.getPlan).not.toHaveBeenCalled();
   });
 
   describe("Requirement 104 - Update graduation plan", () => {
