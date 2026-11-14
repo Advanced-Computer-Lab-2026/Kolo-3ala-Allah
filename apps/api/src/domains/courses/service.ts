@@ -433,3 +433,9 @@ export async function getCoursesByCodes(
 ) {
   return courseService.getCoursesByCodes(codes, session);
 }
+
+export async function getCourseCodeById(courseId: string): Promise<string | null> {
+  if (!/^[a-f\d]{24}$/i.test(courseId)) return null;
+  const course = await Course.findById(courseId).select("code").lean();
+  return course?.code ?? null;
+}

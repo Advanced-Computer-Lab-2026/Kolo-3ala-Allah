@@ -1,11 +1,41 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Server } from "node:http";
+import { request, type Server } from "node:http";
 import type { Auth } from "../../infrastructure/auth.js";
+import { requestLocal as fetch } from "../../test-utils/local-http.js";
 import { createApp } from "../../app.js";
 import { roles } from "./policy.js";
 import { AdvisorServiceError, type CurrentAccount } from "./service.js";
 
 let server: Server | undefined;
+
+function requestJson(port: number, path: string, body: unknown) {
+  return new Promise<{ status: number; json: () => Promise<unknown> }>((resolve, reject) => {
+    const outgoing = request(
+      {
+        host: "127.0.0.1",
+        port,
+        path,
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+      },
+      (incoming) => {
+        let responseBody = "";
+        incoming.setEncoding("utf8");
+        incoming.on("data", (chunk: string) => {
+          responseBody += chunk;
+        });
+        incoming.on("end", () => {
+          resolve({
+            status: incoming.statusCode ?? 0,
+            json: async () => JSON.parse(responseBody) as unknown,
+          });
+        });
+      },
+    );
+    outgoing.on("error", reject);
+    outgoing.end(JSON.stringify(body));
+  });
+}
 
 afterEach(async () => {
   if (server) await new Promise<void>((resolve) => server!.close(() => resolve()));
@@ -367,6 +397,7 @@ describe("profile authorization boundary", () => {
         allowedHours: 23,
         reductionPercent: 25 as const,
       },
+      bachelorProjectEligibility: null,
       studyGroup: "CS-G12",
       enrollmentStatus: "active" as const,
       assignedAdvisor: {
@@ -916,26 +947,16 @@ describe("profile authorization boundary", () => {
       await new Promise<void>((resolve) => server!.once("listening", resolve));
       const address = server.address() as { port: number };
 
-      const invalid = await fetch(
-        `http://127.0.0.1:${address.port}/api/accounts/users/student-123/status`,
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ active: "no" }),
-        },
-      );
+      const invalid = await requestJson(address.port, "/api/accounts/users/student-123/status", {
+        active: "no",
+      });
 
       expect(invalid.status).toBe(400);
       expect(setAccountStatus).not.toHaveBeenCalled();
 
-      const missing = await fetch(
-        `http://127.0.0.1:${address.port}/api/accounts/users/unknown/status`,
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ active: true }),
-        },
-      );
+      const missing = await requestJson(address.port, "/api/accounts/users/unknown/status", {
+        active: true,
+      });
 
       expect(missing.status).toBe(404);
       expect(setAccountStatus).toHaveBeenCalledWith("unknown", {

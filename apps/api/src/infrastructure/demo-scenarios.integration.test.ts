@@ -96,7 +96,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("demo scenario acceptance", () =>
     }
   });
 
-  it("authenticates all 18 demo actors and serves matching own profiles", async () => {
+  it("authenticates all standard demo actors and serves matching own profiles", async () => {
     expect(entries).toHaveLength(demoUsers.length);
     for (const { fixture, user } of entries) {
       const profile = profileSchema.parse(await read(fixture.key, "/accounts/profile"));
@@ -148,7 +148,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("demo scenario acceptance", () =>
     );
     expect((await Notification.findById(target.id).lean())!.readAt).toEqual(readAt);
     expect((await read(key, "/notifications/unread-count")).unreadCount).toBe(12);
-    expect(await Notification.countDocuments()).toBe(42);
+    expect(await Notification.countDocuments()).toBe(demoUsers.length + 24);
   }, 30_000);
 
   it("exposes the schedule visibility matrix from actual demo assignments", async () => {
@@ -159,6 +159,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("demo scenario acceptance", () =>
       "advising-student-7",
       "advising-student-9",
       "advising-student-10",
+      "advising-student-11",
     ];
     const hidden = [
       "advising-student-3",
@@ -296,28 +297,41 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("demo scenario acceptance", () =>
     expect(scheduleAfter).toEqual(scheduleBefore);
   }, 30_000);
 
-  it("serves empty/populated transcripts and wallet examples for every advising student", async () => {
+  it("serves the historical transcript matrix and wallets for all advising students", async () => {
     for (const { fixture } of entries.filter(
       (entry) => entry.fixture.role === "advising-student",
     )) {
       const years = attendedYearsSchema.parse(
         await read(fixture.key, "/transcripts/me/academic-years"),
       );
-      expect(years).toEqual(["2025/2026", "2024/2025"]);
-      const empty = transcriptSchema.parse(
-        await read(fixture.key, "/transcripts/me?academicYear=2024%2F2025"),
-      );
-      expect(empty.courses).toEqual([]);
-      const transcript = transcriptSchema.parse(
-        await read(fixture.key, "/transcripts/me?academicYear=2025%2F2026"),
-      );
-      expect(transcript.courses.length).toBeGreaterThanOrEqual(2);
+      if (fixture.scheduleScenario) {
+        expect(years).toEqual([]);
+      } else {
+        expect(years).toEqual(["2025/2026", "2024/2025"]);
+        const empty = transcriptSchema.parse(
+          await read(fixture.key, "/transcripts/me?academicYear=2024%2F2025"),
+        );
+        expect(empty.courses).toEqual([]);
+        const transcript = transcriptSchema.parse(
+          await read(fixture.key, "/transcripts/me?academicYear=2025%2F2026"),
+        );
+        expect(transcript.courses.length).toBeGreaterThanOrEqual(2);
+      }
       const wallet = walletSummarySchema.parse(await read(fixture.key, "/finance/wallet"));
-      expect(wallet).toMatchObject({ balance: 450, currency: "EGP" });
-      expect(wallet.transactions.map((row) => row.type).sort()).toEqual([
-        "payment-debit",
-        "refund-credit",
-      ]);
+      expect(wallet).toMatchObject({
+        balance:
+          fixture.key === "advising-student"
+            ? 1000
+            : fixture.key === "advising-student-12"
+              ? 250
+              : 450,
+        currency: "EGP",
+      });
+      expect(wallet.transactions.map((row) => row.type).sort()).toEqual(
+        fixture.key === "advising-student-12"
+          ? ["refund-credit"]
+          : ["payment-debit", "refund-credit"],
+      );
     }
     expect((await request("normal-student", "/finance/wallet")).status).toBe(403);
     expect((await request("normal-student", "/transcripts/me/academic-years")).status).toBe(403);

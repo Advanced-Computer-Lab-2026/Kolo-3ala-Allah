@@ -12,10 +12,7 @@ const mutationSchema = new Schema({
 });
 const OfferingTermMutation = mongoose.model("OfferingTermMutation", mutationSchema);
 
-export async function withOfferingMutation<T>(
-  academicTermId: string,
-  mutate: (session: ClientSession) => Promise<T>,
-): Promise<T> {
+export async function prepareOfferingTermMutation(academicTermId: string): Promise<void> {
   await ensureCourseCatalogueMutation();
   try {
     await OfferingTermMutation.updateOne(
@@ -27,23 +24,38 @@ export async function withOfferingMutation<T>(
     if (!(typeof error === "object" && error !== null && "code" in error && error.code === 11000))
       throw error;
   }
-  return mongoose.connection.transaction(async (session) => {
-    // Keep the global catalogue lock first so course rename/delete cannot race term writes.
-    await touchCourseCatalogueMutation(session);
+}
+
+/** Caller must hold a transaction and acquire the course-catalogue lock before this term lock. */
+export async function acquireOfferingTermMutation(
+  academicTermId: string,
+  session: ClientSession,
+): Promise<void> {
+  await touchCourseCatalogueMutation(session);
+  await OfferingTermMutation.updateOne(
+    { _id: academicTermId },
+    { $inc: { version: 1 } },
+    { session },
+  );
+  const mutation = await OfferingTermMutation.findById(academicTermId).session(session).lean();
+  if ((mutation?.seatAccountingVersion ?? 0) < 1) {
+    await reconcileTermScheduleSeats(academicTermId, session);
     await OfferingTermMutation.updateOne(
       { _id: academicTermId },
-      { $inc: { version: 1 } },
+      { $set: { seatAccountingVersion: 1 } },
       { session },
     );
-    const mutation = await OfferingTermMutation.findById(academicTermId).session(session).lean();
-    if ((mutation?.seatAccountingVersion ?? 0) < 1) {
-      await reconcileTermScheduleSeats(academicTermId, session);
-      await OfferingTermMutation.updateOne(
-        { _id: academicTermId },
-        { $set: { seatAccountingVersion: 1 } },
-        { session },
-      );
-    }
+  }
+}
+
+export async function withOfferingMutation<T>(
+  academicTermId: string,
+  mutate: (session: ClientSession) => Promise<T>,
+): Promise<T> {
+  await prepareOfferingTermMutation(academicTermId);
+  return mongoose.connection.transaction(async (session) => {
+    // Keep the global catalogue lock first so course rename/delete cannot race term writes.
+    await acquireOfferingTermMutation(academicTermId, session);
     // Competing updates in one term retry with a fresh snapshot before checking clashes.
     return mutate(session);
   });

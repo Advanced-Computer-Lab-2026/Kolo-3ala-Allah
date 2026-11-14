@@ -45,11 +45,11 @@ describe("getStudentDetails student inspector", () => {
         major: "CS",
         currentSemester: 6,
         academicStanding: "probation",
-        gpa: 1.94,
+        gpa: 3.94,
         studyGroup: "CS-G12",
         enrollmentStatus: "active",
         assignedAdvisorId: advisorObjectId,
-        advisingReasons: ["Academic Probation (GPA 1.94)"],
+        advisingReasons: ["Academic Probation (GPA 3.94)"],
         currentAcademicTermId: "term-2026-fall",
       }),
     } as unknown as ReturnType<typeof StudentProfile.findOne>);
@@ -73,8 +73,14 @@ describe("getStudentDetails student inspector", () => {
       major: "CS",
       currentSemester: 6,
       academicStanding: "probation",
-      gpa: 1.94,
+      gpa: 3.94,
       creditHourAllowance: { standardHours: 30, allowedHours: 23, reductionPercent: 25 },
+      bachelorProjectEligibility: expect.objectContaining({
+        eligible: false,
+        englishComplete: false,
+        failedCourses: [],
+        missingCourses: expect.any(Array),
+      }),
       studyGroup: "CS-G12",
       enrollmentStatus: "active",
       assignedAdvisor: {
@@ -82,7 +88,7 @@ describe("getStudentDetails student inspector", () => {
         fullName: "Dr. Tamer",
         email: "tamer.advisor@guc.edu.eg",
       },
-      advisingReasons: ["Academic Probation (GPA 1.94)"],
+      advisingReasons: ["Academic Probation (GPA 3.94)"],
       schedule: {
         status: "ready-for-student-review",
         blockingStep: null,

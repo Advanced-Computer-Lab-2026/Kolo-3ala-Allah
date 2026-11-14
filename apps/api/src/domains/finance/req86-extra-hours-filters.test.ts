@@ -1,0 +1,249 @@
+import { describe, expect, it, vi } from "vitest";
+import { createExtraCreditHoursService, extraHoursSearchCriteria } from "./extra-credit-hours.js";
+
+describe("REQ-86 extra-hours filter criteria", () => {
+  it("keeps every stored status when no filter is active", () => {
+    expect(extraHoursSearchCriteria()).toEqual({
+      statuses: ["pending", "awaiting-payment-choice", "deferred", "paid", "rejected"],
+    });
+  });
+
+  it("filters by requesting Advisor without narrowing status", () => {
+    expect(extraHoursSearchCriteria({ advisorId: "advisor-a" })).toEqual({
+      statuses: ["pending", "awaiting-payment-choice", "deferred", "paid", "rejected"],
+      advisorId: "advisor-a",
+    });
+  });
+
+  it("maps Coordinator decision onto the stored request statuses", () => {
+    expect(extraHoursSearchCriteria({ decision: "pending" }).statuses).toEqual(["pending"]);
+    expect(extraHoursSearchCriteria({ decision: "approved" }).statuses).toEqual([
+      "awaiting-payment-choice",
+      "deferred",
+      "paid",
+    ]);
+    expect(extraHoursSearchCriteria({ decision: "rejected" }).statuses).toEqual(["rejected"]);
+    expect(
+      extraHoursSearchCriteria({ decision: "rejected", settlementOption: "next-installment" })
+        .statuses,
+    ).toBeNull();
+  });
+
+  it("maps the stored next-installment choice and leaves an unchosen request unmatched", () => {
+    expect(extraHoursSearchCriteria({ settlementOption: "next-installment" }).statuses).toEqual([
+      "deferred",
+    ]);
+  });
+
+  it("maps a confirmed wallet payment to the pay-now settlement option", () => {
+    expect(extraHoursSearchCriteria({ settlementOption: "pay-now" }).statuses).toEqual(["paid"]);
+  });
+
+  it("keeps settlement status separate from the request status", () => {
+    expect(extraHoursSearchCriteria({ settlementStatus: "outstanding" })).toEqual({
+      statuses: ["pending", "awaiting-payment-choice", "deferred", "paid", "rejected"],
+      settlementStatus: "outstanding",
+    });
+    expect(extraHoursSearchCriteria({ settlementStatus: "settled" }).settlementStatus).toBe(
+      "settled",
+    );
+    expect(extraHoursSearchCriteria({ settlementStatus: "cancelled" }).settlementStatus).toBe(
+      "cancelled",
+    );
+  });
+
+  it("combines two, three, and four filters with AND semantics", () => {
+    expect(
+      extraHoursSearchCriteria({ advisorId: "advisor-a", decision: "approved" }),
+    ).toMatchObject({
+      advisorId: "advisor-a",
+      statuses: ["awaiting-payment-choice", "deferred", "paid"],
+    });
+    expect(
+      extraHoursSearchCriteria({
+        advisorId: "advisor-a",
+        decision: "approved",
+        settlementOption: "next-installment",
+      }).statuses,
+    ).toEqual(["deferred"]);
+    expect(
+      extraHoursSearchCriteria({
+        advisorId: "advisor-a",
+        decision: "approved",
+        settlementOption: "next-installment",
+        settlementStatus: "outstanding",
+      }),
+    ).toEqual({
+      statuses: ["deferred"],
+      advisorId: "advisor-a",
+      settlementStatus: "outstanding",
+    });
+  });
+
+  it("returns no statuses when the selected decision and settlement option cannot occur together", () => {
+    expect(
+      extraHoursSearchCriteria({ decision: "pending", settlementOption: "next-installment" })
+        .statuses,
+    ).toBeNull();
+  });
+});
+
+describe("REQ-86 extra-hours filter query", () => {
+  it("forwards the filters and does not create or change a request", async () => {
+    const createRequest = vi.fn();
+    const listRequests = vi.fn(async () => []);
+    const service = createExtraCreditHoursService(
+      { createRequest },
+      {
+        findStudentsByStudentId: async () => [
+          { id: "student-a", fullName: "Mariam Example", studentId: "64-12345" },
+        ],
+        getIdentity: async () => null,
+        listRequests,
+      },
+    );
+
+    await service.searchByStudentId("64-12345", {
+      advisorId: "advisor-a",
+      decision: "approved",
+      settlementOption: "next-installment",
+      settlementStatus: "outstanding",
+    });
+
+    expect(listRequests).toHaveBeenCalledWith(["student-a"], {
+      advisorId: "advisor-a",
+      decision: "approved",
+      settlementOption: "next-installment",
+      settlementStatus: "outstanding",
+    });
+    expect(createRequest).not.toHaveBeenCalled();
+  });
+
+  it("does not query when the filters cannot match a stored request", async () => {
+    const listRequests = vi.fn(async () => []);
+    const service = createExtraCreditHoursService(
+      {},
+      {
+        findStudentsByStudentId: async () => [
+          { id: "student-a", fullName: "Mariam Example", studentId: "64-12345" },
+        ],
+        listRequests,
+      },
+    );
+
+    expect(
+      await service.searchByStudentId("64-12345", {
+        decision: "pending",
+        settlementOption: "next-installment",
+      }),
+    ).toEqual([]);
+    expect(listRequests).not.toHaveBeenCalled();
+  });
+
+  it("reports a settlement option only after next-installment is stored", async () => {
+    const listRequests = vi.fn(async () => [
+      stored("awaiting", "awaiting-payment-choice"),
+      stored("deferred", "deferred"),
+      stored("paid", "paid"),
+      stored("pending", "pending"),
+    ]);
+    const service = createExtraCreditHoursService(
+      {},
+      {
+        findStudentsByStudentId: async () => [
+          { id: "student-a", fullName: "Mariam Example", studentId: "64-12345" },
+        ],
+        getIdentity: async () => ({
+          id: "advisor-a",
+          fullName: "Dr. Nour",
+          email: "nour@guc.edu.eg",
+          role: "advisor" as const,
+          active: true,
+        }),
+        listRequests,
+      },
+    );
+
+    const results = await service.searchByStudentId("64-12345");
+    expect(results.map((result) => result.settlementOption)).toEqual([
+      null,
+      "next-installment",
+      "pay-now",
+      null,
+    ]);
+    expect(results.map((result) => result.status)).toEqual([
+      "awaiting-payment-choice",
+      "deferred",
+      "paid",
+      "pending",
+    ]);
+  });
+
+  it("lists every requesting account for the student, including inactive and former Advisors", async () => {
+    const listAdvisorIds = vi.fn(async () => ["inactive", "active", "former"]);
+    const getIdentity = vi.fn(async (id: string) => {
+      if (id === "active") {
+        return {
+          id,
+          fullName: "Active Advisor",
+          email: "active@guc.edu.eg",
+          role: "advisor" as const,
+          active: true,
+        };
+      }
+      if (id === "inactive") {
+        return {
+          id,
+          fullName: "Inactive Advisor",
+          email: "inactive@guc.edu.eg",
+          role: "advisor" as const,
+          active: false,
+        };
+      }
+      return {
+        id,
+        fullName: "Former Advisor",
+        email: "former@guc.edu.eg",
+        role: "coordinator" as const,
+        active: true,
+      };
+    });
+    const createRequest = vi.fn();
+    const service = createExtraCreditHoursService(
+      { createRequest },
+      {
+        findStudentsByStudentId: async () => [
+          { id: "student-a", fullName: "Mariam Example", studentId: "64-12345" },
+        ],
+        getIdentity,
+        listAdvisorIds,
+      },
+    );
+
+    expect(await service.listRequestingAdvisors("64-12345")).toEqual([
+      { id: "active", fullName: "Active Advisor" },
+      { id: "former", fullName: "Former Advisor" },
+      { id: "inactive", fullName: "Inactive Advisor" },
+    ]);
+    expect(listAdvisorIds).toHaveBeenCalledWith(["student-a"]);
+    expect(getIdentity.mock.calls.map(([id]) => id)).toEqual(["inactive", "active", "former"]);
+    expect(createRequest).not.toHaveBeenCalled();
+  });
+});
+
+function stored(id: string, status: "pending" | "awaiting-payment-choice" | "deferred" | "paid") {
+  return {
+    id,
+    studentUserId: "student-a",
+    advisorUserId: "advisor-a",
+    academicTermId: "term-1",
+    status,
+    settlementStatus: status === "paid" ? ("settled" as const) : null,
+    courses: [],
+    requestedHours: 3,
+    totalCost: 2400,
+    responseNote: null,
+    decidedAt: null,
+    submittedAt: new Date("2026-11-06T08:00:00.000Z"),
+  };
+}

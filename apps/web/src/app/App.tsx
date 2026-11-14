@@ -55,6 +55,11 @@ const TranscriptPage = lazy(() =>
 const RequestsPage = lazy(() =>
   import("../pages/requests/RequestsPage").then((m) => ({ default: m.RequestsPage })),
 );
+const StaffSlotChangeRequestsPage = lazy(() =>
+  import("../pages/requests/StaffSlotChangeRequestsPage").then((m) => ({
+    default: m.StaffSlotChangeRequestsPage,
+  })),
+);
 const AdvisingStudentsPage = lazy(() =>
   import("../pages/advising/AdvisingStudentsPage").then((m) => ({
     default: m.AdvisingStudentsPage,
@@ -63,8 +68,38 @@ const AdvisingStudentsPage = lazy(() =>
 const AcademicHistoryPage = lazy(() =>
   import("../pages/advising/AcademicHistoryPage").then((m) => ({ default: m.AcademicHistoryPage })),
 );
+const GraduationPlanPage = lazy(() =>
+  import("../pages/graduation/GraduationPlanPage").then((m) => ({
+    default: m.GraduationPlanPage,
+  })),
+);
+const GraduationPlansPage = lazy(() =>
+  import("../pages/graduation/GraduationPlansPage").then((m) => ({
+    default: m.GraduationPlansPage,
+  })),
+);
+const MyGraduationPlanPage = lazy(() =>
+  import("../pages/graduation/MyGraduationPlanPage").then((m) => ({
+    default: m.MyGraduationPlanPage,
+  })),
+);
 const WalletPage = lazy(() =>
   import("../pages/finance/WalletPage").then((m) => ({ default: m.WalletPage })),
+);
+const ExtraHoursSearchPage = lazy(() =>
+  import("../pages/finance/ExtraHoursSearchPage").then((m) => ({
+    default: m.ExtraHoursSearchPage,
+  })),
+);
+const ExtraHoursFinancialRecordsPage = lazy(() =>
+  import("../pages/finance/ExtraHoursFinancialRecordsPage").then((m) => ({
+    default: m.ExtraHoursFinancialRecordsPage,
+  })),
+);
+const ExtraHoursFinancialRecordDetailPage = lazy(() =>
+  import("../pages/finance/ExtraHoursFinancialRecordDetailPage").then((m) => ({
+    default: m.ExtraHoursFinancialRecordDetailPage,
+  })),
 );
 const StandardScheduleTemplatesPage = lazy(() =>
   import("../pages/schedules/StandardScheduleTemplatesPage").then((m) => ({
@@ -134,11 +169,24 @@ export function App() {
               <Route path="/terms" element={<TermsPage />} />
               <Route path="/courses" element={<CoursesPage />} />
               <Route path="/requests" element={<RequestsPage />} />
+              <Route path="/slot-change-requests" element={<StaffSlotChangeRequestsPage />} />
               <Route path="/swaps" element={<RequestsPage />} />
               <Route path="/advising" element={<AdvisingStudentsPage />} />
               <Route path="/scheduling-preferences" element={<SchedulingPreferencesPage />} />
               <Route path="/academic-history" element={<AcademicHistoryPage />} />
+              <Route path="/graduation-plan" element={<GraduationPlanPage />} />
+              <Route path="/graduation-plans" element={<GraduationPlansPage />} />
+              <Route path="/my-graduation-plan" element={<MyGraduationPlanPage />} />
               <Route path="/wallet" element={<WalletPage />} />
+              <Route path="/extra-hours" element={<ExtraHoursSearchPage />} />
+              <Route
+                path="/extra-hours/financial-records"
+                element={<ExtraHoursFinancialRecordsPage />}
+              />
+              <Route
+                path="/extra-hours/financial-records/:requestId"
+                element={<ExtraHoursFinancialRecordDetailPage />}
+              />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Route>

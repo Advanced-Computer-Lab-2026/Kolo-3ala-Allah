@@ -1,6 +1,7 @@
 import type { Server } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Auth } from "../../infrastructure/auth.js";
+import { requestLocal as fetch } from "../../test-utils/local-http.js";
 import { createApp } from "../../app.js";
 import { DraftNotReadyError, type assignStandardScheduleGroup } from "./service.js";
 
@@ -51,6 +52,15 @@ describe("schedule HTTP boundary", () => {
 
       for (const path of ["/me", "/students", "/students/c31000000000000000000001"])
         expect((await fetch(url + path)).status).toBe(401);
+      expect(
+        (
+          await fetch(url + "/students/c31000000000000000000001/draft-courses/CSEN%20501", {
+            method: "DELETE",
+            headers: { origin: "http://localhost:5173", "content-type": "application/json" },
+            body: JSON.stringify({ expectedRevision: 1 }),
+          })
+        ).status,
+      ).toBe(401);
 
       expect(service.getWeeklySchedule).not.toHaveBeenCalled();
       expect(service.listStudents).not.toHaveBeenCalled();

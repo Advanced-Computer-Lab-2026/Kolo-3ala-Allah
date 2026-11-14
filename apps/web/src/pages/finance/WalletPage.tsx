@@ -1,9 +1,23 @@
+import { useState } from "react";
 import { Navigate } from "react-router";
 import { useAccount } from "../accounts/session";
-import { useWallet } from "../../shared/api/finance";
+import {
+  useApprovedExtraHours,
+  useConfirmDeferredExtraHours,
+  useConfirmPaidExtraHours,
+  useMyExtraHoursHistory,
+  useExtraHoursReceipt,
+  useWallet,
+} from "../../shared/api/finance";
 import { QueryState } from "../../shared/ui/QueryState";
 import { formatCairoDate } from "../../shared/ui/labels";
-import { glassPanel, pageIntro, pageTitle } from "../../shared/ui/styles";
+import {
+  glassButton,
+  glassPanel,
+  pageIntro,
+  pageTitle,
+  primaryButton,
+} from "../../shared/ui/styles";
 
 const money = new Intl.NumberFormat("en-EG", {
   style: "currency",
@@ -15,9 +29,53 @@ function formatKind(type: "refund-credit" | "payment-debit") {
   return type === "refund-credit" ? "Refund credit" : "Payment debit";
 }
 
+function formatExtraHoursStatus(
+  status: "pending" | "awaiting-payment-choice" | "deferred" | "paid" | "rejected",
+) {
+  return (
+    {
+      pending: "Pending",
+      "awaiting-payment-choice": "Awaiting payment choice",
+      deferred: "Deferred",
+      paid: "Paid",
+      rejected: "Rejected",
+    }[status] ?? status
+  );
+}
+
+function formatSettlementOption(
+  option: "pay-now" | "next-installment" | null,
+  method: "wallet" | "gateway" | null,
+) {
+  if (option === "pay-now" && method === "gateway") return "Paid through gateway sandbox";
+  if (option === "pay-now") return "Paid from wallet";
+  if (option === "next-installment") return "Next university installment";
+  return "Not selected";
+}
+
+function formatSettlementStatus(status: "outstanding" | "settled" | "cancelled" | null) {
+  if (status === "outstanding") return "Outstanding";
+  if (status === "settled") return "Settled";
+  if (status === "cancelled") return "Cancelled";
+  return "Not applicable";
+}
+
+function extraHoursStatusStyle(status: string) {
+  if (status === "paid") return "bg-emerald-500/15 text-emerald-900";
+  if (status === "deferred") return "bg-amber-500/15 text-amber-950";
+  if (status === "rejected") return "bg-slate-500/15 text-slate-900";
+  return "bg-wash text-secondary";
+}
+
 export function WalletPage() {
   const account = useAccount();
   const wallet = useWallet();
+  const approvedExtraHours = useApprovedExtraHours(account.data?.id ?? null);
+  const extraHoursHistory = useMyExtraHoursHistory(account.data?.id ?? null);
+  const [receiptRequestId, setReceiptRequestId] = useState<string | null>(null);
+  const receipt = useExtraHoursReceipt(receiptRequestId);
+  const confirmDeferred = useConfirmDeferredExtraHours();
+  const confirmPaid = useConfirmPaidExtraHours();
 
   if (account.data?.role !== "advising-student") return <Navigate to="/" replace />;
 
@@ -35,136 +93,510 @@ export function WalletPage() {
         retry={() => wallet.refetch()}
       />
 
-      {wallet.data && (
-        <div className="grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
-          <section className={`${glassPanel} p-6`}>
-            <p className="text-xs font-semibold text-muted">Current balance</p>
-            <p className="mt-1 text-2xl font-semibold text-ink">
-              {money.format(wallet.data.balance)}
+      <div className="space-y-5">
+        <section className={`${glassPanel} p-5`} aria-labelledby="approved-extra-hours">
+          <h2 id="approved-extra-hours" className="text-base font-semibold text-ink">
+            Approved extra hours
+          </h2>
+          <p className="mt-1 text-sm text-muted">
+            Pay from your wallet or through the gateway sandbox, or add the amount to your next
+            university installment. Courses activate only after payment succeeds or installment
+            confirmation completes.
+          </p>
+          <QueryState
+            pending={approvedExtraHours.isPending}
+            error={approvedExtraHours.isError}
+            retry={() => approvedExtraHours.refetch()}
+          />
+          {approvedExtraHours.data?.length === 0 && (
+            <p className="py-5 text-sm text-muted">
+              There are no approved extra-hours requests awaiting your choice.
             </p>
-            <p className="mt-4 border-t border-line pt-4 text-sm text-muted">
-              Refunds increase this wallet balance. Approved extra-hours payments made by wallet
-              appear as debits.
-            </p>
-          </section>
-
-          <section className={`${glassPanel} overflow-hidden`} aria-labelledby="wallet-history">
-            <div className="flex items-center justify-between gap-4 border-b border-line px-5 py-4">
-              <h2 id="wallet-history" className="text-sm font-semibold text-ink">
-                Transaction history
-              </h2>
-              <span className="text-xs font-semibold text-muted">
-                {wallet.data.transactions.length === 1
-                  ? "1 transaction"
-                  : `${wallet.data.transactions.length} transactions`}
-              </span>
-            </div>
-
-            {wallet.data.transactions.length === 0 ? (
-              <p className="px-5 py-12 text-center text-sm text-muted">
-                No wallet transactions have been recorded yet.
-              </p>
-            ) : (
-              <>
-                <ul className="divide-y divide-line md:hidden" aria-label="Transactions">
-                  {wallet.data.transactions.map((transaction) => (
-                    <li key={transaction.id} className="space-y-3 p-4 text-sm">
-                      <div className="flex items-baseline justify-between gap-3">
-                        <span className="font-semibold">{formatKind(transaction.type)}</span>
-                        <span className="font-semibold tabular-nums">
-                          {transaction.type === "refund-credit" ? "+" : "-"}
-                          {money.format(transaction.amount)}
-                        </span>
-                      </div>
-                      <p className="text-muted">
-                        {formatCairoDate(
-                          transaction.occurredAt,
-                          { dateStyle: "medium", timeStyle: "short" },
-                          "en-EG",
-                        )}
-                      </p>
-                      <dl className="space-y-2">
-                        <div>
-                          <dt className="text-xs text-muted">Related record</dt>
-                          <dd className="break-words">
-                            {transaction.related.label} ·{" "}
-                            {transaction.related.type === "request" ? "Request" : "Payment"}{" "}
-                            {transaction.related.id}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-xs text-muted">Resulting balance</dt>
-                          <dd className="font-semibold">
-                            {money.format(transaction.resultingBalance)}
-                          </dd>
-                        </div>
-                      </dl>
+          )}
+          <ul className="mt-4 divide-y divide-line">
+            {approvedExtraHours.data?.map((request) => (
+              <li key={request.id} className="py-4 first:pt-0 last:pb-0">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 className="font-semibold text-ink">{money.format(request.totalCost)}</h3>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+                    <span>Awaiting Payment Choice</span>
+                    <span>
+                      Approved{" "}
+                      {formatCairoDate(request.approvedAt, { dateStyle: "medium" }, "en-EG")}
+                    </span>
+                  </div>
+                </div>
+                {request.nextInstallment ? (
+                  <p className="mt-2 text-sm text-muted">
+                    Next installment due{" "}
+                    {formatCairoDate(request.nextInstallment.dueAt, { dateStyle: "long" }, "en-EG")}
+                  </p>
+                ) : (
+                  <p className="mt-2 text-sm text-amber-900">
+                    No upcoming installment is available for this charge yet.
+                  </p>
+                )}
+                <ul className="mt-3 space-y-2 text-sm">
+                  {request.courses.map((course) => (
+                    <li
+                      key={course.courseCode}
+                      className="flex flex-wrap justify-between gap-x-4 gap-y-1"
+                    >
+                      <span>
+                        <strong>{course.courseCode}</strong> · {course.courseName} (
+                        {course.creditHours} credit hours)
+                      </span>
+                      <span className="text-muted">
+                        {course.creditHours} hours × {money.format(course.pricePerHour)} ={" "}
+                        {money.format(course.subtotal)}
+                      </span>
                     </li>
                   ))}
                 </ul>
-                <div
-                  className="hidden overflow-x-auto md:block"
-                  role="region"
-                  aria-label="Transaction history table, scroll horizontally for all columns"
-                  tabIndex={0}
-                >
-                  <table className="w-full min-w-[760px] text-left text-sm">
-                    <thead className="border-b border-line bg-neutral-50 text-muted">
-                      <tr>
-                        <th className="px-4 py-3 font-semibold">Type</th>
-                        <th className="px-4 py-3 font-semibold">Amount</th>
-                        <th className="px-4 py-3 font-semibold">Date</th>
-                        <th className="px-4 py-3 font-semibold">Related record</th>
-                        <th className="px-4 py-3 text-right font-semibold">Resulting balance</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-line">
-                      {wallet.data.transactions.map((transaction) => (
-                        <tr key={transaction.id} className="hover:bg-white">
-                          <td className="px-4 py-4">
-                            <span
-                              className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
-                                transaction.type === "refund-credit"
-                                  ? "bg-emerald-500/15 text-emerald-900"
-                                  : "bg-slate-500/15 text-slate-900"
-                              }`}
-                            >
-                              {formatKind(transaction.type)}
-                            </span>
-                          </td>
-                          <td className="px-4 py-4 font-semibold text-ink">
+                <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+                  <button
+                    type="button"
+                    className={primaryButton}
+                    disabled={
+                      confirmPaid.isPending ||
+                      confirmDeferred.isPending ||
+                      !wallet.data ||
+                      wallet.data.balance < request.totalCost
+                    }
+                    onClick={() => confirmPaid.mutate({ id: request.id, method: "wallet" })}
+                  >
+                    {confirmPaid.isPending && confirmPaid.variables?.id === request.id
+                      ? "Paying…"
+                      : "Pay now from wallet"}
+                  </button>
+                  <button
+                    type="button"
+                    className={glassButton}
+                    disabled={confirmPaid.isPending || confirmDeferred.isPending}
+                    onClick={() => confirmPaid.mutate({ id: request.id, method: "gateway" })}
+                  >
+                    {confirmPaid.isPending && confirmPaid.variables?.id === request.id
+                      ? "Paying…"
+                      : request.gatewayPaymentStatus
+                        ? "Retry gateway payment"
+                        : "Pay with gateway sandbox"}
+                  </button>
+                  <button
+                    type="button"
+                    className={glassButton}
+                    disabled={
+                      confirmDeferred.isPending || confirmPaid.isPending || !request.nextInstallment
+                    }
+                    onClick={() => confirmDeferred.mutate(request.id)}
+                  >
+                    {confirmDeferred.isPending && confirmDeferred.variables === request.id
+                      ? "Confirming…"
+                      : "Add to next installment"}
+                  </button>
+                </div>
+                {wallet.data && wallet.data.balance < request.totalCost && (
+                  <p className="mt-2 text-sm text-muted">
+                    Wallet payment needs {money.format(request.totalCost)}; your balance is{" "}
+                    {money.format(wallet.data.balance)}.
+                  </p>
+                )}
+                <p className="mt-2 text-sm text-muted">
+                  The gateway sandbox simulates a hosted checkout. Chronos does not collect or store
+                  card details or gateway credentials.
+                </p>
+                {request.gatewayPaymentStatus && (
+                  <p role="status" className="mt-2 text-sm text-amber-900">
+                    The previous gateway payment was {request.gatewayPaymentStatus}. You can retry
+                    it or choose another payment option.
+                  </p>
+                )}
+                {confirmPaid.isError && confirmPaid.variables?.id === request.id && (
+                  <p role="alert" className="mt-3 text-sm text-red-800">
+                    {confirmPaid.error.message}
+                  </p>
+                )}
+                {confirmDeferred.isError && confirmDeferred.variables === request.id && (
+                  <p role="alert" className="mt-3 text-sm text-red-800">
+                    {confirmDeferred.error.message}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+          {confirmPaid.data && (
+            <p role="status" className="mt-3 text-sm text-teal">
+              {confirmPaid.data.paymentMethod === "wallet" ? (
+                <>
+                  {money.format(confirmPaid.data.amount)} was paid from your wallet. Your balance is
+                  now {money.format(confirmPaid.data.resultingBalance ?? 0)}.
+                </>
+              ) : (
+                <>
+                  {money.format(confirmPaid.data.amount)} was confirmed by the gateway sandbox. Ref:{" "}
+                  {confirmPaid.data.gatewayPaymentReference}
+                </>
+              )}{" "}
+              {confirmPaid.data.activatedCourses.join(", ")} are active.
+            </p>
+          )}
+          {confirmDeferred.data && (
+            <p role="status" className="mt-3 text-sm text-teal">
+              {money.format(confirmDeferred.data.amount)} was added as an outstanding charge to the
+              installment due{" "}
+              {formatCairoDate(
+                confirmDeferred.data.installmentDueAt,
+                { dateStyle: "long" },
+                "en-EG",
+              )}
+              . {confirmDeferred.data.activatedCourses.join(", ")} are active.
+            </p>
+          )}
+        </section>
+        <section className={`${glassPanel} overflow-hidden`} aria-labelledby="extra-hours-history">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
+            <h2 id="extra-hours-history" className="text-base font-semibold text-ink">
+              Extra-hours history
+            </h2>
+            {extraHoursHistory.data && (
+              <span className="text-xs font-semibold text-muted">
+                {extraHoursHistory.data.length === 1
+                  ? "1 record"
+                  : `${extraHoursHistory.data.length} records`}
+              </span>
+            )}
+          </div>
+          <div className="px-5">
+            <QueryState
+              pending={extraHoursHistory.isPending}
+              error={extraHoursHistory.isError}
+              retry={() => extraHoursHistory.refetch()}
+              variant="compact"
+              pendingMessage="Loading your extra-hours history…"
+              errorMessage="Your extra-hours history could not be loaded. Your wallet remains available."
+            />
+          </div>
+          {extraHoursHistory.data?.length === 0 && (
+            <p className="px-5 py-8 text-sm text-muted">
+              No extra-hours payment or deferred-charge records have been recorded.
+            </p>
+          )}
+          {extraHoursHistory.data && extraHoursHistory.data.length > 0 && (
+            <ul
+              className="divide-y divide-line"
+              aria-label="Extra-hours payment and deferred-charge history"
+            >
+              {extraHoursHistory.data.map((record) => (
+                <li key={record.id} className="min-w-0 space-y-3 p-5">
+                  <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                    <div className="min-w-0">
+                      <h3 className="break-words font-semibold text-ink">
+                        {record.courses.map((course) => course.courseCode).join(", ") ||
+                          "Extra hours"}
+                      </h3>
+                      <p className="mt-1 text-sm text-muted">
+                        Submitted{" "}
+                        {formatCairoDate(record.submittedAt, { dateStyle: "medium" }, "en-EG")}
+                      </p>
+                    </div>
+                    <p className="font-semibold tabular-nums text-ink">
+                      {money.format(record.totalCost)}
+                    </p>
+                  </div>
+                  <ul className="space-y-2 text-sm">
+                    {record.courses.map((course) => (
+                      <li
+                        key={course.courseCode}
+                        className="flex min-w-0 flex-wrap justify-between gap-x-4 gap-y-1"
+                      >
+                        <span className="min-w-0 break-words text-ink">
+                          <strong>{course.courseCode}</strong> · {course.courseName} (
+                          {course.creditHours} credit hours)
+                        </span>
+                        <span className="text-muted tabular-nums">
+                          {course.creditHours} hours × {money.format(course.pricePerHour)} ={" "}
+                          {money.format(course.subtotal)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
+                    <div className="min-w-0">
+                      <dt className="text-xs font-medium text-muted">Status</dt>
+                      <dd className="mt-1">
+                        <span
+                          className={`inline-flex min-h-6 items-center rounded-md px-2 py-0.5 text-xs font-semibold ${extraHoursStatusStyle(record.status)}`}
+                        >
+                          {formatExtraHoursStatus(record.status)}
+                        </span>
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-xs font-medium text-muted">Settlement option</dt>
+                      <dd className="mt-1 break-words text-ink">
+                        {formatSettlementOption(record.settlementOption, record.paymentMethod)}
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-xs font-medium text-muted">Settlement status</dt>
+                      <dd className="mt-1 break-words text-ink">
+                        {formatSettlementStatus(record.settlementStatus)}
+                      </dd>
+                    </div>
+                  </dl>
+                  {(record.status === "paid" || record.status === "deferred") && (
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className={glassButton}
+                        aria-expanded={receiptRequestId === record.id}
+                        onClick={() =>
+                          setReceiptRequestId((current) =>
+                            current === record.id ? null : record.id,
+                          )
+                        }
+                      >
+                        {record.status === "paid"
+                          ? "View payment receipt"
+                          : "View deferred confirmation"}
+                      </button>
+                      <a
+                        className={glassButton}
+                        href={`/api/finance/extra-hours/${record.id}/receipt.pdf`}
+                        download
+                      >
+                        {record.status === "paid" ? "Download receipt" : "Download confirmation"}
+                      </a>
+                    </div>
+                  )}
+                  {receiptRequestId === record.id && (
+                    <section
+                      className="rounded-lg border border-line bg-wash p-4"
+                      aria-live="polite"
+                    >
+                      <QueryState
+                        pending={receipt.isPending}
+                        error={receipt.isError}
+                        retry={() => receipt.refetch()}
+                        variant="compact"
+                        pendingMessage="Loading payment document…"
+                        errorMessage="This document could not be loaded. You can retry or download it."
+                      />
+                      {receipt.data && receipt.data.type === "payment-receipt" && (
+                        <div>
+                          <h4 className="font-semibold text-ink">Payment receipt</h4>
+                          <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+                            <div>
+                              <dt className="text-xs font-medium text-muted">Payment method</dt>
+                              <dd className="mt-1 text-ink">
+                                {receipt.data.paymentMethod === "wallet"
+                                  ? "Chronos wallet"
+                                  : "Gateway sandbox"}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium text-muted">
+                                Transaction reference
+                              </dt>
+                              <dd className="mt-1 break-all text-ink">
+                                {receipt.data.transactionReference}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium text-muted">Amount paid</dt>
+                              <dd className="mt-1 text-ink">{money.format(receipt.data.amount)}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium text-muted">Payment date</dt>
+                              <dd className="mt-1 text-ink">
+                                {formatCairoDate(
+                                  receipt.data.paidAt,
+                                  { dateStyle: "medium", timeStyle: "short" },
+                                  "en-EG",
+                                )}
+                              </dd>
+                            </div>
+                          </dl>
+                        </div>
+                      )}
+                      {receipt.data && receipt.data.type === "deferred-payment-confirmation" && (
+                        <div>
+                          <h4 className="font-semibold text-ink">Deferred-payment confirmation</h4>
+                          <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+                            <div>
+                              <dt className="text-xs font-medium text-muted">
+                                Related installment
+                              </dt>
+                              <dd className="mt-1 break-all text-ink">
+                                {receipt.data.installmentId}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium text-muted">Installment due</dt>
+                              <dd className="mt-1 text-ink">
+                                {formatCairoDate(
+                                  receipt.data.installmentDueAt,
+                                  { dateStyle: "medium" },
+                                  "en-EG",
+                                )}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium text-muted">Amount due</dt>
+                              <dd className="mt-1 text-ink">
+                                {money.format(receipt.data.amountDue)}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium text-muted">Confirmation date</dt>
+                              <dd className="mt-1 text-ink">
+                                {formatCairoDate(
+                                  receipt.data.confirmationDate,
+                                  { dateStyle: "medium", timeStyle: "short" },
+                                  "en-EG",
+                                )}
+                              </dd>
+                            </div>
+                          </dl>
+                        </div>
+                      )}
+                    </section>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        {wallet.data && (
+          <div className="grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
+            <section className={`${glassPanel} p-6`}>
+              <p className="text-xs font-semibold text-muted">Current balance</p>
+              <p className="mt-1 text-2xl font-semibold text-ink">
+                {money.format(wallet.data.balance)}
+              </p>
+              <p className="mt-4 border-t border-line pt-4 text-sm text-muted">
+                Refunds increase this wallet balance. Approved extra-hours payments made by wallet
+                appear as debits.
+              </p>
+            </section>
+
+            <section className={`${glassPanel} overflow-hidden`} aria-labelledby="wallet-history">
+              <div className="flex items-center justify-between gap-4 border-b border-line px-5 py-4">
+                <h2 id="wallet-history" className="text-sm font-semibold text-ink">
+                  Transaction history
+                </h2>
+                <span className="text-xs font-semibold text-muted">
+                  {wallet.data.transactions.length === 1
+                    ? "1 transaction"
+                    : `${wallet.data.transactions.length} transactions`}
+                </span>
+              </div>
+
+              {wallet.data.transactions.length === 0 ? (
+                <p className="px-5 py-12 text-center text-sm text-muted">
+                  No wallet transactions have been recorded yet.
+                </p>
+              ) : (
+                <>
+                  <ul className="divide-y divide-line md:hidden" aria-label="Transactions">
+                    {wallet.data.transactions.map((transaction) => (
+                      <li key={transaction.id} className="space-y-3 p-4 text-sm">
+                        <div className="flex items-baseline justify-between gap-3">
+                          <span className="font-semibold">{formatKind(transaction.type)}</span>
+                          <span className="font-semibold tabular-nums">
                             {transaction.type === "refund-credit" ? "+" : "-"}
                             {money.format(transaction.amount)}
-                          </td>
-                          <td className="px-4 py-4 text-muted">
-                            {formatCairoDate(
-                              transaction.occurredAt,
-                              { dateStyle: "medium", timeStyle: "short" },
-                              "en-EG",
-                            )}
-                          </td>
-                          <td className="px-4 py-4">
-                            <div className="font-semibold text-ink">
-                              {transaction.related.label}
-                            </div>
-                            <div className="text-xs text-muted">
+                          </span>
+                        </div>
+                        <p className="text-muted">
+                          {formatCairoDate(
+                            transaction.occurredAt,
+                            { dateStyle: "medium", timeStyle: "short" },
+                            "en-EG",
+                          )}
+                        </p>
+                        <dl className="space-y-2">
+                          <div>
+                            <dt className="text-xs text-muted">Related record</dt>
+                            <dd className="break-words">
+                              {transaction.related.label} ·{" "}
                               {transaction.related.type === "request" ? "Request" : "Payment"}{" "}
                               {transaction.related.id}
-                            </div>
-                          </td>
-                          <td className="px-4 py-4 text-right font-semibold text-ink">
-                            {money.format(transaction.resultingBalance)}
-                          </td>
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-xs text-muted">Resulting balance</dt>
+                            <dd className="font-semibold">
+                              {money.format(transaction.resultingBalance)}
+                            </dd>
+                          </div>
+                        </dl>
+                      </li>
+                    ))}
+                  </ul>
+                  <div
+                    className="hidden overflow-x-auto md:block"
+                    role="region"
+                    aria-label="Transaction history table, scroll horizontally for all columns"
+                    tabIndex={0}
+                  >
+                    <table className="w-full min-w-[760px] text-left text-sm">
+                      <thead className="border-b border-line bg-neutral-50 text-muted">
+                        <tr>
+                          <th className="px-4 py-3 font-semibold">Type</th>
+                          <th className="px-4 py-3 font-semibold">Amount</th>
+                          <th className="px-4 py-3 font-semibold">Date</th>
+                          <th className="px-4 py-3 font-semibold">Related record</th>
+                          <th className="px-4 py-3 text-right font-semibold">Resulting balance</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            )}
-          </section>
-        </div>
-      )}
+                      </thead>
+                      <tbody className="divide-y divide-line">
+                        {wallet.data.transactions.map((transaction) => (
+                          <tr key={transaction.id} className="hover:bg-white">
+                            <td className="px-4 py-4">
+                              <span
+                                className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
+                                  transaction.type === "refund-credit"
+                                    ? "bg-emerald-500/15 text-emerald-900"
+                                    : "bg-slate-500/15 text-slate-900"
+                                }`}
+                              >
+                                {formatKind(transaction.type)}
+                              </span>
+                            </td>
+                            <td className="px-4 py-4 font-semibold text-ink">
+                              {transaction.type === "refund-credit" ? "+" : "-"}
+                              {money.format(transaction.amount)}
+                            </td>
+                            <td className="px-4 py-4 text-muted">
+                              {formatCairoDate(
+                                transaction.occurredAt,
+                                { dateStyle: "medium", timeStyle: "short" },
+                                "en-EG",
+                              )}
+                            </td>
+                            <td className="px-4 py-4">
+                              <div className="font-semibold text-ink">
+                                {transaction.related.label}
+                              </div>
+                              <div className="text-xs text-muted">
+                                {transaction.related.type === "request" ? "Request" : "Payment"}{" "}
+                                {transaction.related.id}
+                              </div>
+                            </td>
+                            <td className="px-4 py-4 text-right font-semibold text-ink">
+                              {money.format(transaction.resultingBalance)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </section>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

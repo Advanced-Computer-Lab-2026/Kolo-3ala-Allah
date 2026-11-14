@@ -1,4 +1,5 @@
 import { registerActivityOpenApi } from "./domains/schedules/activity-contract.js";
+import { registerCalendarOpenApi } from "./domains/calendar/contract.js";
 import { OpenAPIRegistry, OpenApiGeneratorV31 } from "@asteasolutions/zod-to-openapi";
 import { registerSystemOpenApi } from "./domains/system/contract.js";
 import { registerAccountsOpenApi } from "./domains/accounts/contract.js";
@@ -12,11 +13,13 @@ import { registerTranscriptsOpenApi } from "./domains/transcripts/contract.js";
 import { registerRequestsOpenApi } from "./domains/requests/contract.js";
 import { registerAdvisingOpenApi } from "./domains/advising/contract.js";
 import { registerFinanceOpenApi } from "./domains/finance/contract.js";
+import { registerGraduationOpenApi } from "./domains/graduation/contract.js";
 
 import { registerSchedulingPreferencesOpenApi } from "./domains/advising/preferences-contract.js";
 
 const registry = new OpenAPIRegistry();
 registerSystemOpenApi(registry);
+registerCalendarOpenApi(registry);
 registerAccountsOpenApi(registry);
 registerNotificationsOpenApi(registry);
 registerOfferingsOpenApi(registry);
@@ -30,6 +33,7 @@ registerRequestsOpenApi(registry);
 registerAdvisingOpenApi(registry);
 registerSchedulingPreferencesOpenApi(registry);
 registerFinanceOpenApi(registry);
+registerGraduationOpenApi(registry);
 
 export function generateOpenApiDocument() {
   return new OpenApiGeneratorV31(registry.definitions).generateDocument({

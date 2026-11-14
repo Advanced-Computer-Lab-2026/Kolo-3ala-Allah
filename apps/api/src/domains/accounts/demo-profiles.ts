@@ -1,13 +1,110 @@
 import type { Auth } from "../../infrastructure/auth.js";
 import { getTaggedDemoUsers } from "../../infrastructure/demo-users.js";
-import { demoSeedTag } from "../../infrastructure/demo-fixtures.js";
+import { demoSeedTag, demoUsers, type DemoUser } from "../../infrastructure/demo-fixtures.js";
 import type { ClientSession } from "mongoose";
 import { StudentProfile } from "./model.js";
+import { curriculumFixtures } from "../courses/curriculum-fixtures.js";
+import { demoElectiveFixtures } from "../courses/demo-courses.js";
 
 const seedTag = demoSeedTag;
-export async function provisionDemoProfiles(auth: Auth, mode: "create" | "delete") {
+
+export const demoCsRemaining10 = [
+  "MATH 401",
+  "CSEN 603",
+  "DMET 901",
+  "CSEN 901",
+  "CSEN 903",
+  "HUMA 1001",
+  "CSEN 1001",
+  "CSEN 1002",
+  "CSEN 1003",
+  "DEMO-E01",
+] as const;
+
+export const demoDmetRemaining10 = [
+  "CSEN 401",
+  "DMET 601",
+  "DMET 901",
+  "DMET 902",
+  "DMET 904",
+  "HUMA 1001",
+  "DMET 1001",
+  "DMET 1002",
+  "DMET 1003",
+  "DEMO-E01",
+] as const;
+
+const allDemoCourses = [...curriculumFixtures, ...demoElectiveFixtures];
+
+const visibleScheduleKeys = new Set([
+  "advising-student",
+  "advising-student-2",
+  "advising-student-7",
+  "advising-student-9",
+  "advising-student-10",
+  "advising-student-11",
+]);
+
+function getDemoGrade(fixtureKey: string, courseCode: string, index: number): string {
+  if (fixtureKey === "advising-student") {
+    if (courseCode === "CSEN 601") return "B";
+    if (courseCode === "MATH 501") return "C";
+  }
+  if (fixtureKey === "advising-student-2") {
+    if (courseCode === "CSEN 601") return "A";
+  }
+  if (fixtureKey === "advising-student-3") {
+    if (courseCode === "CSEN 601") return "B";
+    if (courseCode === "MATH 501") return "C";
+    if (courseCode === "CSEN 602") return "A";
+  }
+  if (fixtureKey === "advising-student-10") {
+    if (courseCode === "CSEN 601") return "B";
+    if (courseCode === "MATH 501") return "A";
+    if (courseCode === "CSEN 602") return "B";
+  }
+  const gradeScale = ["A", "B+", "B", "A-", "C+", "B-", "A+"];
+  return gradeScale[index % gradeScale.length]!;
+}
+
+export function buildDemoCompletedCourses(
+  fixtureKey: string,
+  major: "CS" | "DMET",
+  standing: "good-academic-standing" | "probation",
+): { courseCode: string; grade: string }[] {
+  const targetRemaining: readonly string[] =
+    major === "CS" ? demoCsRemaining10 : demoDmetRemaining10;
+  const majorCourse = major === "DMET" ? "DMET 502" : "CSEN 502";
+  const scheduleCourses: string[] = visibleScheduleKeys.has(fixtureKey)
+    ? standing === "good-academic-standing"
+      ? ["MATH 501", "DMET 501", "CSEN 501", "CSEN 503", "CSEN 605", majorCourse]
+      : ["MATH 501", "DMET 501", "CSEN 501", majorCourse]
+    : [];
+
+  const activeCurrentCourses =
+    fixtureKey === "advising-student"
+      ? scheduleCourses.filter((code) => code !== "MATH 501")
+      : scheduleCourses;
+
+  const majorAllCodes = allDemoCourses.filter((c) => c.majors.includes(major)).map((c) => c.code);
+
+  const completedCodes = majorAllCodes.filter(
+    (code) => !targetRemaining.includes(code) && !activeCurrentCourses.includes(code),
+  );
+
+  return completedCodes.map((courseCode, idx) => ({
+    courseCode,
+    grade: getDemoGrade(fixtureKey, courseCode, idx),
+  }));
+}
+
+export async function provisionDemoProfiles(
+  auth: Auth,
+  mode: "create" | "delete",
+  fixtures: readonly DemoUser[] = demoUsers,
+) {
   if (mode === "create") await StudentProfile.init();
-  const entries = await getTaggedDemoUsers(auth);
+  const entries = await getTaggedDemoUsers(auth, fixtures);
   const advisors = entries.filter((entry) => entry.fixture.role === "advisor");
   const students = entries.filter((entry) => entry.fixture.role.endsWith("student"));
   for (const { fixture, user } of students) {
@@ -33,10 +130,15 @@ export async function provisionDemoProfiles(auth: Auth, mode: "create" | "delete
           userId: user.id,
           studentId: fixture.key === "normal-student-2" ? "64-10099" : `64-${10001 + index}`,
           faculty: "MET",
-          major: index % 2 === 0 ? "CS" : "DMET",
+          major: fixture.key === "advising-student-13" ? "CS" : index % 2 === 0 ? "CS" : "DMET",
           currentSemester: 5,
-          academicStanding: index % 3 === 1 ? "probation" : "good-academic-standing",
-          gpa: index % 3 === 1 ? 3.8 : 1.9,
+          academicStanding:
+            fixture.key === "advising-student-13"
+              ? "good-academic-standing"
+              : index % 3 === 1
+                ? "probation"
+                : "good-academic-standing",
+          gpa: fixture.key === "advising-student-13" ? 1.9 : index % 3 === 1 ? 3.8 : 1.9,
           studyGroup:
             fixture.key === "normal-student"
               ? "1"
@@ -59,19 +161,20 @@ export async function provisionDemoProfiles(auth: Auth, mode: "create" | "delete
         { userId: user.id, seedTag, studyGroup: null },
         { $set: { studyGroup: `${Math.ceil(index / 2)}` } },
       );
-      if (fixture.key === "advising-student") {
-        await StudentProfile.updateOne(
-          { userId: user.id, seedTag, completedCourses: { $size: 0 } },
-          {
-            $set: {
-              completedCourses: [
-                { courseCode: "CSEN 601", grade: "B" },
-                { courseCode: "MATH 501", grade: "C" },
-              ],
-            },
-          },
-        );
-      }
+      const studentMajor: "CS" | "DMET" =
+        fixture.key === "advising-student-13" ? "CS" : index % 2 === 0 ? "CS" : "DMET";
+      const studentStanding: "good-academic-standing" | "probation" =
+        fixture.key === "advising-student-13"
+          ? "good-academic-standing"
+          : index % 3 === 1
+            ? "probation"
+            : "good-academic-standing";
+      const completedCourses = buildDemoCompletedCourses(
+        fixture.key,
+        studentMajor,
+        studentStanding,
+      );
+      await StudentProfile.updateOne({ userId: user.id, seedTag }, { $set: { completedCourses } });
     }
   }
 }

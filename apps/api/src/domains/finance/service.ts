@@ -1,13 +1,91 @@
 import type { WalletSummary } from "./contract.js";
-import { WalletTransaction } from "./model.js";
+import mongoose, { Types } from "mongoose";
+import {
+  findAdvisingStudentsByStudentId,
+  getAccountIdentity,
+  getStudentProfile,
+} from "../accounts/service.js";
+import {
+  DeferredCharge,
+  ExtraHoursRequest,
+  UniversityInstallment,
+  WalletAccount,
+  WalletTransaction,
+} from "./model.js";
+import type {
+  approvedExtraHoursRequestSchema,
+  deferredExtraHoursSchema,
+  extraHoursFinancialRecordDetailSchema,
+  extraHoursFinancialRecordSchema,
+  extraHoursReceiptSchema,
+  myExtraHoursHistorySchema,
+  paidExtraHoursSchema,
+} from "./contract.js";
+import type { z } from "zod";
+import {
+  chargeSandboxGateway,
+  type SandboxGatewayCharge,
+  type SandboxGatewayResult,
+} from "./gateway-sandbox.js";
 
-export async function getOwnWallet(userId: string): Promise<WalletSummary> {
-  const transactions = await WalletTransaction.find({ userId })
+type ExtraHoursFinancialRecord = z.infer<typeof extraHoursFinancialRecordSchema>;
+type ExtraHoursFinancialRecordDetail = z.infer<typeof extraHoursFinancialRecordDetailSchema>;
+type SettledExtraHoursRequest = {
+  _id: Types.ObjectId;
+  studentUserId: string;
+  status: "deferred" | "paid";
+  totalCost: number;
+  deferredChargeId?: Types.ObjectId | null;
+  paymentTransactionId?: Types.ObjectId | null;
+  paymentMethod?: "wallet" | "gateway" | null;
+  gatewayPaymentReference?: string | null;
+  activatedAt?: Date | null;
+  createdAt?: Date;
+};
+
+export class ExtraHoursSettlementError extends Error {
+  constructor(
+    public readonly status: 404 | 409 | 502,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+function isDuplicateKeyError(error: unknown) {
+  return typeof error === "object" && error !== null && "code" in error && error.code === 11000;
+}
+
+async function ensureWalletAccount(userId: string) {
+  if (await WalletAccount.exists({ userId })) return;
+  const latest = await WalletTransaction.findOne({ userId })
     .sort({ occurredAt: -1, _id: -1 })
     .lean();
+  try {
+    await WalletAccount.updateOne(
+      { userId },
+      {
+        $setOnInsert: {
+          userId,
+          seedTag: latest?.seedTag ?? null,
+          balance: latest?.resultingBalance ?? 0,
+        },
+      },
+      { upsert: true, runValidators: true },
+    );
+  } catch (error) {
+    if (!isDuplicateKeyError(error) || !(await WalletAccount.exists({ userId }))) throw error;
+  }
+}
+
+export async function getOwnWallet(userId: string): Promise<WalletSummary> {
+  const [transactions, walletAccount] = await Promise.all([
+    WalletTransaction.find({ userId }).sort({ occurredAt: -1, _id: -1 }).lean(),
+    WalletAccount.findOne({ userId }).select("balance").lean(),
+  ]);
 
   return {
-    balance: transactions[0]?.resultingBalance ?? 0,
+    balance: walletAccount?.balance ?? transactions[0]?.resultingBalance ?? 0,
     currency: "EGP",
     transactions: transactions.map((transaction) => ({
       id: transaction._id.toString(),
@@ -17,5 +95,952 @@ export async function getOwnWallet(userId: string): Promise<WalletSummary> {
       related: transaction.related,
       resultingBalance: transaction.resultingBalance,
     })),
+  };
+}
+
+export async function getOwnExtraHoursHistory(
+  userId: string,
+): Promise<z.infer<typeof myExtraHoursHistorySchema>> {
+  const requests = await ExtraHoursRequest.find({ studentUserId: userId })
+    .sort({ createdAt: -1, _id: -1 })
+    .lean();
+  const deferredChargeIds = requests.flatMap((request) =>
+    request.deferredChargeId ? [request.deferredChargeId] : [],
+  );
+  const charges =
+    deferredChargeIds.length === 0
+      ? []
+      : await DeferredCharge.find({ studentUserId: userId, _id: { $in: deferredChargeIds } })
+          .select("status")
+          .lean();
+  const statusByChargeId = new Map(charges.map((charge) => [charge._id.toString(), charge.status]));
+
+  return requests.map((request) => {
+    const status = request.status as z.infer<typeof myExtraHoursHistorySchema>[number]["status"];
+    const settlementStatus =
+      status === "paid"
+        ? "settled"
+        : request.deferredChargeId
+          ? (statusByChargeId.get(request.deferredChargeId.toString()) ?? null)
+          : null;
+    return {
+      id: request._id.toString(),
+      academicTermId: request.academicTermId,
+      status,
+      settlementOption:
+        status === "paid" ? "pay-now" : status === "deferred" ? "next-installment" : null,
+      paymentMethod:
+        status === "paid"
+          ? (request.paymentMethod ??
+            (request.paymentTransactionId
+              ? "wallet"
+              : request.gatewayPaymentReference
+                ? "gateway"
+                : null))
+          : null,
+      settlementStatus:
+        settlementStatus === "outstanding" ||
+        settlementStatus === "settled" ||
+        settlementStatus === "cancelled"
+          ? settlementStatus
+          : null,
+      courses: request.courses.map((course) => ({
+        courseCode: course.courseCode,
+        courseName: course.courseName,
+        creditHours: course.creditHours,
+        pricePerHour: course.pricePerHour,
+        subtotal: course.subtotal,
+      })),
+      totalCost: request.totalCost,
+      approvedAt: request.approvedAt ? request.approvedAt.toISOString() : null,
+      submittedAt: (request.createdAt ?? new Date(0)).toISOString(),
+    };
+  });
+}
+
+/** Return the canonical paid or deferred document data for one of the student's own records. */
+export async function getOwnExtraHoursReceipt(
+  userId: string,
+  requestId: string,
+): Promise<z.infer<typeof extraHoursReceiptSchema>> {
+  if (!Types.ObjectId.isValid(requestId)) {
+    throw new ExtraHoursSettlementError(404, "Payment document not found.");
+  }
+  const request = await ExtraHoursRequest.findOne({
+    _id: requestId,
+    studentUserId: userId,
+    status: { $in: ["paid", "deferred"] },
+  }).lean();
+  if (!request) throw new ExtraHoursSettlementError(404, "Payment document not found.");
+
+  const courses = request.courses.map(({ courseCode, courseName }) => ({ courseCode, courseName }));
+  if (request.status === "paid") {
+    const method =
+      request.paymentMethod ??
+      (request.paymentTransactionId
+        ? "wallet"
+        : request.gatewayPaymentReference
+          ? "gateway"
+          : null);
+    if (method === "wallet" && request.paymentTransactionId) {
+      const payment = await WalletTransaction.findOne({
+        _id: request.paymentTransactionId,
+        userId,
+        type: "payment-debit",
+      }).lean();
+      if (
+        !payment ||
+        !isExactExtraHoursPaymentLineage(payment, request._id.toString(), request.totalCost)
+      ) {
+        throw new ExtraHoursSettlementError(404, "Payment document not found.");
+      }
+      return {
+        type: "payment-receipt",
+        requestId: request._id.toString(),
+        amount: request.totalCost,
+        paymentMethod: "wallet",
+        transactionReference: payment._id.toString(),
+        paidAt: payment.occurredAt.toISOString(),
+        courses,
+      };
+    }
+    if (method === "gateway" && request.gatewayPaymentReference && request.activatedAt) {
+      return {
+        type: "payment-receipt",
+        requestId: request._id.toString(),
+        amount: request.totalCost,
+        paymentMethod: "gateway",
+        transactionReference: request.gatewayPaymentReference,
+        paidAt: request.activatedAt.toISOString(),
+        courses,
+      };
+    }
+    throw new ExtraHoursSettlementError(404, "Payment document not found.");
+  }
+
+  if (!request.deferredChargeId) {
+    throw new ExtraHoursSettlementError(404, "Deferred-payment confirmation not found.");
+  }
+  const charge = await DeferredCharge.findOne({
+    _id: request.deferredChargeId,
+    studentUserId: userId,
+  }).lean();
+  if (
+    !charge ||
+    !isExactExtraHoursDeferredChargeLineage(charge, request._id.toString(), request.totalCost)
+  ) {
+    throw new ExtraHoursSettlementError(404, "Deferred-payment confirmation not found.");
+  }
+  const installment = await UniversityInstallment.findOne({
+    _id: charge.installmentId,
+    studentUserId: userId,
+  })
+    .select("dueAt")
+    .lean();
+  if (!installment) {
+    throw new ExtraHoursSettlementError(404, "Deferred-payment confirmation not found.");
+  }
+  return {
+    type: "deferred-payment-confirmation",
+    requestId: request._id.toString(),
+    amountDue: charge.amount,
+    installmentId: installment._id.toString(),
+    installmentDueAt: installment.dueAt.toISOString(),
+    confirmationDate: charge.confirmedAt.toISOString(),
+    courses,
+  };
+}
+
+export async function confirmPaidExtraHours(
+  userId: string,
+  requestId: string,
+  method: "wallet" | "gateway" = "wallet",
+  now = new Date(),
+  gatewayCharge: (
+    charge: SandboxGatewayCharge,
+  ) => Promise<SandboxGatewayResult> = chargeSandboxGateway,
+): Promise<z.infer<typeof paidExtraHoursSchema>> {
+  const paidAt = now;
+  if (!Types.ObjectId.isValid(requestId))
+    throw new ExtraHoursSettlementError(404, "Approved extra-hours request not found.");
+  const eligible = await ExtraHoursRequest.exists({
+    _id: requestId,
+    studentUserId: userId,
+    status: "awaiting-payment-choice",
+  });
+  if (!eligible) {
+    const exists = await ExtraHoursRequest.exists({ _id: requestId, studentUserId: userId });
+    throw new ExtraHoursSettlementError(
+      exists ? 409 : 404,
+      exists
+        ? "This request is no longer awaiting settlement."
+        : "Approved extra-hours request not found.",
+    );
+  }
+  if (method === "wallet") await ensureWalletAccount(userId);
+  try {
+    const paymentResult = await mongoose.connection.transaction(async (session) => {
+      const request = await ExtraHoursRequest.findOne({
+        _id: requestId,
+        studentUserId: userId,
+        status: "awaiting-payment-choice",
+      }).session(session);
+      if (!request)
+        throw new ExtraHoursSettlementError(409, "This request is no longer awaiting settlement.");
+
+      let resultingBalance: number | null = null;
+      let paymentTransactionId: Types.ObjectId | null = null;
+      let gatewayPaymentReference: string | null = null;
+      let gatewayPaymentAttempts: number | undefined;
+      if (method === "wallet") {
+        const wallet = await WalletAccount.findOneAndUpdate(
+          { userId, balance: { $gte: request.totalCost } },
+          { $inc: { balance: -request.totalCost } },
+          { returnDocument: "after", session, runValidators: true },
+        );
+        if (!wallet)
+          throw new ExtraHoursSettlementError(
+            409,
+            "Your wallet balance is not enough to pay this request.",
+          );
+
+        const [payment] = await WalletTransaction.create(
+          [
+            {
+              userId,
+              seedTag: request.seedTag ?? null,
+              type: "payment-debit",
+              amount: request.totalCost,
+              occurredAt: paidAt,
+              related: {
+                type: "request",
+                id: request._id.toString(),
+                label: "Wallet payment for approved extra hours",
+              },
+              resultingBalance: wallet.balance,
+            },
+          ],
+          { session },
+        );
+        if (!payment) throw new Error("Wallet payment transaction was not created.");
+        resultingBalance = wallet.balance;
+        paymentTransactionId = payment._id;
+      } else {
+        gatewayPaymentAttempts = (request.gatewayPaymentAttempts ?? 0) + 1;
+        let gatewayResult: SandboxGatewayResult;
+        try {
+          gatewayResult = await gatewayCharge({
+            requestId: request._id.toString(),
+            idempotencyKey: `extra-hours-${request._id.toString()}-${gatewayPaymentAttempts}`,
+            amount: request.totalCost,
+            currency: "EGP",
+          });
+        } catch {
+          gatewayResult = {
+            status: "declined",
+            message: "The gateway payment could not be completed. Please retry the payment.",
+          };
+        }
+        if (gatewayResult.status !== "approved") {
+          const failureStatus = gatewayResult.status === "cancelled" ? "cancelled" : "failed";
+          const update = await ExtraHoursRequest.updateOne(
+            { _id: request._id, studentUserId: userId, status: "awaiting-payment-choice" },
+            {
+              $set: { gatewayPaymentStatus: failureStatus },
+              $inc: { gatewayPaymentAttempts: 1 },
+            },
+            { session },
+          );
+          if (update.modifiedCount !== 1)
+            throw new ExtraHoursSettlementError(
+              409,
+              "This request is no longer awaiting settlement.",
+            );
+          return { gatewayFailure: { status: failureStatus, message: gatewayResult.message } };
+        }
+        gatewayPaymentReference = gatewayResult.reference;
+      }
+
+      const updated = await ExtraHoursRequest.updateOne(
+        { _id: request._id, studentUserId: userId, status: "awaiting-payment-choice" },
+        {
+          $set: {
+            status: "paid",
+            paymentMethod: method,
+            paymentTransactionId,
+            gatewayPaymentReference,
+            gatewayPaymentStatus: null,
+            ...(gatewayPaymentAttempts === undefined ? {} : { gatewayPaymentAttempts }),
+            activatedAt: paidAt,
+            activatedCreditHours: request.courses.reduce(
+              (total, course) => total + course.creditHours,
+              0,
+            ),
+            activeCourseCodes: request.courses.map((course) => course.courseCode),
+          },
+        },
+        { session },
+      );
+      if (updated.modifiedCount !== 1)
+        throw new ExtraHoursSettlementError(409, "This request is no longer awaiting settlement.");
+      return {
+        requestId: request._id.toString(),
+        paymentMethod: method,
+        paymentTransactionId: paymentTransactionId?.toString() ?? null,
+        gatewayPaymentReference,
+        amount: request.totalCost,
+        paidAt: paidAt.toISOString(),
+        resultingBalance,
+        activatedCourses: request.courses.map((course) => course.courseCode),
+      };
+    });
+    if ("gatewayFailure" in paymentResult)
+      throw new ExtraHoursSettlementError(502, paymentResult.gatewayFailure.message);
+    return paymentResult;
+  } catch (error) {
+    if (isDuplicateKeyError(error)) {
+      const stillAwaitingChoice = await ExtraHoursRequest.exists({
+        _id: requestId,
+        studentUserId: userId,
+        status: "awaiting-payment-choice",
+      });
+      if (!stillAwaitingChoice)
+        throw new ExtraHoursSettlementError(409, "This request is no longer awaiting settlement.");
+    }
+    throw error;
+  }
+}
+
+export async function getApprovedExtraHours(
+  userId: string,
+  now = new Date(),
+): Promise<z.infer<typeof approvedExtraHoursRequestSchema>[]> {
+  const [requests, installment] = await Promise.all([
+    ExtraHoursRequest.find({ studentUserId: userId, status: "awaiting-payment-choice" })
+      .sort({ approvedAt: 1, _id: 1 })
+      .lean(),
+    UniversityInstallment.findOne({
+      studentUserId: userId,
+      status: "upcoming",
+      dueAt: { $gte: now },
+    })
+      .sort({ dueAt: 1, _id: 1 })
+      .lean(),
+  ]);
+  return requests.map((request) => ({
+    id: request._id.toString(),
+    academicTermId: request.academicTermId,
+    courses: request.courses.map((course) => ({
+      courseCode: course.courseCode,
+      courseName: course.courseName,
+      creditHours: course.creditHours,
+      pricePerHour: course.pricePerHour,
+      subtotal: course.subtotal,
+    })),
+    totalCost: request.totalCost,
+    approvedAt: (request.approvedAt as Date).toISOString(),
+    gatewayPaymentStatus: request.gatewayPaymentStatus ?? null,
+    nextInstallment: installment
+      ? { id: installment._id.toString(), dueAt: installment.dueAt.toISOString() }
+      : null,
+  }));
+}
+
+export async function confirmDeferredExtraHours(
+  userId: string,
+  requestId: string,
+  now = new Date(),
+): Promise<z.infer<typeof deferredExtraHoursSchema>> {
+  if (!Types.ObjectId.isValid(requestId))
+    throw new ExtraHoursSettlementError(404, "Approved extra-hours request not found.");
+  try {
+    return await mongoose.connection.transaction(async (session) => {
+      const request = await ExtraHoursRequest.findOne({
+        _id: requestId,
+        studentUserId: userId,
+        status: "awaiting-payment-choice",
+      }).session(session);
+      if (!request) {
+        const exists = await ExtraHoursRequest.exists({
+          _id: requestId,
+          studentUserId: userId,
+        }).session(session);
+        throw new ExtraHoursSettlementError(
+          exists ? 409 : 404,
+          exists
+            ? "This request is no longer awaiting settlement."
+            : "Approved extra-hours request not found.",
+        );
+      }
+      const installment = await UniversityInstallment.findOne({
+        studentUserId: userId,
+        status: "upcoming",
+        dueAt: { $gte: now },
+      })
+        .sort({ dueAt: 1, _id: 1 })
+        .session(session);
+      if (!installment)
+        throw new ExtraHoursSettlementError(404, "No upcoming university installment was found.");
+      const confirmedAt = now;
+      const [charge] = await DeferredCharge.create(
+        [
+          {
+            studentUserId: userId,
+            seedTag: request.seedTag ?? null,
+            requestId: request._id,
+            installmentId: installment._id,
+            amount: request.totalCost,
+            status: "outstanding",
+            confirmedAt,
+          },
+        ],
+        { session },
+      );
+      if (!charge) throw new Error("Deferred charge was not created.");
+      const updated = await ExtraHoursRequest.updateOne(
+        { _id: request._id, studentUserId: userId, status: "awaiting-payment-choice" },
+        {
+          $set: {
+            status: "deferred",
+            activatedAt: confirmedAt,
+            activatedCreditHours: request.courses.reduce(
+              (total, course) => total + course.creditHours,
+              0,
+            ),
+            activeCourseCodes: request.courses.map((course) => course.courseCode),
+            deferredChargeId: charge._id,
+          },
+        },
+        { session },
+      );
+      if (updated.modifiedCount !== 1)
+        throw new ExtraHoursSettlementError(409, "This request is no longer awaiting settlement.");
+      return {
+        requestId: request._id.toString(),
+        chargeId: charge._id.toString(),
+        installmentId: installment._id.toString(),
+        installmentDueAt: installment.dueAt.toISOString(),
+        amount: request.totalCost,
+        confirmedAt: confirmedAt.toISOString(),
+        activatedCourses: request.courses.map((course) => course.courseCode),
+      };
+    });
+  } catch (error) {
+    if (isDuplicateKeyError(error)) {
+      const stillAwaitingChoice = await ExtraHoursRequest.exists({
+        _id: requestId,
+        studentUserId: userId,
+        status: "awaiting-payment-choice",
+      });
+      if (!stillAwaitingChoice)
+        throw new ExtraHoursSettlementError(409, "This request is no longer awaiting settlement.");
+    }
+    throw error;
+  }
+}
+
+async function resolveFinancialRecordStudent(userId: string) {
+  const [identity, profile] = await Promise.all([
+    getAccountIdentity(userId),
+    getStudentProfile(userId),
+  ]);
+  if (!identity?.fullName || !profile?.studentId) return null;
+  return {
+    id: userId,
+    fullName: identity.fullName,
+    studentId: profile.studentId,
+  };
+}
+
+/** Exact wallet payment-debit ownership for one ExtraHoursRequest (REQ-99 / REQ-101). */
+export function isExactExtraHoursPaymentLineage(
+  payment:
+    | {
+        type?: string;
+        amount?: number;
+        occurredAt?: Date;
+        related?: { type?: string; id?: string } | null;
+      }
+    | null
+    | undefined,
+  requestId: string,
+  totalCost: number,
+): boolean {
+  return (
+    payment != null &&
+    payment.type === "payment-debit" &&
+    payment.related?.type === "request" &&
+    payment.related.id === requestId &&
+    payment.amount === totalCost &&
+    payment.occurredAt instanceof Date
+  );
+}
+
+/** Exact deferred-charge ownership for one ExtraHoursRequest (REQ-99 / REQ-101). */
+export function isExactExtraHoursDeferredChargeLineage(
+  charge:
+    | {
+        requestId?: { toString(): string } | string | null;
+        amount?: number;
+        status?: string;
+        confirmedAt?: Date | null;
+      }
+    | null
+    | undefined,
+  requestId: string,
+  totalCost: number,
+): boolean {
+  if (!charge?.requestId || charge.amount !== totalCost) return false;
+  if (charge.requestId.toString() !== requestId) return false;
+  return (
+    charge.status === "outstanding" || charge.status === "settled" || charge.status === "cancelled"
+  );
+}
+
+async function mapExtraHoursFinancialRecords(
+  requests: SettledExtraHoursRequest[],
+): Promise<ExtraHoursFinancialRecord[]> {
+  if (requests.length === 0) return [];
+
+  const chargeIds = requests.flatMap((request) =>
+    request.deferredChargeId ? [request.deferredChargeId] : [],
+  );
+  const paymentIds = requests.flatMap((request) =>
+    request.paymentTransactionId ? [request.paymentTransactionId] : [],
+  );
+  const [charges, payments, students] = await Promise.all([
+    chargeIds.length === 0
+      ? Promise.resolve([])
+      : DeferredCharge.find({ _id: { $in: chargeIds } })
+          .select("status confirmedAt requestId amount")
+          .lean(),
+    paymentIds.length === 0
+      ? Promise.resolve([])
+      : WalletTransaction.find({ _id: { $in: paymentIds }, type: "payment-debit" })
+          .select("occurredAt amount related type")
+          .lean(),
+    Promise.all(
+      [...new Set(requests.map((request) => request.studentUserId))].map(async (userId) => {
+        const student = await resolveFinancialRecordStudent(userId);
+        return student ? ([userId, student] as const) : null;
+      }),
+    ),
+  ]);
+
+  const chargeById = new Map(charges.map((charge) => [charge._id.toString(), charge]));
+  const paymentById = new Map(payments.map((payment) => [payment._id.toString(), payment]));
+  const studentById = new Map(students.flatMap((entry) => (entry ? [entry] : [])));
+
+  const records: ExtraHoursFinancialRecord[] = [];
+  for (const request of requests) {
+    const student = studentById.get(request.studentUserId);
+    if (!student) continue;
+    const requestId = request._id.toString();
+
+    if (request.status === "paid") {
+      const method =
+        request.paymentMethod ??
+        (request.paymentTransactionId
+          ? "wallet"
+          : request.gatewayPaymentReference
+            ? "gateway"
+            : null);
+      if (method === "wallet" && request.paymentTransactionId) {
+        const payment = paymentById.get(request.paymentTransactionId.toString());
+        if (!isExactExtraHoursPaymentLineage(payment, requestId, request.totalCost)) continue;
+        records.push({
+          requestId,
+          student,
+          amount: request.totalCost,
+          status: "paid",
+          settlementOption: "pay-now",
+          paymentMethod: "wallet",
+          settlementStatus: "settled",
+          transactionReference: request.paymentTransactionId.toString(),
+          deferredChargeReference: null,
+          recordedAt: payment!.occurredAt.toISOString(),
+        });
+        continue;
+      }
+      if (method === "gateway" && request.gatewayPaymentReference && request.activatedAt) {
+        records.push({
+          requestId,
+          student,
+          amount: request.totalCost,
+          status: "paid",
+          settlementOption: "pay-now",
+          paymentMethod: "gateway",
+          settlementStatus: "settled",
+          transactionReference: request.gatewayPaymentReference,
+          deferredChargeReference: null,
+          recordedAt: request.activatedAt.toISOString(),
+        });
+      }
+      continue;
+    }
+
+    if (!request.deferredChargeId) continue;
+    const charge = chargeById.get(request.deferredChargeId.toString());
+    if (!isExactExtraHoursDeferredChargeLineage(charge, requestId, request.totalCost)) continue;
+    const settlementStatus =
+      charge!.status === "outstanding" ||
+      charge!.status === "settled" ||
+      charge!.status === "cancelled"
+        ? charge!.status
+        : null;
+    if (!settlementStatus) continue;
+    records.push({
+      requestId,
+      student,
+      amount: request.totalCost,
+      status: "deferred",
+      settlementOption: "next-installment",
+      paymentMethod: null,
+      settlementStatus,
+      transactionReference: null,
+      deferredChargeReference: request.deferredChargeId.toString(),
+      recordedAt: (
+        charge!.confirmedAt ??
+        request.activatedAt ??
+        request.createdAt ??
+        new Date(0)
+      ).toISOString(),
+    });
+  }
+  return records;
+}
+
+type CairoYmd = { year: number; month: number; day: number };
+
+const cairoYmdFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Africa/Cairo",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+function parseIsoDate(value: string): CairoYmd {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) throw new Error("Enter a date in YYYY-MM-DD format.");
+  return {
+    year: Number(match[1]),
+    month: Number(match[2]),
+    day: Number(match[3]),
+  };
+}
+
+function cairoYmdAt(instant: Date): CairoYmd {
+  const parts = cairoYmdFormatter.formatToParts(instant);
+  const values: Record<string, number> = {};
+  for (const part of parts) {
+    if (part.type !== "literal") values[part.type] = Number(part.value);
+  }
+  return { year: values.year!, month: values.month!, day: values.day! };
+}
+
+function compareCairoYmd(left: CairoYmd, right: CairoYmd) {
+  return left.year - right.year || left.month - right.month || left.day - right.day;
+}
+
+/**
+ * First UTC instant that belongs to the given Africa/Cairo calendar date.
+ * Uses a binary search over Intl calendar parts so skipped local midnights
+ * (DST start) and offset changes are handled without hardcoded offsets.
+ */
+export function cairoCalendarDayStart(value: string): Date {
+  const target = parseIsoDate(value);
+  // Any IANA offset stays within ±14h of UTC midnight for the civil date.
+  let low = Date.UTC(target.year, target.month - 1, target.day) - 36 * 60 * 60 * 1000;
+  let high = Date.UTC(target.year, target.month - 1, target.day) + 36 * 60 * 60 * 1000;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (compareCairoYmd(cairoYmdAt(new Date(mid)), target) < 0) low = mid + 1;
+    else high = mid;
+  }
+  if (compareCairoYmd(cairoYmdAt(new Date(low)), target) !== 0) {
+    throw new Error(`No Africa/Cairo calendar day exists for ${value}.`);
+  }
+  return new Date(low);
+}
+
+function nextIsoDay(value: string): string {
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(Date.UTC(year!, month! - 1, day! + 1)).toISOString().slice(0, 10);
+}
+
+function recordedAtBounds(dateFrom?: string, dateTo?: string) {
+  const lower = dateFrom ? cairoCalendarDayStart(dateFrom) : null;
+  const upper = dateTo ? cairoCalendarDayStart(nextIsoDay(dateTo)) : null;
+  return { lower, upper };
+}
+
+function requestStatusesForSettlementOption(
+  settlementOption?: "pay-now" | "next-installment",
+): Array<"deferred" | "paid"> {
+  if (settlementOption === "pay-now") return ["paid"];
+  if (settlementOption === "next-installment") return ["deferred"];
+  return ["deferred", "paid"];
+}
+
+export function matchesFinancialRecordFilters(
+  record: ExtraHoursFinancialRecord,
+  input: {
+    dateFrom?: string | undefined;
+    dateTo?: string | undefined;
+    settlementOption?: "pay-now" | "next-installment" | undefined;
+    status?: "outstanding" | "settled" | "cancelled" | undefined;
+  },
+) {
+  if (input.settlementOption && record.settlementOption !== input.settlementOption) return false;
+  if (input.status && record.settlementStatus !== input.status) return false;
+  const recordedAt = new Date(record.recordedAt);
+  const { lower, upper } = recordedAtBounds(input.dateFrom, input.dateTo);
+  if (lower && recordedAt < lower) return false;
+  if (upper && recordedAt >= upper) return false;
+  return true;
+}
+
+export async function searchExtraHoursFinancialRecords(input: {
+  studentId?: string | undefined;
+  requestId?: string | undefined;
+  transactionReference?: string | undefined;
+  deferredChargeReference?: string | undefined;
+  dateFrom?: string | undefined;
+  dateTo?: string | undefined;
+  settlementOption?: "pay-now" | "next-installment" | undefined;
+  status?: "outstanding" | "settled" | "cancelled" | undefined;
+}): Promise<ExtraHoursFinancialRecord[]> {
+  const statuses = requestStatusesForSettlementOption(input.settlementOption);
+  let requests: SettledExtraHoursRequest[] = [];
+
+  if (input.studentId) {
+    const students = await findAdvisingStudentsByStudentId(input.studentId);
+    if (students.length === 0) return [];
+    requests = (await ExtraHoursRequest.find({
+      studentUserId: { $in: students.map((student) => student.id) },
+      status: { $in: statuses },
+    })
+      .sort({ createdAt: -1, _id: -1 })
+      .lean()) as SettledExtraHoursRequest[];
+  } else if (input.requestId) {
+    if (!Types.ObjectId.isValid(input.requestId)) return [];
+    const request = await ExtraHoursRequest.findOne({
+      _id: input.requestId,
+      status: { $in: statuses },
+    }).lean();
+    requests = request ? ([request] as SettledExtraHoursRequest[]) : [];
+  } else if (input.transactionReference) {
+    if (input.settlementOption === "next-installment") return [];
+    let request = await ExtraHoursRequest.findOne({
+      gatewayPaymentReference: input.transactionReference,
+      status: "paid",
+    }).lean();
+    if (!request && Types.ObjectId.isValid(input.transactionReference)) {
+      const paymentId = new Types.ObjectId(input.transactionReference);
+      const linkedPayment = await WalletTransaction.findOne({
+        _id: paymentId,
+        type: "payment-debit",
+        "related.type": "request",
+      })
+        .select("related amount occurredAt type")
+        .lean();
+      const relatedRequestId = linkedPayment?.related?.id;
+      if (
+        relatedRequestId &&
+        Types.ObjectId.isValid(relatedRequestId) &&
+        isExactExtraHoursPaymentLineage(linkedPayment, relatedRequestId, linkedPayment.amount)
+      ) {
+        request = await ExtraHoursRequest.findOne({
+          _id: relatedRequestId,
+          paymentTransactionId: paymentId,
+          status: "paid",
+          totalCost: linkedPayment.amount,
+        }).lean();
+      }
+    }
+    requests = request ? ([request] as SettledExtraHoursRequest[]) : [];
+  } else if (input.deferredChargeReference) {
+    if (!Types.ObjectId.isValid(input.deferredChargeReference)) return [];
+    if (input.settlementOption === "pay-now") return [];
+    const chargeId = new Types.ObjectId(input.deferredChargeReference);
+    const charge = await DeferredCharge.findById(chargeId)
+      .select("requestId status amount confirmedAt")
+      .lean();
+    if (!charge) return [];
+    if (input.status && charge.status !== input.status) return [];
+    const request = await ExtraHoursRequest.findOne({
+      _id: charge.requestId,
+      deferredChargeId: chargeId,
+      status: "deferred",
+      totalCost: charge.amount,
+    }).lean();
+    if (
+      !request ||
+      !isExactExtraHoursDeferredChargeLineage(charge, request._id.toString(), request.totalCost)
+    ) {
+      return [];
+    }
+    requests = [request] as SettledExtraHoursRequest[];
+  } else {
+    const query: Record<string, unknown> = { status: { $in: statuses } };
+    if (input.status === "settled" && !input.settlementOption) {
+      // paid records are settled; deferred settled charges need charge lookup below
+    } else if (input.status === "outstanding" || input.status === "cancelled") {
+      const charges = await DeferredCharge.find({ status: input.status })
+        .select("requestId")
+        .lean();
+      if (charges.length === 0) return [];
+      query._id = { $in: charges.map((charge) => charge.requestId) };
+      query.status = "deferred";
+    } else if (input.status === "settled" && input.settlementOption === "next-installment") {
+      const charges = await DeferredCharge.find({ status: "settled" }).select("requestId").lean();
+      if (charges.length === 0) return [];
+      query._id = { $in: charges.map((charge) => charge.requestId) };
+      query.status = "deferred";
+    } else if (input.status === "settled" && input.settlementOption === "pay-now") {
+      query.status = "paid";
+    }
+    requests = (await ExtraHoursRequest.find(query)
+      .sort({ createdAt: -1, _id: -1 })
+      .lean()) as SettledExtraHoursRequest[];
+  }
+
+  const records = await mapExtraHoursFinancialRecords(requests);
+  return records.filter((record) => matchesFinancialRecordFilters(record, input));
+}
+
+export async function getExtraHoursFinancialRecordDetail(
+  requestId: string,
+): Promise<ExtraHoursFinancialRecordDetail | null> {
+  if (!Types.ObjectId.isValid(requestId)) return null;
+
+  const request = await ExtraHoursRequest.findOne({
+    _id: requestId,
+    status: { $in: ["paid", "deferred"] },
+  }).lean();
+  if (!request || (request.status !== "paid" && request.status !== "deferred")) return null;
+
+  const student = await resolveFinancialRecordStudent(request.studentUserId);
+  if (!student) return null;
+
+  const courses = request.courses.map((course) => ({
+    courseCode: course.courseCode,
+    courseName: course.courseName,
+    creditHours: course.creditHours,
+    pricePerHour: course.pricePerHour,
+    subtotal: course.subtotal,
+  }));
+
+  if (request.status === "paid") {
+    const method =
+      request.paymentMethod ??
+      (request.paymentTransactionId
+        ? "wallet"
+        : request.gatewayPaymentReference
+          ? "gateway"
+          : null);
+    let paymentReference: string;
+    let paymentAmount: number;
+    let paymentOccurredAt: Date;
+    let paymentType: "payment-debit" | "gateway-payment";
+    if (method === "wallet" && request.paymentTransactionId) {
+      const payment = await WalletTransaction.findOne({
+        _id: request.paymentTransactionId,
+        type: "payment-debit",
+        "related.type": "request",
+        "related.id": request._id.toString(),
+      }).lean();
+      if (!isExactExtraHoursPaymentLineage(payment, request._id.toString(), request.totalCost)) {
+        return null;
+      }
+      paymentReference = payment!._id.toString();
+      paymentAmount = payment!.amount;
+      paymentOccurredAt = payment!.occurredAt;
+      paymentType = "payment-debit";
+    } else if (method === "gateway" && request.gatewayPaymentReference && request.activatedAt) {
+      paymentReference = request.gatewayPaymentReference;
+      paymentAmount = request.totalCost;
+      paymentOccurredAt = request.activatedAt;
+      paymentType = "gateway-payment";
+    } else {
+      return null;
+    }
+
+    return {
+      requestId: request._id.toString(),
+      student,
+      amount: request.totalCost,
+      status: "paid",
+      settlementOption: "pay-now",
+      paymentMethod: method,
+      settlementStatus: "settled",
+      transactionReference: paymentReference,
+      deferredChargeReference: null,
+      recordedAt: (paymentOccurredAt ?? request.createdAt ?? new Date(0)).toISOString(),
+      academicTermId: request.academicTermId,
+      approvedAt: request.approvedAt ? request.approvedAt.toISOString() : null,
+      decidedAt: request.decidedAt ? request.decidedAt.toISOString() : null,
+      responseNote: request.responseNote ?? null,
+      courses,
+      payment: {
+        transactionReference: paymentReference,
+        amount: paymentAmount,
+        occurredAt: paymentOccurredAt.toISOString(),
+        type: paymentType,
+      },
+      deferredCharge: null,
+    };
+  }
+
+  if (!request.deferredChargeId) return null;
+  const charge = await DeferredCharge.findOne({
+    _id: request.deferredChargeId,
+    requestId: request._id,
+  }).lean();
+  if (!isExactExtraHoursDeferredChargeLineage(charge, request._id.toString(), request.totalCost)) {
+    return null;
+  }
+
+  const installment = charge!.installmentId
+    ? await UniversityInstallment.findById(charge!.installmentId).select("dueAt").lean()
+    : null;
+  const settlementStatus =
+    charge!.status === "outstanding" ||
+    charge!.status === "settled" ||
+    charge!.status === "cancelled"
+      ? charge!.status
+      : null;
+  if (!settlementStatus) return null;
+
+  return {
+    requestId: request._id.toString(),
+    student,
+    amount: request.totalCost,
+    status: "deferred",
+    settlementOption: "next-installment",
+    paymentMethod: null,
+    settlementStatus,
+    transactionReference: null,
+    deferredChargeReference: charge!._id.toString(),
+    recordedAt: (
+      charge!.confirmedAt ??
+      request.activatedAt ??
+      request.createdAt ??
+      new Date(0)
+    ).toISOString(),
+    academicTermId: request.academicTermId,
+    approvedAt: request.approvedAt ? request.approvedAt.toISOString() : null,
+    decidedAt: request.decidedAt ? request.decidedAt.toISOString() : null,
+    responseNote: request.responseNote ?? null,
+    courses,
+    payment: null,
+    deferredCharge: {
+      deferredChargeReference: charge!._id.toString(),
+      amount: charge!.amount,
+      status: settlementStatus,
+      confirmedAt: charge!.confirmedAt.toISOString(),
+      installmentId: charge!.installmentId ? charge!.installmentId.toString() : null,
+      installmentDueAt: installment?.dueAt ? installment.dueAt.toISOString() : null,
+    },
   };
 }

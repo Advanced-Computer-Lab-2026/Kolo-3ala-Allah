@@ -1,7 +1,20 @@
 import type { roles } from "../domains/accounts/policy.js";
 
 export const demoSeedTag = "chronos-auth-demo-v1";
-export type DemoUser = { key: string; role: (typeof roles)[number]; name: string };
+export type DemoUser = {
+  key: string;
+  role: (typeof roles)[number];
+  name: string;
+  scheduleScenario?: "review-ready" | "draft";
+};
+
+export const comparisonDemoStudent: DemoUser = {
+  key: "advising-student-11",
+  role: "advising-student",
+  name: "Salma Req47 Demo",
+  scheduleScenario: "review-ready",
+};
+
 export const demoUsers: DemoUser[] = [
   { key: "normal-student", role: "normal-student", name: "Omar Ahmed" },
   ...(process.env.CHRONOS_DEMO_SWAP_FIXTURES === "true"
@@ -26,6 +39,14 @@ export const demoUsers: DemoUser[] = [
     role: "advising-student" as const,
     name,
   })),
+  { key: "advising-student-12", role: "advising-student", name: "Yara Req91 Gateway Demo" },
+  comparisonDemoStudent,
+  {
+    key: "advising-student-13",
+    role: "advising-student",
+    name: "Mariam Req73 Credit Hours Demo",
+    scheduleScenario: "draft",
+  },
   ...["Dr. Amr Farouk", "Dr. Manal Youssef", "Dr. Hany Adel", "Dr. Tamer Ibrahim"].map(
     (name, i) => ({ key: `advisor-${i + 2}`, role: "advisor" as const, name }),
   ),

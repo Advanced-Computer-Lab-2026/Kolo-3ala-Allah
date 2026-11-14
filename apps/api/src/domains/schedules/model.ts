@@ -77,6 +77,11 @@ const studentScheduleSchema = new Schema(
     standardTemplateId: { type: String, default: null },
     groupNumber: { type: String, default: null },
     requiredCourseCodes: { type: [String], default: [] },
+    bachelorProject: {
+      selectedTerm: { type: String, enum: ["winter", "spring"], default: null },
+      addedBy: { type: String, default: null },
+      addedAt: { type: Date, default: null },
+    },
     assignments: { type: [assignmentSchema], default: [] },
     // Academic validation evidence belongs to this revision. Structural checks are
     // also recomputed when reading; a status or empty issues array alone cannot release a draft.

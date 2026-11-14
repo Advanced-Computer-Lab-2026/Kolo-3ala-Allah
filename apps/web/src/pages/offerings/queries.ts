@@ -12,6 +12,11 @@ export type OfferingDetail =
 export type UpdateOfferingBody = NonNullable<
   paths["/api/offerings/{offeringId}"]["patch"]["requestBody"]
 >["content"]["application/json"];
+export type DuplicateOfferingsBody = NonNullable<
+  paths["/api/offerings/duplications"]["post"]["requestBody"]
+>["content"]["application/json"];
+export type DuplicateOfferingsResult =
+  paths["/api/offerings/duplications"]["post"]["responses"][200]["content"]["application/json"];
 
 export function useOfferings(academicTermId: string | null) {
   return useQuery({
@@ -35,6 +40,51 @@ export async function createOffering(body: CreateOfferingBody): Promise<Offering
       createOfferingErrorMessage(response.status, (error as { message?: string })?.message),
     );
   return data;
+}
+
+function duplicateOfferingsErrorMessage(status: number, message?: string) {
+  if (status === 401)
+    return "Your session has expired. Sign in again before duplicating offerings.";
+  if (status === 403)
+    return message === "Untrusted request origin."
+      ? "This page could not be verified. Reload it and try again."
+      : "You do not have permission to duplicate course offerings.";
+  if (status === 400 && message) return message;
+  return "Could not duplicate course offerings. Please try again.";
+}
+
+export async function duplicateOfferings(
+  body: DuplicateOfferingsBody,
+): Promise<DuplicateOfferingsResult> {
+  const { data, error, response } = await apiClient
+    .POST("/api/offerings/duplications", { body })
+    .catch(() => {
+      throw new Error(
+        "Could not reach the server. Check your connection and try duplicating again.",
+      );
+    });
+  if (!data || !response.ok)
+    throw new Error(
+      duplicateOfferingsErrorMessage(response.status, (error as { message?: string })?.message),
+    );
+  return data;
+}
+
+export function useDuplicateOfferings() {
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: duplicateOfferings,
+    onSuccess: async (result) => {
+      const copied = result.copied.length;
+      notify.success(
+        copied === 0
+          ? "No course offerings were copied."
+          : `Copied ${copied} unpublished course offering${copied === 1 ? "" : "s"}.`,
+      );
+      await cache.invalidateQueries({ queryKey: ["offerings", result.targetTerm.id] });
+    },
+    onError: (error) => notify.error(error.message),
+  });
 }
 
 export function useCreateOffering() {

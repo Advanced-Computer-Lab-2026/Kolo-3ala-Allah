@@ -44,6 +44,14 @@ const creditHourAllowanceSchema = z
     reductionPercent: z.union([z.literal(0), z.literal(25)]),
   })
   .nullable();
+const bachelorProjectEligibilitySchema = z
+  .object({
+    eligible: z.boolean(),
+    failedCourses: z.array(z.string()),
+    missingCourses: z.array(z.string()),
+    englishComplete: z.boolean(),
+  })
+  .nullable();
 export const profileSchema = z.object({
   ...identityFields,
   role: z.enum(roles),
@@ -105,6 +113,12 @@ export const advisorHistoryEntrySchema = z.object({
   changedAt: z.iso.datetime(),
 });
 export const advisorOptionsSchema = z.array(z.object(identityFields));
+export const eligibleCourseSchema = z.object({
+  code: z.string(),
+  name: z.string(),
+  creditHours: z.number().nullable(),
+});
+export const eligibleCoursesSchema = z.array(eligibleCourseSchema);
 export const advisorAssignmentResponseSchema = z.object({
   studentId: z.string(),
   assignedAdvisor: z.object(identityFields),
@@ -120,6 +134,7 @@ export const studentDetailsSchema = z.object({
   enrollmentStatus: z.enum(["active", "inactive"]).nullable(),
   advisingReasons: z.array(z.string()),
   creditHourAllowance: creditHourAllowanceSchema,
+  bachelorProjectEligibility: bachelorProjectEligibilitySchema,
 });
 
 export function registerAccountsOpenApi(registry: OpenAPIRegistry) {
@@ -244,9 +259,7 @@ export function registerAccountsOpenApi(registry: OpenAPIRegistry) {
     tags: ["Accounts"],
     summary: "Remove an advisor using their GUC email",
     request: {
-      body: {
-        content: json(advisorEmailSchema),
-      },
+      body: { content: json(advisorEmailSchema) },
     },
     responses: {
       200: {

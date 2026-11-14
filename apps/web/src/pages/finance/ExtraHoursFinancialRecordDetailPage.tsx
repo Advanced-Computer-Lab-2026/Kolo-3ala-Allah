@@ -1,0 +1,250 @@
+import { Link, Navigate, useLocation, useParams } from "react-router";
+import { useAccount } from "../accounts/session";
+import { useExtraHoursFinancialRecordDetail } from "../../shared/api/finance";
+import { formatInstant, humanize } from "../../shared/ui/labels";
+import { glassButton, glassPanel, pageIntro, pageTitle } from "../../shared/ui/styles";
+
+const money = new Intl.NumberFormat("en-EG", {
+  style: "currency",
+  currency: "EGP",
+  maximumFractionDigits: 0,
+});
+
+const objectIdPattern = /^[a-f\d]{24}$/i;
+
+export function ExtraHoursFinancialRecordDetailPage() {
+  const account = useAccount();
+  const { requestId = "" } = useParams();
+  const location = useLocation();
+  const validId = objectIdPattern.test(requestId) ? requestId : null;
+  const detail = useExtraHoursFinancialRecordDetail(validId);
+  const backState = location.state;
+
+  if (
+    account.data &&
+    account.data.role !== "coordinator" &&
+    account.data.role !== "administrator"
+  ) {
+    return <Navigate to="/" replace />;
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-[1180px]">
+      <div className={pageIntro}>
+        <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+          <h1 className={pageTitle}>Extra-hours financial record</h1>
+          <Link
+            className={glassButton}
+            to="/extra-hours/financial-records"
+            state={backState}
+            replace={false}
+          >
+            Back to results
+          </Link>
+        </div>
+      </div>
+
+      {!validId && (
+        <p className={`${glassPanel} p-4 text-sm text-red-800`} role="alert">
+          Invalid extra-hours financial record identifier.
+        </p>
+      )}
+
+      {validId && detail.isPending && (
+        <p className="text-sm text-muted" role="status">
+          Loading extra-hours financial record…
+        </p>
+      )}
+
+      {validId && detail.isError && (
+        <div className={`${glassPanel} space-y-3 p-4`} role="alert">
+          <p className="text-sm text-red-800">
+            {detail.error instanceof Error
+              ? detail.error.message
+              : "Could not load this extra-hours financial record."}
+          </p>
+          <button className={glassButton} type="button" onClick={() => void detail.refetch()}>
+            Try again
+          </button>
+        </div>
+      )}
+
+      {validId && detail.isSuccess && detail.data && (
+        <article
+          className={`${glassPanel} space-y-5 p-4`}
+          aria-labelledby="financial-record-detail"
+        >
+          <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
+            <div className="min-w-0">
+              <h2
+                id="financial-record-detail"
+                className="break-words text-lg font-semibold text-ink"
+              >
+                {detail.data.student.fullName} · {detail.data.student.studentId}
+              </h2>
+              <p className="mt-1 text-sm text-muted">Request {detail.data.requestId}</p>
+            </div>
+            <p className="font-semibold tabular-nums text-ink">
+              {money.format(detail.data.amount)}
+            </p>
+          </div>
+
+          <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+            <div className="min-w-0">
+              <dt className="text-xs font-medium text-muted">Status</dt>
+              <dd className="mt-1 text-ink">{humanize(detail.data.status)}</dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-xs font-medium text-muted">
+                {detail.data.paymentMethod ? "Payment method" : "Settlement option"}
+              </dt>
+              <dd className="mt-1 text-ink">
+                {detail.data.paymentMethod === "gateway"
+                  ? "Gateway sandbox"
+                  : detail.data.paymentMethod === "wallet"
+                    ? "Wallet"
+                    : humanize(detail.data.settlementOption)}
+              </dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-xs font-medium text-muted">Settlement status</dt>
+              <dd className="mt-1 text-ink">
+                {detail.data.settlementStatus ? humanize(detail.data.settlementStatus) : "—"}
+              </dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-xs font-medium text-muted">Recorded</dt>
+              <dd className="mt-1 text-ink">{formatInstant(detail.data.recordedAt)}</dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-xs font-medium text-muted">Academic term</dt>
+              <dd className="mt-1 break-all text-ink">{detail.data.academicTermId}</dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-xs font-medium text-muted">Approved</dt>
+              <dd className="mt-1 text-ink">
+                {detail.data.approvedAt ? formatInstant(detail.data.approvedAt) : "—"}
+              </dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-xs font-medium text-muted">Decided</dt>
+              <dd className="mt-1 text-ink">
+                {detail.data.decidedAt ? formatInstant(detail.data.decidedAt) : "—"}
+              </dd>
+            </div>
+            <div className="min-w-0 sm:col-span-2 lg:col-span-3">
+              <dt className="text-xs font-medium text-muted">Coordinator response note</dt>
+              <dd className="mt-1 whitespace-pre-wrap text-ink">
+                {detail.data.responseNote?.trim() ? detail.data.responseNote : "—"}
+              </dd>
+            </div>
+          </dl>
+
+          <section aria-labelledby="financial-record-courses">
+            <h3 id="financial-record-courses" className="text-sm font-semibold text-ink">
+              Course itemization
+            </h3>
+            <ul className="mt-3 space-y-2 text-sm">
+              {detail.data.courses.map((course) => (
+                <li
+                  key={course.courseCode}
+                  className="flex flex-wrap justify-between gap-x-4 gap-y-1 border-t border-line/70 pt-2 first:border-t-0 first:pt-0"
+                >
+                  <span className="min-w-0">
+                    <strong>{course.courseCode}</strong> · {course.courseName} ({course.creditHours}{" "}
+                    credit hours)
+                  </span>
+                  <span className="text-muted tabular-nums">
+                    {course.creditHours} hours × {money.format(course.pricePerHour)} ={" "}
+                    {money.format(course.subtotal)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 text-sm font-semibold tabular-nums text-ink">
+              Total {money.format(detail.data.amount)}
+            </p>
+          </section>
+
+          {detail.data.payment && (
+            <section aria-labelledby="financial-record-payment">
+              <h3 id="financial-record-payment" className="text-sm font-semibold text-ink">
+                {detail.data.payment.type === "gateway-payment"
+                  ? "Gateway sandbox payment"
+                  : "Wallet payment"}
+              </h3>
+              <dl className="mt-3 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+                <div className="min-w-0">
+                  <dt className="text-xs font-medium text-muted">Transaction reference</dt>
+                  <dd className="mt-1 break-all text-ink">
+                    {detail.data.payment.transactionReference}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-xs font-medium text-muted">Amount</dt>
+                  <dd className="mt-1 tabular-nums text-ink">
+                    {money.format(detail.data.payment.amount)}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-xs font-medium text-muted">Occurred</dt>
+                  <dd className="mt-1 text-ink">{formatInstant(detail.data.payment.occurredAt)}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-xs font-medium text-muted">Type</dt>
+                  <dd className="mt-1 text-ink">{humanize(detail.data.payment.type)}</dd>
+                </div>
+              </dl>
+            </section>
+          )}
+
+          {detail.data.deferredCharge && (
+            <section aria-labelledby="financial-record-deferred">
+              <h3 id="financial-record-deferred" className="text-sm font-semibold text-ink">
+                Deferred charge
+              </h3>
+              <dl className="mt-3 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+                <div className="min-w-0">
+                  <dt className="text-xs font-medium text-muted">Deferred-charge reference</dt>
+                  <dd className="mt-1 break-all text-ink">
+                    {detail.data.deferredCharge.deferredChargeReference}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-xs font-medium text-muted">Amount</dt>
+                  <dd className="mt-1 tabular-nums text-ink">
+                    {money.format(detail.data.deferredCharge.amount)}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-xs font-medium text-muted">Status</dt>
+                  <dd className="mt-1 text-ink">{humanize(detail.data.deferredCharge.status)}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-xs font-medium text-muted">Confirmed</dt>
+                  <dd className="mt-1 text-ink">
+                    {formatInstant(detail.data.deferredCharge.confirmedAt)}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-xs font-medium text-muted">Installment reference</dt>
+                  <dd className="mt-1 break-all text-ink">
+                    {detail.data.deferredCharge.installmentId ?? "—"}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-xs font-medium text-muted">Installment due</dt>
+                  <dd className="mt-1 text-ink">
+                    {detail.data.deferredCharge.installmentDueAt
+                      ? formatInstant(detail.data.deferredCharge.installmentDueAt)
+                      : "—"}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+          )}
+        </article>
+      )}
+    </div>
+  );
+}

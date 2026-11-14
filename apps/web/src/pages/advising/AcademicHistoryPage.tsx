@@ -1,6 +1,6 @@
-import { Navigate, useSearchParams } from "react-router";
+import { Link, Navigate, useSearchParams } from "react-router";
 import { useAccount } from "../accounts/session";
-import { glassPanel, pageTitle } from "../../shared/ui/styles";
+import { glassButton, glassPanel, pageTitle } from "../../shared/ui/styles";
 import { humanize } from "../../shared/ui/labels";
 import { useAcademicHistory } from "./queries";
 
@@ -48,8 +48,16 @@ export function AcademicHistoryPage() {
   const { student, completedCourses, currentCourses, remainingCourses } = history.data;
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-6">
-      <div>
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className={pageTitle}>Academic history</h1>
+        {(role === "advisor" || role === "coordinator") && (
+          <Link
+            className={glassButton}
+            to={`/graduation-plan?student=${encodeURIComponent(student.id)}`}
+          >
+            Graduation plan
+          </Link>
+        )}
       </div>
 
       <section className={`${glassPanel} grid gap-5 p-6 md:grid-cols-[1.5fr_repeat(4,1fr)]`}>

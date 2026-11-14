@@ -3,9 +3,9 @@ export const glassPanel = "rounded-xl border border-line bg-white shadow-glass";
 export const softIcon =
   "grid size-10 shrink-0 place-items-center rounded-lg bg-wash text-secondary";
 export const glassButton =
-  "inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink transition-colors duration-150 hover:border-accent hover:bg-wash disabled:cursor-wait disabled:opacity-55";
+  "inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink transition-colors duration-150 hover:border-accent hover:bg-wash disabled:cursor-not-allowed disabled:opacity-55";
 export const primaryButton =
-  "inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-accent bg-accent px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:border-secondary hover:bg-secondary disabled:cursor-wait disabled:opacity-55";
+  "inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-accent bg-accent px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:border-secondary hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-55";
 export const fieldInput =
   "min-h-11 w-full min-w-0 rounded-lg border border-line bg-white px-3 py-2.5 text-base text-ink transition-colors duration-150 placeholder:text-muted focus:border-accent disabled:cursor-not-allowed disabled:bg-surface disabled:text-muted sm:text-sm";
 export const filterGrid =

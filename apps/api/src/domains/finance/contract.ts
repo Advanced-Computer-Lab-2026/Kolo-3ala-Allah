@@ -23,8 +23,376 @@ export const walletSummarySchema = z.object({
 });
 export type WalletSummary = z.infer<typeof walletSummarySchema>;
 
+export const approvedExtraHoursRequestSchema = z.object({
+  id: z.string(),
+  academicTermId: z.string(),
+  courses: z.array(
+    z.object({
+      courseCode: z.string(),
+      courseName: z.string(),
+      creditHours: z.number().positive(),
+      pricePerHour: z.number().nonnegative(),
+      subtotal: z.number().nonnegative(),
+    }),
+  ),
+  totalCost: z.number().nonnegative(),
+  approvedAt: z.iso.datetime(),
+  nextInstallment: z.object({ id: z.string(), dueAt: z.iso.datetime() }).nullable(),
+  gatewayPaymentStatus: z.enum(["failed", "cancelled"]).nullable(),
+});
+export const approvedExtraHoursRequestsSchema = z.array(approvedExtraHoursRequestSchema);
+export const deferredExtraHoursSchema = z.object({
+  requestId: z.string(),
+  chargeId: z.string(),
+  installmentId: z.string(),
+  installmentDueAt: z.iso.datetime(),
+  amount: z.number().nonnegative(),
+  confirmedAt: z.iso.datetime(),
+  activatedCourses: z.array(z.string()),
+});
+export const paidExtraHoursSchema = z.object({
+  requestId: z.string(),
+  paymentMethod: z.enum(["wallet", "gateway"]),
+  paymentTransactionId: z.string().nullable(),
+  gatewayPaymentReference: z.string().nullable(),
+  amount: z.number().nonnegative(),
+  paidAt: z.iso.datetime(),
+  resultingBalance: z.number().nonnegative().nullable(),
+  activatedCourses: z.array(z.string()),
+});
+export const extraHoursPaymentReceiptSchema = z.object({
+  type: z.literal("payment-receipt"),
+  requestId: z.string(),
+  amount: z.number().nonnegative(),
+  paymentMethod: z.enum(["wallet", "gateway"]),
+  transactionReference: z.string().min(1),
+  paidAt: z.iso.datetime(),
+  courses: z.array(z.object({ courseCode: z.string(), courseName: z.string() })),
+});
+export const extraHoursDeferredConfirmationSchema = z.object({
+  type: z.literal("deferred-payment-confirmation"),
+  requestId: z.string(),
+  amountDue: z.number().nonnegative(),
+  installmentId: z.string(),
+  installmentDueAt: z.iso.datetime(),
+  confirmationDate: z.iso.datetime(),
+  courses: z.array(z.object({ courseCode: z.string(), courseName: z.string() })),
+});
+export const extraHoursReceiptSchema = z.discriminatedUnion("type", [
+  extraHoursPaymentReceiptSchema,
+  extraHoursDeferredConfirmationSchema,
+]);
+export const extraHoursReceiptParamsSchema = z.object({
+  id: z.string().regex(/^[a-f\d]{24}$/i),
+});
+export const deferExtraHoursParamsSchema = z.object({ id: z.string().regex(/^[a-f\d]{24}$/i) });
+export const payExtraHoursParamsSchema = deferExtraHoursParamsSchema;
+export const payExtraHoursBodySchema = z.strictObject({
+  method: z.enum(["wallet", "gateway"]),
+});
+
+export const extraCreditCourseQuoteSchema = z.object({
+  courseCode: z.string(),
+  courseName: z.string(),
+  creditHours: z.number().int().positive(),
+  classification: z.enum(["repeated", "new"]),
+  pricePerHour: z.number().int().nonnegative(),
+  subtotal: z.number().int().nonnegative(),
+});
+
+export const extraCreditHoursContextSchema = z.object({
+  studentId: z.string(),
+  academicStanding: z.enum(["good-academic-standing", "probation"]).nullable(),
+  currentCreditHours: z.number().int().nonnegative(),
+  standardAllowance: z.number().int().positive().nullable(),
+  graduatingWithinOneYear: z.boolean(),
+  maximumTotalHours: z.number().int().positive().nullable(),
+  blockedReason: z.string().nullable(),
+  courses: z.array(extraCreditCourseQuoteSchema),
+});
+
+export const createExtraCreditHoursRequestSchema = z
+  .strictObject({
+    studentId: z
+      .string()
+      .trim()
+      .regex(/^[a-f\d]{24}$/i, "Select an advising student."),
+    courseCodes: z.array(z.string().trim().min(1).max(32)).min(1),
+    requestedHours: z.number().int().positive(),
+  })
+  .refine(
+    (input) =>
+      new Set(input.courseCodes.map((code) => code.toUpperCase())).size ===
+      input.courseCodes.length,
+    {
+      message: "Selected courses must be unique.",
+    },
+  );
+
+export const extraCreditHoursRequestSchema = z.object({
+  id: z.string(),
+  studentId: z.string(),
+  advisorId: z.string(),
+  academicTermId: z.string(),
+  status: z.literal("pending"),
+  requestedHours: z.number().int().positive(),
+  courses: z.array(extraCreditCourseQuoteSchema),
+  totalCost: z.number().int().nonnegative(),
+  currentCreditHours: z.number().int().nonnegative(),
+  maximumTotalHours: z.number().int().positive(),
+  submittedAt: z.iso.datetime(),
+});
+
+const blankToUndefined = (value: unknown) =>
+  typeof value === "string" && value.trim() === "" ? undefined : value;
+
+export const extraHoursDecisionSchema = z.enum(["pending", "approved", "rejected"], {
+  error: "Select a Coordinator decision.",
+});
+export const extraHoursDecisionActionSchema = z.enum(["approved", "rejected"], {
+  error: "Select approve or reject.",
+});
+export const extraHoursResponseNoteSchema = z
+  .string()
+  .trim()
+  .min(1, "Enter a response note.")
+  .max(500, "Enter a response note of at most 500 characters.");
+export const extraHoursDecisionParamsSchema = z.object({
+  id: z.string().regex(/^[a-f\d]{24}$/i, "Invalid extra-hours request identifier."),
+});
+export const extraHoursDecisionBodySchema = z.strictObject({
+  decision: extraHoursDecisionActionSchema,
+  responseNote: extraHoursResponseNoteSchema,
+});
+export const extraHoursSettlementOptionSchema = z.enum(["pay-now", "next-installment"], {
+  error: "Select a settlement option.",
+});
+export const extraHoursSettlementStatusSchema = z.enum(["outstanding", "settled", "cancelled"], {
+  error: "Select a settlement status.",
+});
+
+export const myExtraHoursHistoryRecordSchema = z.object({
+  id: z.string(),
+  academicTermId: z.string(),
+  status: z.enum(["pending", "awaiting-payment-choice", "deferred", "paid", "rejected"]),
+  settlementOption: extraHoursSettlementOptionSchema.nullable(),
+  paymentMethod: z.enum(["wallet", "gateway"]).nullable(),
+  settlementStatus: extraHoursSettlementStatusSchema.nullable(),
+  courses: z.array(
+    z.object({
+      courseCode: z.string(),
+      courseName: z.string(),
+      creditHours: z.number().positive(),
+      pricePerHour: z.number().nonnegative(),
+      subtotal: z.number().nonnegative(),
+    }),
+  ),
+  totalCost: z.number().nonnegative(),
+  approvedAt: z.iso.datetime().nullable(),
+  submittedAt: z.iso.datetime(),
+});
+export const myExtraHoursHistorySchema = z.array(myExtraHoursHistoryRecordSchema);
+
+const mongoObjectIdString = z
+  .string()
+  .trim()
+  .regex(/^[a-f\d]{24}$/i, "Enter a valid reference identifier.");
+
+export const extraHoursFinancialRecordCourseSchema = z.object({
+  courseCode: z.string(),
+  courseName: z.string(),
+  creditHours: z.number().positive(),
+  pricePerHour: z.number().nonnegative(),
+  subtotal: z.number().nonnegative(),
+});
+
+export const extraHoursFinancialRecordSchema = z.object({
+  requestId: z.string(),
+  student: z.object({
+    id: z.string(),
+    fullName: z.string(),
+    studentId: z.string(),
+  }),
+  amount: z.number().nonnegative(),
+  status: z.enum(["deferred", "paid"]),
+  settlementOption: extraHoursSettlementOptionSchema,
+  paymentMethod: z.enum(["wallet", "gateway"]).nullable(),
+  settlementStatus: extraHoursSettlementStatusSchema.nullable(),
+  transactionReference: z.string().nullable(),
+  deferredChargeReference: z.string().nullable(),
+  recordedAt: z.iso.datetime(),
+});
+export const extraHoursFinancialRecordsSchema = z.array(extraHoursFinancialRecordSchema);
+
+export const extraHoursFinancialRecordDetailParamsSchema = z.object({
+  requestId: z
+    .string()
+    .trim()
+    .regex(/^[a-f\d]{24}$/i, "Invalid extra-hours financial record identifier."),
+});
+
+export const extraHoursFinancialRecordDetailSchema = extraHoursFinancialRecordSchema.extend({
+  academicTermId: z.string(),
+  approvedAt: z.iso.datetime().nullable(),
+  decidedAt: z.iso.datetime().nullable(),
+  responseNote: z.string().nullable(),
+  courses: z.array(extraHoursFinancialRecordCourseSchema),
+  payment: z
+    .object({
+      transactionReference: z.string(),
+      amount: z.number().nonnegative(),
+      occurredAt: z.iso.datetime(),
+      type: z.enum(["payment-debit", "gateway-payment"]),
+    })
+    .nullable(),
+  deferredCharge: z
+    .object({
+      deferredChargeReference: z.string(),
+      amount: z.number().nonnegative(),
+      status: extraHoursSettlementStatusSchema,
+      confirmedAt: z.iso.datetime(),
+      installmentId: z.string().nullable(),
+      installmentDueAt: z.iso.datetime().nullable(),
+    })
+    .nullable(),
+});
+
+const financialRecordDateSchema = z.iso.date();
+
+export const extraHoursFinancialRecordSearchQuerySchema = z
+  .object({
+    studentId: z.preprocess(
+      blankToUndefined,
+      z
+        .string()
+        .trim()
+        .regex(/^\d{2}-\d{4,5}$/, "Enter a student ID in the XX-XXXX format.")
+        .optional(),
+    ),
+    requestId: z.preprocess(blankToUndefined, mongoObjectIdString.optional()),
+    transactionReference: z.preprocess(
+      blankToUndefined,
+      z.string().trim().min(1).max(128).optional(),
+    ),
+    deferredChargeReference: z.preprocess(blankToUndefined, mongoObjectIdString.optional()),
+    dateFrom: z.preprocess(blankToUndefined, financialRecordDateSchema.optional()),
+    dateTo: z.preprocess(blankToUndefined, financialRecordDateSchema.optional()),
+    settlementOption: z.preprocess(blankToUndefined, extraHoursSettlementOptionSchema.optional()),
+    status: z.preprocess(blankToUndefined, extraHoursSettlementStatusSchema.optional()),
+  })
+  .strict()
+  .superRefine((query, context) => {
+    const searchKeys = [
+      query.studentId,
+      query.requestId,
+      query.transactionReference,
+      query.deferredChargeReference,
+    ].filter((value) => value !== undefined);
+    const filterKeys = [query.dateFrom, query.dateTo, query.settlementOption, query.status].filter(
+      (value) => value !== undefined,
+    );
+    if (searchKeys.length > 1) {
+      context.addIssue({
+        code: "custom",
+        message:
+          "Provide exactly one of student ID, request ID, transaction reference or deferred-charge reference.",
+      });
+    }
+    if (searchKeys.length === 0 && filterKeys.length === 0) {
+      context.addIssue({
+        code: "custom",
+        message:
+          "Provide a search identifier or at least one of date, settlement option or status.",
+      });
+    }
+    if (query.dateFrom && query.dateTo && query.dateFrom > query.dateTo) {
+      context.addIssue({
+        code: "custom",
+        message: "The from date must be on or before the to date.",
+      });
+    }
+  });
+
+export const extraCreditHoursSearchQuerySchema = z.object({
+  studentId: z
+    .string({ error: "Enter a student ID." })
+    .trim()
+    .min(1, "Enter a student ID.")
+    .max(20, "Enter a student ID in the XX-XXXX format.")
+    .regex(/^\d{2}-\d{4,5}$/, "Enter a student ID in the XX-XXXX format."),
+  advisorId: z.preprocess(
+    blankToUndefined,
+    z
+      .string()
+      .trim()
+      .regex(/^[a-f\d]{24}$/i, "Invalid advisor identifier.")
+      .optional(),
+  ),
+  decision: z.preprocess(blankToUndefined, extraHoursDecisionSchema.optional()),
+  settlementOption: z.preprocess(blankToUndefined, extraHoursSettlementOptionSchema.optional()),
+  settlementStatus: z.preprocess(blankToUndefined, extraHoursSettlementStatusSchema.optional()),
+});
+
+export const coordinatorExtraHoursRequestSchema = z.object({
+  id: z.string(),
+  student: z.object({
+    id: z.string(),
+    fullName: z.string(),
+    studentId: z.string(),
+  }),
+  advisor: z
+    .object({
+      id: z.string(),
+      fullName: z.string().nullable(),
+    })
+    .nullable(),
+  academicTermId: z.string(),
+  status: z.enum(["pending", "awaiting-payment-choice", "deferred", "paid", "rejected"]),
+  decision: extraHoursDecisionSchema,
+  responseNote: z.string().nullable(),
+  decidedAt: z.iso.datetime().nullable(),
+  settlementOption: extraHoursSettlementOptionSchema.nullable(),
+  settlementStatus: extraHoursSettlementStatusSchema.nullable(),
+  requestedHours: z.number().int().positive(),
+  courses: z.array(
+    extraCreditCourseQuoteSchema.extend({
+      classification: z.enum(["repeated", "new"]).optional(),
+    }),
+  ),
+  totalCost: z.number().nonnegative(),
+  submittedAt: z.iso.datetime(),
+});
+export const coordinatorExtraHoursRequestsSchema = z.array(coordinatorExtraHoursRequestSchema);
+
+export const extraHoursDecisionResultSchema = z.object({
+  id: z.string(),
+  status: z.enum(["awaiting-payment-choice", "rejected"]),
+  decision: extraHoursDecisionActionSchema,
+  responseNote: z.string(),
+  decidedAt: z.iso.datetime(),
+  settlementOption: extraHoursSettlementOptionSchema.nullable(),
+  settlementStatus: extraHoursSettlementStatusSchema.nullable(),
+});
+
+export const extraHoursRequestingAdvisorSchema = z.object({
+  id: z.string(),
+  fullName: z.string().nullable(),
+});
+export const extraHoursRequestingAdvisorsSchema = z.array(extraHoursRequestingAdvisorSchema);
+export const extraHoursRequestingAdvisorsQuerySchema = extraCreditHoursSearchQuerySchema.pick({
+  studentId: true,
+});
+
+export const extraCreditHoursContextQuerySchema = z.object({
+  studentId: z
+    .string()
+    .trim()
+    .regex(/^[a-f\d]{24}$/i, "Select an advising student."),
+});
+
 export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
+  const message = json(z.object({ message: z.string() }));
   registry.registerPath({
     method: "get",
     path: "/api/finance/wallet",
@@ -33,6 +401,267 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
       200: { description: "Own wallet ledger", content: json(walletSummarySchema) },
       401: { description: "Unauthenticated or inactive account" },
       403: { description: "Only advising students can view their wallet" },
+      500: { description: "Service unavailable" },
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/finance/extra-hours/approved",
+    summary:
+      "List the authenticated advising student's Coordinator-approved extra-hours requests awaiting settlement, with itemized courses and prices",
+    responses: {
+      200: {
+        description:
+          "Own approved requests awaiting a payment choice, with courses, credit hours, price per hour, subtotals and total cost",
+        content: json(approvedExtraHoursRequestsSchema),
+      },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Only advising students may view approved extra-hours requests" },
+      500: { description: "Service unavailable" },
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/finance/extra-hours/history",
+    summary:
+      "Authenticated advising student's extra-hours records with itemized cost and settlement history",
+    responses: {
+      200: {
+        description:
+          "The student's own extra-hours records with courses, credit hours, price per hour, subtotals, total cost, settlement option and status",
+        content: json(myExtraHoursHistorySchema),
+      },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Only advising students can view their extra-hours history" },
+      500: { description: "Service unavailable" },
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/finance/extra-hours/financial-records",
+    summary: "Coordinator or Administrator search and filter of extra-hours financial records",
+    request: { query: extraHoursFinancialRecordSearchQuerySchema },
+    responses: {
+      200: {
+        description: "Matching paid or deferred extra-hours financial records, or an empty list",
+        content: json(extraHoursFinancialRecordsSchema),
+      },
+      400: {
+        description: "Missing, malformed, duplicated, or combined search identifiers or filters",
+        content: message,
+      },
+      401: { description: "Unauthenticated or inactive account" },
+      403: {
+        description: "Only coordinators and administrators may search financial records",
+        content: message,
+      },
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/finance/extra-hours/financial-records/{requestId}",
+    summary:
+      "Coordinator or Administrator read of one paid or deferred extra-hours financial record",
+    request: { params: extraHoursFinancialRecordDetailParamsSchema },
+    responses: {
+      200: {
+        description:
+          "Authoritative paid or deferred extra-hours financial record detail with course itemization",
+        content: json(extraHoursFinancialRecordDetailSchema),
+      },
+      400: {
+        description: "Malformed financial record identifier",
+        content: message,
+      },
+      401: { description: "Unauthenticated or inactive account" },
+      403: {
+        description: "Only coordinators and administrators may view financial record details",
+        content: message,
+      },
+      404: {
+        description: "No matching paid or deferred extra-hours financial record",
+        content: message,
+      },
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/finance/extra-hours/context",
+    summary: "Advisor eligibility and course prices for an extra credit hours request",
+    request: { query: extraCreditHoursContextQuerySchema },
+    responses: {
+      200: {
+        description: "Current load, allowance and catalogue course prices",
+        content: json(extraCreditHoursContextSchema),
+      },
+      400: { description: "Invalid student or missing current term", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Only advisors may request extra credit hours", content: message },
+      404: { description: "Target is missing or is not an advising student", content: message },
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/finance/extra-hours/advisors",
+    summary: "Requesting Advisors for a student's extra-hours requests",
+    request: { query: extraHoursRequestingAdvisorsQuerySchema },
+    responses: {
+      200: {
+        description:
+          "Advisors who requested extra hours for the student, including historical accounts",
+        content: json(extraHoursRequestingAdvisorsSchema),
+      },
+      400: { description: "Missing or malformed student ID", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Only coordinators may view requesting Advisors", content: message },
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/finance/extra-hours",
+    summary: "Coordinator search of extra-hours requests by GUC student ID",
+    request: { query: extraCreditHoursSearchQuerySchema },
+    responses: {
+      200: {
+        description: "Matching extra-hours requests, or an empty list",
+        content: json(coordinatorExtraHoursRequestsSchema),
+      },
+      400: {
+        description: "Missing student ID or an unsupported filter value",
+        content: message,
+      },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Only coordinators may search extra-hours requests", content: message },
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/finance/extra-hours/{id}/decision",
+    summary: "Coordinator approves or rejects a pending extra-hours request",
+    request: {
+      params: extraHoursDecisionParamsSchema,
+      body: { content: json(extraHoursDecisionBodySchema) },
+    },
+    responses: {
+      200: {
+        description:
+          "Stored Coordinator decision. Approval does not settle or activate the request.",
+        content: json(extraHoursDecisionResultSchema),
+      },
+      400: { description: "Invalid identifier or response note", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Only coordinators may decide extra-hours requests", content: message },
+      404: { description: "Extra-hours request not found", content: message },
+      409: {
+        description: "Request was already decided or is no longer eligible for approval",
+        content: message,
+      },
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/finance/extra-hours",
+    summary: "Advisor requests extra credit hours for an advising student",
+    request: {
+      body: { content: json(createExtraCreditHoursRequestSchema) },
+    },
+    responses: {
+      201: {
+        description: "Pending extra credit hours request",
+        content: json(extraCreditHoursRequestSchema),
+      },
+      400: { description: "Invalid request or credit-hour rule", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Only advisors may request extra credit hours", content: message },
+      404: { description: "Target is missing or is not an advising student", content: message },
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/finance/extra-hours/{id}/defer",
+    summary:
+      "Confirm that an approved extra-hours amount will be added to the next university installment",
+    request: { params: deferExtraHoursParamsSchema },
+    responses: {
+      200: {
+        description: "Outstanding deferred charge created and approved courses activated",
+        content: json(deferredExtraHoursSchema),
+      },
+      400: { description: "Invalid extra-hours request identifier", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Only advising students may confirm deferred payment", content: message },
+      404: { description: "Approved request or next installment not found", content: message },
+      409: { description: "Request is no longer awaiting settlement", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/finance/extra-hours/{id}/receipt",
+    summary: "View an advising student's own paid receipt or deferred-payment confirmation",
+    request: { params: extraHoursReceiptParamsSchema },
+    responses: {
+      200: {
+        description: "Paid receipt or deferred-payment confirmation",
+        content: json(extraHoursReceiptSchema),
+      },
+      400: { description: "Invalid extra-hours request identifier", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Only advising students may view payment documents", content: message },
+      404: {
+        description: "Own paid/deferred record or linked confirmation not found",
+        content: message,
+      },
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/finance/extra-hours/{id}/receipt.pdf",
+    summary: "Download an advising student's own paid receipt or deferred-payment confirmation PDF",
+    request: { params: extraHoursReceiptParamsSchema },
+    responses: {
+      200: {
+        description: "PDF document for the own paid/deferred record",
+        content: { "application/pdf": { schema: z.string() } },
+      },
+      400: { description: "Invalid extra-hours request identifier", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: {
+        description: "Only advising students may download payment documents",
+        content: message,
+      },
+      404: {
+        description: "Own paid/deferred record or linked confirmation not found",
+        content: message,
+      },
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/finance/extra-hours/{id}/pay",
+    summary: "Pay an approved extra-hours request with the wallet or sandbox gateway",
+    request: {
+      params: payExtraHoursParamsSchema,
+      body: { content: json(payExtraHoursBodySchema) },
+    },
+    responses: {
+      200: {
+        description:
+          "Payment confirmed and approved courses activated; wallet debits only for wallet payments",
+        content: json(paidExtraHoursSchema),
+      },
+      400: { description: "Invalid extra-hours request identifier", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: {
+        description: "Only advising students may pay approved extra-hours requests",
+        content: message,
+      },
+      404: { description: "Approved extra-hours request not found", content: message },
+      409: {
+        description: "Request is no longer awaiting settlement or wallet funds are insufficient",
+        content: message,
+      },
+      502: { description: "Sandbox gateway did not confirm payment", content: message },
       500: { description: "Service unavailable" },
     },
   });

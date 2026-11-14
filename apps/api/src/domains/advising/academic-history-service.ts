@@ -7,6 +7,7 @@ import {
 import { courseService } from "../courses/service.js";
 import { calendarService } from "../schedules/calendar-service.js";
 import type { AcademicHistory } from "./contract.js";
+import { curriculumFixtures } from "../courses/curriculum-fixtures.js";
 
 export function createAcademicHistoryService(
   deps = {
@@ -90,3 +91,45 @@ export function createAcademicHistoryService(
 }
 
 export const getAcademicHistory = createAcademicHistoryService();
+
+export function calculateBachelorProjectEligibility(
+  major: string | null | undefined,
+  completedCourses: { courseCode: string; grade: string }[],
+) {
+  if (major !== "CS" && major !== "DMET") return null;
+
+  const requiredCourses = curriculumFixtures.filter(
+    (course) =>
+      course.majors.includes(major) &&
+      course.recommendedSemesters.some((semester) => semester <= 6),
+  );
+
+  const recordedGrades = new Map(
+    completedCourses.map((course) => [course.courseCode, course.grade]),
+  );
+
+  const missingCourses = requiredCourses
+    .filter((course) => !recordedGrades.has(course.code))
+    .map((course) => course.code);
+
+  const failedCourses = requiredCourses
+    .filter((course) => recordedGrades.get(course.code) === "F")
+    .map((course) => course.code);
+
+  const englishCourses = ["AS 102", "RPW 401"];
+
+  const missingEnglishCourses = englishCourses.filter((code) => !recordedGrades.has(code));
+
+  const failedEnglishCourses = englishCourses.filter((code) => recordedGrades.get(code) === "F");
+
+  const englishComplete = missingEnglishCourses.length === 0 && failedEnglishCourses.length === 0;
+
+  const eligible = englishComplete && missingCourses.length === 0 && failedCourses.length <= 2;
+
+  return {
+    eligible,
+    failedCourses,
+    missingCourses,
+    englishComplete,
+  };
+}
