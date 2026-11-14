@@ -100,6 +100,24 @@ The complete demo initializer is also tested against an isolated
 repeat initialization, preservation of passwords and read state, production
 rejection and cleanup that preserves unrelated users and data.
 
+## Notifications across roles (REQ-117, REQ-119, REQ-120)
+
+The three producers share one publisher and the same rules: each notice is published in the
+transaction of the action it reports, recipients come from that action's records, and event
+IDs are stable per occurrence. One workflow therefore notifies each role at its own step:
+
+| Workflow                  | Request step notifies                        | Decision step notifies                |
+| ------------------------- | -------------------------------------------- | ------------------------------------- |
+| Slot change (REQ-40/48)   | Assigned advisor (REQ-119), also on withdraw | Requesting student (REQ-117)          |
+| Extra hours (REQ-83/87)   | Every active Coordinator (REQ-120)           | Request's student (REQ-117)           |
+| Exit exam (REQ-108/109)   | Every active Coordinator (REQ-120)           | Request's student (REQ-117)           |
+| Graduation plan (107/113) | Every active Coordinator (REQ-120)           | Student, on acceptance only (REQ-117) |
+| Advisor assignment (14)   | New advisor (REQ-119)                        | —                                     |
+
+`apps/api/src/infrastructure/notifications-cross-role.integration.test.ts` runs these steps
+on the full demo data and asserts that each step adds notices only for the named role. After a
+reassignment, later slot-change notices go to the new advisor, not the old one.
+
 ## REQ-117: Student notifications
 
 [Requirement 117](../.agent/requirements/requirements.md#requirement-117) notifies Normal
@@ -164,8 +182,11 @@ Helper-only producers are exported from `schedules/req117-notifications.ts`
 - Live fixtures, each created once and never recreated after it is acted on:
   an Open swap request by Omar Ahmed (group 1 → 2, through the REQ-35 service, so Omar has a
   real "swap request is open" notification); a pending extra-hours request and a submitted
-  graduation plan for Adam Sherif (`advising-student-9`); a pending CSEN 603 exit-exam request
-  for Dina Hossam (`advising-student-10`). Existing seeds supply Salma's two pending
+  graduation plan for Adam Sherif (`advising-student-9`). Adam's extra-hours request goes
+  through the REQ-83 service, so it also gives the Coordinator one live REQ-120 notice. The
+  live exit-exam decision reuses REQ-120's pending CSEN 603 request for Hana Khaled
+  (`advising-student-8`, `64-10009`); REQ-117 seeds none of its own, so Dina Hossam stays
+  free for REQ-120's live exit-exam request. Existing seeds supply Salma's two pending
   slot-change requests (`advising-student-11`), Mohamed Salah's approved EGP 1,000 request
   with an EGP 1,000 wallet and installments (`advising-student`), and Yara's gateway request
   (`advising-student-12`). The submitted plan is seeded directly because demo students have
@@ -182,7 +203,9 @@ Walkthrough (sign in with each account, then open `/notifications`):
    gateway sandbox. Each receives the payment or deferral notification.
 5. `coordinator`: `/graduation-plans` → accept Adam's submitted plan; Adam receives it and sees
    the plan on `/my-graduation-plan`.
-6. `coordinator`: decide Dina's exit-exam request; Dina receives it on `/my-graduation-plan`.
+6. `coordinator`: open Hana Khaled's (`64-10009`) graduation plan and decide her pending
+   CSEN 603 exit-exam request; Hana receives it on `/my-graduation-plan`. Do REQ-120's live
+   steps first if you want its seeded example notice to point at a still-pending request.
 
 `pnpm demo:delete` removes, for tagged demo users only, the examples and every REQ-117
 notification (including live ones), demo students' swap requests, and the tagged plan,
