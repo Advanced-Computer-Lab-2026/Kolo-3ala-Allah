@@ -1,4 +1,3 @@
-
 import mongoose, { Schema } from "mongoose";
 
 const probationWarningOutboxSchema = new Schema(
@@ -47,10 +46,7 @@ const probationWarningOutboxSchema = new Schema(
   { timestamps: true },
 );
 
-probationWarningOutboxSchema.index(
-  { studentUserId: 1, academicTermId: 1 },
-  { unique: true },
-);
+probationWarningOutboxSchema.index({ studentUserId: 1, academicTermId: 1 }, { unique: true });
 
 export const ProbationWarningOutbox = mongoose.model(
   "ProbationWarningOutbox",

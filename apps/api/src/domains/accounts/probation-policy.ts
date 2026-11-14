@@ -1,12 +1,9 @@
-
 export type SemesterStanding = {
   semester: number;
   standing: "good-academic-standing" | "probation";
 };
 
-export function hasTwoConsecutiveProbationSemesters(
-  history: SemesterStanding[],
-): boolean {
+export function hasTwoConsecutiveProbationSemesters(history: SemesterStanding[]): boolean {
   const sorted = [...history].sort((a, b) => a.semester - b.semester);
 
   if (sorted.length < 2) return false;
@@ -42,9 +39,7 @@ export function hasConsecutiveTermProbation(
     .filter((term) => term.season !== "summer")
     .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
 
-  const standings = new Map(
-    history.map((record) => [record.academicTermId, record.standing]),
-  );
+  const standings = new Map(history.map((record) => [record.academicTermId, record.standing]));
 
   const recordedTerms = regularTerms.filter((term) => standings.has(term.id));
 

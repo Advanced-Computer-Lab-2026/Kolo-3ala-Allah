@@ -66,7 +66,6 @@ export function createAdvisorSystemChangeMailer() {
   };
 }
 
-
 export function createProbationWarningMailer() {
   const transport = createTransport();
 

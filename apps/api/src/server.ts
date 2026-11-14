@@ -1,4 +1,3 @@
-
 import { startAdvisingDeadlineReminderWorker } from "./domains/notifications/deadline-reminders.js";
 import { createApp } from "./app.js";
 import { connectDatabase } from "./infrastructure/database.js";

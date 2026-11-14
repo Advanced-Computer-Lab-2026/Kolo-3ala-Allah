@@ -1,11 +1,7 @@
-
 import { createProbationWarningMailer } from "../../infrastructure/mail.js";
 import { ProbationWarningOutbox } from "./probation-notification-model.js";
 
-type ProbationWarningMailer = (
-  email: string,
-  fullName: string,
-) => Promise<void>;
+type ProbationWarningMailer = (email: string, fullName: string) => Promise<void>;
 
 export async function deliverPendingProbationWarnings(
   sendEmail: ProbationWarningMailer,
@@ -58,10 +54,7 @@ export async function deliverPendingProbationWarnings(
         .then(
           () => {},
           (error: unknown) => {
-            console.error(
-              "Unable to renew probation notification claim",
-              error,
-            );
+            console.error("Unable to renew probation notification claim", error);
           },
         )
         .finally(() => {
@@ -93,18 +86,13 @@ export async function deliverPendingProbationWarnings(
         },
       });
     } else {
-      const backoffMs = Math.min(
-        60 * 60_000,
-        30_000 * 2 ** Math.min(claimed.attempts, 7),
-      );
+      const backoffMs = Math.min(60 * 60_000, 30_000 * 2 ** Math.min(claimed.attempts, 7));
 
       await ProbationWarningOutbox.updateOne(claimFilter, {
         $set: {
           nextAttemptAt: new Date(Date.now() + backoffMs),
           lastError:
-            failure instanceof Error
-              ? failure.message.slice(0, 500)
-              : "Email delivery failed",
+            failure instanceof Error ? failure.message.slice(0, 500) : "Email delivery failed",
         },
       });
     }
@@ -122,10 +110,7 @@ export function startProbationWarningWorker() {
 
   const timer = setInterval(() => {
     void retryProbationWarnings(sendEmail).catch((error) => {
-      console.error(
-        "Unable to process probation warning outbox",
-        error,
-      );
+      console.error("Unable to process probation warning outbox", error);
     });
   }, 15_000);
 

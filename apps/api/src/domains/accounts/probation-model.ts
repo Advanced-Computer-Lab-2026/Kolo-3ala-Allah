@@ -1,4 +1,3 @@
-
 import mongoose, { Schema } from "mongoose";
 
 const academicStandingHistorySchema = new Schema(
@@ -22,10 +21,7 @@ const academicStandingHistorySchema = new Schema(
   { timestamps: true },
 );
 
-academicStandingHistorySchema.index(
-  { studentUserId: 1, academicTermId: 1 },
-  { unique: true },
-);
+academicStandingHistorySchema.index({ studentUserId: 1, academicTermId: 1 }, { unique: true });
 
 export const AcademicStandingHistory = mongoose.model(
   "AcademicStandingHistory",

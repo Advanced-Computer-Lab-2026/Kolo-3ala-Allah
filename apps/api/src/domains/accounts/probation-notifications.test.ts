@@ -1,4 +1,3 @@
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { deliverPendingProbationWarnings } from "./probation-notification-service.js";
 
@@ -25,48 +24,36 @@ beforeEach(() => {
     sort: () => ({
       limit: () => ({
         lean: async () =>
-          outbox.rows.filter(
-            (row) =>
-              row.status === "pending" &&
-              row.nextAttemptAt <= new Date(),
-          ),
+          outbox.rows.filter((row) => row.status === "pending" && row.nextAttemptAt <= new Date()),
       }),
     }),
   }));
 
-  outbox.findOneAndUpdate.mockImplementation(
-    (filter, update) => ({
-      lean: async () => {
-        const row = outbox.rows.find(
-          (item) =>
-            item._id === filter._id &&
-            item.status === "pending" &&
-            item.nextAttemptAt <= new Date(),
-        );
-
-        if (!row) return null;
-
-        row.attempts += update.$inc.attempts;
-        Object.assign(row, update.$set);
-
-        return { ...row };
-      },
-    }),
-  );
-
-  outbox.updateOne.mockImplementation(
-    async (filter, update) => {
+  outbox.findOneAndUpdate.mockImplementation((filter, update) => ({
+    lean: async () => {
       const row = outbox.rows.find(
         (item) =>
-          item._id === filter._id &&
-          item.attempts === filter.attempts,
+          item._id === filter._id && item.status === "pending" && item.nextAttemptAt <= new Date(),
       );
 
-      if (!row) return;
+      if (!row) return null;
 
+      row.attempts += update.$inc.attempts;
       Object.assign(row, update.$set);
+
+      return { ...row };
     },
-  );
+  }));
+
+  outbox.updateOne.mockImplementation(async (filter, update) => {
+    const row = outbox.rows.find(
+      (item) => item._id === filter._id && item.attempts === filter.attempts,
+    );
+
+    if (!row) return;
+
+    Object.assign(row, update.$set);
+  });
 });
 
 describe("REQ-118: Probation notification delivery", () => {
@@ -84,10 +71,7 @@ describe("REQ-118: Probation notification delivery", () => {
 
     await deliverPendingProbationWarnings(sendEmail);
 
-    expect(sendEmail).toHaveBeenCalledWith(
-      "student@student.guc.edu.eg",
-      "Test Student",
-    );
+    expect(sendEmail).toHaveBeenCalledWith("student@student.guc.edu.eg", "Test Student");
 
     const warning = outbox.rows[0];
 
@@ -120,7 +104,6 @@ describe("REQ-118: Probation notification delivery", () => {
     expect(warning!.attempts).toBe(1);
     expect(warning!.lastError).toBe("SMTP unavailable");
     expect(warning!.nextAttemptAt.getTime()).toBeGreaterThan(Date.now());
-    
   });
 
   it("does not send a warning already marked as sent", async () => {
