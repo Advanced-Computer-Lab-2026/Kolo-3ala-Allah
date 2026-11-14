@@ -1,24 +1,29 @@
+import type { UseQueryResult } from "@tanstack/react-query";
 import { Navigate } from "react-router";
 import { useAccount } from "../accounts/session";
 import { Icon } from "../../shared/ui/Icon";
 import { glassPanel, pageTitle, pageSubtitle, softIcon } from "../../shared/ui/styles";
 import { formatInstant, humanize } from "../../shared/ui/labels";
-import { useGraduationPlan } from "./queries";
-import type { GraduationPlanView } from "./queries";
+import { useGraduationPlan, useExitExamRequests } from "./queries";
+import type { GraduationPlanView, ExitExamRequestView } from "./queries";
 
 /**
  * Requirement 114: an Advising Student views their accepted graduation plan.
  * The API only returns the plan after Coordinator acceptance, so a null
  * response means the plan is not (yet) visible to the student.
+ *
+ * Requirement 115: the same page shows the status of any exit-exam request
+ * submitted for the student and the Coordinator's response to it.
  */
 export function MyGraduationPlanPage() {
   const account = useAccount();
   const role = account.data?.role;
   const isAdvisingStudent = role === "advising-student";
 
-  // Only fetch for the advising student themself; the query stays disabled for
-  // other roles, which are redirected away below.
+  // Only fetch for the advising student themself; the queries stay disabled
+  // for other roles, which are redirected away below.
   const planQuery = useGraduationPlan(isAdvisingStudent ? (account.data?.id ?? null) : null);
+  const exitExamQuery = useExitExamRequests(isAdvisingStudent ? (account.data?.id ?? null) : null);
 
   if (!isAdvisingStudent) {
     return <Navigate to="/" replace />;
@@ -30,9 +35,12 @@ export function MyGraduationPlanPage() {
         <h1 className={pageTitle}>Graduation plan</h1>
         <p className={pageSubtitle}>
           Your graduation plan appears here once your Coordinator accepts it. Until then, your
-          Advisor prepares it and submits it for review.
+          Advisor prepares it and submits it for review. You can also follow the status of any
+          exit-exam request submitted for you.
         </p>
       </header>
+
+      <ExitExamRequestsSection query={exitExamQuery} />
 
       {planQuery.isPending && (
         <section
@@ -74,6 +82,101 @@ export function MyGraduationPlanPage() {
 
       {planQuery.data && <AcceptedPlanView plan={planQuery.data} />}
     </div>
+  );
+}
+
+// Requirement 115: an Advising Student views the status of any exit-exam
+// request submitted for them and the Coordinator's response. The section is
+// independent of the graduation plan, so it stays visible while no accepted
+// plan exists yet.
+function ExitExamRequestsSection({
+  query,
+}: {
+  query: UseQueryResult<ExitExamRequestView[], Error>;
+}) {
+  return (
+    <>
+      {query.isPending && (
+        <section
+          className={`${glassPanel} p-6`}
+          aria-busy="true"
+          aria-label="Loading exit-exam requests"
+        >
+          <p className="text-sm text-muted">Loading your exit-exam request…</p>
+        </section>
+      )}
+
+      {query.isError && (
+        <div role="alert" className="w-full rounded-xl bg-red-50 p-4 text-sm text-red-700">
+          {query.error.message}
+          <button
+            type="button"
+            className="ml-3 font-semibold underline cursor-pointer"
+            onClick={() => query.refetch()}
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {!query.isPending && !query.isError && (
+        <section aria-label="Exit exam request" className={`${glassPanel} p-5`}>
+          <header className="border-b border-line pb-3">
+            <h2 className="text-base font-bold text-ink">Exit exam request</h2>
+            <p className="mt-1 text-xs text-muted">
+              An approved exit exam can replace your single failed course in the graduation plan.
+            </p>
+          </header>
+
+          {query.data && query.data.length > 0 ? (
+            <ul className="mt-4 space-y-3">
+              {query.data.map((request) => (
+                <ExitExamRequestCard key={request.id} request={request} />
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-4 text-sm text-muted">
+              No exit-exam request has been submitted for you yet.
+            </p>
+          )}
+        </section>
+      )}
+    </>
+  );
+}
+
+function ExitExamRequestCard({ request }: { request: ExitExamRequestView }) {
+  const statusClasses =
+    request.status === "pending"
+      ? "bg-amber-100 text-amber-800"
+      : request.status === "approved"
+        ? "bg-teal-100 text-teal-800"
+        : "bg-red-100 text-red-800";
+
+  return (
+    <li className="rounded-lg border border-line bg-white p-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <strong className="text-ink">{request.courseCode}</strong>
+          {request.course && <span className="ml-2 text-xs text-muted">{request.course.name}</span>}
+        </div>
+        <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${statusClasses}`}>
+          {humanize(request.status)}
+        </span>
+      </div>
+      <p className="mt-2 text-xs text-muted">Reason: {request.reason}</p>
+      {request.responseNote && (
+        <p className="mt-1 text-xs text-muted">
+          Coordinator&rsquo;s response: {request.responseNote}
+        </p>
+      )}
+      <p className="mt-2 text-[11px] text-muted">
+        Requested {formatInstant(request.createdAt)}
+        {request.decidedAt
+          ? ` · Decided ${formatInstant(request.decidedAt)}`
+          : " · Awaiting the Coordinator\u2019s decision"}
+      </p>
+    </li>
   );
 }
 
