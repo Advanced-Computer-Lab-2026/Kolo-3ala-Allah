@@ -1,6 +1,10 @@
 import { getPendingMandatoryRemovals } from "../advising/service.js";
 import { getAccountIdentity, getAllStudents, getScheduleStudent } from "../accounts/service.js";
-import { getStudentSwapActivity } from "../requests/activity-service.js";
+import { getOpenExtraHoursRequests } from "../finance/activity-service.js";
+import {
+  getPendingSlotChangeRequests,
+  getStudentSwapActivity,
+} from "../requests/activity-service.js";
 import { ScheduleWorkflow } from "./model.js";
 
 const blockers: Record<string, string> = {
@@ -16,19 +20,29 @@ const blockers: Record<string, string> = {
   "swap-request-open": "Matching student",
 };
 
+// Open requests block the student's workflow ahead of the stored schedule stage.
+const requestBlockers: Record<string, string> = {
+  "Slot change": "Change request decision",
+  "Extra hours approval": "Extra-hours approval",
+  "Extra hours payment choice": "Payment choice",
+};
+
 export async function getPendingWork() {
   const students = await getAllStudents();
   return Promise.all(
     students.map(async (student) => {
       const context = await getScheduleStudent(student.id);
-      const swaps =
-        student.studentType === "normal-student"
-          ? await getStudentSwapActivity(student.id, context?.currentAcademicTermId ?? null)
-          : [];
-      const removals =
-        student.studentType === "advising-student"
-          ? await getPendingMandatoryRemovals(student.id)
-          : [];
+      const termId = context?.currentAcademicTermId ?? null;
+      const isAdvising = student.studentType === "advising-student";
+      const [swaps, removals, slotChanges, extraHours] = await Promise.all([
+        isAdvising ? [] : getStudentSwapActivity(student.id, termId),
+        isAdvising ? getPendingMandatoryRemovals(student.id) : [],
+        isAdvising ? getPendingSlotChangeRequests(student.id, termId) : [],
+        isAdvising ? getOpenExtraHoursRequests(student.id, termId) : [],
+      ]);
+      const requestBlocker = [...slotChanges, ...extraHours]
+        .map((request) => requestBlockers[request.type])
+        .find(Boolean);
       const latest = swaps[0];
       const swapStatus =
         latest &&
@@ -49,7 +63,7 @@ export async function getPendingWork() {
         ...student,
         schedule: {
           status,
-          blockingStep: blockers[status] ?? null,
+          blockingStep: requestBlocker ?? blockers[status] ?? null,
           updatedAt: status === swapStatus ? latest!.updatedAt : student.schedule.updatedAt,
         },
         requests: [
@@ -60,6 +74,8 @@ export async function getPendingWork() {
             updatedAt: swap.updatedAt,
           })),
           ...removals,
+          ...slotChanges,
+          ...extraHours,
         ],
         workCategory:
           (

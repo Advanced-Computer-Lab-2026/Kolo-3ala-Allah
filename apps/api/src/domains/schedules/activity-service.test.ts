@@ -5,6 +5,8 @@ const mocks = vi.hoisted(() => ({
   getAccountIdentity: vi.fn(),
   getStudentSwapActivity: vi.fn(),
   getPendingMandatoryRemovals: vi.fn(),
+  getPendingSlotChangeRequests: vi.fn(async (): Promise<unknown[]> => []),
+  getOpenExtraHoursRequests: vi.fn(async (): Promise<unknown[]> => []),
   find: vi.fn(),
 }));
 vi.mock("../accounts/service.js", () => ({
@@ -14,6 +16,10 @@ vi.mock("../accounts/service.js", () => ({
 }));
 vi.mock("../requests/activity-service.js", () => ({
   getStudentSwapActivity: mocks.getStudentSwapActivity,
+  getPendingSlotChangeRequests: mocks.getPendingSlotChangeRequests,
+}));
+vi.mock("../finance/activity-service.js", () => ({
+  getOpenExtraHoursRequests: mocks.getOpenExtraHoursRequests,
 }));
 vi.mock("../advising/service.js", () => ({
   getPendingMandatoryRemovals: mocks.getPendingMandatoryRemovals,
@@ -131,4 +137,71 @@ it("uses current-term swap records and gives the latest completed action precede
   ]);
   result = await getPendingWork();
   expect(result[0]?.schedule.status).toBe("schedule-assigned");
+});
+it("lists an advising student's pending slot-change and open extra-hours requests for the current term", async () => {
+  mocks.getAllStudents.mockResolvedValue([
+    {
+      ...student,
+      schedule: { status: "ready-for-student-review", updatedAt: null, blockingStep: null },
+    },
+  ]);
+  mocks.getScheduleStudent.mockResolvedValue({ currentAcademicTermId: "current-term" });
+  mocks.getPendingMandatoryRemovals.mockResolvedValue([]);
+  mocks.getPendingSlotChangeRequests.mockResolvedValueOnce([
+    {
+      type: "Slot change",
+      status: "Pending",
+      detail: "CSEN 401 tutorial group 3",
+      updatedAt: "2026-11-02T00:00:00.000Z",
+    },
+  ]);
+  mocks.getOpenExtraHoursRequests.mockResolvedValueOnce([
+    {
+      type: "Extra hours payment choice",
+      status: "awaiting-payment-choice",
+      detail: "MATH 203 · 3 credit hours",
+      updatedAt: "2026-11-01T00:00:00.000Z",
+    },
+  ]);
+  const [entry] = await getPendingWork();
+  expect(mocks.getPendingSlotChangeRequests).toHaveBeenLastCalledWith("student", "current-term");
+  expect(mocks.getOpenExtraHoursRequests).toHaveBeenLastCalledWith("student", "current-term");
+  expect(entry?.schedule).toMatchObject({
+    status: "ready-for-student-review",
+    blockingStep: "Change request decision",
+  });
+  expect(entry?.requests.map((request) => request.type)).toEqual([
+    "Slot change",
+    "Extra hours payment choice",
+  ]);
+});
+it.each([
+  ["Extra hours approval", "pending", "Extra-hours approval"],
+  ["Extra hours payment choice", "awaiting-payment-choice", "Payment choice"],
+])("uses an open %s request as the blocking step", async (type, status, blocker) => {
+  mocks.getAllStudents.mockResolvedValue([
+    { ...student, schedule: { status: "draft", updatedAt: null, blockingStep: null } },
+  ]);
+  mocks.getScheduleStudent.mockResolvedValue({ currentAcademicTermId: "current-term" });
+  mocks.getPendingMandatoryRemovals.mockResolvedValue([]);
+  mocks.getOpenExtraHoursRequests.mockResolvedValueOnce([
+    { type, status, detail: "MATH 203 · 3 credit hours", updatedAt: "2026-11-01T00:00:00.000Z" },
+  ]);
+  expect((await getPendingWork())[0]?.schedule.blockingStep).toBe(blocker);
+});
+it("does not query advising requests for normal students", async () => {
+  mocks.getAllStudents.mockResolvedValue([
+    {
+      ...student,
+      studentType: "normal-student",
+      schedule: { status: "schedule-assigned", updatedAt: null, blockingStep: null },
+    },
+  ]);
+  mocks.getScheduleStudent.mockResolvedValue({ currentAcademicTermId: "current-term" });
+  mocks.getStudentSwapActivity.mockResolvedValue([]);
+  mocks.getPendingSlotChangeRequests.mockClear();
+  mocks.getOpenExtraHoursRequests.mockClear();
+  await getPendingWork();
+  expect(mocks.getPendingSlotChangeRequests).not.toHaveBeenCalled();
+  expect(mocks.getOpenExtraHoursRequests).not.toHaveBeenCalled();
 });
