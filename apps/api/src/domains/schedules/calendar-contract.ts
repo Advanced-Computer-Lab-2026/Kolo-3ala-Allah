@@ -106,6 +106,13 @@ export const processedScheduleSchema = weeklyScheduleSchema.extend({
 });
 export type ProcessedSchedule = z.infer<typeof processedScheduleSchema>;
 export const studentParameterSchema = z.object({ studentId: z.string().regex(/^[a-f\d]{24}$/i) });
+export const draftValidationSchema = z.object({
+  studentId: z.string(),
+  stage: z.literal("draft"),
+  valid: z.boolean(),
+  blockingIssues: z.array(z.string()),
+});
+export type DraftValidation = z.infer<typeof draftValidationSchema>;
 
 export function registerSchedulesOpenApi(registry: OpenAPIRegistry) {
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
@@ -148,6 +155,24 @@ export function registerSchedulesOpenApi(registry: OpenAPIRegistry) {
     responses: {
       200: { description: "Role-scoped student choices", content: json(z.array(studentSchema)) },
       ...errors,
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/schedules/students/{studentId}/validation",
+    summary: "View all validation issues in a draft schedule before processing it",
+    request: { params: studentParameterSchema },
+    responses: {
+      200: {
+        description: "Draft schedule validation issues and overall validity",
+        content: json(draftValidationSchema),
+      },
+      400: { description: "Invalid student identifier or not an advising student" },
+      401: { description: "Authentication required" },
+      403: { description: "Advisor or Coordinator access required or student outside scope" },
+      404: { description: "Student, academic term, or draft schedule not found" },
+      409: { description: "Schedule is not in draft stage" },
+      500: { description: "Service unavailable" },
     },
   });
   registry.registerPath({

@@ -46,7 +46,14 @@ payment statuses retain a valid release. Reads recheck required courses,
 every component session, consistent component group numbers, published term
 offerings and their revisions, slot existence, timetable clashes and capacity.
 They also require completed academic-validation evidence for that revision,
-with no recorded blocking issues. Staff can inspect incomplete drafts and issues.
+with no recorded blocking issues. Advisor and Coordinator draft views recompute
+and list current validation issues for missing mandatory courses, missing
+component sessions, unmet prerequisites, unpublished offerings, timetable
+clashes, capacity and allowed/approved credit-hour limits. Persisted issue lists
+from an older revision are not reused as current results. The
+`GET /api/schedules/students/{studentId}/validation` endpoint returns the same
+draft-only issue list and validity state; it rejects other roles and non-draft
+schedules.
 
 ## Persistence and domain boundaries
 

@@ -172,7 +172,7 @@ describe("REQ-62 create open draft schedule for advising student", () => {
         expect(screen.getByRole("region", { name: "Draft courses" })).toBeDefined();
       });
       expect(screen.getByText("No courses remain on this draft schedule.")).toBeDefined();
-      expect(screen.getByText("Draft requires attention")).toBeDefined();
+      expect(screen.getByText("Draft validation issues")).toBeDefined();
       expect(screen.queryByRole("region", { name: "Create draft schedule" })).toBeNull();
     },
   );

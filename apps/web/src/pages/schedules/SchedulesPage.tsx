@@ -60,6 +60,11 @@ export function SchedulesPage() {
     (account.data?.role === "advisor" || account.data?.role === "coordinator") &&
     isAdvisingStudent &&
     result?.availability === "no-schedule";
+  const canValidateDraft =
+    (account.data?.role === "advisor" || account.data?.role === "coordinator") &&
+    isAdvisingStudent &&
+    schedule?.kind === "advising" &&
+    schedule.stage === "draft";
   const eligibleCourses = useEligibleAdvisingDraftCourses(studentId, canEditDraft);
 
   function confirmRemoval() {
@@ -380,17 +385,55 @@ export function SchedulesPage() {
                   )}
                 </section>
               )}
-              {staff && schedule.blockingIssues.length > 0 && (
+              {canValidateDraft && (
                 <section
-                  className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-5"
+                  className={`mb-5 rounded-xl border p-5 ${
+                    schedule.blockingIssues.length > 0
+                      ? "border-amber-200 bg-amber-50"
+                      : "border-emerald-200 bg-emerald-50"
+                  }`}
                   aria-label="Schedule validation issues"
                 >
-                  <h2 className="text-sm font-semibold text-amber-950">Draft requires attention</h2>
-                  <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-amber-900">
-                    {schedule.blockingIssues.map((issue) => (
-                      <li key={issue}>{issue}</li>
-                    ))}
-                  </ul>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2
+                      className={`text-sm font-semibold ${
+                        schedule.blockingIssues.length > 0 ? "text-amber-950" : "text-emerald-950"
+                      }`}
+                    >
+                      {schedule.blockingIssues.length > 0
+                        ? "Draft validation issues"
+                        : "Draft schedule valid"}
+                    </h2>
+                    <span
+                      className={`rounded px-2 py-0.5 text-xs font-semibold ${
+                        schedule.blockingIssues.length > 0
+                          ? "bg-amber-200/60 text-amber-900"
+                          : "bg-emerald-200/60 text-emerald-900"
+                      }`}
+                    >
+                      {schedule.blockingIssues.length > 0
+                        ? schedule.blockingIssues.length === 1
+                          ? "1 issue requires attention"
+                          : `${schedule.blockingIssues.length} issues require attention`
+                        : "Valid for review"}
+                    </span>
+                  </div>
+                  <p
+                    className={`mt-1 text-xs ${
+                      schedule.blockingIssues.length > 0 ? "text-amber-900" : "text-emerald-800"
+                    }`}
+                  >
+                    {schedule.blockingIssues.length > 0
+                      ? "Resolve all validation issues across mandatory courses, required slots, prerequisites, offerings, timetable clashes, capacity and credit hours before processing this schedule:"
+                      : "All validation checks passed: mandatory courses, required slots, prerequisites, published offerings, timetable clashes, capacity, and credit hours are valid."}
+                  </p>
+                  {schedule.blockingIssues.length > 0 && (
+                    <ul className="mt-3 list-disc space-y-1.5 pl-5 text-xs text-amber-900">
+                      {schedule.blockingIssues.map((issue) => (
+                        <li key={issue}>{issue}</li>
+                      ))}
+                    </ul>
+                  )}
                 </section>
               )}
               <WeeklyCalendar sessions={schedule.sessions} />

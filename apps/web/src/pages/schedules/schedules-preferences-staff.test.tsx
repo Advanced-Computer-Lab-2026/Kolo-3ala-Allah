@@ -152,6 +152,6 @@ describe("REQ-58 Advisor / Coordinator draft schedule preferences view", () => {
     expect(screen.getByText("No scheduling preferences submitted")).toBeDefined();
     expect(screen.getByRole("region", { name: "Student and schedule details" })).toBeDefined();
     expect(screen.getByRole("region", { name: "Weekly schedule" })).toBeDefined();
-    expect(screen.getByText("Draft requires attention")).toBeDefined();
+    expect(screen.getByText("Draft validation issues")).toBeDefined();
   });
 });

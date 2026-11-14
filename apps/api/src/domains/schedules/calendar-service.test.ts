@@ -202,6 +202,48 @@ describe("weekly schedule reads", () => {
       expect(JSON.stringify(result)).not.toContain("CSEN 501");
     },
   );
+  it("recomputes draft issues instead of reusing blockers from an older revision", async () => {
+    const { service, record, workflow } = setup();
+    workflow.actions[0]!.action = "draft";
+    record.validation!.revision = 0;
+    record.validation!.blockingIssues = ["Resolved issue from an earlier revision."];
+
+    const result = await service.getWeeklySchedule(
+      { ...caller, id: "advisor", role: "advisor" },
+      caller.id,
+    );
+
+    expect(result.schedule?.blockingIssues).not.toContain(
+      "Resolved issue from an earlier revision.",
+    );
+    expect(result.schedule?.blockingIssues).toContain(
+      "This schedule revision has no completed academic validation.",
+    );
+  });
+  it("reports when required advising validation data is unavailable", async () => {
+    const { deps, workflow } = setup();
+    workflow.actions[0]!.action = "draft";
+    const service = createCalendarService({
+      ...deps,
+      getMandatoryCandidates: vi.fn(async () => null),
+      getProfile: vi.fn(async () => null),
+    });
+
+    const result = await service.getWeeklySchedule(
+      { ...caller, id: "advisor", role: "advisor" },
+      caller.id,
+    );
+
+    expect(result.schedule?.blockingIssues).toContain(
+      "Mandatory course requirements could not be verified.",
+    );
+    expect(result.schedule?.blockingIssues).toContain(
+      "Completed course history could not be verified.",
+    );
+    expect(result.schedule?.blockingIssues).toContain(
+      "Allowed credit-hour limit could not be verified.",
+    );
+  });
   it.each([
     "missing-slot",
     "missing-course",
