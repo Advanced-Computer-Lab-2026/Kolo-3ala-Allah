@@ -10,6 +10,7 @@ import { StudentProfile } from "../accounts/model.js";
 import { AcademicCourseRecord, MandatoryCourseRemovalRequest } from "../advising/model.js";
 import { ExtraHoursRequest } from "../finance/model.js";
 import { ExitExamRequest, GraduationPlan } from "../graduation/model.js";
+import { req117DemoCoordinatorNoticeCount } from "./demo-req117.js";
 import { req120DemoEventIds, req120NotificationTypes } from "./demo-req120.js";
 import { Notification } from "./model.js";
 import { notifications } from "./service.js";
@@ -38,6 +39,8 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       Notification.find({ recipientUserId, type: { $in: req120NotificationTypes } })
         .sort({ createdAt: 1 })
         .lean();
+    // REQ-120 examples plus the live notice from REQ-117's pending extra-hours fixture.
+    const seededTotal = Object.keys(req120DemoEventIds).length + req117DemoCoordinatorNoticeCount;
     const req120Total = () =>
       Notification.countDocuments({ type: { $in: req120NotificationTypes } });
 
@@ -92,10 +95,21 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
     it("seeds one example per event type for the demo Coordinator, describing real pending records", async () => {
       const coordinatorId = id("coordinator");
       const inbox = await req120Inbox(coordinatorId);
-      expect(inbox.map((item) => item.eventId).sort()).toEqual(
-        Object.values(req120DemoEventIds).sort(),
-      );
-      expect(await req120Total()).toBe(4);
+      expect(
+        inbox
+          .map((item) => item.eventId)
+          .filter((eventId) => eventId.startsWith("chronos-demo-req120-"))
+          .sort(),
+      ).toEqual(Object.values(req120DemoEventIds).sort());
+      // REQ-117's pending extra-hours fixture goes through REQ-83, so it adds one live notice.
+      expect(
+        inbox.filter(
+          (item) =>
+            item.type === "finance.extra-hours-requested" &&
+            !item.eventId.startsWith("chronos-demo-"),
+        ),
+      ).toHaveLength(req117DemoCoordinatorNoticeCount);
+      expect(await req120Total()).toBe(seededTotal);
       const byType = new Map(inbox.map((item) => [item.type, item]));
 
       const plan = await GraduationPlan.findById(
@@ -153,7 +167,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
 
       await provisionDemoSystem(realAuth, "create", "Req120DemoOnly123!");
 
-      expect(await req120Total()).toBe(4);
+      expect(await req120Total()).toBe(seededTotal);
       expect((await Notification.findById(first._id).lean())!.readAt).not.toBeNull();
       expect({
         plans: await GraduationPlan.countDocuments(),
@@ -179,13 +193,13 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         method: "POST",
       });
       expect(submitted.status, JSON.stringify(submitted.body)).toBe(200);
-      await expectOnlyCoordinatorGained("graduation.plan-submitted", 5);
+      await expectOnlyCoordinatorGained("graduation.plan-submitted", seededTotal + 1);
       // A second submission is rejected and publishes nothing.
       expect(
         (await call("advisor", `/graduation/plans/${draft!._id}/submit`, { method: "POST" }))
           .status,
       ).toBe(400);
-      expect(await req120Total()).toBe(5);
+      expect(await req120Total()).toBe(seededTotal + 1);
 
       // REQ-108: Dina's Advisor removes Spring from the plan window and requests an exit exam.
       const dina = id("advising-student-10");
@@ -209,7 +223,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         },
       );
       expect(exitExam.status, JSON.stringify(exitExam.body)).toBe(201);
-      await expectOnlyCoordinatorGained("graduation.exit-exam-requested", 6);
+      await expectOnlyCoordinatorGained("graduation.exit-exam-requested", seededTotal + 2);
 
       // REQ-64: the same Advisor requests removal of Dina's mandatory CSEN 603.
       const removal = await call(
@@ -221,7 +235,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         },
       );
       expect(removal.status, JSON.stringify(removal.body)).toBe(201);
-      await expectOnlyCoordinatorGained("advising.mandatory-removal-requested", 7);
+      await expectOnlyCoordinatorGained("advising.mandatory-removal-requested", seededTotal + 3);
 
       // REQ-83: the main demo Advisor requests extra hours for Ahmed Tarek (good standing).
       const ahmed = id("advising-student-6");
@@ -241,7 +255,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         }),
       });
       expect(extraHours.status, JSON.stringify(extraHours.body)).toBe(201);
-      await expectOnlyCoordinatorGained("finance.extra-hours-requested", 8);
+      await expectOnlyCoordinatorGained("finance.extra-hours-requested", seededTotal + 4);
 
       // The Coordinator's inbox endpoint shows the live notices, newest first.
       const page = await call("coordinator", "/notifications?filter=unread&limit=50");

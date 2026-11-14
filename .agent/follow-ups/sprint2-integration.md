@@ -135,9 +135,12 @@ Then move the row from "Helper only" to "Implemented" in the REQ-117 tables of
 - **Reopening reason** is included in the student's notification text.
 - **Demo:** the submitted graduation plan for `advising-student-9` is seeded directly (demo
   students have more than a year of remaining courses, so REQ-106 submission validation would
-  fail). The pending CSEN 603 exit-exam request for `advising-student-10` passes the open
-  Winter term as `planTerms` so REQ-108 eligibility holds; it occupies the REQ-108 demo for that
-  student until the Coordinator decides it.
+  fail). REQ-117 seeds no exit-exam request of its own: its live
+  decision reuses REQ-120's pending CSEN 603 request for `advising-student-8` (Hana Khaled),
+  so `advising-student-10` (Dina) stays free for REQ-120's live REQ-108 request. REQ-117's
+  pending extra-hours fixture is created through REQ-83, so it adds one live REQ-120
+  Coordinator notice (`req117DemoCoordinatorNoticeCount` in `demo-req117.ts`); demo count
+  assertions include it.
 
 ## 6. REQ-119 advisor notifications: remaining gaps
 

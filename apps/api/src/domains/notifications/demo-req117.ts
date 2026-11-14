@@ -16,8 +16,6 @@ import {
   exitExamDecidedNotification,
   graduationPlanAcceptedNotification,
 } from "../graduation/req117-notifications.js";
-import { graduationPlanService, openAcademicTerms } from "../graduation/service.js";
-import { AcademicTerm } from "../terms/model.js";
 import { SwapRequest } from "../requests/model.js";
 import {
   slotChangeDecidedNotification,
@@ -44,11 +42,19 @@ export const req117DemoLiveFixtures = {
   swapCompleter: "normal-student-2",
   extraHoursStudent: "advising-student-9",
   graduationPlanStudent: "advising-student-9",
-  exitExamStudent: "advising-student-10",
+  // REQ-120's demo seeds Hana Khaled's pending CSEN 603 exit-exam request
+  // (graduation/demo-req120.ts). REQ-117 reuses it for the live decision, so Dina
+  // stays free for REQ-120's live exit-exam request.
+  exitExamStudent: "advising-student-8",
 } as const;
+/**
+ * REQ-120 Coordinator notices produced by REQ-117's own live fixtures: the pending
+ * extra-hours request is created through the REQ-83 service, which notifies every
+ * active Coordinator. Demo count assertions add this to REQ-120's examples.
+ */
+export const req117DemoCoordinatorNoticeCount = 1;
 export const req117DemoExamplePrefix = "chronos-demo-req117-v1-";
 const pendingExtraHoursKey = "req117-pending-decision";
-const exitExamCourseCode = "CSEN 603";
 
 function demoExample(event: StudentNotification): StudentNotification {
   return {
@@ -277,35 +283,6 @@ async function provisionSubmittedPlan(student: DemoEntry | undefined) {
   });
 }
 
-async function provisionPendingExitExam(student: DemoEntry | undefined) {
-  if (!student) return;
-  const userId = student.user.id;
-  if (await ExitExamRequest.exists({ studentUserId: userId })) return;
-  const advisorId = await assignedAdvisorId(userId);
-  if (!advisorId) return;
-  try {
-    // REQ-108 path, which revalidates that this is the only failed, unplaceable course.
-    // The advisor plans against the terms that are still open (the demo's Winter term).
-    const planTerms = openAcademicTerms(
-      await AcademicTerm.find().sort({ startsAt: 1 }).select("season academicYear endsAt").lean(),
-    ).map((term) => ({
-      season: term.season as "winter" | "spring" | "summer",
-      academicYear: term.academicYear,
-    }));
-    const created = await graduationPlanService.requestExitExam(advisorId, userId, {
-      courseCode: exitExamCourseCode,
-      reason: `${exitExamCourseCode} is offered only in Spring and cannot be placed in the remaining planned terms before graduation.`,
-      ...(planTerms.length ? { planTerms: planTerms.slice(0, 3) } : {}),
-    });
-    await ExitExamRequest.updateOne(
-      { _id: created.id, studentUserId: userId },
-      { $set: { seedTag: demoSeedTag } },
-    );
-  } catch (error) {
-    warn("pending exit-exam request", error);
-  }
-}
-
 export async function provisionDemoReq117(auth: Auth, mode: "create" | "delete") {
   const entries = await getTaggedDemoUsers(auth);
   const byKey = new Map(entries.map((entry) => [entry.fixture.key, entry]));
@@ -348,5 +325,4 @@ export async function provisionDemoReq117(auth: Auth, mode: "create" | "delete")
     await provisionOpenSwap(byKey.get(req117DemoLiveFixtures.swapRequester));
   await provisionPendingExtraHours(byKey.get(req117DemoLiveFixtures.extraHoursStudent));
   await provisionSubmittedPlan(byKey.get(req117DemoLiveFixtures.graduationPlanStudent));
-  await provisionPendingExitExam(byKey.get(req117DemoLiveFixtures.exitExamStudent));
 }

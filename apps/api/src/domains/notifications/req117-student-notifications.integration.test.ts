@@ -506,7 +506,8 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       });
 
       it("decides an exit-exam request atomically and notifies only its student once", async () => {
-        const studentUserId = account("advising-student-10").id;
+        // Hana's pending CSEN 603 request is seeded by REQ-120's demo.
+        const studentUserId = account("advising-student-8").id;
         const request = (await ExitExamRequest.findOne({
           studentUserId,
           status: "pending",

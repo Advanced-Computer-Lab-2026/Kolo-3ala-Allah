@@ -10,7 +10,10 @@ import { getOwnProfile, getAllStudents } from "../domains/accounts/service.js";
 import { roles } from "../domains/accounts/contract.js";
 import { Notification } from "../domains/notifications/model.js";
 import { demoPaginationEventIds } from "../domains/notifications/demo-notifications.js";
-import { req117DemoExampleCount } from "../domains/notifications/demo-req117.js";
+import {
+  req117DemoCoordinatorNoticeCount,
+  req117DemoExampleCount,
+} from "../domains/notifications/demo-req117.js";
 import { req120DemoEventIds } from "../domains/notifications/demo-req120.js";
 import { createNotificationService, notifications } from "../domains/notifications/service.js";
 import { demoReq119NotificationTypes } from "../domains/notifications/demo-req119.js";
@@ -31,7 +34,9 @@ import { createApp } from "../app.js";
 // REQ-119 demo inbox examples are verified in req119-demo.integration.test.ts.
 const onlyREQ119 = { type: { $in: [...demoReq119NotificationTypes] } };
 const notREQ119 = { type: { $nin: [...demoReq119NotificationTypes] } };
-const req120ExampleCount = Object.keys(req120DemoEventIds).length;
+// REQ-120 examples plus the live REQ-120 notice from REQ-117's pending extra-hours fixture.
+const req120ExampleCount =
+  Object.keys(req120DemoEventIds).length + req117DemoCoordinatorNoticeCount;
 
 describe.skipIf(!process.env.MONGODB_TEST_URI)(
   "complete demo initialization",

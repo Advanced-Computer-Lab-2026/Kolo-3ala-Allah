@@ -7,7 +7,10 @@ import { profileSchema } from "../domains/accounts/contract.js";
 import { notificationPageSchema } from "../domains/notifications/contract.js";
 import { Notification } from "../domains/notifications/model.js";
 import { demoReq119NotificationTypes } from "../domains/notifications/demo-req119.js";
-import { req117DemoExampleCount } from "../domains/notifications/demo-req117.js";
+import {
+  req117DemoCoordinatorNoticeCount,
+  req117DemoExampleCount,
+} from "../domains/notifications/demo-req117.js";
 import { req120DemoEventIds } from "../domains/notifications/demo-req120.js";
 import { weeklyScheduleSchema } from "../domains/schedules/calendar-contract.js";
 import { attendedYearsSchema, transcriptSchema } from "../domains/transcripts/contract.js";
@@ -157,7 +160,11 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("demo scenario acceptance", () =>
     expect(
       await Notification.countDocuments({ type: { $nin: [...demoReq119NotificationTypes] } }),
     ).toBe(
-      demoUsers.length + 24 + req117DemoExampleCount() + Object.keys(req120DemoEventIds).length,
+      demoUsers.length +
+        24 +
+        req117DemoExampleCount() +
+        Object.keys(req120DemoEventIds).length +
+        req117DemoCoordinatorNoticeCount,
     );
   }, 30_000);
 

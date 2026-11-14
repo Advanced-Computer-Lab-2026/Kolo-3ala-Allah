@@ -132,7 +132,8 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       expect(plans[0]).toMatchObject({ status: "submitted", seedTag: demoSeedTag });
       expect(plans[0]!.terms.every((term) => term.courseCodes.length > 0)).toBe(true);
 
-      const exitExams = await ExitExamRequest.find({ studentUserId: id("advising-student-10") });
+      // Seeded by REQ-120's demo and reused for REQ-117's live exit-exam decision.
+      const exitExams = await ExitExamRequest.find({ studentUserId: id("advising-student-8") });
       expect(exitExams).toHaveLength(1);
       expect(exitExams[0]).toMatchObject({
         status: "pending",
