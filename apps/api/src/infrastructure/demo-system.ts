@@ -4,6 +4,10 @@ import { provisionDemoUsers } from "./demo-users.js";
 import { provisionDemoProfiles } from "../domains/accounts/demo-profiles.js";
 import { getReferencedAcademicTermIds } from "../domains/accounts/service.js";
 import { provisionDemoNotifications } from "../domains/notifications/demo-notifications.js";
+import {
+  deleteDemoReq119Notifications,
+  initDemoReq119Notifications,
+} from "../domains/notifications/demo-req119.js";
 import { provisionDemoTerm } from "../domains/terms/demo-terms.js";
 import { provisionDemoCourses } from "../domains/courses/demo-courses.js";
 import {
@@ -39,6 +43,7 @@ export async function provisionDemoSystem(
   // Cleanup needs those same identities to locate only our tagged fixtures.
   if (mode === "create") await provisionDemoUsers(auth, mode, password);
   else await deleteDemoTranscriptRecords();
+  if (mode === "delete") await deleteDemoReq119Notifications(auth);
   await provisionDemoAdvisingRecords(auth, mode);
   await provisionDemoProfiles(auth, mode);
   await provisionDemoNotifications(auth, mode);
@@ -50,6 +55,7 @@ export async function provisionDemoSystem(
     await provisionDemoSchedules(auth, mode, term?._id.toString(), offerings);
     await provisionDemoTranscripts(auth);
     await provisionDemoSlotChangeRequests(auth);
+    await initDemoReq119Notifications(auth);
   } else {
     await provisionDemoSchedules(auth, mode);
     const protectedReferences = await getProtectedDemoReferences();

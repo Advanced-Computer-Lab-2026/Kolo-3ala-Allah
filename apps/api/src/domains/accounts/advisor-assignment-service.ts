@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import { AccountIdentity, StudentProfile } from "./model.js";
+import { notifyAdvisorOfAssignment } from "./req119-notifications.js";
 
 export class AdvisorAssignmentError extends Error {
   constructor(
@@ -54,7 +55,7 @@ export async function assignAdvisorToAdvisingStudent(
         role: "advising-student",
       })
         .session(session)
-        .select("_id")
+        .select("_id name")
         .lean();
       if (!student) throw new AdvisorAssignmentError("Advising student not found.", 404);
 
@@ -118,6 +119,17 @@ export async function assignAdvisorToAdvisingStudent(
           409,
         );
       }
+      // REQ-119: the new advisor's notice commits or rolls back with the assignment.
+      await notifyAdvisorOfAssignment(
+        {
+          studentUserId: normalizedStudentId,
+          advisorUserId: normalizedAdvisorId,
+          historyLength: updatedProfile.advisorHistory?.length ?? 0,
+          student: { fullName: student.name ?? null, studentId: updatedProfile.studentId ?? null },
+          occurredAt: changedAt,
+        },
+        session,
+      );
       result = {
         studentId: normalizedStudentId,
         assignedAdvisor: {

@@ -25,6 +25,7 @@ import { getCoursesByCodes } from "../courses/service.js";
 import { getCourseCodeById } from "../courses/service.js";
 import { SlotChangeRequest, SwapRequest } from "./model.js";
 import { slotChangeReviewService } from "./slot-change-review-service.js";
+import { notifyAssignedAdvisorOfSlotChange } from "./req119-notifications.js";
 import {
   type CreateSlotChangeRequest,
   slotChangeRequestStatusSchema,
@@ -372,6 +373,13 @@ const defaultDependencies = {
       }
       const [request] = await SlotChangeRequest.create([input], { session });
       if (!request) throw new Error("Could not create the slot-change request.");
+      await notifyAssignedAdvisorOfSlotChange(
+        "submitted",
+        input.requester,
+        { ...input, requestId: request._id.toString() },
+        session,
+        request.createdAt,
+      );
       return {
         id: request._id.toString(),
         academicTermId: request.academicTermId,
@@ -479,13 +487,24 @@ const defaultDependencies = {
     id: Types.ObjectId,
     requester: Types.ObjectId,
   ): Promise<WithdrawnSlotChangeRequestRecord> =>
-    (await SlotChangeRequest.findOneAndUpdate(
-      { _id: id, requester, status: "Pending" },
-      { $set: { status: "Withdrawn" } },
-      { new: true, runValidators: true },
-    )
-      .select("_id status")
-      .lean()) as WithdrawnSlotChangeRequestRecord,
+    // REQ-119: the conditional withdrawal and the advisor notice commit together.
+    SlotChangeRequest.db.transaction(async (session) => {
+      const request = await SlotChangeRequest.findOneAndUpdate(
+        { _id: id, requester, status: "Pending" },
+        { $set: { status: "Withdrawn" } },
+        { returnDocument: "after", runValidators: true, session },
+      )
+        .select("_id status courseCode componentType currentSlot")
+        .lean();
+      if (!request) return null;
+      await notifyAssignedAdvisorOfSlotChange(
+        "withdrawn",
+        requester,
+        { ...request, requestId: request._id.toString() },
+        session,
+      );
+      return { _id: request._id, status: "Withdrawn" as const };
+    }),
   now: () => new Date(),
 };
 

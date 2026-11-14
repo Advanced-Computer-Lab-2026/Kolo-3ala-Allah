@@ -29,6 +29,9 @@ vi.mock("./model.js", () => ({
   StudentProfile: { findOne: models.findProfile, findOneAndUpdate: models.updateProfile },
 }));
 
+// REQ-119 notification publishing is covered by req119-advisor-assignment-notifications.test.ts.
+vi.mock("./req119-notifications.js", () => ({ notifyAdvisorOfAssignment: vi.fn() }));
+
 const STUDENT_ID = "64a000000000000000000001";
 const CURRENT_ADVISOR_ID = "64a000000000000000000002";
 const NEXT_ADVISOR_ID = "64a000000000000000000003";
