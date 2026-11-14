@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useAccount } from "../accounts/session";
 import { QueryState } from "../../shared/ui/QueryState";
@@ -17,6 +17,7 @@ import { ScheduleExportActions } from "./components/ScheduleExportActions";
 import { StudentPreferencesCard } from "../advising/components/StudentPreferencesCard";
 import {
   useAddAdvisingDraftCourse,
+  useAdvisingDraftCourseSlots,
   useCreateAdvisingDraftSchedule,
   useEligibleAdvisingDraftCourses,
   useRemoveAdvisingDraftCourse,
@@ -43,6 +44,7 @@ export function SchedulesPage() {
     courseName: string;
   } | null>(null);
   const [courseToAdd, setCourseToAdd] = useState("");
+  const [courseToInspect, setCourseToInspect] = useState("");
   const result = weekly.data;
   const schedule = result?.schedule;
   const selectedStudent =
@@ -66,6 +68,18 @@ export function SchedulesPage() {
     schedule?.kind === "advising" &&
     schedule.stage === "draft";
   const eligibleCourses = useEligibleAdvisingDraftCourses(studentId, canEditDraft);
+  const chosenCourseCodes = new Set(schedule?.courses?.map((course) => course.courseCode) ?? []);
+  const inspectedCourseCode = chosenCourseCodes.has(courseToInspect) ? courseToInspect : "";
+  const courseSlots = useAdvisingDraftCourseSlots(
+    studentId,
+    inspectedCourseCode,
+    schedule?.revision ?? null,
+    canEditDraft,
+  );
+
+  useEffect(() => {
+    setCourseToInspect("");
+  }, [studentId]);
 
   function confirmRemoval() {
     if (!courseToRemove || !schedule) return;
@@ -383,6 +397,118 @@ export function SchedulesPage() {
                       {addCourse.error.message}
                     </p>
                   )}
+                </section>
+              )}
+              {canEditDraft && schedule?.courses && (
+                <section className={`${glassPanel} mb-5 p-5`} aria-label="View course slots">
+                  <h2 className="text-sm font-semibold">View course slots</h2>
+                  <p className="mt-1 text-xs text-muted">
+                    Published lecture, tutorial and lab groups for courses on this draft. Viewing
+                    slots does not assign a group or reserve a seat.
+                  </p>
+                  <div className="mt-3 max-w-xl">
+                    <label className="mb-1 block text-xs font-semibold" htmlFor="draft-slot-course">
+                      Chosen course
+                    </label>
+                    <select
+                      id="draft-slot-course"
+                      className={fieldInput}
+                      value={inspectedCourseCode}
+                      onChange={(event) => setCourseToInspect(event.target.value)}
+                    >
+                      <option value="">Select a chosen course</option>
+                      {schedule.courses.map((course) => (
+                        <option key={course.courseCode} value={course.courseCode}>
+                          {course.courseCode} · {course.courseName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {inspectedCourseCode && courseSlots.isFetching && !courseSlots.data && (
+                    <p className="mt-3 text-sm text-muted" role="status">
+                      Loading published slot groups…
+                    </p>
+                  )}
+                  {inspectedCourseCode && courseSlots.isFetching && courseSlots.data && (
+                    <p className="mt-3 text-sm text-muted" role="status">
+                      Refreshing slot capacity…
+                    </p>
+                  )}
+                  {inspectedCourseCode && courseSlots.isError && (
+                    <div className="mt-3 text-sm" role="alert">
+                      <p className="text-red-700">{courseSlots.error.message}</p>
+                      <button
+                        type="button"
+                        className={`${glassButton} mt-2`}
+                        onClick={() => void courseSlots.refetch()}
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  )}
+                  {courseSlots.data &&
+                    !courseSlots.isError &&
+                    courseSlots.data.course.code === inspectedCourseCode && (
+                      <div className="mt-4" aria-busy={courseSlots.isFetching}>
+                        <p className="mb-2 text-xs text-muted">
+                          {courseSlots.data.academicTerm?.name ?? "Selected term"} ·{" "}
+                          {courseSlots.data.academicTerm?.academicYear}
+                        </p>
+                        <button
+                          type="button"
+                          className="mb-2 min-h-11 text-sm font-medium text-accent underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                          disabled={courseSlots.isFetching}
+                          onClick={() => void courseSlots.refetch()}
+                        >
+                          Refresh slot capacity
+                        </button>
+                        {courseSlots.data.slots.length === 0 ? (
+                          <p className="text-sm text-muted">
+                            No published slot groups are available.
+                          </p>
+                        ) : (
+                          <ul className="divide-y divide-line border-y border-line">
+                            {courseSlots.data.slots.map((slot) => (
+                              <li
+                                key={slot.id}
+                                className="flex flex-col items-start justify-between gap-2 py-3 text-sm sm:flex-row sm:gap-x-5"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <p className="font-semibold capitalize">
+                                    {slot.component} · Group {slot.groupNumber} · Session{" "}
+                                    {slot.sessionNumber}
+                                  </p>
+                                  <p className="mt-1 text-xs text-muted">
+                                    {
+                                      (
+                                        [
+                                          "Sunday",
+                                          "Monday",
+                                          "Tuesday",
+                                          "Wednesday",
+                                          "Thursday",
+                                          "Friday",
+                                          "Saturday",
+                                        ] as const
+                                      )[slot.day]
+                                    }
+                                    , {slot.startTime}–{slot.endTime} · {slot.room}
+                                  </p>
+                                  {slot.instructor && (
+                                    <p className="mt-1 text-xs text-muted">{slot.instructor}</p>
+                                  )}
+                                </div>
+                                <p className="text-xs font-medium text-muted">
+                                  {slot.remainingCapacity === 0
+                                    ? "Full · 0 seats remaining"
+                                    : `${slot.remainingCapacity} of ${slot.maximumCapacity} seats remaining`}
+                                </p>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
                 </section>
               )}
               {canValidateDraft && (

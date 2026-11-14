@@ -690,6 +690,24 @@ export async function getOfferingById(offeringId: string): Promise<OfferingDetai
   return detailView(offering, courses, terms);
 }
 
+/** Published offering details available to one student's major and semester. */
+export async function getPublishedOfferingForStudent(
+  academicTermId: string,
+  courseCode: string,
+  major: string,
+  semester: number,
+): Promise<OfferingDetailView | null> {
+  const offering = await CourseOffering.findOne({
+    academicTermId,
+    courseCode,
+    published: true,
+    eligibleGroups: { $elemMatch: { major, semester } },
+  }).lean();
+  if (!offering) return null;
+  const [courses, terms] = await Promise.all([courseMapFor([offering]), termMapFor([offering])]);
+  return detailView(offering, courses, terms);
+}
+
 export async function updateOffering(
   offeringId: string,
   changes: UpdateOfferingInput,

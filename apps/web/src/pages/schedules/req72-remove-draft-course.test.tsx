@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router";
@@ -248,7 +248,9 @@ describe("REQ-72 draft course removal and REQ-73 credit-hour summary", () => {
     expect(await screen.findByRole("region", { name: "Add eligible course" })).toBeTruthy();
     await waitFor(() =>
       expect(
-        screen.getByRole("option", { name: "HUM 201 · Humanities" }).hasAttribute("disabled"),
+        within(screen.getByRole("combobox", { name: "Eligible course" }))
+          .getByRole("option", { name: "HUM 201 · Humanities" })
+          .hasAttribute("disabled"),
       ).toBe(false),
     );
     fireEvent.change(screen.getByRole("combobox", { name: "Eligible course" }), {

@@ -214,4 +214,104 @@ describe("REQ-74 save advising student's incomplete schedule as a draft", () => 
       await screen.findByText("This draft schedule changed. Refresh it and try again."),
     ).toBeDefined();
   });
+
+  it("shows published term slot groups and remaining capacity for a chosen draft course", async () => {
+    const schedule = incompleteDraftSchedule(3);
+    schedule.schedule!.blockingIssues = [];
+    schedule.schedule!.courses = [
+      { courseCode: "CSEN 501", courseName: "Computer Networks", mandatory: true, creditHours: 4 },
+    ];
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/schedules/students")
+        return {
+          data: [
+            {
+              id: studentId,
+              fullName: "Advising Student",
+              studentId: "64-10001",
+              studentType: "advising-student",
+            },
+          ],
+          response: { ok: true, status: 200 } as Response,
+        };
+      if (path === "/api/schedules/students/{studentId}")
+        return { data: schedule, response: { ok: true, status: 200 } as Response };
+      if (path === "/api/schedules/students/{studentId}/eligible-draft-courses")
+        return { data: [], response: { ok: true, status: 200 } as Response };
+      if (path === "/api/schedules/students/{studentId}/draft-courses/{courseCode}/slots")
+        return {
+          data: {
+            id: "offering-1",
+            academicTermId: "term-1",
+            academicTerm: {
+              id: "term-1",
+              name: "Winter 2026",
+              academicYear: "2026/2027",
+              season: "winter",
+            },
+            course: {
+              code: "CSEN 501",
+              name: "Computer Networks",
+              creditHours: 4,
+              courseType: "core",
+              faculty: "MET",
+            },
+            revision: 1,
+            published: true,
+            slotCount: 2,
+            maximumCapacity: 30,
+            assignedStudentCount: 50,
+            remainingCapacity: 0,
+            instructors: ["Dr. Networks"],
+            eligibleGroups: [{ major: "CS", semester: 5 }],
+            slots: [
+              {
+                id: "lec",
+                component: "lecture",
+                groupNumber: "1",
+                sessionNumber: 1,
+                day: 0,
+                startTime: "08:30",
+                endTime: "10:30",
+                room: "C1.101",
+                instructor: "Dr. Networks",
+                maximumCapacity: 30,
+                assignedStudentCount: 26,
+                remainingCapacity: 4,
+              },
+              {
+                id: "tut",
+                component: "tutorial",
+                groupNumber: "1",
+                sessionNumber: 1,
+                day: 2,
+                startTime: "10:30",
+                endTime: "12:30",
+                room: "C1.102",
+                instructor: null,
+                maximumCapacity: 24,
+                assignedStudentCount: 24,
+                remainingCapacity: 0,
+              },
+            ],
+          },
+          response: { ok: true, status: 200 } as Response,
+        };
+      return { data: null, response: { ok: false, status: 404 } as Response };
+    });
+
+    renderPage();
+    fireEvent.change(await screen.findByLabelText("Chosen course"), {
+      target: { value: "CSEN 501" },
+    });
+
+    expect(await screen.findByText("4 of 30 seats remaining")).toBeDefined();
+    expect(screen.getByText("Full · 0 seats remaining")).toBeDefined();
+    expect(screen.getByText("Dr. Networks")).toBeDefined();
+    expect(api.GET).toHaveBeenCalledWith(
+      "/api/schedules/students/{studentId}/draft-courses/{courseCode}/slots",
+      { params: { path: { studentId, courseCode: "CSEN 501" } } },
+    );
+    expect(screen.queryByRole("button", { name: /assign/i })).toBeNull();
+  });
 });
