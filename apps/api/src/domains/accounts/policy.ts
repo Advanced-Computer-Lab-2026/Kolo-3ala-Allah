@@ -18,6 +18,10 @@ export function canManageAccountStatus(role: unknown) {
   return role === "administrator";
 }
 
+export function canRecordAcademicStanding(role: unknown) {
+  return role === "administrator";
+}
+
 export function canAuthenticate(user: {
   email: string;
   role?: unknown;

@@ -65,3 +65,30 @@ export function createAdvisorSystemChangeMailer() {
     });
   };
 }
+
+
+export function createProbationWarningMailer() {
+  const transport = createTransport();
+
+  return async (email: string, fullName: string) => {
+    const subject = "Academic Probation Warning - Chronos";
+
+    const text = `Dear ${fullName},
+
+Our records indicate that you have remained on academic probation for two consecutive semesters.
+
+Please be advised that if you remain on academic probation during the following semester, you may be subject to termination from the university.
+
+We strongly encourage you to contact your academic advisor to discuss your academic standing and the steps you can take to improve your performance.
+
+Kind regards,
+Chronos Academic Operations`;
+
+    await transport.sendMail({
+      from: process.env.SMTP_FROM ?? "Chronos <no-reply@guc.edu.eg>",
+      to: email,
+      subject,
+      text,
+    });
+  };
+}

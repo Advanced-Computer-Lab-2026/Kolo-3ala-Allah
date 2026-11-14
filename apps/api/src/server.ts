@@ -1,3 +1,4 @@
+
 import { startAdvisingDeadlineReminderWorker } from "./domains/notifications/deadline-reminders.js";
 import { createApp } from "./app.js";
 import { connectDatabase } from "./infrastructure/database.js";
@@ -5,12 +6,15 @@ import { createAuth } from "./infrastructure/auth.js";
 import { Course } from "./domains/courses/model.js";
 import { startAdvisorNotificationWorker } from "./domains/accounts/advisor-service.js";
 import { initializeScheduleSeatAccounting } from "./domains/offerings/initialize-seat-accounting.js";
+import { startProbationWarningWorker } from "./domains/accounts/probation-notification-service.js";
 
 const connection = await connectDatabase();
 await Course.init();
 await initializeScheduleSeatAccounting();
+
 startAdvisorNotificationWorker();
 startAdvisingDeadlineReminderWorker();
+startProbationWarningWorker();
 
 const port = Number(process.env.PORT ?? 4000);
 
