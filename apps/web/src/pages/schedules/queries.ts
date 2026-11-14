@@ -300,3 +300,38 @@ export function useCreateAdvisingDraftSchedule(studentId: string | null) {
     },
   });
 }
+
+function saveDraftErrorMessage(error: unknown) {
+  if (
+    error &&
+    typeof error === "object" &&
+    "message" in error &&
+    typeof error.message === "string" &&
+    error.message
+  )
+    return error.message;
+  return "Could not save draft schedule for this advising student.";
+}
+
+export function useSaveAdvisingDraftSchedule(studentId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input?: { expectedRevision?: number }) => {
+      if (!studentId) throw new Error("Select an advising student first.");
+      const { data, error, response } = await apiClient.PUT(
+        "/api/schedules/students/{studentId}/draft",
+        {
+          params: { path: { studentId } },
+          body: input?.expectedRevision ? { expectedRevision: input.expectedRevision } : {},
+        },
+      );
+      if (!data || !response.ok) throw new Error(saveDraftErrorMessage(error));
+      return data;
+    },
+    onSuccess: (schedule) => {
+      queryClient.setQueryData(["weekly-schedule", studentId], schedule);
+      queryClient.invalidateQueries({ queryKey: ["weekly-schedule", studentId] });
+      queryClient.invalidateQueries({ queryKey: ["advising-students"] });
+    },
+  });
+}
