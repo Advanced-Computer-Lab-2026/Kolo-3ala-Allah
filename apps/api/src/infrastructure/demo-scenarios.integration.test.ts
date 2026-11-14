@@ -6,6 +6,7 @@ import { createApp } from "../app.js";
 import { profileSchema } from "../domains/accounts/contract.js";
 import { notificationPageSchema } from "../domains/notifications/contract.js";
 import { Notification } from "../domains/notifications/model.js";
+import { req117DemoExampleCount } from "../domains/notifications/demo-req117.js";
 import { weeklyScheduleSchema } from "../domains/schedules/calendar-contract.js";
 import { attendedYearsSchema, transcriptSchema } from "../domains/transcripts/contract.js";
 import { walletSummarySchema } from "../domains/finance/contract.js";
@@ -148,7 +149,9 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("demo scenario acceptance", () =>
     );
     expect((await Notification.findById(target.id).lean())!.readAt).toEqual(readAt);
     expect((await read(key, "/notifications/unread-count")).unreadCount).toBe(12);
-    expect(await Notification.countDocuments()).toBe(demoUsers.length + 24);
+    expect(await Notification.countDocuments()).toBe(
+      demoUsers.length + 24 + req117DemoExampleCount(),
+    );
   }, 30_000);
 
   it("exposes the schedule visibility matrix from actual demo assignments", async () => {

@@ -1,5 +1,6 @@
 import { provisionDemoSlotChangeRequests } from "../domains/requests/demo-requests.js";
 import type { Auth } from "./auth.js";
+import { provisionDemoReq117 } from "../domains/notifications/demo-req117.js";
 import { provisionDemoUsers } from "./demo-users.js";
 import { provisionDemoProfiles } from "../domains/accounts/demo-profiles.js";
 import { getReferencedAcademicTermIds } from "../domains/accounts/service.js";
@@ -39,6 +40,8 @@ export async function provisionDemoSystem(
   // Cleanup needs those same identities to locate only our tagged fixtures.
   if (mode === "create") await provisionDemoUsers(auth, mode, password);
   else await deleteDemoTranscriptRecords();
+  // REQ-117 cleanup reads demo profiles, so it runs before profiles are removed.
+  if (mode === "delete") await provisionDemoReq117(auth, mode);
   await provisionDemoAdvisingRecords(auth, mode);
   await provisionDemoProfiles(auth, mode);
   await provisionDemoNotifications(auth, mode);
@@ -50,6 +53,7 @@ export async function provisionDemoSystem(
     await provisionDemoSchedules(auth, mode, term?._id.toString(), offerings);
     await provisionDemoTranscripts(auth);
     await provisionDemoSlotChangeRequests(auth);
+    await provisionDemoReq117(auth, mode);
   } else {
     await provisionDemoSchedules(auth, mode);
     const protectedReferences = await getProtectedDemoReferences();
