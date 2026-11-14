@@ -139,17 +139,7 @@ Then move the row from "Helper only" to "Implemented" in the REQ-117 tables of
   Winter term as `planTerms` so REQ-108 eligibility holds; it occupies the REQ-108 demo for that
   student until the Coordinator decides it.
 
-## Local test environment note
-
-`apps/api/src/domains/accounts/req70-eligible-courses.integration.test.ts` uses
-`mongodb-memory-server`, which downloads a `mongod` binary on first use and times out
-offline. Point it at an installed binary instead, for example on Windows:
-
-```bash
-MONGOMS_SYSTEM_BINARY="C:/Program Files/MongoDB/Server/8.3/bin/mongod.exe" pnpm check
-```
-
-## REQ-119 advisor notifications: remaining gaps
+## 6. REQ-119 advisor notifications: remaining gaps
 
 Recorded 14 November 2026 on `feat/req-119-advisor-notifications`. See the REQ-119
 section of `docs/notifications.md`.
@@ -165,3 +155,51 @@ section of `docs/notifications.md`.
 - **Browser check.** The live walkthrough is covered by
   `infrastructure/req119-demo.integration.test.ts` through the services. It has not been
   run in a browser at phone, tablet and desktop widths.
+
+## 7. REQ-120 financial-reversal notifications (REQ-96, REQ-102 → REQ-120)
+
+Recorded 14 November 2026 on `feat/req-120-coordinator-notifications`.
+
+**State:** REQ-120 notifies Coordinators of submitted graduation plans and of exit-exam,
+mandatory-course removal and extra-hours requests (see `docs/notifications.md`). The
+fifth trigger, a financial-reversal request requiring action, has no producer because no
+such state exists on `main`:
+
+- `ExtraHoursRequest.status` is `pending | awaiting-payment-choice | deferred | paid | rejected`.
+  There is no cancelled or withdrawn request state.
+- REQ-96 (withdraw before approval) and REQ-102 (refund a paid charge or cancel an unpaid
+  deferred charge for an eligible cancelled request) are not implemented. No production code
+  writes `DeferredCharge.status: "cancelled"` or a refund `WalletTransaction`; only demo seeds do.
+- `gatewayPaymentStatus: "cancelled"` records a cancelled gateway payment attempt, not a
+  cancelled request, and needs no reversal.
+
+**To do when REQ-102 (and the cancellation that makes a request eligible) lands:** in the
+finance transaction that moves an approved, paid or deferred request into the cancelled
+state that awaits a refund or charge cancellation, add a builder and publish to
+`findActiveCoordinatorUserIds(session)` from
+`apps/api/src/domains/accounts/req120-coordinator-recipients.ts`, following
+`apps/api/src/domains/finance/req120-notifications.ts`:
+
+- type `finance.reversal-requested`; event ID `finance:reversal:<requestId>:requested`
+  (add a revision if a request can be cancelled more than once);
+- body naming the student, courses and the amount to refund (paid) or remove from the next
+  installment (deferred); action link to the Coordinator's reversal page;
+- tests: every active Coordinator once, nothing on rejected cancellation, rollback when
+  publish fails, and add `finance.reversal-requested` to `req120NotificationTypes` in
+  `apps/api/src/domains/notifications/demo-req120.ts` plus a demo example.
+
+Do not notify on the REQ-102 refund itself: that is the Coordinator's own action.
+
+**Related gap:** REQ-69 (Coordinator approves or rejects a mandatory-course removal) has an
+API but no page, so `advising.mandatory-removal-requested` links to `/pending-work`, which
+lists pending removals. Point the link at the decision page when it exists.
+
+## Local test environment note
+
+`apps/api/src/domains/accounts/req70-eligible-courses.integration.test.ts` uses
+`mongodb-memory-server`, which downloads a `mongod` binary on first use and times out
+offline. Point it at an installed binary instead, for example on Windows:
+
+```bash
+MONGOMS_SYSTEM_BINARY="C:/Program Files/MongoDB/Server/8.3/bin/mongod.exe" pnpm check
+```

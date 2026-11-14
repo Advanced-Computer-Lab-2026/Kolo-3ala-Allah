@@ -18,6 +18,7 @@ import {
 } from "./contract.js";
 import { getCoursesByCodes } from "../courses/service.js";
 import { AcademicCourseRecord, MandatoryCourseRemovalRequest } from "./model.js";
+import { notifyCoordinatorsOfMandatoryRemovalRequest } from "./req120-notifications.js";
 import { StudentSchedule, ScheduleWorkflow } from "../schedules/model.js";
 import { scheduleStage } from "../schedules/visibility.js";
 import { moveScheduleGroupSeats, withOfferingMutation } from "../offerings/service.js";
@@ -375,22 +376,32 @@ export async function submitMandatoryCourseRemovalRequest(
     throw new Error("The student does not meet the eligibility rules for this removal reason.");
   }
 
-  const existingRequest = await MandatoryCourseRemovalRequest.findOne({
-    studentUserId,
-    courseCode: normalizedCourseCode,
-    status: "pending",
-  });
+  // REQ-120: the pending request and its Coordinator notifications commit together.
+  const request = await mongoose.connection.transaction(async (session) => {
+    const existingRequest = await MandatoryCourseRemovalRequest.findOne({
+      studentUserId,
+      courseCode: normalizedCourseCode,
+      status: "pending",
+    }).session(session);
 
-  if (existingRequest) {
-    throw new Error("A pending removal request already exists for this course.");
-  }
+    if (existingRequest) {
+      throw new Error("A pending removal request already exists for this course.");
+    }
 
-  const request = await MandatoryCourseRemovalRequest.create({
-    studentUserId,
-    advisorUserId: advisorUserId ?? null,
-    courseCode: normalizedCourseCode,
-    reason: normalizedReason,
-    status: "pending",
+    const [created] = await MandatoryCourseRemovalRequest.create(
+      [
+        {
+          studentUserId,
+          advisorUserId: advisorUserId ?? null,
+          courseCode: normalizedCourseCode,
+          reason: normalizedReason,
+          status: "pending",
+        },
+      ],
+      { session },
+    );
+    await notifyCoordinatorsOfMandatoryRemovalRequest(created!, session);
+    return created!;
   });
 
   return {
