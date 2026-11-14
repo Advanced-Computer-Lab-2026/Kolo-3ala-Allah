@@ -1,6 +1,6 @@
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
-import { components } from "../offerings/contract.js";
+import { components, offeringDetailSchema } from "../offerings/contract.js";
 import { scheduleSummarySchema } from "./contract.js";
 
 const studentSchema = z.object({
@@ -87,6 +87,7 @@ export const eligibleDraftCourseSchema = z.object({
   creditHours: z.number().nullable(),
 });
 export const addDraftCourseParamsSchema = removeDraftCourseParamsSchema;
+export const draftCourseSlotsParamsSchema = removeDraftCourseParamsSchema;
 export const addDraftCourseBodySchema = z.object({
   courseCode: z
     .string()
@@ -116,6 +117,7 @@ export type DraftValidation = z.infer<typeof draftValidationSchema>;
 
 export function registerSchedulesOpenApi(registry: OpenAPIRegistry) {
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
+  const message = json(z.object({ message: z.string() }));
   const errors = {
     400: { description: "Invalid student identifier" },
     401: { description: "Authentication required" },
@@ -223,6 +225,30 @@ export function registerSchedulesOpenApi(registry: OpenAPIRegistry) {
       200: { description: "Eligible courses", content: json(z.array(eligibleDraftCourseSchema)) },
       ...errors,
       409: { description: "A draft advising schedule is not open" },
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/schedules/students/{studentId}/draft-courses/{courseCode}/slots",
+    summary: "View published slot groups for a chosen course in an advising student's draft",
+    request: { params: draftCourseSlotsParamsSchema },
+    responses: {
+      200: {
+        description: "Published offering and slot capacities",
+        content: json(offeringDetailSchema),
+      },
+      400: { description: "Invalid student or student is not advising", content: message },
+      401: { description: "Authentication required" },
+      403: {
+        description: "Advisor or Coordinator access required or student outside scope",
+        content: message,
+      },
+      404: { description: "Student, term, or published offering not found", content: message },
+      409: {
+        description: "Course is not chosen or the advising schedule is not an open draft",
+        content: message,
+      },
+      500: { description: "Service unavailable" },
     },
   });
   registry.registerPath({

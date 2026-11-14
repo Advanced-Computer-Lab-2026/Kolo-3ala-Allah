@@ -41,11 +41,16 @@ import {
 } from "./standard-template-creation.js";
 import { removeDraftCourseBodySchema, removeDraftCourseParamsSchema } from "./calendar-contract.js";
 import { DraftCourseRemovalError, removeAdvisingDraftCourse } from "./draft-course-removal.js";
-import { addDraftCourseBodySchema, saveDraftScheduleBodySchema } from "./calendar-contract.js";
+import {
+  addDraftCourseBodySchema,
+  draftCourseSlotsParamsSchema,
+  saveDraftScheduleBodySchema,
+} from "./calendar-contract.js";
 import {
   DraftCourseAdditionError,
   addAdvisingDraftCourse,
   addMandatoryAdvisingDraftCourse,
+  getAdvisingDraftCourseSlots,
   listEligibleAdvisingDraftCourses,
 } from "./draft-course-addition.js";
 import {
@@ -76,6 +81,7 @@ export function schedulesRouter(
     addAdvisingDraftCourse?: typeof addAdvisingDraftCourse;
     addMandatoryAdvisingDraftCourse?: typeof addMandatoryAdvisingDraftCourse;
     listEligibleAdvisingDraftCourses?: typeof listEligibleAdvisingDraftCourses;
+    getAdvisingDraftCourseSlots?: typeof getAdvisingDraftCourseSlots;
   } = {},
 ) {
   const resolvedTemplates = {
@@ -100,6 +106,8 @@ export function schedulesRouter(
       scheduleHelpers.addMandatoryAdvisingDraftCourse ?? addMandatoryAdvisingDraftCourse,
     listEligibleAdvisingDraftCourses:
       scheduleHelpers.listEligibleAdvisingDraftCourses ?? listEligibleAdvisingDraftCourses,
+    getAdvisingDraftCourseSlots:
+      scheduleHelpers.getAdvisingDraftCourseSlots ?? getAdvisingDraftCourseSlots,
   };
 
   const router = Router();
@@ -365,6 +373,33 @@ export function schedulesRouter(
         params.data.studentId,
       ),
     );
+  });
+
+  router.get("/schedules/students/:studentId/draft-courses/:courseCode/slots", async (req, res) => {
+    if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
+      res.status(403).json({ message: "Advisor or Coordinator access required." });
+      return;
+    }
+    const params = draftCourseSlotsParamsSchema.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ message: params.error.issues[0]?.message ?? "Invalid course." });
+      return;
+    }
+    try {
+      res.json(
+        await resolvedSchedule.getAdvisingDraftCourseSlots(
+          res.locals.user,
+          params.data.studentId,
+          params.data.courseCode,
+        ),
+      );
+    } catch (error) {
+      if (error instanceof DraftCourseAdditionError) {
+        res.status(error.status).json({ message: error.message });
+        return;
+      }
+      throw error;
+    }
   });
 
   router.post("/schedules/students/:studentId/draft-courses", async (req, res) => {

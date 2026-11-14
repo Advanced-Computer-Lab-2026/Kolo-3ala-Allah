@@ -7,6 +7,7 @@ import { getCoursesByCodes } from "../courses/service.js";
 import { getMandatoryCourseCandidates, normalizeCourseCode } from "../advising/service.js";
 import {
   getTermOfferings,
+  getPublishedOfferingForStudent,
   moveScheduleGroupSeats,
   OfferingScheduleCapacityError,
   withOfferingMutation,
@@ -24,6 +25,68 @@ export class DraftCourseAdditionError extends Error {
     super(message);
     this.name = "DraftCourseAdditionError";
   }
+}
+
+export async function getAdvisingDraftCourseSlots(
+  actor: { id: string; role: string },
+  studentUserId: string,
+  courseCode: string,
+) {
+  if (!actorCanEdit(actor))
+    throw new DraftCourseAdditionError("Advisor or Coordinator access required.", 403);
+
+  const student = await getScheduleStudent(studentUserId);
+  if (!student) throw new DraftCourseAdditionError("Advising student not found.", 404);
+  if (student.studentType !== "advising-student")
+    throw new DraftCourseAdditionError("Only an advising student's draft can be viewed.", 400);
+  if (!canViewScheduleStudent(actor.role, actor.id, student.id, student.studentType))
+    throw new DraftCourseAdditionError(
+      "This student's schedule is outside your permitted scope.",
+      403,
+    );
+  if (!student.currentAcademicTermId || !student.major || !student.currentSemester)
+    throw new DraftCourseAdditionError("The student's term or academic group is unavailable.", 404);
+
+  const normalizedCode = normalizeCourseCode(courseCode);
+  if (!normalizedCode) throw new DraftCourseAdditionError("Course code is required.", 400);
+
+  const academicTermId = student.currentAcademicTermId;
+  const [schedule, workflow] = await Promise.all([
+    StudentSchedule.findOne({ studentUserId: student.id, academicTermId }).lean(),
+    ScheduleWorkflow.findOne({ studentUserId: student.id, academicTermId }).lean(),
+  ]);
+  if (!schedule)
+    throw new DraftCourseAdditionError("No draft schedule exists for this advising student.", 404);
+  const stage = scheduleStage(
+    schedule.kind,
+    schedule._id.toString(),
+    schedule.revision,
+    workflow?.actions ?? [],
+  );
+  if (schedule.kind !== "advising" || stage !== "draft")
+    throw new DraftCourseAdditionError("Only a draft advising schedule can be viewed.", 409);
+  const chosenCode = [
+    ...schedule.assignments.map((assignment) => assignment.courseCode),
+    ...schedule.requiredCourseCodes,
+  ].find((code) => normalizeCourseCode(code) === normalizedCode);
+  if (!chosenCode)
+    throw new DraftCourseAdditionError(
+      "Choose a course already on the student's draft schedule.",
+      409,
+    );
+
+  const offering = await getPublishedOfferingForStudent(
+    academicTermId,
+    chosenCode,
+    student.major,
+    student.currentSemester,
+  );
+  if (!offering)
+    throw new DraftCourseAdditionError(
+      "No published offering is available for this course in the selected term.",
+      404,
+    );
+  return offering;
 }
 
 function actorCanEdit(actor: { id: string; role: string }) {
