@@ -26,6 +26,7 @@ import {
   getRetainedAdvisingCourseCodes,
   provisionDemoAdvisingRecords,
 } from "../domains/advising/demo-records.js";
+import { provisionDemoReq120 } from "../domains/notifications/demo-req120.js";
 
 export async function provisionDemoSystem(
   auth: Auth,
@@ -50,6 +51,7 @@ export async function provisionDemoSystem(
     await provisionDemoSchedules(auth, mode, term?._id.toString(), offerings);
     await provisionDemoTranscripts(auth);
     await provisionDemoSlotChangeRequests(auth);
+    await provisionDemoReq120(auth, mode);
   } else {
     await provisionDemoSchedules(auth, mode);
     const protectedReferences = await getProtectedDemoReferences();
@@ -71,5 +73,6 @@ export async function provisionDemoSystem(
       ...(await getRetainedAdvisingCourseCodes()),
     ]);
   }
+  if (mode === "delete") await provisionDemoReq120(auth, mode);
   if (mode === "delete") await provisionDemoUsers(auth, mode);
 }

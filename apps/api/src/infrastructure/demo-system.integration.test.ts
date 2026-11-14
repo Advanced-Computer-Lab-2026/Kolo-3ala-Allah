@@ -10,6 +10,7 @@ import { getOwnProfile, getAllStudents } from "../domains/accounts/service.js";
 import { roles } from "../domains/accounts/contract.js";
 import { Notification } from "../domains/notifications/model.js";
 import { demoPaginationEventIds } from "../domains/notifications/demo-notifications.js";
+import { req120DemoEventIds } from "../domains/notifications/demo-req120.js";
 import { createNotificationService, notifications } from "../domains/notifications/service.js";
 import { demoUsers, demoSeedTag } from "./demo-fixtures.js";
 import {
@@ -24,6 +25,8 @@ import { CourseOffering } from "../domains/offerings/model.js";
 import { weeklyScheduleSchema } from "../domains/schedules/calendar-contract.js";
 import { CourseAttemptResult, StudentTermAttendance } from "../domains/transcripts/model.js";
 import { createApp } from "../app.js";
+
+const req120ExampleCount = Object.keys(req120DemoEventIds).length;
 
 describe.skipIf(!process.env.MONGODB_TEST_URI)(
   "complete demo initialization",
@@ -73,7 +76,10 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         expect(user).not.toBeNull();
         const profile = await getOwnProfile({ ...user!, role });
         expect(profile.role).toBe(role);
-        expect(await inbox.countOwnUnread(user!.id)).toBe(1);
+        // REQ-120 adds one example per event type to the Coordinator inbox.
+        expect(await inbox.countOwnUnread(user!.id)).toBe(
+          role === "coordinator" ? 1 + req120ExampleCount : 1,
+        );
         if (role.endsWith("student")) {
           expect(profile.student?.studentId).toMatch(/^64-1000[12]$/);
           expect(profile.student?.schedule.status).toBe(
@@ -87,7 +93,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         demoUsers.filter((fixture) => fixture.role.endsWith("student")).length,
       );
       expect(await Notification.countDocuments()).toBe(
-        demoUsers.length + demoPaginationEventIds.length,
+        demoUsers.length + demoPaginationEventIds.length + req120ExampleCount,
       );
       expect(
         await mongoose.connection
@@ -594,7 +600,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       );
       expect((await StudentProfile.findOne({ userId: user.id }))?.major).toBe("DMET");
       expect(await Notification.countDocuments()).toBe(
-        demoUsers.length + demoPaginationEventIds.length,
+        demoUsers.length + demoPaginationEventIds.length + req120ExampleCount,
       );
       expect((await Notification.findById(welcome.id))?.readAt).toEqual(readAt);
     });
@@ -638,7 +644,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
 
       await provisionDemoSystem(auth, "create", "DemoPassword123!");
       expect(await Notification.countDocuments()).toBe(
-        demoUsers.length + demoPaginationEventIds.length,
+        demoUsers.length + demoPaginationEventIds.length + req120ExampleCount,
       );
       const advising = (await findTaggedDemoUser(auth, "advising-student"))!;
       expect(

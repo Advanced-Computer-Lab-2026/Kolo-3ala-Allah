@@ -12,6 +12,7 @@ import { hasAcceptedGraduationPlan } from "../graduation/service.js";
 import { getCurrentTermCreditLoad } from "../schedules/service.js";
 import { Types } from "mongoose";
 import { DeferredCharge, ExtraHoursRequest } from "./model.js";
+import { createExtraHoursRequestWithCoordinatorNotice } from "./req120-notifications.js";
 
 export const ABSOLUTE_MAXIMUM_HOURS = 34;
 export const NON_GRADUATING_EXTRA_HOURS = 3;
@@ -231,8 +232,8 @@ function defaultDeps() {
       requestedHours: number;
       totalCost: number;
     }) => {
-      const request = await ExtraHoursRequest.create(doc);
-      return { id: request._id.toString(), submittedAt: request.createdAt ?? new Date() };
+      // REQ-120: the pending request and its Coordinator notifications commit together.
+      return createExtraHoursRequestWithCoordinatorNotice(doc);
     },
   };
 }
