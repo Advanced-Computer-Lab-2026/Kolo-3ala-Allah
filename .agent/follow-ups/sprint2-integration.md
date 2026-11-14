@@ -90,3 +90,20 @@ offline. Point it at an installed binary instead, for example on Windows:
 ```bash
 MONGOMS_SYSTEM_BINARY="C:/Program Files/MongoDB/Server/8.3/bin/mongod.exe" pnpm check
 ```
+
+## REQ-119 advisor notifications: remaining gaps
+
+Recorded 14 November 2026 on `feat/req-119-advisor-notifications`. See the REQ-119
+section of `docs/notifications.md`.
+
+- **Deep links.** Slot-change notices open `/slot-change-requests` because that page has
+  no URL for one request. To open the request directly, add a query parameter such as
+  `?request=<id>` that selects the request on that page, then change
+  `slotChangeNotificationActionUrl` in `apps/api/src/domains/requests/req119-notifications.ts`.
+- **Demo cleanup of REQ-40 samples.** `pnpm demo:delete` removes the REQ-119 withdrawn
+  example request, but not Salma Req47 Demo's two Pending CSEN 501 requests from
+  `requests/demo-requests.ts`. Those requests remain, without a profile, after cleanup.
+  This predates REQ-119.
+- **Browser check.** The live walkthrough is covered by
+  `infrastructure/req119-demo.integration.test.ts` through the services. It has not been
+  run in a browser at phone, tablet and desktop widths.

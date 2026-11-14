@@ -11,6 +11,7 @@ import { roles } from "../domains/accounts/contract.js";
 import { Notification } from "../domains/notifications/model.js";
 import { demoPaginationEventIds } from "../domains/notifications/demo-notifications.js";
 import { createNotificationService, notifications } from "../domains/notifications/service.js";
+import { demoReq119NotificationTypes } from "../domains/notifications/demo-req119.js";
 import { demoUsers, demoSeedTag } from "./demo-fixtures.js";
 import {
   StudentSchedule,
@@ -24,6 +25,10 @@ import { CourseOffering } from "../domains/offerings/model.js";
 import { weeklyScheduleSchema } from "../domains/schedules/calendar-contract.js";
 import { CourseAttemptResult, StudentTermAttendance } from "../domains/transcripts/model.js";
 import { createApp } from "../app.js";
+
+// REQ-119 demo inbox examples are verified in req119-demo.integration.test.ts.
+const onlyREQ119 = { type: { $in: [...demoReq119NotificationTypes] } };
+const notREQ119 = { type: { $nin: [...demoReq119NotificationTypes] } };
 
 describe.skipIf(!process.env.MONGODB_TEST_URI)(
   "complete demo initialization",
@@ -73,7 +78,10 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         expect(user).not.toBeNull();
         const profile = await getOwnProfile({ ...user!, role });
         expect(profile.role).toBe(role);
-        expect(await inbox.countOwnUnread(user!.id)).toBe(1);
+        // Welcome notice, plus the REQ-119 examples seeded for the demo advisor.
+        expect(await inbox.countOwnUnread(user!.id)).toBe(
+          1 + (await Notification.countDocuments({ recipientUserId: user!.id, ...onlyREQ119 })),
+        );
         if (role.endsWith("student")) {
           expect(profile.student?.studentId).toMatch(/^64-1000[12]$/);
           expect(profile.student?.schedule.status).toBe(
@@ -86,7 +94,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       expect(await StudentProfile.countDocuments()).toBe(
         demoUsers.filter((fixture) => fixture.role.endsWith("student")).length,
       );
-      expect(await Notification.countDocuments()).toBe(
+      expect(await Notification.countDocuments(notREQ119)).toBe(
         demoUsers.length + demoPaginationEventIds.length,
       );
       expect(
@@ -593,7 +601,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         demoUsers.filter((fixture) => fixture.role.endsWith("student")).length,
       );
       expect((await StudentProfile.findOne({ userId: user.id }))?.major).toBe("DMET");
-      expect(await Notification.countDocuments()).toBe(
+      expect(await Notification.countDocuments(notREQ119)).toBe(
         demoUsers.length + demoPaginationEventIds.length,
       );
       expect((await Notification.findById(welcome.id))?.readAt).toEqual(readAt);
@@ -637,7 +645,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       });
 
       await provisionDemoSystem(auth, "create", "DemoPassword123!");
-      expect(await Notification.countDocuments()).toBe(
+      expect(await Notification.countDocuments(notREQ119)).toBe(
         demoUsers.length + demoPaginationEventIds.length,
       );
       const advising = (await findTaggedDemoUser(auth, "advising-student"))!;
