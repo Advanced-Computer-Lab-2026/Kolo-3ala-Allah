@@ -557,3 +557,4 @@ export {
   createAdvisingDraftSchedule,
   DraftScheduleCreationError,
 } from "./draft-schedule-creation.js";
+export { saveAdvisingDraftSchedule, DraftScheduleSaveError } from "./draft-schedule-save.js";

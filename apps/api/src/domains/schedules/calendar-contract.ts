@@ -96,6 +96,9 @@ export const addDraftCourseBodySchema = z.object({
     .regex(/^[A-Za-z0-9][A-Za-z0-9 .+/&-]*$/, "Course code is invalid."),
   expectedRevision: z.number().int().positive(),
 });
+export const saveDraftScheduleBodySchema = z.object({
+  expectedRevision: z.number().int().positive().optional(),
+});
 export type WeeklySchedule = z.infer<typeof weeklyScheduleSchema>;
 export const processedScheduleSchema = weeklyScheduleSchema.extend({
   availability: z.literal("available"),
@@ -241,6 +244,36 @@ export function registerSchedulesOpenApi(registry: OpenAPIRegistry) {
       },
       409: {
         description: "A schedule already exists for this student in the current term",
+      },
+      500: { description: "Service unavailable" },
+    },
+  });
+  registry.registerPath({
+    method: "put",
+    path: "/api/schedules/students/{studentId}/draft",
+    summary: "Save an advising student's incomplete schedule as a draft",
+    request: {
+      params: studentParameterSchema,
+      body: { content: json(saveDraftScheduleBodySchema) },
+    },
+    responses: {
+      200: {
+        description: "Saved advising draft schedule",
+        content: json(weeklyScheduleSchema),
+      },
+      400: {
+        description:
+          "Invalid student identifier, expected revision, or a student who is not advising",
+      },
+      401: { description: "Authentication required" },
+      403: {
+        description: "Advisor or Coordinator access required or student outside permitted scope",
+      },
+      404: {
+        description: "Advising student or draft schedule was not found",
+      },
+      409: {
+        description: "Schedule is not in draft stage or revision conflict",
       },
       500: { description: "Service unavailable" },
     },

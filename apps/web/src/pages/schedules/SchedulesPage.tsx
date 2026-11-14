@@ -20,6 +20,7 @@ import {
   useCreateAdvisingDraftSchedule,
   useEligibleAdvisingDraftCourses,
   useRemoveAdvisingDraftCourse,
+  useSaveAdvisingDraftSchedule,
 } from "./queries";
 
 export function SchedulesPage() {
@@ -34,7 +35,9 @@ export function SchedulesPage() {
   const weekly = useWeeklySchedule(studentId, own);
   const removeCourse = useRemoveAdvisingDraftCourse(studentId);
   const createDraft = useCreateAdvisingDraftSchedule(studentId);
+  const saveDraft = useSaveAdvisingDraftSchedule(studentId);
   const addCourse = useAddAdvisingDraftCourse(studentId);
+  const [saveSuccessMessage, setSaveSuccessMessage] = useState<string | null>(null);
   const [courseToRemove, setCourseToRemove] = useState<{
     courseCode: string;
     courseName: string;
@@ -177,6 +180,51 @@ export function SchedulesPage() {
                   This completed schedule is ready for student review and is not yet final.
                   {own && " Download and printing become available after processing."}
                 </p>
+              )}
+              {canEditDraft && (
+                <section className={`${glassPanel} mb-5 p-5`} aria-label="Draft schedule">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-sm font-semibold">
+                        Draft schedule {schedule.blockingIssues.length > 0 ? "(incomplete)" : ""}
+                      </h2>
+                      <p className="mt-1 text-xs text-muted">
+                        Save this advising schedule as a draft at any stage to keep your progress
+                        and continue editing it later.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className={glassButton}
+                      disabled={saveDraft.isPending}
+                      onClick={() => {
+                        setSaveSuccessMessage(null);
+                        saveDraft.mutate(
+                          { expectedRevision: schedule.revision },
+                          {
+                            onSuccess: () => {
+                              setSaveSuccessMessage(
+                                "Draft schedule saved. You can continue editing it at any time.",
+                              );
+                            },
+                          },
+                        );
+                      }}
+                    >
+                      {saveDraft.isPending ? "Saving draft…" : "Save as draft"}
+                    </button>
+                  </div>
+                  {saveSuccessMessage && (
+                    <p role="status" className="mt-3 text-xs text-emerald-800">
+                      {saveSuccessMessage}
+                    </p>
+                  )}
+                  {saveDraft.isError && (
+                    <p role="alert" className="mt-3 text-xs text-red-700">
+                      {saveDraft.error.message}
+                    </p>
+                  )}
+                </section>
               )}
               {canEditDraft && schedule.courses && (
                 <section className={`${glassPanel} mb-5 p-5`} aria-label="Draft courses">

@@ -41,7 +41,7 @@ import {
 } from "./standard-template-creation.js";
 import { removeDraftCourseBodySchema, removeDraftCourseParamsSchema } from "./calendar-contract.js";
 import { DraftCourseRemovalError, removeAdvisingDraftCourse } from "./draft-course-removal.js";
-import { addDraftCourseBodySchema } from "./calendar-contract.js";
+import { addDraftCourseBodySchema, saveDraftScheduleBodySchema } from "./calendar-contract.js";
 import {
   DraftCourseAdditionError,
   addAdvisingDraftCourse,
@@ -52,6 +52,7 @@ import {
   DraftScheduleCreationError,
   createAdvisingDraftSchedule,
 } from "./draft-schedule-creation.js";
+import { DraftScheduleSaveError, saveAdvisingDraftSchedule } from "./draft-schedule-save.js";
 import { isTrustedRequestOrigin } from "../../infrastructure/request-origin.js";
 import { addBachelorProjectToAdvisingSchedule, BachelorProjectError } from "./bachelor-project.js";
 
@@ -71,6 +72,7 @@ export function schedulesRouter(
     getRegisteredCourseDetails?: typeof getRegisteredCourseDetails;
     removeAdvisingDraftCourse?: typeof removeAdvisingDraftCourse;
     createAdvisingDraftSchedule?: typeof createAdvisingDraftSchedule;
+    saveAdvisingDraftSchedule?: typeof saveAdvisingDraftSchedule;
     addAdvisingDraftCourse?: typeof addAdvisingDraftCourse;
     addMandatoryAdvisingDraftCourse?: typeof addMandatoryAdvisingDraftCourse;
     listEligibleAdvisingDraftCourses?: typeof listEligibleAdvisingDraftCourses;
@@ -91,6 +93,8 @@ export function schedulesRouter(
       scheduleHelpers.removeAdvisingDraftCourse ?? removeAdvisingDraftCourse,
     createAdvisingDraftSchedule:
       scheduleHelpers.createAdvisingDraftSchedule ?? createAdvisingDraftSchedule,
+    saveAdvisingDraftSchedule:
+      scheduleHelpers.saveAdvisingDraftSchedule ?? saveAdvisingDraftSchedule,
     addAdvisingDraftCourse: scheduleHelpers.addAdvisingDraftCourse ?? addAdvisingDraftCourse,
     addMandatoryAdvisingDraftCourse:
       scheduleHelpers.addMandatoryAdvisingDraftCourse ?? addMandatoryAdvisingDraftCourse,
@@ -267,6 +271,44 @@ export function schedulesRouter(
     );
 
     res.status(201).json(schedule);
+  });
+
+  router.put("/schedules/students/:studentId/draft", async (req, res) => {
+    if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
+      res.status(403).json({ message: "Advisor or Coordinator access required." });
+      return;
+    }
+
+    if (!isTrustedRequestOrigin(req.get("origin"))) {
+      res.status(403).json({ message: "Untrusted request origin." });
+      return;
+    }
+
+    const params = studentParameterSchema.safeParse(req.params);
+
+    if (!params.success) {
+      res.status(400).json({
+        message: params.error.issues[0]?.message ?? "Invalid student identifier.",
+      });
+      return;
+    }
+
+    const body = saveDraftScheduleBodySchema.safeParse(req.body ?? {});
+
+    if (!body.success) {
+      res.status(400).json({
+        message: body.error.issues[0]?.message ?? "Invalid draft schedule payload.",
+      });
+      return;
+    }
+
+    const schedule = await resolvedSchedule.saveAdvisingDraftSchedule(
+      res.locals.user,
+      params.data.studentId,
+      body.data,
+    );
+
+    res.json(schedule);
   });
 
   router.get("/schedules/students/:studentId/eligible-draft-courses", async (req, res) => {
@@ -505,6 +547,7 @@ export function schedulesRouter(
         error instanceof StandardTemplateCreationError ||
         error instanceof DraftCourseRemovalError ||
         error instanceof DraftScheduleCreationError ||
+        error instanceof DraftScheduleSaveError ||
         error instanceof DraftCourseAdditionError ||
         error instanceof BachelorProjectError
       ) {
