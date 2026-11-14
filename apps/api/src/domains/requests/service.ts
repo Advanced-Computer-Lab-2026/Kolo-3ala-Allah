@@ -25,6 +25,7 @@ import { getCoursesByCodes } from "../courses/service.js";
 import { getCourseCodeById } from "../courses/service.js";
 import { SlotChangeRequest, SwapRequest } from "./model.js";
 import { slotChangeReviewService } from "./slot-change-review-service.js";
+import { notifySwapRequestCompleted, notifySwapRequestOpened } from "./req117-notifications.js";
 import {
   type CreateSlotChangeRequest,
   slotChangeRequestStatusSchema,
@@ -341,7 +342,13 @@ const defaultDependencies = {
       .select("studentUserId actions.action actions.sourceId actions.revision actions.actorRole")
       .lean()) as unknown as EligibleRequesterWorkflow[],
   createSwapRequest: async (input: CreateSwapRequestRecord): Promise<SwapRequestView> => {
-    const request = await SwapRequest.create(input);
+    // REQ-117: the Open request and the requester's notification commit together.
+    const request = await SwapRequest.db.transaction(async (session) => {
+      const [created] = await SwapRequest.create([input], { session });
+      if (!created) throw new Error("Could not create the swap request.");
+      await notifySwapRequestOpened(created, session);
+      return created;
+    });
     return {
       id: request._id.toString(),
       academicTermId: request.academicTermId,
@@ -984,6 +991,18 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
         // neither participant can retain an active request for their previous group.
         await withdrawOpenSwapRequestsForStudents(
           [viewerProfile._id, requesterProfile._id],
+          session,
+        );
+        // REQ-117: notify both participants in this transaction; cleanup withdrawals are silent.
+        await notifySwapRequestCompleted(
+          {
+            requestId: objectId.toString(),
+            requesterUserId: requesterProfile.userId,
+            requesterPreviousGroup: requesterSchedule.groupNumber,
+            completerUserId: viewerProfile.userId,
+            completerPreviousGroup: viewerSchedule.groupNumber,
+            occurredAt: now,
+          },
           session,
         );
 

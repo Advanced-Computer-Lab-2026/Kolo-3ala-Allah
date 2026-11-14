@@ -27,6 +27,11 @@ import {
   type SandboxGatewayCharge,
   type SandboxGatewayResult,
 } from "./gateway-sandbox.js";
+import {
+  notifyExtraHoursDeferred,
+  notifyExtraHoursPaid,
+  notifyGatewayPaymentFailed,
+} from "./req117-notifications.js";
 
 type ExtraHoursFinancialRecord = z.infer<typeof extraHoursFinancialRecordSchema>;
 type ExtraHoursFinancialRecordDetail = z.infer<typeof extraHoursFinancialRecordDetailSchema>;
@@ -50,6 +55,20 @@ export class ExtraHoursSettlementError extends Error {
   ) {
     super(message);
   }
+}
+
+function req117Record(request: {
+  _id: Types.ObjectId;
+  studentUserId: string;
+  courses: readonly { courseCode: string; creditHours: number }[];
+  totalCost: number;
+}) {
+  return {
+    id: request._id.toString(),
+    studentUserId: request.studentUserId,
+    courses: request.courses,
+    totalCost: request.totalCost,
+  };
 }
 
 function isDuplicateKeyError(error: unknown) {
@@ -356,6 +375,16 @@ export async function confirmPaidExtraHours(
               409,
               "This request is no longer awaiting settlement.",
             );
+          // REQ-117: the recorded failed/cancelled attempt and its notification commit together.
+          await notifyGatewayPaymentFailed(
+            {
+              request: req117Record(request),
+              status: failureStatus,
+              attempt: gatewayPaymentAttempts,
+              occurredAt: paidAt,
+            },
+            session,
+          );
           return { gatewayFailure: { status: failureStatus, message: gatewayResult.message } };
         }
         gatewayPaymentReference = gatewayResult.reference;
@@ -383,6 +412,16 @@ export async function confirmPaidExtraHours(
       );
       if (updated.modifiedCount !== 1)
         throw new ExtraHoursSettlementError(409, "This request is no longer awaiting settlement.");
+      // REQ-117: publish in the transaction that records the successful payment.
+      await notifyExtraHoursPaid(
+        {
+          request: req117Record(request),
+          method,
+          paymentReference: paymentTransactionId?.toString() ?? gatewayPaymentReference ?? "",
+          paidAt,
+        },
+        session,
+      );
       return {
         requestId: request._id.toString(),
         paymentMethod: method,
@@ -515,6 +554,16 @@ export async function confirmDeferredExtraHours(
       );
       if (updated.modifiedCount !== 1)
         throw new ExtraHoursSettlementError(409, "This request is no longer awaiting settlement.");
+      // REQ-117: the deferred charge and the student's notification commit together.
+      await notifyExtraHoursDeferred(
+        {
+          request: req117Record(request),
+          chargeId: charge._id.toString(),
+          installmentDueAt: installment.dueAt,
+          confirmedAt,
+        },
+        session,
+      );
       return {
         requestId: request._id.toString(),
         chargeId: charge._id.toString(),

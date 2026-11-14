@@ -12,6 +12,7 @@ import { hasAcceptedGraduationPlan } from "../graduation/service.js";
 import { getCurrentTermCreditLoad } from "../schedules/service.js";
 import { Types } from "mongoose";
 import { DeferredCharge, ExtraHoursRequest } from "./model.js";
+import { notifyExtraHoursDecided } from "./req117-notifications.js";
 
 export const ABSOLUTE_MAXIMUM_HOURS = 34;
 export const NON_GRADUATING_EXTRA_HOURS = 3;
@@ -324,19 +325,33 @@ async function findExtraHoursRequest(id: string) {
 }
 
 async function claimExtraHoursDecision(id: string, write: ExtraHoursDecisionWrite) {
-  const updated = await ExtraHoursRequest.findOneAndUpdate(
-    { _id: id, status: "pending" },
-    {
-      $set: {
-        status: write.status,
-        responseNote: write.responseNote,
-        decidedAt: write.decidedAt,
-        ...(write.approvedAt ? { approvedAt: write.approvedAt } : {}),
+  // REQ-117: the conditional decision and the student's notification commit together.
+  return ExtraHoursRequest.db.transaction(async (session) => {
+    const updated = await ExtraHoursRequest.findOneAndUpdate(
+      { _id: id, status: "pending" },
+      {
+        $set: {
+          status: write.status,
+          responseNote: write.responseNote,
+          decidedAt: write.decidedAt,
+          ...(write.approvedAt ? { approvedAt: write.approvedAt } : {}),
+        },
       },
-    },
-    { returnDocument: "after", overwriteImmutable: true, runValidators: true },
-  ).lean();
-  return updated ? storedExtraHoursRequest(updated) : null;
+      { returnDocument: "after", overwriteImmutable: true, runValidators: true, session },
+    ).lean();
+    const stored = updated ? storedExtraHoursRequest(updated) : null;
+    if (stored)
+      await notifyExtraHoursDecided(
+        {
+          request: stored,
+          decision: write.status === "rejected" ? "rejected" : "approved",
+          responseNote: write.responseNote,
+          decidedAt: write.decidedAt,
+        },
+        session,
+      );
+    return stored;
+  });
 }
 
 type ExtraHoursDecisionDeps = {
