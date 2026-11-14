@@ -21,8 +21,15 @@ import {
   advisorAssignmentRequestSchema,
   rosterQuerySchema,
   advisorEmailSchema,
+  recordAcademicStandingSchema,
 } from "./contract.js";
-import { canManageAccountStatus, canViewStudentRoster, canManageAdvisors } from "./policy.js";
+import {
+  canManageAccountStatus,
+  canViewStudentRoster,
+  canManageAdvisors,
+  canRecordAcademicStanding,
+} from "./policy.js";
+import { recordSemesterAcademicStanding } from "./probation-service.js";
 
 export function accountsRouter(
   auth: Auth,
@@ -36,6 +43,7 @@ export function accountsRouter(
     removeAdvisor?: typeof removeAdvisor;
     listActiveAdvisors?: typeof listActiveAdvisors;
     assignAdvisorToAdvisingStudent?: typeof assignAdvisorToAdvisingStudent;
+    recordSemesterAcademicStanding?: typeof recordSemesterAcademicStanding;
   } = {},
 ) {
   const resolvedProfiles = {
@@ -49,6 +57,8 @@ export function accountsRouter(
     listActiveAdvisors: profiles.listActiveAdvisors ?? listActiveAdvisors,
     assignAdvisorToAdvisingStudent:
       profiles.assignAdvisorToAdvisingStudent ?? assignAdvisorToAdvisingStudent,
+    recordSemesterAcademicStanding:
+      profiles.recordSemesterAcademicStanding ?? recordSemesterAcademicStanding,
   };
 
   const router = Router();
@@ -139,6 +149,7 @@ export function accountsRouter(
       next(error);
     }
   });
+
   router.get("/accounts/session", requireAuth(auth), (_req, res) => {
     const { id, name, email, role } = res.locals.user;
     res.json({ user: { id, name, email, role } });
@@ -290,6 +301,63 @@ export function accountsRouter(
       res.status(error instanceof AdvisorAssignmentError ? error.statusCode : 400).json({
         message: error instanceof Error ? error.message : "Unable to assign advisor",
       });
+    }
+  });
+
+  // REQ-118: Record finalized academic standing and queue probation warnings.
+  router.post("/accounts/academic-standing", requireAuth(auth), async (req, res, next) => {
+    if (!canRecordAcademicStanding(res.locals.user.role)) {
+      res.status(403).json({ message: "Forbidden" });
+      return;
+    }
+
+    const parsed = recordAcademicStandingSchema.safeParse(req.body);
+
+    if (!parsed.success) {
+      res.status(400).json({
+        message: parsed.error.issues[0]?.message ?? "Invalid academic standing data",
+      });
+      return;
+    }
+
+    try {
+      const { studentUserId, academicTermId, academicStanding } = parsed.data;
+
+      const warningQueued = await resolvedProfiles.recordSemesterAcademicStanding(
+        studentUserId,
+        academicTermId,
+        academicStanding,
+      );
+
+      res.json({ warningQueued });
+    } catch (error) {
+      if (error instanceof Error) {
+        if (
+          error.message ===
+          "Academic standing has already been recorded differently for this semester."
+        ) {
+          res.status(409).json({ message: error.message });
+          return;
+        }
+
+        if (
+          error.message === "Academic term not found." ||
+          error.message === "Student not found."
+        ) {
+          res.status(404).json({ message: error.message });
+          return;
+        }
+
+        if (
+          error.message === "Academic standing cannot be recorded for summer terms." ||
+          error.message === "Academic standing cannot be recorded before the term ends."
+        ) {
+          res.status(400).json({ message: error.message });
+          return;
+        }
+      }
+
+      next(error);
     }
   });
 

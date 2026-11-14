@@ -270,3 +270,9 @@ export function registerAccountsOpenApi(registry: OpenAPIRegistry) {
     },
   });
 }
+
+export const recordAcademicStandingSchema = z.object({
+  studentUserId: z.string().min(1),
+  academicTermId: z.string().regex(/^[0-9a-fA-F]{24}$/, "Invalid academic term ID"),
+  academicStanding: z.enum(["good-academic-standing", "probation"]),
+});
