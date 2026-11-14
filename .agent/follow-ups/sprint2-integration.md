@@ -81,6 +81,64 @@ domain, a new request `type`, and tests in
   request groups, at phone, tablet and desktop widths.
 - Remote GitHub Actions run for the merged branch.
 
+## 5. REQ-117 student notifications not yet wired (REQ-80, REQ-81, REQ-82, REQ-102)
+
+**State:** REQ-117 is wired for swap opened/completed, slot-change decisions, extra-hours
+decisions, wallet/gateway payment success, recorded gateway failure/cancellation, deferred
+charges, graduation-plan acceptance and exit-exam decisions (see the REQ-117 section of
+`docs/notifications.md`). The events below have exported, unit-tested helpers
+(`apps/api/src/domains/notifications/req117-notifications.test.ts`) but no caller, because
+the producing workflow does not exist on `main`.
+
+**Rules for every helper:** call it inside the **same MongoDB transaction** as the
+workflow's conditional write, after that write succeeds, passing the transaction `session`.
+Never call it after commit or outside a transaction. Build the input from the record read or
+returned in that transaction. If the helper throws, let the transaction abort. Event IDs are
+stable per occurrence, so a retried transaction does not duplicate the notification.
+
+| Event (type)                                                    | Blocking requirement | Helper and file                                                                                                                                   | Where to call it                                                                                                                                                                                                                                                                                                  | Recipient rule                                                                               | Event ID                                                               |
+| --------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Schedule ready for review (`schedules.ready-for-review`)        | REQ-80               | `notifyScheduleReadyForReview(schedule, occurredAt, session)`, `apps/api/src/domains/schedules/req117-notifications.ts`                           | The REQ-80 service function that pushes the `ready-for-student-review` workflow action for a validated draft, in the transaction that pushes that action. Do not add it to `replaceAdvisingScheduleSlot` (`schedules/slot-change-service.ts`): that re-stamp is covered by the slot-change decision notification. | `schedule.studentUserId` of the `StudentSchedule`; skipped when `kind !== "advising"`.       | `schedules:<scheduleId>:ready-for-review:<revision>`                   |
+| Schedule processed (`schedules.processed`)                      | REQ-81               | `notifyScheduleProcessed(schedule, occurredAt, session)`, same file                                                                               | The REQ-81 processing function, in the transaction that pushes the `processed` action and calls `recordScheduleActivity` (item 1).                                                                                                                                                                                | Same as above.                                                                               | `schedules:<scheduleId>:processed:<revision>`                          |
+| Schedule reopened (`schedules.reopened`)                        | REQ-82               | `notifyScheduleReopened(schedule, reason, occurredAt, session)`, same file                                                                        | The REQ-82 reopening function, in the transaction that pushes the `reopened` action; pass the required reason (the builder throws when it is blank).                                                                                                                                                              | Same as above.                                                                               | `schedules:<scheduleId>:reopened:<revision>`                           |
+| Paid amount refunded (`finance.refund-issued`)                  | REQ-102              | `notifyExtraHoursRefunded({ request, refundTransactionId, amount, refundedAt }, session)`, `apps/api/src/domains/finance/req117-notifications.ts` | The REQ-102 refund function, in the transaction that credits the wallet (`refund-credit` `WalletTransaction`) and revokes the hours/courses, after the conditional write that prevents a second refund.                                                                                                           | `request.studentUserId` of the `ExtraHoursRequest` (advising students only by construction). | `finance:extra-hours:<requestId>:refunded:<refundTransactionId>`       |
+| Deferred charge cancelled (`finance.deferred-charge-cancelled`) | REQ-102              | `notifyDeferredChargeCancelled({ request, chargeId, cancelledAt }, session)`, same file                                                           | The REQ-102 cancellation function, in the transaction that sets the `DeferredCharge` to `cancelled` and revokes the hours/courses.                                                                                                                                                                                | Same as above.                                                                               | `finance:extra-hours:<requestId>:deferred-charge-cancelled:<chargeId>` |
+
+**Test to add when wiring each one:** a replica-set integration test following
+`apps/api/src/domains/notifications/req117-student-notifications.integration.test.ts`:
+
+1. Success: exactly one notification of the type, to that student only, with the event ID
+   above and link (`/schedule` or `/wallet`); no other student or staff receives one.
+2. Failed validation, forbidden caller or lost conditional write: nothing is published.
+3. `vi.spyOn(notifications, "publish").mockRejectedValueOnce(...)`: the workflow's write rolls
+   back (schedule action/revision, wallet balance, charge status unchanged).
+4. Retry or a repeated action does not add a second notification.
+5. Schedule helpers: a standard (normal-student) schedule produces no notification.
+
+Then move the row from "Helper only" to "Implemented" in the REQ-117 tables of
+`docs/notifications.md` and `docs/test-scenarios.md` (case REQ117-12).
+
+**Judgment calls a later agent might revisit:**
+
+- A **rejected graduation plan** sends nothing to the student. REQ-114 shows the plan only
+  after acceptance and REQ-113 returns a rejected plan privately to its Advisor
+  (`graduation/req117-notifications.ts`, `graduationPlanAcceptedNotification` returns `null`).
+- An **approved slot change** re-stamps `ready-for-student-review` at the new revision; only the
+  slot-change decision notification is sent, not a separate "ready for review".
+- **Auto-withdrawn swap requests** (`withdrawOpenSwapRequestsForStudents`, run during swap
+  completion) send nothing; withdrawal is not a REQ-117 event.
+- **"Open" swap** means the requester is told their own request is open. Eligible students in
+  the desired groups are not notified of other students' open requests ("own requests" rule).
+- **Gateway failure/cancellation** is notified per recorded attempt
+  (`finance:extra-hours:<id>:payment-<failed|cancelled>:<attempt>`). The sandbox always
+  approves, so this path is exercised only by tests.
+- **Reopening reason** is included in the student's notification text.
+- **Demo:** the submitted graduation plan for `advising-student-9` is seeded directly (demo
+  students have more than a year of remaining courses, so REQ-106 submission validation would
+  fail). The pending CSEN 603 exit-exam request for `advising-student-10` passes the open
+  Winter term as `planTerms` so REQ-108 eligibility holds; it occupies the REQ-108 demo for that
+  student until the Coordinator decides it.
+
 ## Local test environment note
 
 `apps/api/src/domains/accounts/req70-eligible-courses.integration.test.ts` uses

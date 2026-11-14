@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import { GraduationPlan, ExitExamRequest } from "./model.js";
+import { notifyExitExamDecided, notifyGraduationPlanDecided } from "./req117-notifications.js";
 import { AcademicCourseRecord } from "../advising/model.js";
 import { AccountIdentity, StudentProfile } from "../accounts/model.js";
 import { AcademicTerm } from "../terms/model.js";
@@ -338,11 +339,16 @@ export function createGraduationPlanService(
     // decide the same plan.
     decidePlanById: async (planId: string, doc: Record<string, unknown>) => {
       if (!Types.ObjectId.isValid(planId)) return null;
-      return GraduationPlan.findOneAndUpdate(
-        { _id: planId, status: "submitted" },
-        { $set: doc },
-        { new: true },
-      ).lean();
+      // REQ-117: the conditional decision and the student's notification commit together.
+      return GraduationPlan.db.transaction(async (session) => {
+        const updated = await GraduationPlan.findOneAndUpdate(
+          { _id: planId, status: "submitted" },
+          { $set: doc },
+          { returnDocument: "after", session },
+        ).lean();
+        if (updated) await notifyGraduationPlanDecided(updated, session);
+        return updated;
+      });
     },
     decideExitExamRequest: async (
       requestId: string,
@@ -353,11 +359,16 @@ export function createGraduationPlanService(
       // Conditional on the pending status so two Coordinators cannot both decide
       // the same request; scoped to the student so a foreign request id cannot
       // be decided through another student's route.
-      return ExitExamRequest.findOneAndUpdate(
-        { _id: requestId, studentUserId, status: "pending" },
-        { $set: doc },
-        { new: true },
-      ).lean();
+      return ExitExamRequest.db.transaction(async (session) => {
+        const updated = await ExitExamRequest.findOneAndUpdate(
+          { _id: requestId, studentUserId, status: "pending" },
+          { $set: doc },
+          { returnDocument: "after", session },
+        ).lean();
+        // REQ-117: notify the request's own student in the decision transaction.
+        if (updated) await notifyExitExamDecided(updated, session);
+        return updated;
+      });
     },
   },
 ) {

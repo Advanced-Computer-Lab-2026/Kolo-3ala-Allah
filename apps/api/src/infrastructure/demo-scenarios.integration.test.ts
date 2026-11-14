@@ -7,6 +7,7 @@ import { profileSchema } from "../domains/accounts/contract.js";
 import { notificationPageSchema } from "../domains/notifications/contract.js";
 import { Notification } from "../domains/notifications/model.js";
 import { demoReq119NotificationTypes } from "../domains/notifications/demo-req119.js";
+import { req117DemoExampleCount } from "../domains/notifications/demo-req117.js";
 import { weeklyScheduleSchema } from "../domains/schedules/calendar-contract.js";
 import { attendedYearsSchema, transcriptSchema } from "../domains/transcripts/contract.js";
 import { walletSummarySchema } from "../domains/finance/contract.js";
@@ -152,7 +153,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("demo scenario acceptance", () =>
     // REQ-119 demo advisor examples are verified in req119-demo.integration.test.ts.
     expect(
       await Notification.countDocuments({ type: { $nin: [...demoReq119NotificationTypes] } }),
-    ).toBe(demoUsers.length + 24);
+    ).toBe(demoUsers.length + 24 + req117DemoExampleCount());
   }, 30_000);
 
   it("exposes the schedule visibility matrix from actual demo assignments", async () => {
