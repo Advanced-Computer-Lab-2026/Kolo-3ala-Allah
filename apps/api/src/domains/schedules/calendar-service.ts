@@ -114,7 +114,7 @@ export function createCalendarService(overrides: Partial<typeof defaultCalendarD
       let maxCreditHours: number | undefined;
       const ruleDataIssues: string[] = [];
 
-      if (isAdvising) {
+      if (isAdvising && stage === "draft") {
         const [candidates, profile, extraHours] = await Promise.all([
           deps.getMandatoryCandidates(student.id),
           deps.getProfile(student.id),

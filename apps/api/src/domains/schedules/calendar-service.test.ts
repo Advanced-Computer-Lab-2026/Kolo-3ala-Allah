@@ -220,6 +220,32 @@ describe("weekly schedule reads", () => {
       "This schedule revision has no completed academic validation.",
     );
   });
+  it("limits REQ-79 academic rules to drafts and preserves released schedule visibility", async () => {
+    const { deps, workflow } = setup();
+    workflow.actions[0]!.action = "ready-for-student-review";
+    const getMandatoryCandidates = vi.fn(async () => ({
+      studentId: caller.id,
+      candidates: [
+        {
+          courseCode: "CSEN 401",
+          courseName: null,
+          creditHours: null,
+          courseType: null,
+          sourceStatuses: ["failed" as const],
+          latestAcademicTermLabel: null,
+          latestGrade: null,
+          mandatory: true as const,
+        },
+      ],
+    }));
+    const service = createCalendarService({ ...deps, getMandatoryCandidates });
+
+    const result = await service.getWeeklySchedule(caller, caller.id);
+
+    expect(result.availability).toBe("available");
+    expect(result.schedule?.stage).toBe("review-ready");
+    expect(getMandatoryCandidates).not.toHaveBeenCalled();
+  });
   it("reports when required advising validation data is unavailable", async () => {
     const { deps, workflow } = setup();
     workflow.actions[0]!.action = "draft";
