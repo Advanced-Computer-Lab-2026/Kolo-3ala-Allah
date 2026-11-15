@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { paths } from "../../../shared/api/schema";
 import { fieldInput, glassButton } from "../../../shared/ui/styles";
-import { useAssignAdvisingDraftCourseSlots } from "../queries";
+import { useAssignAdvisingDraftCourseSlots, useChangeAdvisingDraftCourseSlots } from "../queries";
 
 type Offering =
   paths["/api/schedules/students/{studentId}/draft-courses/{courseCode}/slots"]["get"]["responses"][200]["content"]["application/json"];
@@ -11,27 +11,35 @@ export function AssignDraftCourseSlots({
   revision,
   offering,
   assigned,
+  assignedSlotIds,
 }: {
   studentId: string | null;
   revision: number;
   offering: Offering;
   assigned: boolean;
+  assignedSlotIds: string[];
 }) {
-  const [groups, setGroups] = useState<Record<string, string>>({});
+  const [groups, setGroups] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      offering.slots
+        .filter((slot) => assignedSlotIds.includes(slot.id))
+        .map((slot) => [slot.component, slot.groupNumber]),
+    ),
+  );
   const assign = useAssignAdvisingDraftCourseSlots(studentId, offering.course.code);
+  const change = useChangeAdvisingDraftCourseSlots(studentId, offering.course.code);
+  const mutation = assigned ? change : assign;
   const components = (["lecture", "tutorial", "lab"] as const).filter((component) =>
     offering.slots.some((slot) => slot.component === component),
   );
-  if (assigned)
-    return <p className="mt-4 text-sm text-muted">This course already has assigned slots.</p>;
   if (!components.length) return null;
   return (
     <form
       className="mt-4 border-t border-line pt-4"
-      aria-label="Assign course slots"
+      aria-label={assigned ? "Change course slots" : "Assign course slots"}
       onSubmit={(event) => {
         event.preventDefault();
-        assign.mutate({
+        mutation.mutate({
           expectedRevision: revision,
           offeringRevision: offering.revision,
           slotIds: offering.slots
@@ -44,7 +52,7 @@ export function AssignDraftCourseSlots({
         Select one group per component. All meetings in each group are assigned together. Times use
         Africa/Cairo.
       </p>
-      <fieldset disabled={assign.isPending} className="mt-3 grid min-w-0 gap-3 sm:grid-cols-3">
+      <fieldset disabled={mutation.isPending} className="mt-3 grid min-w-0 gap-3 sm:grid-cols-3">
         {components.map((component) => (
           <label key={component} className="min-w-0 text-sm font-semibold capitalize">
             {component} group
@@ -54,7 +62,7 @@ export function AssignDraftCourseSlots({
               className={`${fieldInput} mt-1 min-h-11 text-base`}
               value={groups[component] ?? ""}
               onChange={(event) => {
-                assign.reset();
+                mutation.reset();
                 setGroups({ ...groups, [component]: event.target.value });
               }}
             >
@@ -70,8 +78,9 @@ export function AssignDraftCourseSlots({
                   (slot) => slot.component === component && slot.groupNumber === group,
                 );
                 const remaining = Math.min(...meetings.map((slot) => slot.remainingCapacity));
+                const alreadyAssigned = meetings.some((slot) => assignedSlotIds.includes(slot.id));
                 return (
-                  <option key={group} value={group} disabled={remaining === 0}>
+                  <option key={group} value={group} disabled={remaining === 0 && !alreadyAssigned}>
                     Group {group} · {remaining === 0 ? "Full" : `${remaining} seats remaining`}
                   </option>
                 );
@@ -82,14 +91,29 @@ export function AssignDraftCourseSlots({
       </fieldset>
       <button
         className={`${glassButton} mt-4 min-h-11`}
-        disabled={assign.isPending || components.some((component) => !groups[component])}
+        disabled={
+          mutation.isPending ||
+          components.some((component) => !groups[component]) ||
+          (assigned &&
+            assignedSlotIds.every((id) =>
+              offering.slots.some(
+                (slot) => slot.id === id && groups[slot.component] === slot.groupNumber,
+              ),
+            ))
+        }
         type="submit"
       >
-        {assign.isPending ? "Assigning slots…" : "Assign course slots"}
+        {mutation.isPending
+          ? assigned
+            ? "Changing slots…"
+            : "Assigning slots…"
+          : assigned
+            ? "Change course slots"
+            : "Assign course slots"}
       </button>
-      {assign.isError && (
+      {mutation.isError && (
         <p className="mt-3 text-sm text-red-700" role="alert">
-          {assign.error.message} Review the refreshed draft and capacity, then try again.
+          {mutation.error.message} Review the refreshed draft and capacity, then try again.
         </p>
       )}
     </form>

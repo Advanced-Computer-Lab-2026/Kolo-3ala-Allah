@@ -197,6 +197,21 @@ Do not notify on the REQ-102 refund itself: that is the Coordinator's own action
 API but no page, so `advising.mandatory-removal-requested` links to `/pending-work`, which
 lists pending removals. Point the link at the decision page when it exists.
 
+## 8. REQ-77 browser review and replacement screenshots
+
+**State:** The draft slot replacement workflow and API are implemented and passed focused
+replica-set, HTTP and web component tests plus `pnpm check` on 15 November 2026. The
+available CUA environment reported no browser, so the changed timetable view has not been
+reviewed at the required phone, tablet and desktop sizes. Existing REQ-76 screenshots show
+initial assignment and do not document replacing an assigned group.
+
+**To do:** When a browser is available, use fictional data to change one component group
+while retaining the other current groups. Check 320 × 568, 390 × 844, 768 × 1024 and
+1440 × 900, plus intermediate widths, 200% zoom, keyboard interaction and reduced motion.
+Capture the running application for Advisor and/or Coordinator in `docs/screenshots/` and
+update the README captions with route, role, REQ-77 and capture date. Record device and
+accessibility checks that remain untested.
+
 ## Local test environment note
 
 `apps/api/src/domains/accounts/req70-eligible-courses.integration.test.ts` uses

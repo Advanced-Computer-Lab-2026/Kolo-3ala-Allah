@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import mongoose from "mongoose";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createStudentFixture } from "../accounts/test-support.js";
 import { Course } from "../courses/model.js";
 import { CourseOffering } from "../offerings/model.js";
 import { termService } from "../terms/service.js";
 import { assignAdvisingDraftCourseSlots } from "./draft-course-assignment.js";
+import { changeAdvisingDraftCourseSlots } from "./draft-course-assignment.js";
 import { ScheduleWorkflow, StudentSchedule } from "./model.js";
 import { initScheduleFixtureModels } from "./test-support.js";
 
@@ -277,5 +278,275 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-76 atomic draft slot assignm
     ).rejects.toMatchObject({ status: 409 });
     expect(await StudentSchedule.findById(s.schedule._id).lean()).toEqual(before);
     expect(await CourseOffering.findById(f.offering._id).lean()).toEqual(seatsBefore);
+  });
+});
+
+describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-77 atomic draft slot replacement", () => {
+  const dbName = `chronos_req77_test_${randomUUID().replaceAll("-", "")}`;
+  let termId: string;
+  let counter = 300;
+  beforeAll(async () => {
+    await mongoose.connect(process.env.MONGODB_TEST_URI!, { dbName });
+    await initScheduleFixtureModels();
+    termId = (
+      await termService.createTerm({
+        name: "Winter",
+        academicYear: "2877/2878",
+        season: "winter",
+        startsAt: "2877-01-01T00:00:00Z",
+        endsAt: "2877-05-01T00:00:00Z",
+        teachingStartsAt: "2877-01-10T00:00:00Z",
+        teachingEndsAt: "2877-04-20T00:00:00Z",
+        advisingDeadline: "2877-01-05T00:00:00Z",
+        swapDeadline: "2877-01-20T00:00:00Z",
+      })
+    ).id;
+  });
+  afterAll(async () => {
+    try {
+      if (mongoose.connection.name === dbName && /^chronos_req77_test_[a-f\d]{32}$/.test(dbName))
+        await mongoose.connection.dropDatabase();
+    } finally {
+      await mongoose.disconnect();
+    }
+  });
+  async function fixture(capacity = 2) {
+    const code = `CSEN ${++counter}`;
+    await Course.create({
+      code,
+      name: "Fictional replacement course",
+      creditHours: 4,
+      courseType: "core",
+      faculty: "MET",
+      majors: ["CS"],
+      recommendedSemesters: [5],
+      offeringSeasons: ["winter"],
+      prerequisites: [],
+      requiredSessions: { lecture: 1, tutorial: 2, lab: 1 },
+    });
+    const slots = ["lecture", "tutorial", "tutorial", "lab"].map((component, index) => ({
+      id: `old-${index}`,
+      component,
+      groupNumber: "1",
+      sessionNumber: index === 2 ? 2 : 1,
+      day: index,
+      startTime: "08:30",
+      endTime: "10:30",
+      room: "C1",
+      maximumCapacity: capacity,
+      assignedStudentCount: 0,
+    }));
+    const alternateSlots = ["lecture", "tutorial", "tutorial", "lab"].map((_component, index) => ({
+      ...slots[index]!,
+      id: `new-${index}`,
+      groupNumber: "2",
+      day: index + 3,
+      maximumCapacity: 1,
+    }));
+    const offering = await CourseOffering.create({
+      academicTermId: termId,
+      courseCode: code,
+      published: true,
+      revision: 1,
+      instructors: ["Fictional instructor"],
+      eligibleGroups: [{ major: "CS", semester: 5 }],
+      slots: [...slots, ...alternateSlots],
+    });
+    async function student() {
+      const id = await createStudentFixture({
+        name: "REQ77 Fictional Student",
+        major: "CS",
+        currentSemester: 5,
+        currentAcademicTermId: termId,
+      });
+      await StudentSchedule.create({
+        studentUserId: id,
+        academicTermId: termId,
+        kind: "advising",
+        revision: 1,
+        requiredCourseCodes: [code],
+        assignments: [{ courseCode: code, offeringRevision: 1, slotIds: [] }],
+      });
+      return id;
+    }
+    return {
+      code,
+      offering,
+      student,
+      initial: { expectedRevision: 1, offeringRevision: 1, slotIds: slots.map((slot) => slot.id) },
+      replacement: {
+        expectedRevision: 2,
+        offeringRevision: 1,
+        slotIds: alternateSlots.map((slot) => slot.id),
+      },
+    };
+  }
+  it("releases the old groups and reserves replacements in one revision; rejects no-op and stale edits", async () => {
+    const f = await fixture();
+    const studentId = await f.student();
+    await assignAdvisingDraftCourseSlots(actor, studentId, f.code, f.initial);
+    const changed = await changeAdvisingDraftCourseSlots(
+      { ...actor, role: "coordinator" },
+      studentId,
+      f.code,
+      f.replacement,
+    );
+    expect(changed.schedule?.revision).toBe(3);
+    expect(changed.schedule?.sessions.map((slot) => slot.id)).toEqual(
+      f.replacement.slotIds.map((id) => `${f.code}:${id}`),
+    );
+    expect(
+      (await CourseOffering.findById(f.offering._id))!.slots.map(
+        (slot) => slot.assignedStudentCount,
+      ),
+    ).toEqual([0, 0, 0, 0, 1, 1, 1, 1]);
+    await expect(
+      changeAdvisingDraftCourseSlots(actor, studentId, f.code, {
+        ...f.replacement,
+        expectedRevision: 3,
+        slotIds: f.replacement.slotIds,
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: "Choose a different slot group for this course.",
+    });
+    await expect(
+      changeAdvisingDraftCourseSlots(actor, studentId, f.code, f.replacement),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+  it("allows only one concurrent replacement to take the final seat and preserves the loser's old groups", async () => {
+    const f = await fixture(2);
+    const students = [await f.student(), await f.student()];
+    for (const studentId of students)
+      await assignAdvisingDraftCourseSlots(actor, studentId, f.code, f.initial);
+    const results = await Promise.allSettled(
+      students.map((studentId) =>
+        changeAdvisingDraftCourseSlots(actor, studentId, f.code, f.replacement),
+      ),
+    );
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.filter((result) => result.status === "rejected")).toMatchObject([
+      { reason: { status: 409 } },
+    ]);
+    const counts = (await CourseOffering.findById(f.offering._id))!.slots.map(
+      (slot) => slot.assignedStudentCount,
+    );
+    expect(counts).toEqual([1, 1, 1, 1, 1, 1, 1, 1]);
+    const schedules = await StudentSchedule.find({ studentUserId: { $in: students } }).lean();
+    expect(schedules.map((schedule) => schedule.revision).sort()).toEqual([2, 3]);
+    expect(
+      schedules.filter((schedule) => schedule.assignments[0]!.slotIds[0]!.startsWith("old-")),
+    ).toHaveLength(1);
+  });
+  it("rolls seat release and reservation back when the conditional schedule write loses", async () => {
+    const f = await fixture();
+    const studentId = await f.student();
+    await assignAdvisingDraftCourseSlots(actor, studentId, f.code, f.initial);
+    const update = vi.spyOn(StudentSchedule, "updateOne").mockResolvedValueOnce({
+      acknowledged: true,
+      matchedCount: 0,
+      modifiedCount: 0,
+      upsertedCount: 0,
+      upsertedId: null,
+    } as never);
+    try {
+      await expect(
+        changeAdvisingDraftCourseSlots(actor, studentId, f.code, f.replacement),
+      ).rejects.toMatchObject({ status: 409 });
+    } finally {
+      update.mockRestore();
+    }
+    const schedule = await StudentSchedule.findOne({ studentUserId: studentId }).lean();
+    expect(schedule?.revision).toBe(2);
+    expect(schedule?.assignments[0]?.slotIds).toEqual(["old-0", "old-1", "old-2", "old-3"]);
+    expect(
+      (await CourseOffering.findById(f.offering._id))!.slots.map(
+        (slot) => slot.assignedStudentCount,
+      ),
+    ).toEqual([1, 1, 1, 1, 0, 0, 0, 0]);
+  });
+  it("rejects a replacement that overlaps another assigned course and leaves every seat unchanged", async () => {
+    const f = await fixture();
+    const other = await fixture();
+    const studentId = await f.student();
+    await assignAdvisingDraftCourseSlots(actor, studentId, f.code, f.initial);
+    await CourseOffering.updateOne(
+      { _id: f.offering._id, "slots.id": "new-0" },
+      { $set: { "slots.$.day": 0 } },
+    );
+    await CourseOffering.updateOne(
+      { _id: other.offering._id, "slots.id": "old-0" },
+      { $set: { "slots.$.assignedStudentCount": 1 } },
+    );
+    await StudentSchedule.updateOne(
+      { studentUserId: studentId },
+      {
+        $addToSet: { requiredCourseCodes: other.code },
+        $push: {
+          assignments: {
+            courseCode: other.code,
+            offeringRevision: 1,
+            slotIds: ["old-0"],
+          },
+        },
+      },
+    );
+    const before = await StudentSchedule.findOne({ studentUserId: studentId }).lean();
+    const oldOfferingBefore = await CourseOffering.findById(f.offering._id).lean();
+    await expect(
+      changeAdvisingDraftCourseSlots(actor, studentId, f.code, f.replacement),
+    ).rejects.toMatchObject({ status: 409, message: expect.stringContaining("overlap") });
+    expect(await StudentSchedule.findOne({ studentUserId: studentId }).lean()).toEqual(before);
+    expect(await CourseOffering.findById(f.offering._id).lean()).toEqual(oldOfferingBefore);
+  });
+  it("rejects an unassigned course and a schedule already released for student review", async () => {
+    const unassignedFixture = await fixture();
+    const unassignedStudent = await unassignedFixture.student();
+    const emptyBefore = await CourseOffering.findById(unassignedFixture.offering._id).lean();
+    await expect(
+      changeAdvisingDraftCourseSlots(
+        actor,
+        unassignedStudent,
+        unassignedFixture.code,
+        unassignedFixture.replacement,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await CourseOffering.findById(unassignedFixture.offering._id).lean()).toEqual(
+      emptyBefore,
+    );
+
+    const reviewedFixture = await fixture();
+    const reviewedStudent = await reviewedFixture.student();
+    await assignAdvisingDraftCourseSlots(
+      actor,
+      reviewedStudent,
+      reviewedFixture.code,
+      reviewedFixture.initial,
+    );
+    const schedule = await StudentSchedule.findOne({ studentUserId: reviewedStudent }).lean();
+    await ScheduleWorkflow.create({
+      studentUserId: reviewedStudent,
+      academicTermId: termId,
+      actions: [
+        {
+          action: "ready-for-student-review",
+          occurredAt: new Date(),
+          actorUserId: actor.id,
+          actorRole: actor.role,
+          sourceId: schedule!._id.toString(),
+          revision: schedule!.revision,
+        },
+      ],
+    });
+    const before = await CourseOffering.findById(reviewedFixture.offering._id).lean();
+    await expect(
+      changeAdvisingDraftCourseSlots(
+        actor,
+        reviewedStudent,
+        reviewedFixture.code,
+        reviewedFixture.replacement,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await CourseOffering.findById(reviewedFixture.offering._id).lean()).toEqual(before);
   });
 });

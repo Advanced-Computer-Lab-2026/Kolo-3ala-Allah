@@ -1,5 +1,6 @@
 import {
   assignAdvisingDraftCourseSlots,
+  changeAdvisingDraftCourseSlots,
   DraftCourseAssignmentError,
 } from "./draft-course-assignment.js";
 import { assignDraftCourseSlotsBodySchema } from "./calendar-contract.js";
@@ -87,6 +88,7 @@ export function schedulesRouter(
     addMandatoryAdvisingDraftCourse?: typeof addMandatoryAdvisingDraftCourse;
     listEligibleAdvisingDraftCourses?: typeof listEligibleAdvisingDraftCourses;
     assignAdvisingDraftCourseSlots?: typeof assignAdvisingDraftCourseSlots;
+    changeAdvisingDraftCourseSlots?: typeof changeAdvisingDraftCourseSlots;
     getAdvisingDraftCourseSlots?: typeof getAdvisingDraftCourseSlots;
   } = {},
 ) {
@@ -100,6 +102,8 @@ export function schedulesRouter(
   const resolvedSchedule = {
     assignAdvisingDraftCourseSlots:
       scheduleHelpers.assignAdvisingDraftCourseSlots ?? assignAdvisingDraftCourseSlots,
+    changeAdvisingDraftCourseSlots:
+      scheduleHelpers.changeAdvisingDraftCourseSlots ?? changeAdvisingDraftCourseSlots,
     getStudentSchedule: scheduleHelpers.getStudentSchedule ?? getStudentSchedule,
     getRegisteredCourseDetails:
       scheduleHelpers.getRegisteredCourseDetails ?? getRegisteredCourseDetails,
@@ -418,6 +422,40 @@ export function schedulesRouter(
       }
     },
   );
+
+  // REQ-77: replace assigned course groups while the advising schedule is an open draft.
+  router.put("/schedules/students/:studentId/draft-courses/:courseCode/slots", async (req, res) => {
+    if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
+      res.status(403).json({ message: "Advisor or Coordinator access required." });
+      return;
+    }
+    if (!isTrustedRequestOrigin(req.get("origin"))) {
+      res.status(403).json({ message: "Untrusted request origin." });
+      return;
+    }
+    const params = draftCourseSlotsParamsSchema.safeParse(req.params);
+    const body = assignDraftCourseSlotsBodySchema.safeParse(req.body);
+    if (!params.success || !body.success) {
+      res.status(400).json({ message: "Invalid student, course, revision or slot selection." });
+      return;
+    }
+    try {
+      res.json(
+        await resolvedSchedule.changeAdvisingDraftCourseSlots(
+          res.locals.user,
+          params.data.studentId,
+          params.data.courseCode,
+          body.data,
+        ),
+      );
+    } catch (error) {
+      if (error instanceof DraftCourseAssignmentError) {
+        res.status(error.status).json({ message: error.message });
+        return;
+      }
+      throw error;
+    }
+  });
 
   router.get("/schedules/students/:studentId/draft-courses/:courseCode/slots", async (req, res) => {
     if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {

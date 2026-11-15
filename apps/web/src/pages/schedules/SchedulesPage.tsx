@@ -513,6 +513,9 @@ export function SchedulesPage() {
                           studentId={studentId}
                           revision={schedule.revision}
                           offering={courseSlots.data}
+                          assignedSlotIds={schedule.sessions
+                            .filter((session) => session.courseCode === inspectedCourseCode)
+                            .map((session) => session.id.slice(`${inspectedCourseCode}:`.length))}
                           assigned={schedule.sessions.some(
                             (session) => session.courseCode === inspectedCourseCode,
                           )}

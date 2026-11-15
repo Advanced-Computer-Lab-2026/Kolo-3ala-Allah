@@ -29,6 +29,7 @@ export async function assignAdvisingDraftCourseSlots(
   courseCode: string,
   input: AssignDraftCourseSlotsBody,
   deps = { getStudent: getScheduleStudent, readSchedule: calendarService.getWeeklySchedule },
+  allowReplacement = false,
 ) {
   if (actor.role !== "advisor" && actor.role !== "coordinator")
     throw new DraftCourseAssignmentError("Advisor or Coordinator access required.", 403);
@@ -77,7 +78,9 @@ export async function assignAdvisingDraftCourseSlots(
     );
     if (!assignment)
       throw new DraftCourseAssignmentError("Choose a course on the draft schedule first.", 409);
-    if (assignment.slotIds.length)
+    if (allowReplacement && assignment.slotIds.length === 0)
+      throw new DraftCourseAssignmentError("This course has no assigned slots to change.", 409);
+    if (assignment.slotIds.length && !allowReplacement)
       throw new DraftCourseAssignmentError("This course already has assigned slots.", 409);
     const codes = schedule.assignments.map((item) => item.courseCode);
     const courses = await getCoursesByCodes(codes, session);
@@ -95,6 +98,12 @@ export async function assignAdvisingDraftCourseSlots(
       offeringRevision: offering.revision,
       slotIds: input.slotIds,
     };
+    if (
+      allowReplacement &&
+      assignment.slotIds.length === next.slotIds.length &&
+      assignment.slotIds.every((id) => next.slotIds.includes(id))
+    )
+      throw new DraftCourseAssignmentError("Choose a different slot group for this course.", 409);
     // Check the whole selected course, while other draft courses may still lack slots.
     const selected = inspectAssignments(academicTermId, [], [next], courses, offerings);
     if (selected.issues.length)
@@ -161,4 +170,15 @@ export async function assignAdvisingDraftCourseSlots(
     },
     student.id,
   );
+}
+
+/** REQ-77: replace one chosen course's complete slot-group selection in an open draft. */
+export function changeAdvisingDraftCourseSlots(
+  actor: { id: string; role: string },
+  studentUserId: string,
+  courseCode: string,
+  input: AssignDraftCourseSlotsBody,
+  deps = { getStudent: getScheduleStudent, readSchedule: calendarService.getWeeklySchedule },
+) {
+  return assignAdvisingDraftCourseSlots(actor, studentUserId, courseCode, input, deps, true);
 }
