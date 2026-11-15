@@ -11,6 +11,7 @@ import { CourseOffering } from "../domains/offerings/model.js";
 import { StudentProfile } from "../domains/accounts/model.js";
 import { requestsService } from "../domains/requests/service.js";
 import { SlotChangeRequest } from "../domains/requests/model.js";
+import { demoReq119WithdrawnExample } from "../domains/notifications/demo-req119.js";
 import { calendarService } from "../domains/schedules/calendar-service.js";
 
 describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-47 isolated fixture regression", () => {
@@ -39,6 +40,10 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-47 isolated fixture regressi
     const [salma] = await getTaggedDemoUsers(auth, [req47DemoStudent]);
     const salmaProfile = await StudentProfile.findOne({ userId: salma!.user.id });
     await SlotChangeRequest.deleteMany({ requester: salmaProfile!._id });
+    // The REQ-119 withdrawn example belongs to another demo student.
+    await SlotChangeRequest.deleteMany({
+      preferenceNote: demoReq119WithdrawnExample.preferenceNote,
+    });
     await StudentSchedule.deleteMany({ studentUserId: salma!.user.id });
     await ScheduleWorkflow.deleteMany({ studentUserId: salma!.user.id });
     await StudentProfile.deleteOne({ userId: salma!.user.id });

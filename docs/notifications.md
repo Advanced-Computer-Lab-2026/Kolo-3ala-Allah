@@ -99,3 +99,330 @@ The complete demo initializer is also tested against an isolated
 `chronos_demo_test_*` database. These checks verify all five roles and the expanded demo profiles/inboxes,
 repeat initialization, preservation of passwords and read state, production
 rejection and cleanup that preserves unrelated users and data.
+
+## Notifications across roles (REQ-117, REQ-119, REQ-120)
+
+The three producers share one publisher and the same rules: each notice is published in the
+transaction of the action it reports, recipients come from that action's records, and event
+IDs are stable per occurrence. One workflow therefore notifies each role at its own step:
+
+| Workflow                  | Request step notifies                        | Decision step notifies                |
+| ------------------------- | -------------------------------------------- | ------------------------------------- |
+| Slot change (REQ-40/48)   | Assigned advisor (REQ-119), also on withdraw | Requesting student (REQ-117)          |
+| Extra hours (REQ-83/87)   | Every active Coordinator (REQ-120)           | Request's student (REQ-117)           |
+| Exit exam (REQ-108/109)   | Every active Coordinator (REQ-120)           | Request's student (REQ-117)           |
+| Graduation plan (107/113) | Every active Coordinator (REQ-120)           | Student, on acceptance only (REQ-117) |
+| Advisor assignment (14)   | New advisor (REQ-119)                        | —                                     |
+
+`apps/api/src/infrastructure/notifications-cross-role.integration.test.ts` runs these steps
+on the full demo data and asserts that each step adds notices only for the named role. After a
+reassignment, later slot-change notices go to the new advisor, not the old one.
+
+## REQ-117: Student notifications
+
+[Requirement 117](../.agent/requirements/requirements.md#requirement-117) notifies Normal
+and Advising Students about outcomes of their own requests and schedules. Each producer
+builds its events in a `req117-notifications.ts` file in the owning domain and publishes
+them with `notifications.publish(event, { session })` **inside the transaction that makes
+the change**, after the conditional write succeeds. If publishing fails, the change rolls
+back; a lost race, failed validation or forbidden caller publishes nothing. Recipients come
+from the changed record (request owner, schedule owner, both swap participants), never a
+role broadcast. Swap events can only reach normal students, because swaps are Normal
+Student records; every other event belongs to an advising-only record. Event IDs are stable
+per occurrence, so a retried transaction or repeated publish adds no duplicate. Shared types
+and formatting live in `apps/api/src/domains/notifications/req117-notifications.ts`
+(`req117NotificationTypes`). Amounts are shown in EGP; installment dates in Africa/Cairo.
+
+### Events
+
+| Type                                | Trigger (route)                                                                               | Recipient                   | Event ID                                                        | Link                  | State                 |
+| ----------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------- | --------------------------------------------------------------- | --------------------- | --------------------- |
+| `requests.swap-opened`              | Swap request created (`POST /requests/swap-requests`)                                         | Requester (normal)          | `requests:swap:<id>:opened`                                     | `/requests`           | Implemented           |
+| `requests.swap-completed`           | Swap completed (`POST /requests/swap-requests/:id/complete`)                                  | Requester and completer     | `requests:swap:<id>:completed`                                  | `/requests`           | Implemented           |
+| `requests.slot-change-decided`      | Slot change approved/rejected (`PATCH /requests/slot-change-requests/:id/review`)             | Requesting advising student | `requests:slot-change:<id>:decided`                             | `/schedule`           | Implemented           |
+| `finance.extra-hours-decided`       | Coordinator decision (`POST /finance/extra-hours/:id/decision`)                               | Request's student           | `finance:extra-hours:<id>:decided`                              | `/wallet`             | Implemented           |
+| `finance.payment-succeeded`         | Wallet or gateway payment committed (`POST /finance/extra-hours/:id/pay`)                     | Request's student           | `finance:extra-hours:<id>:paid:<walletTxId or gatewayRef>`      | `/wallet`             | Implemented           |
+| `finance.payment-failed`            | Gateway attempt recorded as failed/cancelled (same route, 502 response)                       | Request's student           | `finance:extra-hours:<id>:payment-<failed\|cancelled>:<n>`      | `/wallet`             | Implemented           |
+| `finance.deferred-charge-created`   | Deferral confirmed (`POST /finance/extra-hours/:id/defer`)                                    | Request's student           | `finance:extra-hours:<id>:deferred`                             | `/wallet`             | Implemented           |
+| `graduation.plan-accepted`          | Plan accepted (`POST /graduation/plans/:planId/decision`)                                     | Plan's student              | `graduation:plan:<id>:accepted`                                 | `/my-graduation-plan` | Implemented           |
+| `graduation.exit-exam-decided`      | Exit exam approved/rejected (`POST /graduation/students/:id/exit-exam-requests/:id/decision`) | Request's student           | `graduation:exit-exam:<id>:decided`                             | `/my-graduation-plan` | Implemented           |
+| `schedules.ready-for-review`        | Schedule marked Ready for Student Review                                                      | Schedule's advising student | `schedules:<scheduleId>:ready-for-review:<revision>`            | `/schedule`           | Helper only — REQ-80  |
+| `schedules.processed`               | Schedule processed                                                                            | Schedule's advising student | `schedules:<scheduleId>:processed:<revision>`                   | `/schedule`           | Helper only — REQ-81  |
+| `schedules.reopened`                | Schedule reopened with a reason                                                               | Schedule's advising student | `schedules:<scheduleId>:reopened:<revision>`                    | `/schedule`           | Helper only — REQ-82  |
+| `finance.refund-issued`             | Paid amount refunded to the wallet                                                            | Request's student           | `finance:extra-hours:<id>:refunded:<refundTxId>`                | `/wallet`             | Helper only — REQ-102 |
+| `finance.deferred-charge-cancelled` | Unpaid deferred charge cancelled                                                              | Request's student           | `finance:extra-hours:<id>:deferred-charge-cancelled:<chargeId>` | `/wallet`             | Helper only — REQ-102 |
+
+Helper-only producers are exported from `schedules/req117-notifications.ts`
+(`notifyScheduleReadyForReview`, `notifyScheduleProcessed`, `notifyScheduleReopened`) and
+`finance/req117-notifications.ts` (`notifyExtraHoursRefunded`,
+`notifyDeferredChargeCancelled`). Call them inside the future workflow's transaction; see
+`.agent/follow-ups/sprint2-integration.md`. Schedule helpers skip standard schedules.
+
+### Decisions
+
+- **Rejected graduation plans are not sent.** REQ-114 makes a plan visible to the student
+  only after acceptance, and REQ-113 returns a rejected plan privately to its Advisor.
+- **Ready for Student Review.** The only current writer of `ready-for-student-review` is an
+  approved slot change, which re-stamps an already-released schedule at its new revision. That
+  student already receives the slot-change decision (which says the updated schedule remains
+  ready for review), so no second notification is sent. REQ-80 should call the helper.
+- **Swap cleanup is silent.** Completing a swap withdraws the participants' other Open
+  requests in the same transaction. Withdrawal is not a REQ-117 event, so it sends nothing.
+- **Gateway failures** are notified because the attempt is recorded (and committed) with the
+  502 response. Each attempt has its own event ID.
+
+### Demo walkthrough
+
+`pnpm demo:init` (`apps/api/src/domains/notifications/demo-req117.ts`) adds:
+
+- One example per implemented type, built by the producers' builders and marked
+  "(Demo example notification.)": swap examples for Mina Youssef
+  (`chronos.normal-student-2@student.guc.edu.eg`), all others for Farida Mahmoud
+  (`chronos.advising-student-7@student.guc.edu.eg`). Event IDs start `chronos-demo-req117-v1-`.
+- Live fixtures, each created once and never recreated after it is acted on:
+  an Open swap request by Omar Ahmed (group 1 → 2, through the REQ-35 service, so Omar has a
+  real "swap request is open" notification); a pending extra-hours request and a submitted
+  graduation plan for Adam Sherif (`advising-student-9`). Adam's extra-hours request goes
+  through the REQ-83 service, so it also gives the Coordinator one live REQ-120 notice. The
+  live exit-exam decision reuses REQ-120's pending CSEN 603 request for Hana Khaled
+  (`advising-student-8`, `64-10009`); REQ-117 seeds none of its own, so Dina Hossam stays
+  free for REQ-120's live exit-exam request. Existing seeds supply Salma's two pending
+  slot-change requests (`advising-student-11`), Mohamed Salah's approved EGP 1,000 request
+  with an EGP 1,000 wallet and installments (`advising-student`), and Yara's gateway request
+  (`advising-student-12`). The submitted plan is seeded directly because demo students have
+  more than one year of remaining courses; the Coordinator's decision does not depend on that.
+
+Walkthrough (sign in with each account, then open `/notifications`):
+
+1. Mina: `/requests` → complete Omar's open request. Omar and Mina each receive "swap completed".
+2. `advisor` (Dr. Nadia Hassan): open Salma's slot-change requests on `/slot-change-requests`,
+   approve the CSEN 501 lab with a replacement and note, reject the lecture. Salma receives both.
+3. `coordinator`: `/extra-hours`, search Adam's ID `64-10010`, approve or reject the pending
+   request. Adam receives the decision.
+4. Mohamed: `/wallet` → pay from wallet or add to the next installment. Yara: pay through the
+   gateway sandbox. Each receives the payment or deferral notification.
+5. `coordinator`: `/graduation-plans` → accept Adam's submitted plan; Adam receives it and sees
+   the plan on `/my-graduation-plan`.
+6. `coordinator`: open Hana Khaled's (`64-10009`) graduation plan and decide her pending
+   CSEN 603 exit-exam request; Hana receives it on `/my-graduation-plan`. Do REQ-120's live
+   steps first if you want its seeded example notice to point at a still-pending request.
+
+`pnpm demo:delete` removes, for tagged demo users only, the examples and every REQ-117
+notification (including live ones), demo students' swap requests, and the tagged plan,
+exit-exam and extra-hours fixtures. Integration coverage:
+`req117-student-notifications.integration.test.ts` (each workflow, atomicity, races,
+recipients) and `req117-demo.integration.test.ts` (rerun and cleanup); both need
+`MONGODB_TEST_URI`.
+
+## REQ-119: Advisor notifications
+
+Advisors receive an in-app notification when they are assigned an advising student,
+and when one of their assigned students submits or withdraws a slot-change request.
+Each notice is published inside the transaction that makes the change. If publishing
+fails, the change rolls back. A rejected change sends nothing.
+
+| Event                      | Producer and transaction                                                                       | Recipient                                                 | `type`                           | `eventId`                                                     | `actionUrl`             |
+| -------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------- | ----------------------- |
+| Advisor assigned (REQ-14)  | `assignAdvisorToAdvisingStudent`, in the existing assignment transaction                       | The newly assigned advisor only                           | `advising.student-assigned`      | `accounts:advisor-assignment:<studentUserId>:<advisorId>:<n>` | `/advising`             |
+| Request submitted (REQ-40) | `createSlotChangeRequest` dependency, in the existing offering-term transaction                | The requesting student's current, active assigned advisor | `requests.slot-change-submitted` | `requests:slot-change:<requestId>:submitted`                  | `/slot-change-requests` |
+| Request withdrawn (REQ-42) | `withdrawPendingSlotChangeRequest` dependency, in a new transaction with the conditional write | The requesting student's current, active assigned advisor | `requests.slot-change-withdrawn` | `requests:slot-change:<requestId>:withdrawn`                  | `/slot-change-requests` |
+
+- `<n>` is the length of the student's advisor history after the assignment. Returning
+  a student to an earlier advisor is a new event, so it produces a new notice.
+- Assigning a student to the advisor they already have changes nothing and sends nothing.
+  The previous advisor is not notified of a reassignment; the workbook does not ask for it.
+- A student without an assigned advisor produces no slot-change notice. Neither does a
+  student whose assigned advisor was removed or deactivated. The recipient is read inside
+  the request transaction, so it is the advisor assigned at submission or withdrawal.
+- Withdrawal repeats the `Pending` and owner checks in its conditional write. If a review
+  decision or another withdrawal wins, this withdrawal fails with 409 and sends nothing.
+  Of several concurrent withdrawals, exactly one succeeds and sends a notice.
+- Titles name the course code. Bodies name the student, their student ID, the component,
+  group and weekly slot, for example: "Mohamed Salah (64-10002) requested a change to
+  their DMET 501 tutorial, group 1, Sunday 08:30–10:30 slot."
+- The advisor slot-change page has no per-request deep link, so slot-change notices open
+  the scoped request list. The assignment notice opens the advisor's student list.
+- Notice builders and the recipient lookup are in `accounts/req119-notifications.ts` and
+  `requests/req119-notifications.ts`.
+
+### REQ-119 demo data
+
+`pnpm demo:init` calls `initDemoReq119Notifications` (`notifications/demo-req119.ts`)
+after the other demo seeds. It uses the live builders and services, so seeded notices
+match live ones:
+
+1. An assignment notice for each tagged demo advising student, sent to that student's
+   demo advisor, with the `eventId` a live assignment would have used.
+2. A withdrawn example. Mohamed Salah (`chronos.advising-student`) submits and then
+   withdraws a tutorial slot-change request through the REQ-40 and REQ-42 services. The
+   request's preference note is "Demo REQ-119: example request withdrawn by the student."
+3. Submitted (and withdrawn) notices for demo slot-change requests that have no REQ-119
+   notice yet, such as the REQ-47 requests in a database seeded before REQ-119. On a
+   fresh database, REQ-40 sends those notices when the requests are created.
+
+After a fresh `demo:init`, Dr. Nadia Hassan (`chronos.advisor@guc.edu.eg`) has seven
+unread REQ-119 notices: assignments of Mohamed Salah, Ahmed Tarek and Salma Req47 Demo,
+two submitted requests from Salma Req47 Demo, and Mohamed Salah's submitted and withdrawn
+example. Each other demo advisor has assignment notices for their own students only.
+
+Reruns do not duplicate notices, change their read state or create another example
+request. `pnpm demo:delete` removes REQ-119 notices from tagged demo inboxes and the
+withdrawn example request before it removes the profiles and accounts. Other users'
+notices are kept.
+
+### REQ-119 live walkthrough
+
+All demo accounts use the local `SEED_USER_PASSWORD`.
+
+1. **Assignment.** Sign in as the coordinator, Dr. Karim Mostafa
+   (`chronos.coordinator@guc.edu.eg`). Open **Roster**, select Youssef Ali (64-10004,
+   assigned to Dr. Manal Youssef), choose Dr. Nadia Hassan under **Assign or reassign
+   advisor**, and save. Dr. Nadia Hassan receives "New advising student assigned".
+   Dr. Manal Youssef receives nothing. Assigning another advisor notifies only that advisor.
+2. **Submission.** Sign in as Mohamed Salah (`chronos.advising-student@student.guc.edu.eg`).
+   His schedule is Ready for Student Review and the advising deadline is 31 January 2027,
+   23:59:59 Cairo time. Open **Schedule**, select a course, choose **Request Change** on
+   one of its slots, and submit. Dr. Nadia Hassan receives "Slot-change request submitted
+   for <course>".
+3. **Withdrawal.** On the same page, choose **Withdraw** on that Pending request. Dr. Nadia
+   Hassan receives "Slot-change request withdrawn for <course>". The request can no longer
+   be withdrawn, and no further notice is sent.
+4. Sign in as Dr. Nadia Hassan (`chronos.advisor@guc.edu.eg`) and open **Notifications**.
+   No other demo advisor receives these notices.
+
+### REQ-119 tests
+
+- `accounts/req119-advisor-assignment-notifications.test.ts`: notice content, the single
+  new-advisor recipient, no notice for same-advisor, 404 or 409 assignments, and error
+  propagation.
+- `accounts/req119-advisor-assignment.integration.test.ts`: assignment history and
+  `eventId` values, concurrent assignments and rollback when publishing fails.
+- `requests/req119-slot-change-notifications.test.ts`: notice builders and recipient selection.
+- `requests/req119-slot-change-notifications.integration.test.ts`: submission and withdrawal
+  notices; no notice without an advisor, for a removed advisor, for rejected submissions, or
+  for non-pending or foreign withdrawals; withdrawal racing a review; and rollback when
+  publishing fails.
+- `infrastructure/req119-demo.integration.test.ts`: seeded examples, live triggers with
+  the demo accounts, idempotent reruns and cleanup, in an isolated `chronos_demo_test_*`
+  database.
+
+## REQ-120: Coordinator notifications
+
+[Requirement 120](../.agent/requirements/requirements.md#requirement-120): a Coordinator
+receives an in-app notification when a graduation plan is submitted, or when an exit-exam,
+mandatory-course removal, extra-hours or financial-reversal request requires action.
+
+### Events
+
+Each producer publishes in the **same MongoDB transaction** as the write it reports. If the
+write fails or a publish throws, the transaction aborts, so there is no request without its
+notices and no notice without its request. A transient transaction error retries the whole
+callback with the same occurrence ID.
+
+| Trigger                                                                              | Type                                   | Event ID                                              | Action link                     |
+| ------------------------------------------------------------------------------------ | -------------------------------------- | ----------------------------------------------------- | ------------------------------- |
+| REQ-107 submit plan, `POST /api/graduation/plans/{planId}/submit`                    | `graduation.plan-submitted`            | `graduation:plan:<planId>:submitted:<submittedAt ms>` | `/graduation-plan?student=<id>` |
+| REQ-108 exit exam, `POST /api/graduation/students/{id}/exit-exam-requests`           | `graduation.exit-exam-requested`       | `graduation:exit-exam:<requestId>:submitted`          | `/graduation-plan?student=<id>` |
+| REQ-64 removal, `POST /api/advising/students/{id}/mandatory-course-removal-requests` | `advising.mandatory-removal-requested` | `advising:mandatory-removal:<requestId>:submitted`    | `/pending-work`                 |
+| REQ-83 extra hours, `POST /api/finance/extra-hours`                                  | `finance.extra-hours-requested`        | `finance:extra-hours:<requestId>:submitted`           | `/extra-hours`                  |
+| REQ-102 financial reversal                                                           | Not produced                           | —                                                     | —                               |
+
+Producers: [graduation](../apps/api/src/domains/graduation/req120-notifications.ts),
+[advising](../apps/api/src/domains/advising/req120-notifications.ts) and
+[finance](../apps/api/src/domains/finance/req120-notifications.ts). Financial reversal is
+not reachable on `main`: there is no cancelled or withdrawn extra-hours request state and no
+REQ-96/REQ-102 workflow. The REQ-120 section of
+[the Sprint 2 follow-ups](../.agent/follow-ups/sprint2-integration.md) records where its
+producer belongs.
+
+Bodies are plain text naming the advisor, the student (name and student ID) and the course
+codes, credit hours or cost. For example: "Dr. Nadia Hassan submitted a graduation plan for
+Ahmed Tarek (64-10007): 2 terms, 40 credit hours. Accept or reject the plan."
+
+- **Plan submission** is a conditional write: only the creating Advisor, only from `draft` or
+  `rejected`. Two concurrent submissions produce one submitted plan and one notice per
+  Coordinator. A second submission returns 400 and publishes nothing. When the Coordinator
+  rejects a plan and the Advisor resubmits it, the new `submittedAt` makes it a new
+  occurrence, so the Coordinator is notified again.
+- **Requests** are notified once per request ID. Validation failures, probation blocks,
+  forbidden callers and duplicate pending removal requests fail before the transaction
+  commits and publish nothing.
+- **Action links.** The Coordinator decides plans and exit-exam requests on the student's
+  graduation plan page (REQ-109, REQ-113), and extra-hours requests on `/extra-hours` after a
+  student-ID search (REQ-85, REQ-87). No page decides mandatory-course removals yet (REQ-69
+  is API-only), so that notice links to `/pending-work`, which lists pending removals.
+
+### Recipient rule
+
+[`findActiveCoordinatorUserIds`](../apps/api/src/domains/accounts/req120-coordinator-recipients.ts)
+selects every account with `role: "coordinator"` and `active: true`, read inside the
+producer's transaction. The workbook has one Coordinator role responsible for all these
+decisions and no coordinator-per-student assignment, so every active Coordinator is a
+responsible recipient. `active: true` matches the sign-in rule: an account without an
+explicit active flag cannot sign in and is not notified. Advisors, students,
+administrators and inactive coordinators receive nothing. When no Coordinator is active,
+the action still succeeds and publishes nothing.
+
+### Demo data and walkthrough
+
+`pnpm demo:init` ([`demo-req120.ts`](../apps/api/src/domains/notifications/demo-req120.ts))
+seeds real pending records and one example notice per implemented type. The examples are
+built by the producers' builders and go to the demo Coordinator only:
+
+| Example notice                            | Record it describes (tagged `chronos-auth-demo-v1`)                      |
+| ----------------------------------------- | ------------------------------------------------------------------------ |
+| Graduation plan submitted                 | Ahmed Tarek (64-10007): complete plan, status Submitted                  |
+| Exit-exam request needs a decision        | Hana Khaled (64-10009): pending CSEN 603 exit exam; failed record seeded |
+| Mandatory-course removal needs a decision | Mohamed Salah (64-10002): existing pending CSEN 401 removal              |
+| Extra-hours request needs a decision      | Hana Khaled: pending request for one course, quoted by the REQ-83 rules  |
+
+The examples use fixed `chronos-demo-req120-v1-*` event IDs, so reruns do not duplicate them
+or reset read state. `demo:init` also seeds a complete **draft** plan for Salma Req47 Demo
+(64-10012) to submit live. Seeded plans are created through the REQ-103 service and pass the
+validation a submission re-runs.
+
+`pnpm demo:delete` removes those seeded plans, the exit-exam and extra-hours requests and the
+failed record, plus every REQ-120 notification in the demo Coordinator's inbox (seeded or
+produced live), before it deletes the demo accounts. Other users and their notifications are
+untouched. Records that demo actors create live carry no seed tag and remain, as for other
+workflows.
+
+Live walkthrough, using the demo password from `SEED_USER_PASSWORD`:
+
+1. Sign in as `chronos.coordinator@guc.edu.eg`. The inbox shows the four examples. Their links
+   open Ahmed Tarek's submitted plan, Hana Khaled's plan page with the pending exit exam,
+   Pending work and Extra hours (search `64-10009`).
+2. **Plan submitted.** Sign in as `chronos.advisor@guc.edu.eg` (Dr. Nadia Hassan). Open
+   Advisees, select Salma Req47 Demo, choose Graduation plan and submit the draft. The
+   Coordinator receives "Graduation plan submitted".
+3. **Exit exam.** Sign in as `chronos.advisor-5@guc.edu.eg` (Dr. Tamer Ibrahim). Open Dina
+   Hossam's graduation plan, remove the Spring row so Spring-only CSEN 603 cannot be placed,
+   then request an exit exam for CSEN 603. The Coordinator receives "Exit-exam request needs
+   a decision".
+4. **Mandatory-course removal.** REQ-64 has no page yet. As `chronos.advisor-5@guc.edu.eg`,
+   run this in the browser console on the Chronos tab:
+
+   ```js
+   const students = await (await fetch("/api/advising/students")).json();
+   const dina = students.find((student) => student.fullName === "Dina Hossam");
+   await fetch(`/api/advising/students/${dina.id}/mandatory-course-removal-requests`, {
+     method: "POST",
+     headers: { "content-type": "application/json" },
+     body: JSON.stringify({ courseCode: "CSEN 603", reason: "first-makeup" }),
+   }).then((response) => response.status); // 201
+   ```
+
+   The Coordinator receives "Mandatory-course removal needs a decision".
+
+5. **Extra hours.** As `chronos.advisor@guc.edu.eg`, open Advisees, select Ahmed Tarek (good
+   standing, 28 of 33 hours) and request extra credit hours for a course of at most 5 hours.
+   The Coordinator receives "Extra-hours request needs a decision".
+6. The advisors and students involved have no REQ-120 notifications.
+
+Automated coverage: replica-set integration tests beside each producer
+(`req120-coordinator-notifications.integration.test.ts` in `graduation`, `advising` and
+`finance`); the demo acceptance test
+[`req120-demo.integration.test.ts`](../apps/api/src/domains/notifications/req120-demo.integration.test.ts),
+which performs steps 1–6 through the HTTP routes against an isolated `chronos_demo_test_*`
+database; and the builder unit test
+[`req120-notification-builders.test.ts`](../apps/api/src/domains/notifications/req120-notification-builders.test.ts).

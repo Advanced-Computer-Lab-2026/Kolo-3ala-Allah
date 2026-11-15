@@ -5,6 +5,7 @@ import { ScheduleWorkflow, StandardScheduleTemplate, StudentSchedule } from "../
 import { createRequestsService } from "./service.js";
 import { SwapRequest } from "./model.js";
 import type { CurrentAccount } from "../accounts/service.js";
+import { notifications } from "../notifications/service.js";
 
 const viewer: CurrentAccount = {
   id: "viewer-account",
@@ -149,6 +150,8 @@ function setup(
   const workflowUpdate = vi
     .spyOn(ScheduleWorkflow, "updateOne")
     .mockResolvedValue({ matchedCount: 1 } as never);
+  // REQ-117 publishes inside the completion transaction; persistence is covered separately.
+  const publish = vi.spyOn(notifications, "publish").mockResolvedValue(undefined);
   const prepareOfferingMutation = vi.fn(async () => undefined);
   const acquireOfferingMutation = vi.fn(async () => undefined);
   const service = createRequestsService({
@@ -165,6 +168,7 @@ function setup(
     workflowUpdate,
     claimUpdate,
     cleanupUpdate,
+    publish,
     prepareOfferingMutation,
     acquireOfferingMutation,
   };
@@ -181,6 +185,7 @@ describe("REQ-37 complete an eligible whole-schedule swap", () => {
       workflowUpdate,
       claimUpdate,
       cleanupUpdate,
+      publish,
       prepareOfferingMutation,
       acquireOfferingMutation,
     } = setup();
@@ -239,6 +244,26 @@ describe("REQ-37 complete an eligible whole-schedule swap", () => {
       { $set: { status: "Withdrawn" } },
       { runValidators: true, session },
     );
+    // REQ-117: both participants, one event ID, inside the completion transaction.
+    expect(publish.mock.calls.map(([event, options]) => [event, options])).toEqual([
+      [
+        expect.objectContaining({
+          eventId: `requests:swap:${requestId.toString()}:completed`,
+          recipientUserId: "requester-account",
+          type: "requests.swap-completed",
+          actionUrl: "/requests",
+        }),
+        { session },
+      ],
+      [
+        expect.objectContaining({
+          eventId: `requests:swap:${requestId.toString()}:completed`,
+          recipientUserId: viewer.id,
+          type: "requests.swap-completed",
+        }),
+        { session },
+      ],
+    ]);
   });
 
   it("aborts without writing when the academic swap deadline has passed", async () => {
@@ -254,7 +279,7 @@ describe("REQ-37 complete an eligible whole-schedule swap", () => {
   });
 
   it("aborts when the conditional Open-status claim loses a concurrency race", async () => {
-    const { session, service, scheduleUpdate } = setup(undefined, false);
+    const { session, service, scheduleUpdate, publish } = setup(undefined, false);
 
     await expect(service.completeSwapRequest(viewer, requestId.toString())).rejects.toMatchObject({
       status: 409,
@@ -263,6 +288,18 @@ describe("REQ-37 complete an eligible whole-schedule swap", () => {
     expect(session.abortTransaction).toHaveBeenCalledOnce();
     expect(session.commitTransaction).not.toHaveBeenCalled();
     expect(scheduleUpdate).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it("aborts the whole swap when publishing its notification fails (REQ-117)", async () => {
+    const { session, service, publish } = setup();
+    publish.mockRejectedValueOnce(new Error("notification store unavailable"));
+
+    await expect(service.completeSwapRequest(viewer, requestId.toString())).rejects.toThrow(
+      "notification store unavailable",
+    );
+    expect(session.abortTransaction).toHaveBeenCalledOnce();
+    expect(session.commitTransaction).not.toHaveBeenCalled();
   });
 
   it("denies other roles before opening a transaction", async () => {
