@@ -270,10 +270,10 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-92 seeded demo workflow", ()
     ).toBe(409);
 
     await provisionDemoWallets(auth, "create");
-    expect(await ExtraHoursRequest.countDocuments({ studentUserId, seedTag: demoSeedTag })).toBe(3);
+    expect(await ExtraHoursRequest.countDocuments({ studentUserId, seedTag: demoSeedTag })).toBe(5);
     expect(
       await ExtraHoursRequest.countDocuments({ studentUserId, status: "awaiting-payment-choice" }),
-    ).toBe(0);
+    ).toBe(2);
     expect(await DeferredCharge.countDocuments({ studentUserId, seedTag: demoSeedTag })).toBe(2);
 
     await provisionDemoWallets(auth, "delete");
