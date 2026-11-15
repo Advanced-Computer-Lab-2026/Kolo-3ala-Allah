@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import mongoose from "mongoose";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -20,7 +20,11 @@ import {
   WalletTransaction,
 } from "../finance/model.js";
 import { notifyExtraHoursDecided } from "../finance/req117-notifications.js";
-import { confirmDeferredExtraHours, confirmPaidExtraHours } from "../finance/service.js";
+import {
+  confirmDeferredExtraHours,
+  confirmPaidExtraHours,
+  handleStripeCheckoutWebhook,
+} from "../finance/service.js";
 import { ExitExamRequest, GraduationPlan } from "../graduation/model.js";
 import { graduationPlanService } from "../graduation/service.js";
 import { SlotChangeRequest, SwapRequest } from "../requests/model.js";
@@ -34,6 +38,39 @@ import { req117NotificationTypes } from "./req117-notifications.js";
 import { notifications } from "./service.js";
 
 const failure = () => new Error("REQ-117 test: notification store unavailable");
+
+async function expireStripeSession(requestId: string, studentUserId: string, sessionId: string) {
+  const oldSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  process.env.STRIPE_WEBHOOK_SECRET = "whsec_req117_test";
+  const payload = Buffer.from(
+    JSON.stringify({
+      id: `evt_expired_${sessionId}`,
+      type: "checkout.session.expired",
+      data: {
+        object: {
+          id: sessionId,
+          client_reference_id: requestId,
+          amount_total: 60000,
+          currency: "egp",
+          payment_status: "unpaid",
+          payment_intent: null,
+          metadata: { requestId, studentUserId },
+        },
+      },
+    }),
+  );
+  const timestamp = Math.floor(Date.now() / 1000);
+  const digest = createHmac("sha256", process.env.STRIPE_WEBHOOK_SECRET!)
+    .update(`${timestamp}.`)
+    .update(payload)
+    .digest("hex");
+  try {
+    await handleStripeCheckoutWebhook(payload, `t=${timestamp},v1=${digest}`);
+  } finally {
+    if (oldSecret === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
+    else process.env.STRIPE_WEBHOOK_SECRET = oldSecret;
+  }
+}
 
 describe.skipIf(!process.env.MONGODB_TEST_URI)(
   "REQ-117 student notifications on real workflows",
@@ -353,6 +390,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         expect(await events({ type: "finance.payment-succeeded" })).toHaveLength(0);
 
         const paid = await confirmPaidExtraHours(studentUserId, request._id.toString(), "wallet");
+        if (!("paymentTransactionId" in paid)) throw new Error("Wallet payment was not confirmed.");
         await expect(
           confirmPaidExtraHours(studentUserId, request._id.toString(), "wallet"),
         ).rejects.toMatchObject({ status: 409 });
@@ -373,29 +411,26 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
           demoKey: "req91-gateway-choice",
         }).lean())!;
         const attempts = request.gatewayPaymentAttempts ?? 0;
-        const cancelled = async () => ({ status: "cancelled" as const, message: "Cancelled." });
+        const checkout = async () => ({ id: "cs_test_req117_cancel", url: "https://stripe.test" });
+        const created = await confirmPaidExtraHours(
+          studentUserId,
+          request._id.toString(),
+          "gateway",
+          new Date(),
+          checkout,
+        );
+        if (!("checkoutSessionId" in created))
+          throw new Error("Stripe Checkout session was not created.");
         failNextPublish();
         await expect(
-          confirmPaidExtraHours(
-            studentUserId,
-            request._id.toString(),
-            "gateway",
-            new Date(),
-            cancelled,
-          ),
+          expireStripeSession(request._id.toString(), studentUserId, created.checkoutSessionId),
         ).rejects.toThrow("notification store unavailable");
         expect(
           (await ExtraHoursRequest.findById(request._id).lean())?.gatewayPaymentAttempts ?? 0,
-        ).toBe(attempts);
+        ).toBe(attempts + 1);
         await expect(
-          confirmPaidExtraHours(
-            studentUserId,
-            request._id.toString(),
-            "gateway",
-            new Date(),
-            cancelled,
-          ),
-        ).rejects.toMatchObject({ status: 502 });
+          expireStripeSession(request._id.toString(), studentUserId, created.checkoutSessionId),
+        ).resolves.toMatchObject({});
         const failed = await events({ type: "finance.payment-failed" });
         expect(failed).toHaveLength(1);
         expect(failed[0]).toMatchObject({

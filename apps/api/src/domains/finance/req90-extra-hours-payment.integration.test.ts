@@ -1,7 +1,12 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import mongoose from "mongoose";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { confirmDeferredExtraHours, confirmPaidExtraHours, getOwnWallet } from "./service.js";
+import {
+  confirmDeferredExtraHours,
+  confirmPaidExtraHours,
+  getOwnWallet,
+  handleStripeCheckoutWebhook,
+} from "./service.js";
 import { DeferredCharge, ExtraHoursRequest, WalletAccount, WalletTransaction } from "./model.js";
 
 describe.skipIf(!process.env.MONGODB_TEST_URI)(
@@ -108,7 +113,9 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         activatedAt: now,
         activatedCreditHours: 6,
         activeCourseCodes: ["CSEN 502"],
-        paymentTransactionId: new mongoose.Types.ObjectId(result.paymentTransactionId!),
+        paymentTransactionId: new mongoose.Types.ObjectId(
+          "paymentMethod" in result ? result.paymentTransactionId! : "",
+        ),
       });
       expect(await DeferredCharge.countDocuments({ requestId: request._id })).toBe(0);
       await expect(
@@ -147,12 +154,12 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       });
     });
 
-    it("records a successful sandbox gateway payment without changing the wallet", async () => {
+    it("creates Stripe Checkout and activates only after a signed paid event", async () => {
       const studentUserId = "student-req91-gateway";
       const request = await createApproved(studentUserId);
-      const gatewayCharge = vi.fn(async () => ({
-        status: "approved" as const,
-        reference: "sandbox_507f1f77bcf86cd799439011",
+      const createCheckout = vi.fn(async () => ({
+        id: "cs_test_507f1f77bcf86cd799439011",
+        url: "https://checkout.stripe.com/c/pay/cs_test_507f1f77bcf86cd799439011",
       }));
 
       const result = await confirmPaidExtraHours(
@@ -160,128 +167,134 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         request._id.toString(),
         "gateway",
         now,
-        gatewayCharge,
+        createCheckout,
       );
 
-      expect(gatewayCharge).toHaveBeenCalledWith({
+      expect(createCheckout).toHaveBeenCalledWith({
         requestId: request._id.toString(),
-        idempotencyKey: `extra-hours-${request._id.toString()}-1`,
+        studentUserId,
         amount: 600,
-        currency: "EGP",
+        attempt: 1,
       });
       expect(result).toMatchObject({
         requestId: request._id.toString(),
-        paymentMethod: "gateway",
-        paymentTransactionId: null,
-        gatewayPaymentReference: "sandbox_507f1f77bcf86cd799439011",
-        amount: 600,
-        paidAt: now.toISOString(),
-        resultingBalance: null,
-        activatedCourses: ["CSEN 502"],
+        checkoutSessionId: "cs_test_507f1f77bcf86cd799439011",
+        checkoutUrl: "https://checkout.stripe.com/c/pay/cs_test_507f1f77bcf86cd799439011",
       });
       expect(await WalletAccount.findOne({ userId: studentUserId }).lean()).toBeNull();
       expect(await WalletTransaction.countDocuments({ userId: studentUserId })).toBe(0);
       expect(await ExtraHoursRequest.findById(request._id).lean()).toMatchObject({
-        status: "paid",
-        paymentMethod: "gateway",
-        paymentTransactionId: null,
-        gatewayPaymentReference: "sandbox_507f1f77bcf86cd799439011",
-        activatedAt: now,
-        activeCourseCodes: ["CSEN 502"],
-      });
-    });
-
-    it("does not activate hours when the sandbox gateway declines payment", async () => {
-      const studentUserId = "student-req91-gateway-declined";
-      const request = await createApproved(studentUserId);
-
-      await expect(
-        confirmPaidExtraHours(studentUserId, request._id.toString(), "gateway", now, async () => ({
-          status: "declined",
-          message: "The sandbox gateway declined payment.",
-        })),
-      ).rejects.toMatchObject({
-        status: 502,
-        message: "The sandbox gateway declined payment.",
-      });
-      expect(await ExtraHoursRequest.findById(request._id).lean()).toMatchObject({
         status: "awaiting-payment-choice",
-        paymentMethod: null,
-        gatewayPaymentReference: null,
-        gatewayPaymentStatus: "failed",
+        gatewayCheckoutSessionId: "cs_test_507f1f77bcf86cd799439011",
         gatewayPaymentAttempts: 1,
         activatedAt: null,
         activeCourseCodes: [],
       });
-      expect(await WalletAccount.findOne({ userId: studentUserId }).lean()).toBeNull();
+      const oldSecret = process.env.STRIPE_WEBHOOK_SECRET;
+      process.env.STRIPE_WEBHOOK_SECRET = "whsec_test_secret";
+      const event = {
+        id: "evt_test_checkout_paid",
+        type: "checkout.session.completed",
+        data: {
+          object: {
+            id: "cs_test_507f1f77bcf86cd799439011",
+            client_reference_id: request._id.toString(),
+            amount_total: 60000,
+            currency: "egp",
+            payment_status: "paid",
+            payment_intent: "pi_test_123",
+            metadata: { requestId: request._id.toString(), studentUserId },
+          },
+        },
+      };
+      const payload = Buffer.from(JSON.stringify(event));
+      const timestamp = Math.floor(Date.now() / 1000);
+      const digest = createHmac("sha256", process.env.STRIPE_WEBHOOK_SECRET!)
+        .update(`${timestamp}.`)
+        .update(payload)
+        .digest("hex");
+      try {
+        await handleStripeCheckoutWebhook(payload, `t=${timestamp},v1=${digest}`);
+      } finally {
+        if (oldSecret === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
+        else process.env.STRIPE_WEBHOOK_SECRET = oldSecret;
+      }
+      expect(await ExtraHoursRequest.findById(request._id).lean()).toMatchObject({
+        status: "paid",
+        paymentMethod: "gateway",
+        gatewayPaymentReference: "pi_test_123",
+        activatedAt: expect.any(Date),
+        activeCourseCodes: ["CSEN 502"],
+      });
       expect(await WalletTransaction.countDocuments({ userId: studentUserId })).toBe(0);
     });
 
-    it.each([
-      {
-        status: "cancelled" as const,
-        message: "The gateway checkout was cancelled.",
-        userId: "student-req93-gateway-cancelled",
-      },
-      {
-        status: "declined" as const,
-        message: "The sandbox gateway declined payment.",
-        userId: "student-req93-gateway-failed",
-      },
-    ])(
-      "retries a $status gateway attempt and activates only after approval",
-      async ({ status, message, userId }) => {
-        const studentUserId = userId;
-        const request = await createApproved(studentUserId);
-        const approvedReference = `sandbox_retry_${status}`;
-        const gatewayCharge = vi
-          .fn()
-          .mockResolvedValueOnce({ status, message })
-          .mockResolvedValueOnce({
-            status: "approved" as const,
-            reference: approvedReference,
-          });
-
-        await expect(
-          confirmPaidExtraHours(
-            studentUserId,
-            request._id.toString(),
-            "gateway",
-            now,
-            gatewayCharge,
-          ),
-        ).rejects.toMatchObject({ status: 502, message });
+    it("records an expired Stripe checkout and allows a distinct retry", async () => {
+      const studentUserId = "student-req93-gateway-cancelled";
+      const request = await createApproved(studentUserId);
+      const createCheckout = vi
+        .fn()
+        .mockResolvedValueOnce({
+          id: "cs_test_cancelled",
+          url: "https://checkout.stripe.com/cancel",
+        })
+        .mockResolvedValueOnce({ id: "cs_test_retry", url: "https://checkout.stripe.com/retry" });
+      await confirmPaidExtraHours(
+        studentUserId,
+        request._id.toString(),
+        "gateway",
+        now,
+        createCheckout,
+      );
+      const oldSecret = process.env.STRIPE_WEBHOOK_SECRET;
+      process.env.STRIPE_WEBHOOK_SECRET = "whsec_test_secret";
+      const event = {
+        id: "evt_test_checkout_expired",
+        type: "checkout.session.expired",
+        data: {
+          object: {
+            id: "cs_test_cancelled",
+            client_reference_id: request._id.toString(),
+            amount_total: 60000,
+            currency: "egp",
+            payment_status: "unpaid",
+            payment_intent: null,
+            metadata: { requestId: request._id.toString(), studentUserId },
+          },
+        },
+      };
+      const payload = Buffer.from(JSON.stringify(event));
+      const timestamp = Math.floor(Date.now() / 1000);
+      const digest = createHmac("sha256", process.env.STRIPE_WEBHOOK_SECRET!)
+        .update(`${timestamp}.`)
+        .update(payload)
+        .digest("hex");
+      try {
+        await handleStripeCheckoutWebhook(payload, `t=${timestamp},v1=${digest}`);
         expect(await ExtraHoursRequest.findById(request._id).lean()).toMatchObject({
           status: "awaiting-payment-choice",
-          gatewayPaymentStatus: status === "cancelled" ? "cancelled" : "failed",
-          gatewayPaymentAttempts: 1,
+          gatewayPaymentStatus: "cancelled",
+          gatewayCheckoutSessionId: null,
           activatedAt: null,
-          activeCourseCodes: [],
         });
-
-        const result = await confirmPaidExtraHours(
-          studentUserId,
-          request._id.toString(),
-          "gateway",
-          now,
-          gatewayCharge,
-        );
-        expect(gatewayCharge.mock.calls.map(([charge]) => charge.idempotencyKey)).toEqual([
-          `extra-hours-${request._id.toString()}-1`,
-          `extra-hours-${request._id.toString()}-2`,
-        ]);
-        expect(result.gatewayPaymentReference).toBe(approvedReference);
-        expect(await ExtraHoursRequest.findById(request._id).lean()).toMatchObject({
-          status: "paid",
-          gatewayPaymentStatus: null,
-          gatewayPaymentAttempts: 2,
-          activatedAt: now,
-          activeCourseCodes: ["CSEN 502"],
-        });
-        expect(await WalletAccount.findOne({ userId: studentUserId }).lean()).toBeNull();
-        expect(await WalletTransaction.countDocuments({ userId: studentUserId })).toBe(0);
-      },
-    );
+      } finally {
+        if (oldSecret === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
+        else process.env.STRIPE_WEBHOOK_SECRET = oldSecret;
+      }
+      const retry = await confirmPaidExtraHours(
+        studentUserId,
+        request._id.toString(),
+        "gateway",
+        now,
+        createCheckout,
+      );
+      expect(retry).toMatchObject({ checkoutSessionId: "cs_test_retry" });
+      expect(await ExtraHoursRequest.findById(request._id).lean()).toMatchObject({
+        gatewayPaymentAttempts: 2,
+        gatewayCheckoutSessionId: "cs_test_retry",
+        gatewayPaymentStatus: null,
+      });
+    });
 
     it("does not expose or debit a request belonging to a different student", async () => {
       await seedWallet("student-req90-owner", 1000);

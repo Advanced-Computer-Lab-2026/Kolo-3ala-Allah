@@ -11,7 +11,7 @@ export type DemoUser = {
 export const comparisonDemoStudent: DemoUser = {
   key: "advising-student-11",
   role: "advising-student",
-  name: "Salma Req47 Demo",
+  name: "Salma Nasser",
   scheduleScenario: "review-ready",
 };
 
@@ -39,18 +39,18 @@ export const demoUsers: DemoUser[] = [
     role: "advising-student" as const,
     name,
   })),
-  { key: "advising-student-12", role: "advising-student", name: "Yara Req91 Gateway Demo" },
+  { key: "advising-student-12", role: "advising-student", name: "Yara Hassan" },
   comparisonDemoStudent,
   {
     key: "advising-student-13",
     role: "advising-student",
-    name: "Mariam Req73 Credit Hours Demo",
+    name: "Mariam Samir",
     scheduleScenario: "draft",
   },
   {
     key: "advising-student-14",
     role: "advising-student",
-    name: "Rana Req76 Slot Assignment Demo",
+    name: "Rana Nabil",
     scheduleScenario: "req76-slot-assignment",
   },
   ...["Dr. Amr Farouk", "Dr. Manal Youssef", "Dr. Hany Adel", "Dr. Tamer Ibrahim"].map(

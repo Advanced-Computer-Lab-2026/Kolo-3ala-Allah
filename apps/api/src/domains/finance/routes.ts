@@ -4,6 +4,7 @@ import { requireAuth } from "../../infrastructure/auth-middleware.js";
 import {
   confirmDeferredExtraHours,
   confirmPaidExtraHours,
+  cancelStripeCheckout,
   ExtraHoursSettlementError,
   getApprovedExtraHours,
   getExtraHoursFinancialRecordDetail,
@@ -38,6 +39,7 @@ export function financeRouter(
     getApprovedExtraHours?: typeof getApprovedExtraHours;
     confirmDeferredExtraHours?: typeof confirmDeferredExtraHours;
     confirmPaidExtraHours?: typeof confirmPaidExtraHours;
+    cancelStripeCheckout?: typeof cancelStripeCheckout;
     searchExtraHoursFinancialRecords?: typeof searchExtraHoursFinancialRecords;
     getExtraHoursFinancialRecordDetail?: typeof getExtraHoursFinancialRecordDetail;
     getExtraCreditHoursContext?: typeof extraCreditHoursService.getContext;
@@ -54,6 +56,7 @@ export function financeRouter(
     getApprovedExtraHours: service.getApprovedExtraHours ?? getApprovedExtraHours,
     confirmDeferredExtraHours: service.confirmDeferredExtraHours ?? confirmDeferredExtraHours,
     confirmPaidExtraHours: service.confirmPaidExtraHours ?? confirmPaidExtraHours,
+    cancelStripeCheckout: service.cancelStripeCheckout ?? cancelStripeCheckout,
     searchExtraHoursFinancialRecords:
       service.searchExtraHoursFinancialRecords ?? searchExtraHoursFinancialRecords,
     getExtraHoursFinancialRecordDetail:
@@ -339,6 +342,19 @@ export function financeRouter(
         body.data.method,
       ),
     );
+  });
+
+  router.post("/finance/extra-hours/:id/cancel-checkout", async (req, res) => {
+    if (res.locals.user.role !== "advising-student") {
+      res.status(403).json({ message: "Only advising students may cancel their Stripe Checkout." });
+      return;
+    }
+    const parsed = payExtraHoursParamsSchema.safeParse(req.params);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid extra-hours request identifier." });
+      return;
+    }
+    res.json(await resolvedService.cancelStripeCheckout(res.locals.user.id, parsed.data.id));
   });
 
   router.use(

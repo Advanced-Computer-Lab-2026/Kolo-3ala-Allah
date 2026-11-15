@@ -261,8 +261,8 @@ match live ones:
    fresh database, REQ-40 sends those notices when the requests are created.
 
 After a fresh `demo:init`, Dr. Nadia Hassan (`chronos.advisor@guc.edu.eg`) has seven
-unread REQ-119 notices: assignments of Mohamed Salah, Ahmed Tarek and Salma Req47 Demo,
-two submitted requests from Salma Req47 Demo, and Mohamed Salah's submitted and withdrawn
+unread REQ-119 notices: assignments of Mohamed Salah, Ahmed Tarek and Salma Nasser,
+two submitted requests from Salma Nasser, and Mohamed Salah's submitted and withdrawn
 example. Each other demo advisor has assignment notices for their own students only.
 
 Reruns do not duplicate notices, change their read state or create another example
@@ -377,7 +377,7 @@ built by the producers' builders and go to the demo Coordinator only:
 | Extra-hours request needs a decision      | Hana Khaled: pending request for one course, quoted by the REQ-83 rules  |
 
 The examples use fixed `chronos-demo-req120-v1-*` event IDs, so reruns do not duplicate them
-or reset read state. `demo:init` also seeds a complete **draft** plan for Salma Req47 Demo
+or reset read state. `demo:init` also seeds a complete **draft** plan for Salma Nasser
 (64-10012) to submit live. Seeded plans are created through the REQ-103 service and pass the
 validation a submission re-runs.
 
@@ -393,7 +393,7 @@ Live walkthrough, using the demo password from `SEED_USER_PASSWORD`:
    open Ahmed Tarek's submitted plan, Hana Khaled's plan page with the pending exit exam,
    Pending work and Extra hours (search `64-10009`).
 2. **Plan submitted.** Sign in as `chronos.advisor@guc.edu.eg` (Dr. Nadia Hassan). Open
-   Advisees, select Salma Req47 Demo, choose Graduation plan and submit the draft. The
+   Advisees, select Salma Nasser, choose Graduation plan and submit the draft. The
    Coordinator receives "Graduation plan submitted".
 3. **Exit exam.** Sign in as `chronos.advisor-5@guc.edu.eg` (Dr. Tamer Ibrahim). Open Dina
    Hossam's graduation plan, remove the Spring row so Spring-only CSEN 603 cannot be placed,

@@ -27,16 +27,23 @@ function authFor(role: string | null, active = true) {
 
 async function start(role: string | null, active = true) {
   const confirmPaidExtraHours = vi.fn(
-    async (_userId: string, _requestId: string, method: "wallet" | "gateway" = "wallet") => ({
-      requestId,
-      paymentMethod: method,
-      paymentTransactionId: method === "wallet" ? "eeeeeeeeeeeeeeeeeeeeeeee" : null,
-      gatewayPaymentReference: method === "gateway" ? "sandbox_eeeeeeeeeeeeeeeeeeeeeeee" : null,
-      amount: 1000,
-      paidAt: "2026-11-07T10:00:00.000Z",
-      resultingBalance: method === "wallet" ? 0 : null,
-      activatedCourses: ["CSEN 501", "MATH 501"],
-    }),
+    async (_userId: string, _requestId: string, method: "wallet" | "gateway" = "wallet") =>
+      method === "gateway"
+        ? {
+            requestId,
+            checkoutSessionId: "cs_test_eeeeeeeeeeeeeeeeeeeeeeee",
+            checkoutUrl: "https://checkout.stripe.com/c/pay/cs_test_demo",
+          }
+        : {
+            requestId,
+            paymentMethod: method,
+            paymentTransactionId: "eeeeeeeeeeeeeeeeeeeeeeee",
+            gatewayPaymentReference: null,
+            amount: 1000,
+            paidAt: "2026-11-07T10:00:00.000Z",
+            resultingBalance: 0,
+            activatedCourses: ["CSEN 501", "MATH 501"],
+          },
   );
   server = createApp(authFor(role, active), { finance: { confirmPaidExtraHours } }).listen(
     0,
@@ -73,15 +80,13 @@ describe("REQ-90/91 pay-now route", () => {
     );
   });
 
-  it("allows the advising student to select the gateway sandbox", async () => {
+  it("allows the advising student to start Stripe test Checkout", async () => {
     const { port, confirmPaidExtraHours } = await start("advising-student");
     const response = await post(port, requestId, "gateway");
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
-      paymentMethod: "gateway",
-      paymentTransactionId: null,
-      gatewayPaymentReference: "sandbox_eeeeeeeeeeeeeeeeeeeeeeee",
-      resultingBalance: null,
+      checkoutSessionId: "cs_test_eeeeeeeeeeeeeeeeeeeeeeee",
+      checkoutUrl: "https://checkout.stripe.com/c/pay/cs_test_demo",
     });
     expect(confirmPaidExtraHours).toHaveBeenCalledWith(
       "bbbbbbbbbbbbbbbbbbbbbbbb",
