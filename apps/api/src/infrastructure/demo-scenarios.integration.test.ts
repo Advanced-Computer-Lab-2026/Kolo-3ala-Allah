@@ -6,6 +6,12 @@ import { createApp } from "../app.js";
 import { profileSchema } from "../domains/accounts/contract.js";
 import { notificationPageSchema } from "../domains/notifications/contract.js";
 import { Notification } from "../domains/notifications/model.js";
+import { demoReq119NotificationTypes } from "../domains/notifications/demo-req119.js";
+import {
+  req117DemoCoordinatorNoticeCount,
+  req117DemoExampleCount,
+} from "../domains/notifications/demo-req117.js";
+import { req120DemoEventIds } from "../domains/notifications/demo-req120.js";
 import { weeklyScheduleSchema } from "../domains/schedules/calendar-contract.js";
 import { attendedYearsSchema, transcriptSchema } from "../domains/transcripts/contract.js";
 import { walletSummarySchema } from "../domains/finance/contract.js";
@@ -148,7 +154,18 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("demo scenario acceptance", () =>
     );
     expect((await Notification.findById(target.id).lean())!.readAt).toEqual(readAt);
     expect((await read(key, "/notifications/unread-count")).unreadCount).toBe(12);
-    expect(await Notification.countDocuments()).toBe(demoUsers.length + 24);
+    // REQ-119 demo advisor examples are verified in req119-demo.integration.test.ts.
+    // 24 pagination examples, the REQ-117 student examples and one REQ-120 example per
+    // event type for the Coordinator.
+    expect(
+      await Notification.countDocuments({ type: { $nin: [...demoReq119NotificationTypes] } }),
+    ).toBe(
+      demoUsers.length +
+        24 +
+        req117DemoExampleCount() +
+        Object.keys(req120DemoEventIds).length +
+        req117DemoCoordinatorNoticeCount,
+    );
   }, 30_000);
 
   it("exposes the schedule visibility matrix from actual demo assignments", async () => {

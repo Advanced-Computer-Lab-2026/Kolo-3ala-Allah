@@ -1,5 +1,10 @@
 import { Types } from "mongoose";
 import { GraduationPlan, ExitExamRequest } from "./model.js";
+import { notifyExitExamDecided, notifyGraduationPlanDecided } from "./req117-notifications.js";
+import {
+  createExitExamRequestWithCoordinatorNotice,
+  submitGraduationPlanWithCoordinatorNotice,
+} from "./req120-notifications.js";
 import { AcademicCourseRecord } from "../advising/model.js";
 import { AccountIdentity, StudentProfile } from "../accounts/model.js";
 import { AcademicTerm } from "../terms/model.js";
@@ -252,6 +257,12 @@ export function createGraduationPlanService(
     updatePlanById: async (
       planId: string,
       doc: Record<string, unknown>,
+      // REQ-120: a submission is conditional and notifies Coordinators atomically.
+      submission?: {
+        advisorUserId: string;
+        fromStatuses: readonly ("draft" | "rejected")[];
+        submittedAt: Date;
+      },
     ): Promise<{
       _id?: unknown;
       studentUserId?: string;
@@ -270,6 +281,7 @@ export function createGraduationPlanService(
       [key: string]: unknown;
     } | null> => {
       if (!Types.ObjectId.isValid(planId)) return null;
+      if (submission) return submitGraduationPlanWithCoordinatorNotice(planId, doc, submission);
       return GraduationPlan.findByIdAndUpdate(planId, { $set: doc }, { new: true }).lean();
     },
     deletePlanById: async (planId: string) => {
@@ -322,8 +334,8 @@ export function createGraduationPlanService(
     saveExitExamRequest: async (
       doc: Record<string, unknown>,
     ): Promise<{ _id?: unknown; createdAt?: Date | string; updatedAt?: Date | string }> => {
-      const request = await ExitExamRequest.create(doc);
-      return request.toObject();
+      // REQ-120: the pending request and its Coordinator notifications commit together.
+      return createExitExamRequestWithCoordinatorNotice(doc);
     },
     listExitExamRequestsByStudent: async (studentUserId: string) => {
       return ExitExamRequest.find({ studentUserId }).sort({ createdAt: -1, updatedAt: -1 }).lean();
@@ -338,11 +350,16 @@ export function createGraduationPlanService(
     // decide the same plan.
     decidePlanById: async (planId: string, doc: Record<string, unknown>) => {
       if (!Types.ObjectId.isValid(planId)) return null;
-      return GraduationPlan.findOneAndUpdate(
-        { _id: planId, status: "submitted" },
-        { $set: doc },
-        { new: true },
-      ).lean();
+      // REQ-117: the conditional decision and the student's notification commit together.
+      return GraduationPlan.db.transaction(async (session) => {
+        const updated = await GraduationPlan.findOneAndUpdate(
+          { _id: planId, status: "submitted" },
+          { $set: doc },
+          { returnDocument: "after", session },
+        ).lean();
+        if (updated) await notifyGraduationPlanDecided(updated, session);
+        return updated;
+      });
     },
     decideExitExamRequest: async (
       requestId: string,
@@ -353,11 +370,16 @@ export function createGraduationPlanService(
       // Conditional on the pending status so two Coordinators cannot both decide
       // the same request; scoped to the student so a foreign request id cannot
       // be decided through another student's route.
-      return ExitExamRequest.findOneAndUpdate(
-        { _id: requestId, studentUserId, status: "pending" },
-        { $set: doc },
-        { new: true },
-      ).lean();
+      return ExitExamRequest.db.transaction(async (session) => {
+        const updated = await ExitExamRequest.findOneAndUpdate(
+          { _id: requestId, studentUserId, status: "pending" },
+          { $set: doc },
+          { returnDocument: "after", session },
+        ).lean();
+        // REQ-117: notify the request's own student in the decision transaction.
+        if (updated) await notifyExitExamDecided(updated, session);
+        return updated;
+      });
     },
   },
 ) {
@@ -1250,21 +1272,28 @@ export function createGraduationPlanService(
       maxCreditHours: t.maxCreditHours,
     }));
 
-    const updated = await deps.updatePlanById(planId, {
-      status: "submitted",
-      terms: termRecords,
-      totalCreditHours: totalPlanHours,
-      exitExamCourseCode: exitExamCourseCode ?? null,
-      submittedAt: new Date(),
-      // A resubmission starts a fresh decision cycle (Requirement 113).
-      responseNote: null,
-      decidedAt: null,
-      decidedBy: null,
-      updatedAt: new Date(),
-    });
+    const submittedAt = new Date();
+    const updated = await deps.updatePlanById(
+      planId,
+      {
+        status: "submitted",
+        terms: termRecords,
+        totalCreditHours: totalPlanHours,
+        exitExamCourseCode: exitExamCourseCode ?? null,
+        submittedAt,
+        // A resubmission starts a fresh decision cycle (Requirement 113).
+        responseNote: null,
+        decidedAt: null,
+        decidedBy: null,
+        updatedAt: new Date(),
+      },
+      { advisorUserId, fromStatuses: ["draft", "rejected"], submittedAt },
+    );
 
     if (!updated) {
-      throw new GraduationPlanNotFoundError("Graduation plan could not be submitted.");
+      throw new GraduationPlanValidationError(
+        "The graduation plan changed before it could be submitted. Reload it and try again.",
+      );
     }
 
     const exitCourse = exitExamCourseCode

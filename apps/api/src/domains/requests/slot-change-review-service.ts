@@ -16,6 +16,7 @@ import {
   type SlotChangeReviewDetails,
 } from "./contract.js";
 import { SlotChangeRequest } from "./model.js";
+import { notifySlotChangeDecided } from "./req117-notifications.js";
 
 export class SlotChangeReviewError extends Error {
   constructor(
@@ -205,6 +206,21 @@ export function createSlotChangeReviewService(overrides: Partial<typeof defaultD
               409,
               "The request changed during review. Refresh and try again.",
             );
+          // REQ-117: only the requesting advising student, in this review transaction.
+          await notifySlotChangeDecided(
+            {
+              requestId: id,
+              studentUserId: student.userId,
+              status: body.decision,
+              courseCode: request.courseCode,
+              componentType: request.componentType,
+              currentSlot: request.currentSlot as SlotChangeReference["currentSlot"],
+              replacementSlot,
+              responseNote: decided.responseNote ?? null,
+              occurredAt: reviewedAt,
+            },
+            session,
+          );
           return slotChangeDecisionSchema.parse({
             id,
             status: body.decision,
