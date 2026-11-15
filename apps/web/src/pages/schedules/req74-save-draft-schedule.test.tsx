@@ -312,6 +312,9 @@ describe("REQ-74 save advising student's incomplete schedule as a draft", () => 
       "/api/schedules/students/{studentId}/draft-courses/{courseCode}/slots",
       { params: { path: { studentId, courseCode: "CSEN 501" } } },
     );
-    expect(screen.queryByRole("button", { name: /assign/i })).toBeNull();
+    expect(
+      (screen.getByRole("button", { name: "Assign course slots" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(api.POST).not.toHaveBeenCalled();
   });
 });

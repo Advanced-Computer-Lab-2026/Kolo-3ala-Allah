@@ -115,6 +115,19 @@ export const draftValidationSchema = z.object({
 });
 export type DraftValidation = z.infer<typeof draftValidationSchema>;
 
+export const assignDraftCourseSlotsBodySchema = z
+  .object({
+    expectedRevision: z.number().int().positive(),
+    offeringRevision: z.number().int().positive(),
+    slotIds: z
+      .array(z.string().trim().min(1).max(200))
+      .min(1)
+      .max(100)
+      .refine((ids) => new Set(ids).size === ids.length, "Duplicate slots are not allowed."),
+  })
+  .strict();
+export type AssignDraftCourseSlotsBody = z.infer<typeof assignDraftCourseSlotsBodySchema>;
+
 export function registerSchedulesOpenApi(registry: OpenAPIRegistry) {
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
   const message = json(z.object({ message: z.string() }));
@@ -125,6 +138,30 @@ export function registerSchedulesOpenApi(registry: OpenAPIRegistry) {
     404: { description: "Student not found" },
     500: { description: "Service unavailable" },
   };
+  registry.registerPath({
+    method: "post",
+    path: "/api/schedules/students/{studentId}/draft-courses/{courseCode}/slots",
+    summary: "Assign complete lecture, tutorial and lab groups to a chosen draft course",
+    request: {
+      params: draftCourseSlotsParamsSchema,
+      body: { content: json(assignDraftCourseSlotsBodySchema) },
+    },
+    responses: {
+      200: {
+        description: "Updated draft; seats reserved atomically",
+        content: json(weeklyScheduleSchema),
+      },
+      400: { description: "Invalid identifiers, revision or slot selection", content: message },
+      401: { description: "Authentication required" },
+      403: { description: "Advisor or Coordinator access required", content: message },
+      404: { description: "Student or draft not found", content: message },
+      409: {
+        description:
+          "Stale draft/offering, already assigned, invalid groups, overlap or no capacity",
+        content: message,
+      },
+    },
+  });
   registry.registerPath({
     method: "get",
     path: "/api/schedules/me",

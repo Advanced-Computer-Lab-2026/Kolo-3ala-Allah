@@ -43,6 +43,7 @@ const visibleScheduleKeys = new Set([
   "advising-student-9",
   "advising-student-10",
   "advising-student-11",
+  "advising-student-14",
 ]);
 
 function getDemoGrade(fixtureKey: string, courseCode: string, index: number): string {

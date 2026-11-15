@@ -115,9 +115,16 @@ export async function provisionDemoSchedules(
             offeringRevision: o!.revision,
             slotIds: o!.slots.filter((s) => s.groupNumber === "2").map((s) => s.id),
           }));
-          const assignments = structuredClone(
-            normalGroupNumber === "2" ? alternateGroupAssignments : completeAssignments,
-          );
+          const assignments =
+            fixture.scheduleScenario === "req76-slot-assignment"
+              ? selected.map((offering) => ({
+                  courseCode: offering!.courseCode,
+                  offeringRevision: offering!.revision,
+                  slotIds: [],
+                }))
+              : structuredClone(
+                  normalGroupNumber === "2" ? alternateGroupAssignments : completeAssignments,
+                );
           if (scenario === "incomplete") assignments.at(-1)!.slotIds.pop();
           let standardTemplateId: string | null = null;
           if (normal) {
@@ -177,7 +184,7 @@ export async function provisionDemoSchedules(
             courses,
             currentOfferings,
           );
-          if (fixture.scheduleScenario) {
+          if (fixture.scheduleScenario === "review-ready" || fixture.scheduleScenario === "draft") {
             if (inspected.issues.length)
               throw new Error(
                 `Refusing to provision ${fixture.key}: ${inspected.issues.join(" ")}`,
@@ -222,7 +229,10 @@ export async function provisionDemoSchedules(
           );
           const actions: ScheduleAction[] = normal
             ? ["schedule-assigned"]
-            : scenario === "incomplete" || scenario === "private" || scenario === "draft"
+            : scenario === "incomplete" ||
+                scenario === "private" ||
+                scenario === "draft" ||
+                scenario === "req76-slot-assignment"
               ? ["draft"]
               : scenario === "reopened"
                 ? ["draft", "ready-for-student-review", "processed", "reopened"]

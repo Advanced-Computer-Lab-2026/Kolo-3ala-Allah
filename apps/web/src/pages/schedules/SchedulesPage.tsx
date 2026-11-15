@@ -1,3 +1,4 @@
+import { AssignDraftCourseSlots } from "./components/AssignDraftCourseSlots";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useAccount } from "../accounts/session";
@@ -507,6 +508,15 @@ export function SchedulesPage() {
                             ))}
                           </ul>
                         )}
+                        <AssignDraftCourseSlots
+                          key={`${studentId}:${inspectedCourseCode}:${schedule.revision}`}
+                          studentId={studentId}
+                          revision={schedule.revision}
+                          offering={courseSlots.data}
+                          assigned={schedule.sessions.some(
+                            (session) => session.courseCode === inspectedCourseCode,
+                          )}
+                        />
                       </div>
                     )}
                 </section>
