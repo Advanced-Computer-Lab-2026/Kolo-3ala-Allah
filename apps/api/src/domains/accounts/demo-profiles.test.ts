@@ -17,6 +17,7 @@ const visibleScheduleKeys = new Set([
   "advising-student-9",
   "advising-student-10",
   "advising-student-11",
+  "advising-student-14",
 ]);
 
 describe("demo advising student profiles remaining courses", () => {

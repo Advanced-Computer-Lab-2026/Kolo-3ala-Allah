@@ -360,3 +360,32 @@ export function useSaveAdvisingDraftSchedule(studentId: string | null) {
     },
   });
 }
+
+export function useAssignAdvisingDraftCourseSlots(studentId: string | null, courseCode: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (
+      body: NonNullable<
+        paths["/api/schedules/students/{studentId}/draft-courses/{courseCode}/slots"]["post"]["requestBody"]
+      >["content"]["application/json"],
+    ) => {
+      const { data, error, response } = await apiClient.POST(
+        "/api/schedules/students/{studentId}/draft-courses/{courseCode}/slots",
+        { params: { path: { studentId: studentId!, courseCode } }, body },
+      );
+      if (!data || !response.ok)
+        throw new Error(
+          error && "message" in error ? String(error.message) : "Could not assign course slots.",
+        );
+      return data;
+    },
+    onSuccess: (schedule) => {
+      client.setQueryData(["weekly-schedule", studentId], schedule);
+      void client.invalidateQueries({ queryKey: ["advising-draft-course-slots", studentId] });
+    },
+    onError: () => {
+      void client.invalidateQueries({ queryKey: ["advising-draft-course-slots", studentId] });
+      void client.invalidateQueries({ queryKey: ["weekly-schedule", studentId] });
+    },
+  });
+}

@@ -184,6 +184,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("demo scenario acceptance", () =>
       "advising-student-5",
       "advising-student-6",
       "advising-student-8",
+      "advising-student-14",
     ];
     for (const key of visible) {
       const weekly = weeklyScheduleSchema.parse(await read(key, "/schedules/me"));

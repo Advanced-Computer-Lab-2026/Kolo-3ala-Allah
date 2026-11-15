@@ -30,6 +30,7 @@ import { CourseOffering } from "../domains/offerings/model.js";
 import { weeklyScheduleSchema } from "../domains/schedules/calendar-contract.js";
 import { CourseAttemptResult, StudentTermAttendance } from "../domains/transcripts/model.js";
 import { createApp } from "../app.js";
+import { assignAdvisingDraftCourseSlots } from "../domains/schedules/draft-course-assignment.js";
 
 // REQ-119 demo inbox examples are verified in req119-demo.integration.test.ts.
 const onlyREQ119 = { type: { $in: [...demoReq119NotificationTypes] } };
@@ -122,7 +123,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       expect(await Course.countDocuments({ courseType: "elective" })).toBe(10);
       expect(await Course.countDocuments()).toBe(75);
       expect(await AcademicTerm.countDocuments()).toBe(5);
-      expect(await StudentSchedule.countDocuments()).toBe(13);
+      expect(await StudentSchedule.countDocuments()).toBe(14);
       expect(await StudentTermAttendance.countDocuments({ seedTag: demoSeedTag })).toBe(36);
       expect(await CourseAttemptResult.countDocuments({ seedTag: demoSeedTag })).toBe(32);
       const emptyYear = await AcademicTerm.findOne({ academicYear: "2024/2025", season: "winter" });
@@ -189,6 +190,71 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       );
       expect(new Set(signatures).size).toBe(12);
     });
+
+    it("seeds Rana's editable REQ-76 draft and preserves its assignments on rerun", async () => {
+      await provisionDemoSystem(auth, "create", "DemoPassword123!");
+      const rana = await findTaggedDemoUser(auth, "advising-student-14");
+      const coordinator = await findTaggedDemoUser(auth, "coordinator");
+      expect(rana?.name).toBe("Rana Req76 Slot Assignment Demo");
+      const profile = await StudentProfile.findOne({ userId: rana!.id }).lean();
+      const schedule = (await StudentSchedule.find({ seedTag: demoSeedTag }).lean()).find(
+        (record) =>
+          record.studentUserId === rana!.id &&
+          record.academicTermId === profile!.currentAcademicTermId,
+      );
+      const staff = {
+        id: coordinator!.id,
+        role: "coordinator",
+        name: coordinator!.name,
+        email: coordinator!.email,
+      } as const;
+      const initialView = await calendarService.getWeeklySchedule(staff, rana!.id);
+      expect(initialView.schedule?.stage).toBe("draft");
+      expect(schedule?.kind).toBe("advising");
+      expect(schedule?.assignments.length).toBeGreaterThan(1);
+      expect(schedule?.assignments.every((assignment) => assignment.slotIds.length === 0)).toBe(
+        true,
+      );
+      expect(
+        (await ScheduleWorkflow.findOne({ studentUserId: rana!.id }).lean())?.actions.at(-1)
+          ?.action,
+      ).toBe("draft");
+
+      const offering = (await CourseOffering.find().lean()).find(
+        (record) =>
+          record.academicTermId === profile!.currentAcademicTermId &&
+          record.courseCode === "CSEN 501",
+      );
+      expect(offering?.published).toBe(true);
+      expect(new Set(offering?.slots.map((slot) => slot.component))).toEqual(
+        new Set(["lecture", "tutorial", "lab"]),
+      );
+      expect(
+        offering?.slots.every((slot) => slot.maximumCapacity > slot.assignedStudentCount),
+      ).toBe(true);
+
+      const assignedSlotIds = offering!.slots
+        .filter((slot) => slot.groupNumber === "1")
+        .map((slot) => slot.id);
+      const initialAssignedCount = offering!.slots.find(
+        (slot) => slot.id === assignedSlotIds[0],
+      )!.assignedStudentCount;
+      const result = await assignAdvisingDraftCourseSlots(staff, rana!.id, "CSEN 501", {
+        expectedRevision: schedule!.revision,
+        offeringRevision: offering!.revision,
+        slotIds: assignedSlotIds,
+      });
+      expect(result.schedule?.revision).toBe(schedule!.revision + 1);
+      const beforeRerun = await StudentSchedule.findById(schedule!._id).lean();
+      await provisionDemoSystem(auth, "create", "DifferentPassword123!");
+      const afterRerun = await StudentSchedule.findById(schedule!._id).lean();
+      expect(afterRerun?.assignments).toEqual(beforeRerun?.assignments);
+      const refreshedOffering = await CourseOffering.findById(offering!._id).lean();
+      expect(
+        refreshedOffering?.slots.find((slot) => slot.id === assignedSlotIds[0])
+          ?.assignedStudentCount,
+      ).toBe(initialAssignedCount + 1);
+    }, 30_000);
 
     it("serves selectable years and original-term makeup results to students and any advisor", async () => {
       await provisionDemoSystem(auth, "create", "DemoPassword123!");
