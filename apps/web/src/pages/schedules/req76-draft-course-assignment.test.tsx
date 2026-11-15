@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AssignDraftCourseSlots } from "./components/AssignDraftCourseSlots";
 import type { ComponentProps } from "react";
 
-const api = vi.hoisted(() => ({ POST: vi.fn() }));
+const api = vi.hoisted(() => ({ POST: vi.fn(), PUT: vi.fn() }));
 vi.mock("../../shared/api/client", () => ({ apiClient: api }));
 afterEach(() => {
   cleanup();
@@ -30,22 +30,38 @@ const offering: ComponentProps<typeof AssignDraftCourseSlots>["offering"] = {
   maximumCapacity: 10,
   assignedStudentCount: 0,
   remainingCapacity: 10,
-  slots: ["lecture", "tutorial", "tutorial", "lab", "lab"].map((component, i) => ({
-    id: `slot-${i}`,
-    component: component as "lecture" | "tutorial" | "lab",
-    groupNumber: i === 4 ? "2" : "1",
-    sessionNumber: i === 2 ? 2 : 1,
-    day: i,
-    startTime: "08:30",
-    endTime: "10:30",
-    room: "C1",
-    instructor: null,
-    maximumCapacity: 10,
-    assignedStudentCount: i === 4 ? 10 : 0,
-    remainingCapacity: i === 4 ? 0 : 10,
-  })),
+  slots: [
+    ...["lecture", "tutorial", "tutorial", "lab", "lab"].map((component, i) => ({
+      id: `slot-${i}`,
+      component: component as "lecture" | "tutorial" | "lab",
+      groupNumber: i === 4 ? "2" : "1",
+      sessionNumber: i === 2 ? 2 : 1,
+      day: i,
+      startTime: "08:30",
+      endTime: "10:30",
+      room: "C1",
+      instructor: null,
+      maximumCapacity: 10,
+      assignedStudentCount: i === 4 ? 10 : 0,
+      remainingCapacity: i === 4 ? 0 : 10,
+    })),
+    {
+      id: "slot-5",
+      component: "lecture",
+      groupNumber: "2",
+      sessionNumber: 1,
+      day: 5,
+      startTime: "08:30",
+      endTime: "10:30",
+      room: "C1",
+      instructor: null,
+      maximumCapacity: 10,
+      assignedStudentCount: 0,
+      remainingCapacity: 10,
+    },
+  ],
 };
-function setup(assigned = false) {
+function setup(assigned = false, assignedSlotIds: string[] = []) {
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -54,6 +70,7 @@ function setup(assigned = false) {
         revision={7}
         offering={offering}
         assigned={assigned}
+        assignedSlotIds={assignedSlotIds}
       />
     </QueryClientProvider>,
   );
@@ -125,9 +142,46 @@ describe("REQ-76 course assignment interaction", () => {
     finish({ data: {}, response: { ok: true } });
     await waitFor(() => expect(screen.queryByText("Assigning slots…")).toBeNull());
   });
-  it("does not offer initial assignment for an already assigned course", () => {
-    setup(true);
-    expect(screen.queryByRole("button", { name: "Assign course slots" })).toBeNull();
-    expect(screen.getByText("This course already has assigned slots.")).toBeTruthy();
+});
+
+describe("REQ-77 course slot change interaction", () => {
+  it("preselects current groups and changes one component while keeping the other groups", async () => {
+    api.PUT.mockResolvedValue({ data: { schedule: { revision: 8 } }, response: { ok: true } });
+    const current = ["slot-0", "slot-1", "slot-2", "slot-3"];
+    const client = setup(true, current);
+    expect((screen.getByLabelText("lecture group") as HTMLSelectElement).value).toBe("1");
+    expect((screen.getByLabelText("tutorial group") as HTMLSelectElement).value).toBe("1");
+    fireEvent.change(screen.getByLabelText("lecture group"), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Change course slots" }));
+    await waitFor(() =>
+      expect(api.PUT).toHaveBeenCalledWith(expect.stringContaining("/slots"), {
+        params: { path: { studentId: "student", courseCode: "CSEN 501" } },
+        body: {
+          expectedRevision: 7,
+          offeringRevision: 3,
+          slotIds: ["slot-1", "slot-2", "slot-3", "slot-5"],
+        },
+      }),
+    );
+    await waitFor(() =>
+      expect(client.getQueryData(["weekly-schedule", "student"])).toEqual({
+        schedule: { revision: 8 },
+      }),
+    );
+  });
+  it("keeps the change form open after a capacity conflict for retry", async () => {
+    api.PUT.mockResolvedValue({
+      error: { message: "No seat is available." },
+      response: { ok: false },
+    });
+    setup(true, ["slot-0", "slot-1", "slot-2", "slot-3"]);
+    fireEvent.change(screen.getByLabelText("lecture group"), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Change course slots" }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("No seat is available."),
+    );
+    expect(
+      (screen.getByRole("button", { name: "Change course slots" }) as HTMLButtonElement).disabled,
+    ).toBe(false);
   });
 });

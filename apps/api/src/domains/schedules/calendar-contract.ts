@@ -163,6 +163,30 @@ export function registerSchedulesOpenApi(registry: OpenAPIRegistry) {
     },
   });
   registry.registerPath({
+    method: "put",
+    path: "/api/schedules/students/{studentId}/draft-courses/{courseCode}/slots",
+    summary: "Change assigned lecture, tutorial and lab groups on an advising draft course",
+    request: {
+      params: draftCourseSlotsParamsSchema,
+      body: { content: json(assignDraftCourseSlotsBodySchema) },
+    },
+    responses: {
+      200: {
+        description: "Updated draft; released and replacement seats changed atomically",
+        content: json(weeklyScheduleSchema),
+      },
+      400: { description: "Invalid identifiers, revision or slot selection", content: message },
+      401: { description: "Authentication required" },
+      403: { description: "Advisor or Coordinator access required", content: message },
+      404: { description: "Student or draft not found", content: message },
+      409: {
+        description:
+          "Stale draft/offering, unassigned course, invalid groups, overlap or no capacity",
+        content: message,
+      },
+    },
+  });
+  registry.registerPath({
     method: "get",
     path: "/api/schedules/me",
     summary: "View own current weekly schedule",

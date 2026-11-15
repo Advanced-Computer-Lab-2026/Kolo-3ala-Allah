@@ -3,7 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Auth } from "../../infrastructure/auth.js";
 import { createApp } from "../../app.js";
 import { requestLocal as fetch } from "../../test-utils/local-http.js";
-import type { assignAdvisingDraftCourseSlots } from "./draft-course-assignment.js";
+import type {
+  assignAdvisingDraftCourseSlots,
+  changeAdvisingDraftCourseSlots,
+} from "./draft-course-assignment.js";
 
 let server: Server | undefined;
 afterEach(async () => {
@@ -14,6 +17,16 @@ afterEach(async () => {
 const studentId = "507f1f77bcf86cd799439011";
 async function start(role: string | null) {
   const getSlots = vi.fn<typeof assignAdvisingDraftCourseSlots>(async () => ({
+    availability: "no-schedule",
+    student: {
+      id: studentId,
+      fullName: "Fictional student",
+      studentId: "64-10001",
+      studentType: "advising-student",
+    },
+    schedule: null,
+  }));
+  const changeSlots = vi.fn<typeof changeAdvisingDraftCourseSlots>(async () => ({
     availability: "no-schedule",
     student: {
       id: studentId,
@@ -43,11 +56,15 @@ async function start(role: string | null) {
     },
   } as unknown as Auth;
   server = createApp(auth, {
-    scheduleHelpers: { assignAdvisingDraftCourseSlots: getSlots },
+    scheduleHelpers: {
+      assignAdvisingDraftCourseSlots: getSlots,
+      changeAdvisingDraftCourseSlots: changeSlots,
+    },
   }).listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server!.once("listening", resolve));
   return {
     getSlots,
+    changeSlots,
     url: `http://127.0.0.1:${(server.address() as { port: number }).port}/api/schedules/students/${studentId}/draft-courses/CSEN%20501/slots`,
   };
 }
@@ -60,6 +77,16 @@ function assign(
   return fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json", origin },
+    body: JSON.stringify(body),
+  });
+}
+function change(
+  url: string,
+  body: unknown = { expectedRevision: 2, offeringRevision: 1, slotIds: ["lec-2"] },
+) {
+  return fetch(url, {
+    method: "PUT",
+    headers: { "content-type": "application/json", origin: "http://localhost:5173" },
     body: JSON.stringify(body),
   });
 }
@@ -99,5 +126,40 @@ describe("REQ-76 assignment HTTP boundary", () => {
     expect((await assign(url.replace(studentId, "invalid"))).status).toBe(400);
     expect((await assign(url.replace("CSEN%20501", "invalid%40"))).status).toBe(400);
     expect(getSlots).not.toHaveBeenCalled();
+  });
+});
+
+describe("REQ-77 change assigned course slot HTTP boundary", () => {
+  it.each(["advisor", "coordinator"])("allows %s", async (role) => {
+    const { changeSlots, url } = await start(role);
+    expect((await change(url)).status).toBe(200);
+    expect(changeSlots).toHaveBeenCalledWith(
+      expect.objectContaining({ role }),
+      studentId,
+      "CSEN 501",
+      { expectedRevision: 2, offeringRevision: 1, slotIds: ["lec-2"] },
+    );
+  });
+  it.each(["administrator", "normal-student", "advising-student", null])(
+    "rejects %s",
+    async (role) => {
+      const { changeSlots, url } = await start(role);
+      expect((await change(url)).status).toBe(role ? 403 : 401);
+      expect(changeSlots).not.toHaveBeenCalled();
+    },
+  );
+  it("rejects a malformed body and an untrusted origin before changing", async () => {
+    const { changeSlots, url } = await start("advisor");
+    expect((await change(url, {})).status).toBe(400);
+    expect(
+      (
+        await fetch(url, {
+          method: "PUT",
+          headers: { "content-type": "application/json", origin: "https://untrusted.example" },
+          body: JSON.stringify({ expectedRevision: 2, offeringRevision: 1, slotIds: ["lec-2"] }),
+        })
+      ).status,
+    ).toBe(403);
+    expect(changeSlots).not.toHaveBeenCalled();
   });
 });
