@@ -39,7 +39,7 @@ const money = new Intl.NumberFormat("en-EG", {
 
 const studentIdPattern = /^\d{2}-\d{4,5}$/;
 const objectIdPattern = /^[a-f\d]{24}$/i;
-const gatewayReferencePattern = /^sandbox_[a-f\d]{24}$/i;
+const gatewayReferencePattern = /^(?:sandbox_[a-f\d]{24}|pi_[a-z\d]+|cs_test_[a-z\d]+)$/i;
 const isoDatePattern = /^\d{4}-\d{2}-\d{2}$/;
 
 const criterionOptions: Array<{
@@ -52,7 +52,7 @@ const criterionOptions: Array<{
   {
     value: "transactionReference",
     label: "Transaction reference",
-    help: "Wallet transaction ID or gateway sandbox reference for a paid request.",
+    help: "Wallet transaction ID or Stripe PaymentIntent reference for a paid request.",
   },
   {
     value: "deferredChargeReference",

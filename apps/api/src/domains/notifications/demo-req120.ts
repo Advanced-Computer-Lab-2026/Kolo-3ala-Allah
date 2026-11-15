@@ -41,7 +41,7 @@ import { notifications } from "./service.js";
  *
  * Students used (see docs/notifications.md for the live walkthrough):
  * - Ahmed Tarek (advising-student-6): submitted plan, example notice.
- * - Salma Req47 Demo (advising-student-11): complete draft plan to submit live.
+ * - Salma Nasser (advising-student-11): complete draft plan to submit live.
  * - Hana Khaled (advising-student-8): pending exit-exam and extra-hours requests.
  * - Mohamed Salah (advising-student): existing pending mandatory-course removal.
  */

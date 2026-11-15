@@ -94,12 +94,19 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-92 seeded demo workflow", ()
     expect(beforeWallet).toMatchObject({ balance: 1000, currency: "EGP" });
     const approvedResponse = await request("/api/finance/extra-hours/approved");
     expect(approvedResponse.status).toBe(200);
-    const [approved] = (await approvedResponse.json()) as {
+    const approvedRows = (await approvedResponse.json()) as {
       id: string;
       totalCost: number;
       courses: { courseCode: string; courseName: string; creditHours: number; subtotal: number }[];
       nextInstallment: { id: string; dueAt: string };
     }[];
+    const deferredChoice = await ExtraHoursRequest.findOne({
+      studentUserId,
+      seedTag: demoSeedTag,
+      demoKey: "approved-deferred-choice",
+    }).lean();
+    if (!deferredChoice) throw new Error("REQ-90 approved choice was not seeded.");
+    const approved = approvedRows.find((row) => row.id === deferredChoice._id.toString());
     expect(approved).toMatchObject({
       totalCost: 1000,
       courses: [
@@ -113,6 +120,15 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-92 seeded demo workflow", ()
       ],
       nextInstallment: { dueAt: "2026-12-15T00:00:00.000Z" },
     });
+    expect(approvedRows.map((row) => row.totalCost).sort((a, b) => a - b)).toEqual([
+      400, 600, 1000,
+    ]);
+    expect(approvedRows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ totalCost: 600, gatewayPaymentStatus: "cancelled" }),
+        expect.objectContaining({ totalCost: 400, gatewayPaymentStatus: null }),
+      ]),
+    );
     expect(await ExtraHoursRequest.findById(approved!.id).lean()).toMatchObject({
       status: "awaiting-payment-choice",
       activatedAt: null,
@@ -254,10 +270,10 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-92 seeded demo workflow", ()
     ).toBe(409);
 
     await provisionDemoWallets(auth, "create");
-    expect(await ExtraHoursRequest.countDocuments({ studentUserId, seedTag: demoSeedTag })).toBe(3);
+    expect(await ExtraHoursRequest.countDocuments({ studentUserId, seedTag: demoSeedTag })).toBe(5);
     expect(
       await ExtraHoursRequest.countDocuments({ studentUserId, status: "awaiting-payment-choice" }),
-    ).toBe(0);
+    ).toBe(2);
     expect(await DeferredCharge.countDocuments({ studentUserId, seedTag: demoSeedTag })).toBe(2);
 
     await provisionDemoWallets(auth, "delete");
@@ -267,13 +283,13 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-92 seeded demo workflow", ()
     expect(await WalletAccount.countDocuments({ seedTag: demoSeedTag })).toBe(0);
   }, 15_000);
 
-  it("provisions a gateway demo Advising Student with insufficient wallet funds", async () => {
+  it("starts real Stripe test Checkout without using the wallet", async () => {
     await provisionDemoWallets(auth, "create");
     const gatewayStudent = (await getTaggedDemoUsers(auth)).find(
       ({ fixture }) => fixture.key === "advising-student-12",
     );
     if (!gatewayStudent) throw new Error("REQ-91 gateway demo account was not created.");
-    expect(gatewayStudent.fixture.name).toBe("Yara Req91 Gateway Demo");
+    expect(gatewayStudent.fixture.name).toBe("Yara Hassan");
     const legacyGatewayRequest = await ExtraHoursRequest.findOne({
       studentUserId: gatewayStudent.user.id,
       seedTag: demoSeedTag,
@@ -316,34 +332,49 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-92 seeded demo workflow", ()
     expect(await walletResponse.json()).toMatchObject({ balance: 250, currency: "EGP" });
     const approvedResponse = await request("/api/finance/extra-hours/approved");
     expect(approvedResponse.status).toBe(200);
-    const [approved] = (await approvedResponse.json()) as {
-      id: string;
-      totalCost: number;
-      gatewayPaymentStatus: "failed" | "cancelled" | null;
-    }[];
+    const approved = (
+      (await approvedResponse.json()) as {
+        id: string;
+        totalCost: number;
+        gatewayPaymentStatus: "failed" | "cancelled" | null;
+      }[]
+    ).find((item) => item.id === legacyGatewayRequest._id.toString());
     expect(approved).toMatchObject({ totalCost: 600, gatewayPaymentStatus: "cancelled" });
 
-    const paymentResponse = await request(`/api/finance/extra-hours/${approved!.id}/pay`, {
-      method: "POST",
-      body: JSON.stringify({ method: "gateway" }),
+    const originalFetch = globalThis.fetch;
+    const oldStripeKey = process.env.STRIPE_SECRET_KEY;
+    process.env.STRIPE_SECRET_KEY = "sk_test_demo_key";
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === "https://api.stripe.com/v1/checkout/sessions")
+        return new Response(
+          JSON.stringify({ id: "cs_test_demo_checkout", url: "https://checkout.stripe.com/test" }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      return originalFetch(input, init);
     });
-    expect(paymentResponse.status).toBe(200);
-    const payment = await paymentResponse.json();
+    let payment: { requestId: string; checkoutSessionId: string; checkoutUrl: string };
+    try {
+      const paymentResponse = await request(`/api/finance/extra-hours/${approved!.id}/pay`, {
+        method: "POST",
+        body: JSON.stringify({ method: "gateway" }),
+      });
+      expect(paymentResponse.status).toBe(200);
+      payment = await paymentResponse.json();
+    } finally {
+      vi.unstubAllGlobals();
+      if (oldStripeKey === undefined) delete process.env.STRIPE_SECRET_KEY;
+      else process.env.STRIPE_SECRET_KEY = oldStripeKey;
+    }
     expect(payment).toMatchObject({
       requestId: approved!.id,
-      paymentMethod: "gateway",
-      paymentTransactionId: null,
-      amount: 600,
-      resultingBalance: null,
-      activatedCourses: ["CSEN 502"],
+      checkoutSessionId: "cs_test_demo_checkout",
+      checkoutUrl: "https://checkout.stripe.com/test",
     });
-    expect(payment.gatewayPaymentReference).toMatch(/^sandbox_[a-f\d]{24}$/i);
     expect(await ExtraHoursRequest.findById(approved!.id).lean()).toMatchObject({
-      status: "paid",
-      paymentMethod: "gateway",
-      gatewayPaymentReference: payment.gatewayPaymentReference,
-      activatedCreditHours: 6,
-      activeCourseCodes: ["CSEN 502"],
+      status: "awaiting-payment-choice",
+      gatewayCheckoutSessionId: payment.checkoutSessionId,
+      activatedCreditHours: 0,
+      activeCourseCodes: [],
     });
     expect(await WalletAccount.findOne({ userId: gatewayStudent.user.id }).lean()).toMatchObject({
       balance: 250,
@@ -362,7 +393,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-92 seeded demo workflow", ()
     ).toBe(0);
     await provisionDemoWallets(auth, "create");
     expect(await ExtraHoursRequest.findById(approved!.id).lean()).toMatchObject({
-      status: "paid",
+      status: "awaiting-payment-choice",
       gatewayPaymentAttempts: 2,
       gatewayPaymentStatus: null,
     });

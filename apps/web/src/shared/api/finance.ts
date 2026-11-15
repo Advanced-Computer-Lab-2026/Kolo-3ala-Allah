@@ -286,8 +286,27 @@ export function useConfirmPaidExtraHours() {
     onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "approved"] });
       void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "history"] });
-      if (result.paymentMethod === "wallet")
+      if ("paymentMethod" in result && result.paymentMethod === "wallet")
         void queryClient.invalidateQueries({ queryKey: ["finance", "wallet"] });
+    },
+  });
+}
+
+export function useCancelStripeCheckout() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { data, error, response } = await apiClient.POST(
+        "/api/finance/extra-hours/{id}/cancel-checkout",
+        { params: { path: { id } } },
+      );
+      if (!data || !response.ok)
+        throw new Error(apiErrorMessage(error, "Could not cancel Stripe Checkout."));
+      return data;
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "approved"] });
+      void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "history"] });
     },
   });
 }

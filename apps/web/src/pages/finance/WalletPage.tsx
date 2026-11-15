@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Navigate } from "react-router";
 import { useAccount } from "../accounts/session";
 import {
   useApprovedExtraHours,
   useConfirmDeferredExtraHours,
   useConfirmPaidExtraHours,
+  useCancelStripeCheckout,
   useMyExtraHoursHistory,
   useExtraHoursReceipt,
   useWallet,
@@ -47,7 +48,7 @@ function formatSettlementOption(
   option: "pay-now" | "next-installment" | null,
   method: "wallet" | "gateway" | null,
 ) {
-  if (option === "pay-now" && method === "gateway") return "Paid through gateway sandbox";
+  if (option === "pay-now" && method === "gateway") return "Paid through Stripe test mode";
   if (option === "pay-now") return "Paid from wallet";
   if (option === "next-installment") return "Next university installment";
   return "Not selected";
@@ -76,6 +77,28 @@ export function WalletPage() {
   const receipt = useExtraHoursReceipt(receiptRequestId);
   const confirmDeferred = useConfirmDeferredExtraHours();
   const confirmPaid = useConfirmPaidExtraHours();
+  const cancelStripeCheckout = useCancelStripeCheckout();
+  const checkoutState = new URLSearchParams(window.location.search).get("checkout");
+  const checkoutRequestId = new URLSearchParams(window.location.search).get("requestId");
+  const handledCancellation = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (
+      account.data?.role !== "advising-student" ||
+      checkoutState !== "cancelled" ||
+      !checkoutRequestId ||
+      handledCancellation.current === checkoutRequestId
+    )
+      return;
+    handledCancellation.current = checkoutRequestId;
+    cancelStripeCheckout.mutate(checkoutRequestId);
+    window.history.replaceState({}, "", "/wallet?checkout=cancelled");
+  }, [account.data?.role, cancelStripeCheckout.mutate, checkoutRequestId, checkoutState]);
+
+  async function startStripeCheckout(id: string) {
+    const result = await confirmPaid.mutateAsync({ id, method: "gateway" });
+    if ("checkoutUrl" in result) window.location.assign(result.checkoutUrl);
+  }
 
   if (account.data?.role !== "advising-student") return <Navigate to="/" replace />;
 
@@ -94,12 +117,30 @@ export function WalletPage() {
       />
 
       <div className="space-y-5">
+        {checkoutState === "success" && (
+          <p
+            role="status"
+            className="rounded-md border border-line bg-surface p-3 text-sm text-ink"
+          >
+            Stripe returned from checkout. Payment status updates after Stripe confirms the test
+            payment.
+          </p>
+        )}
+        {checkoutState === "cancelled" && (
+          <p
+            role="status"
+            className="rounded-md border border-line bg-surface p-3 text-sm text-muted"
+          >
+            Stripe checkout was cancelled. The approved request is still available for another
+            payment choice.
+          </p>
+        )}
         <section className={`${glassPanel} p-5`} aria-labelledby="approved-extra-hours">
           <h2 id="approved-extra-hours" className="text-base font-semibold text-ink">
             Approved extra hours
           </h2>
           <p className="mt-1 text-sm text-muted">
-            Pay from your wallet or through the gateway sandbox, or add the amount to your next
+            Pay from your wallet or through Stripe test mode, or add the amount to your next
             university installment. Courses activate only after payment succeeds or installment
             confirmation completes.
           </p>
@@ -172,14 +213,18 @@ export function WalletPage() {
                   <button
                     type="button"
                     className={glassButton}
-                    disabled={confirmPaid.isPending || confirmDeferred.isPending}
-                    onClick={() => confirmPaid.mutate({ id: request.id, method: "gateway" })}
+                    disabled={
+                      confirmPaid.isPending ||
+                      confirmDeferred.isPending ||
+                      cancelStripeCheckout.isPending
+                    }
+                    onClick={() => void startStripeCheckout(request.id)}
                   >
                     {confirmPaid.isPending && confirmPaid.variables?.id === request.id
                       ? "Paying…"
                       : request.gatewayPaymentStatus
-                        ? "Retry gateway payment"
-                        : "Pay with gateway sandbox"}
+                        ? "Retry Stripe test payment"
+                        : "Pay with Stripe test mode"}
                   </button>
                   <button
                     type="button"
@@ -201,8 +246,8 @@ export function WalletPage() {
                   </p>
                 )}
                 <p className="mt-2 text-sm text-muted">
-                  The gateway sandbox simulates a hosted checkout. Chronos does not collect or store
-                  card details or gateway credentials.
+                  Stripe opens a test-mode hosted checkout. Chronos does not collect or store card
+                  details.
                 </p>
                 {request.gatewayPaymentStatus && (
                   <p role="status" className="mt-2 text-sm text-amber-900">
@@ -215,6 +260,11 @@ export function WalletPage() {
                     {confirmPaid.error.message}
                   </p>
                 )}
+                {cancelStripeCheckout.isError && checkoutRequestId === request.id && (
+                  <p role="alert" className="mt-3 text-sm text-red-800">
+                    {cancelStripeCheckout.error.message}
+                  </p>
+                )}
                 {confirmDeferred.isError && confirmDeferred.variables === request.id && (
                   <p role="alert" className="mt-3 text-sm text-red-800">
                     {confirmDeferred.error.message}
@@ -225,18 +275,22 @@ export function WalletPage() {
           </ul>
           {confirmPaid.data && (
             <p role="status" className="mt-3 text-sm text-teal">
-              {confirmPaid.data.paymentMethod === "wallet" ? (
+              {"paymentMethod" in confirmPaid.data &&
+              confirmPaid.data.paymentMethod === "wallet" ? (
                 <>
                   {money.format(confirmPaid.data.amount)} was paid from your wallet. Your balance is
                   now {money.format(confirmPaid.data.resultingBalance ?? 0)}.
                 </>
-              ) : (
+              ) : "paymentMethod" in confirmPaid.data ? (
                 <>
-                  {money.format(confirmPaid.data.amount)} was confirmed by the gateway sandbox. Ref:{" "}
+                  {money.format(confirmPaid.data.amount)} was confirmed by Stripe test mode. Ref:{" "}
                   {confirmPaid.data.gatewayPaymentReference}
                 </>
+              ) : (
+                "Opening Stripe Checkout…"
               )}{" "}
-              {confirmPaid.data.activatedCourses.join(", ")} are active.
+              {"activatedCourses" in confirmPaid.data &&
+                `${confirmPaid.data.activatedCourses.join(", ")} are active.`}
             </p>
           )}
           {confirmDeferred.data && (

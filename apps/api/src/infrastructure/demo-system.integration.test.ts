@@ -195,7 +195,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       await provisionDemoSystem(auth, "create", "DemoPassword123!");
       const rana = await findTaggedDemoUser(auth, "advising-student-14");
       const coordinator = await findTaggedDemoUser(auth, "coordinator");
-      expect(rana?.name).toBe("Rana Req76 Slot Assignment Demo");
+      expect(rana?.name).toBe("Rana Nabil");
       const profile = await StudentProfile.findOne({ userId: rana!.id }).lean();
       const schedule = (await StudentSchedule.find({ seedTag: demoSeedTag }).lean()).find(
         (record) =>
