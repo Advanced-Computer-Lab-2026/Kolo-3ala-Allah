@@ -152,7 +152,7 @@ section of `docs/notifications.md`.
   `?request=<id>` that selects the request on that page, then change
   `slotChangeNotificationActionUrl` in `apps/api/src/domains/requests/req119-notifications.ts`.
 - **Demo cleanup of REQ-40 samples.** `pnpm demo:delete` removes the REQ-119 withdrawn
-  example request, but not Salma Req47 Demo's two Pending CSEN 501 requests from
+  example request, but not Salma Nasser's two Pending CSEN 501 requests from
   `requests/demo-requests.ts`. Those requests remain, without a profile, after cleanup.
   This predates REQ-119.
 - **Browser check.** The live walkthrough is covered by

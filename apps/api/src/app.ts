@@ -16,6 +16,7 @@ import { requestsRouter } from "./domains/requests/routes.js";
 import { advisingRouter } from "./domains/advising/routes.js";
 import { financeRouter } from "./domains/finance/routes.js";
 import { graduationRouter } from "./domains/graduation/routes.js";
+import { handleStripeCheckoutWebhook } from "./domains/finance/service.js";
 
 export function createApp(
   auth: Auth,
@@ -34,6 +35,7 @@ export function createApp(
     advising?: Parameters<typeof advisingRouter>[1];
     schedulingPreferences?: ReturnType<typeof createSchedulingPreferencesService>;
     finance?: Parameters<typeof financeRouter>[1];
+    stripeWebhook?: typeof handleStripeCheckoutWebhook;
     graduation?: Parameters<typeof graduationRouter>[1];
     scheduleHelpers?: Parameters<typeof schedulesRouter>[5];
   } = {},
@@ -57,6 +59,32 @@ export function createApp(
   });
 
   app.all("/api/auth/*splat", toNodeHandler(auth));
+  app.post(
+    "/api/finance/stripe/webhook",
+    express.raw({ type: "application/json", limit: "64kb" }),
+    async (req, res) => {
+      if (!Buffer.isBuffer(req.body)) {
+        res.status(400).json({ message: "Stripe webhook body must be JSON." });
+        return;
+      }
+      try {
+        await (services.stripeWebhook ?? handleStripeCheckoutWebhook)(
+          req.body,
+          req.header("stripe-signature"),
+        );
+        res.json({ received: true });
+      } catch (error) {
+        const message =
+          error instanceof Error &&
+          (error.message.includes("signature") ||
+            error.message.includes("payload") ||
+            error.message.includes("event type"))
+            ? error.message
+            : "Stripe event could not be applied to the approved request.";
+        res.status(400).json({ message });
+      }
+    },
+  );
   app.use("/api/courses/import", express.json({ limit: "250kb" }));
   app.use(express.json());
 

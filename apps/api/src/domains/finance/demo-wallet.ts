@@ -47,7 +47,7 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
             related: {
               type: "payment",
               id: "REQ91-GATEWAY-WALLET-CREDIT",
-              label: "REQ-91 gateway demo wallet credit",
+              label: "Refund credit",
             },
             resultingBalance: startingCredit,
           },
@@ -142,6 +142,56 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
             ],
             totalCost: 1000,
             approvedAt: new Date("2026-10-30T10:00:00.000Z"),
+          },
+        },
+        { upsert: true, runValidators: true },
+      );
+      await ExtraHoursRequest.updateOne(
+        { studentUserId: user.id, seedTag: demoSeedTag, demoKey: "approved-stripe-retry" },
+        {
+          $setOnInsert: {
+            studentUserId: user.id,
+            seedTag: demoSeedTag,
+            demoKey: "approved-stripe-retry",
+            academicTermId: demoTermId,
+            status: "awaiting-payment-choice",
+            courses: [
+              {
+                courseCode: "CSEN 503",
+                courseName: "Operating Systems",
+                creditHours: 6,
+                pricePerHour: 100,
+                subtotal: 600,
+              },
+            ],
+            totalCost: 600,
+            approvedAt: new Date("2026-11-06T11:00:00.000Z"),
+            gatewayPaymentStatus: "cancelled",
+            gatewayPaymentAttempts: 1,
+          },
+        },
+        { upsert: true, runValidators: true },
+      );
+      await ExtraHoursRequest.updateOne(
+        { studentUserId: user.id, seedTag: demoSeedTag, demoKey: "approved-installment-choice" },
+        {
+          $setOnInsert: {
+            studentUserId: user.id,
+            seedTag: demoSeedTag,
+            demoKey: "approved-installment-choice",
+            academicTermId: demoTermId,
+            status: "awaiting-payment-choice",
+            courses: [
+              {
+                courseCode: "MATH 502",
+                courseName: "Probability and Statistics",
+                creditHours: 4,
+                pricePerHour: 100,
+                subtotal: 400,
+              },
+            ],
+            totalCost: 400,
+            approvedAt: new Date("2026-11-06T12:00:00.000Z"),
           },
         },
         { upsert: true, runValidators: true },

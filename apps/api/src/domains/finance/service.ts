@@ -23,10 +23,11 @@ import type {
 } from "./contract.js";
 import type { z } from "zod";
 import {
-  chargeSandboxGateway,
-  type SandboxGatewayCharge,
-  type SandboxGatewayResult,
-} from "./gateway-sandbox.js";
+  createStripeCheckoutSession,
+  expireStripeCheckoutSession,
+  parseStripeCheckoutEvent,
+  type StripeCheckoutRequest,
+} from "./stripe-checkout.js";
 import {
   notifyExtraHoursDeferred,
   notifyExtraHoursPaid,
@@ -50,7 +51,7 @@ type SettledExtraHoursRequest = {
 
 export class ExtraHoursSettlementError extends Error {
   constructor(
-    public readonly status: 404 | 409 | 502,
+    public readonly status: 404 | 409 | 502 | 503,
     message: string,
   ) {
     super(message);
@@ -217,7 +218,7 @@ export async function getOwnExtraHoursReceipt(
         type: "payment-receipt",
         requestId: request._id.toString(),
         amount: request.totalCost,
-        paymentMethod: "wallet",
+        paymentMethod: "wallet" as const,
         transactionReference: payment._id.toString(),
         paidAt: payment.occurredAt.toISOString(),
         courses,
@@ -275,10 +276,13 @@ export async function confirmPaidExtraHours(
   requestId: string,
   method: "wallet" | "gateway" = "wallet",
   now = new Date(),
-  gatewayCharge: (
-    charge: SandboxGatewayCharge,
-  ) => Promise<SandboxGatewayResult> = chargeSandboxGateway,
-): Promise<z.infer<typeof paidExtraHoursSchema>> {
+  checkoutSession: (
+    input: StripeCheckoutRequest,
+  ) => Promise<{ id: string; url: string }> = createStripeCheckoutSession,
+): Promise<
+  | z.infer<typeof paidExtraHoursSchema>
+  | { requestId: string; checkoutSessionId: string; checkoutUrl: string }
+> {
   const paidAt = now;
   if (!Types.ObjectId.isValid(requestId))
     throw new ExtraHoursSettlementError(404, "Approved extra-hours request not found.");
@@ -297,6 +301,54 @@ export async function confirmPaidExtraHours(
     );
   }
   if (method === "wallet") await ensureWalletAccount(userId);
+  if (method === "gateway") {
+    const request = await ExtraHoursRequest.findOne({
+      _id: requestId,
+      studentUserId: userId,
+      status: "awaiting-payment-choice",
+    }).lean();
+    if (!request)
+      throw new ExtraHoursSettlementError(409, "This request is no longer awaiting settlement.");
+    const attempt = (request.gatewayPaymentAttempts ?? 0) + 1;
+    let session: { id: string; url: string };
+    try {
+      session = await checkoutSession({
+        requestId: request._id.toString(),
+        studentUserId: userId,
+        amount: request.totalCost,
+        attempt,
+      });
+    } catch {
+      throw new ExtraHoursSettlementError(
+        503,
+        "Stripe test checkout is unavailable. Check the Stripe test-mode configuration and retry.",
+      );
+    }
+    if (!session.id.startsWith("cs_test_"))
+      throw new ExtraHoursSettlementError(502, "Stripe returned a non-test Checkout Session.");
+    const update = await ExtraHoursRequest.updateOne(
+      {
+        _id: request._id,
+        studentUserId: userId,
+        status: "awaiting-payment-choice",
+        gatewayPaymentAttempts: request.gatewayPaymentAttempts ?? 0,
+      },
+      {
+        $set: {
+          gatewayCheckoutSessionId: session.id,
+          gatewayPaymentStatus: null,
+          gatewayPaymentAttempts: attempt,
+        },
+      },
+    );
+    if (update.modifiedCount !== 1)
+      throw new ExtraHoursSettlementError(409, "This request is no longer awaiting settlement.");
+    return {
+      requestId: request._id.toString(),
+      checkoutSessionId: session.id,
+      checkoutUrl: session.url,
+    };
+  }
   try {
     const paymentResult = await mongoose.connection.transaction(async (session) => {
       const request = await ExtraHoursRequest.findOne({
@@ -309,9 +361,7 @@ export async function confirmPaidExtraHours(
 
       let resultingBalance: number | null = null;
       let paymentTransactionId: Types.ObjectId | null = null;
-      let gatewayPaymentReference: string | null = null;
-      let gatewayPaymentAttempts: number | undefined;
-      if (method === "wallet") {
+      {
         const wallet = await WalletAccount.findOneAndUpdate(
           { userId, balance: { $gte: request.totalCost } },
           { $inc: { balance: -request.totalCost } },
@@ -344,50 +394,6 @@ export async function confirmPaidExtraHours(
         if (!payment) throw new Error("Wallet payment transaction was not created.");
         resultingBalance = wallet.balance;
         paymentTransactionId = payment._id;
-      } else {
-        gatewayPaymentAttempts = (request.gatewayPaymentAttempts ?? 0) + 1;
-        let gatewayResult: SandboxGatewayResult;
-        try {
-          gatewayResult = await gatewayCharge({
-            requestId: request._id.toString(),
-            idempotencyKey: `extra-hours-${request._id.toString()}-${gatewayPaymentAttempts}`,
-            amount: request.totalCost,
-            currency: "EGP",
-          });
-        } catch {
-          gatewayResult = {
-            status: "declined",
-            message: "The gateway payment could not be completed. Please retry the payment.",
-          };
-        }
-        if (gatewayResult.status !== "approved") {
-          const failureStatus = gatewayResult.status === "cancelled" ? "cancelled" : "failed";
-          const update = await ExtraHoursRequest.updateOne(
-            { _id: request._id, studentUserId: userId, status: "awaiting-payment-choice" },
-            {
-              $set: { gatewayPaymentStatus: failureStatus },
-              $inc: { gatewayPaymentAttempts: 1 },
-            },
-            { session },
-          );
-          if (update.modifiedCount !== 1)
-            throw new ExtraHoursSettlementError(
-              409,
-              "This request is no longer awaiting settlement.",
-            );
-          // REQ-117: the recorded failed/cancelled attempt and its notification commit together.
-          await notifyGatewayPaymentFailed(
-            {
-              request: req117Record(request),
-              status: failureStatus,
-              attempt: gatewayPaymentAttempts,
-              occurredAt: paidAt,
-            },
-            session,
-          );
-          return { gatewayFailure: { status: failureStatus, message: gatewayResult.message } };
-        }
-        gatewayPaymentReference = gatewayResult.reference;
       }
 
       const updated = await ExtraHoursRequest.updateOne(
@@ -395,11 +401,10 @@ export async function confirmPaidExtraHours(
         {
           $set: {
             status: "paid",
-            paymentMethod: method,
+            paymentMethod: "wallet",
             paymentTransactionId,
-            gatewayPaymentReference,
+            gatewayPaymentReference: null,
             gatewayPaymentStatus: null,
-            ...(gatewayPaymentAttempts === undefined ? {} : { gatewayPaymentAttempts }),
             activatedAt: paidAt,
             activatedCreditHours: request.courses.reduce(
               (total, course) => total + course.creditHours,
@@ -416,25 +421,23 @@ export async function confirmPaidExtraHours(
       await notifyExtraHoursPaid(
         {
           request: req117Record(request),
-          method,
-          paymentReference: paymentTransactionId?.toString() ?? gatewayPaymentReference ?? "",
+          method: "wallet",
+          paymentReference: paymentTransactionId?.toString() ?? "",
           paidAt,
         },
         session,
       );
       return {
         requestId: request._id.toString(),
-        paymentMethod: method,
+        paymentMethod: "wallet" as const,
         paymentTransactionId: paymentTransactionId?.toString() ?? null,
-        gatewayPaymentReference,
+        gatewayPaymentReference: null,
         amount: request.totalCost,
         paidAt: paidAt.toISOString(),
         resultingBalance,
         activatedCourses: request.courses.map((course) => course.courseCode),
       };
     });
-    if ("gatewayFailure" in paymentResult)
-      throw new ExtraHoursSettlementError(502, paymentResult.gatewayFailure.message);
     return paymentResult;
   } catch (error) {
     if (isDuplicateKeyError(error)) {
@@ -448,6 +451,157 @@ export async function confirmPaidExtraHours(
     }
     throw error;
   }
+}
+
+export async function handleStripeCheckoutWebhook(payload: Buffer, signature: string | undefined) {
+  const event = parseStripeCheckoutEvent(payload, signature);
+  const checkout = event.session;
+  const requestId = checkout.metadata?.requestId ?? checkout.client_reference_id;
+  const studentUserId = checkout.metadata?.studentUserId;
+  if (!requestId || !studentUserId) throw new Error("Stripe Checkout metadata is incomplete.");
+  const now = new Date();
+
+  await mongoose.connection.transaction(async (session) => {
+    const request = await ExtraHoursRequest.findOne({
+      _id: requestId,
+      studentUserId,
+      status: "awaiting-payment-choice",
+      gatewayCheckoutSessionId: checkout.id,
+    }).session(session);
+    if (!request) {
+      const alreadyPaid = await ExtraHoursRequest.exists({
+        _id: requestId,
+        studentUserId,
+        status: "paid",
+        gatewayCheckoutSessionId: checkout.id,
+      }).session(session);
+      if (alreadyPaid) return;
+      throw new Error("Stripe Checkout Session does not match an awaiting request.");
+    }
+
+    if (event.type === "checkout.session.completed") {
+      if (
+        checkout.payment_status !== "paid" ||
+        checkout.amount_total !== Math.round(request.totalCost * 100) ||
+        checkout.currency?.toLowerCase() !== "egp"
+      )
+        throw new Error("Stripe payment amount or status does not match the approved request.");
+      const paymentReference =
+        typeof checkout.payment_intent === "string"
+          ? checkout.payment_intent
+          : (checkout.payment_intent?.id ?? checkout.id);
+      const update = await ExtraHoursRequest.updateOne(
+        {
+          _id: request._id,
+          studentUserId,
+          status: "awaiting-payment-choice",
+          gatewayCheckoutSessionId: checkout.id,
+        },
+        {
+          $set: {
+            status: "paid",
+            paymentMethod: "gateway",
+            gatewayPaymentReference: paymentReference,
+            gatewayCheckoutSessionId: checkout.id,
+            gatewayPaymentStatus: null,
+            activatedAt: now,
+            activatedCreditHours: request.courses.reduce(
+              (total, course) => total + course.creditHours,
+              0,
+            ),
+            activeCourseCodes: request.courses.map((course) => course.courseCode),
+          },
+        },
+        { session },
+      );
+      if (update.modifiedCount !== 1)
+        throw new Error("The extra-hours payment was already handled.");
+      await notifyExtraHoursPaid(
+        { request: req117Record(request), method: "gateway", paymentReference, paidAt: now },
+        session,
+      );
+      return;
+    }
+
+    const status = event.type === "checkout.session.expired" ? "cancelled" : "failed";
+    const update = await ExtraHoursRequest.updateOne(
+      {
+        _id: request._id,
+        studentUserId,
+        status: "awaiting-payment-choice",
+        gatewayCheckoutSessionId: checkout.id,
+      },
+      { $set: { gatewayPaymentStatus: status, gatewayCheckoutSessionId: null } },
+      { session },
+    );
+    if (update.modifiedCount !== 1) return;
+    await notifyGatewayPaymentFailed(
+      {
+        request: req117Record(request),
+        status,
+        attempt: request.gatewayPaymentAttempts ?? 1,
+        occurredAt: now,
+      },
+      session,
+    );
+  });
+  return { received: true };
+}
+
+export async function cancelStripeCheckout(
+  userId: string,
+  requestId: string,
+  expire: typeof expireStripeCheckoutSession = expireStripeCheckoutSession,
+) {
+  if (!Types.ObjectId.isValid(requestId))
+    throw new ExtraHoursSettlementError(404, "Approved extra-hours request not found.");
+  const request = await ExtraHoursRequest.findOne({
+    _id: requestId,
+    studentUserId: userId,
+    status: "awaiting-payment-choice",
+  }).lean();
+  if (!request)
+    throw new ExtraHoursSettlementError(409, "This request is no longer awaiting settlement.");
+  const checkoutSessionId = request.gatewayCheckoutSessionId;
+  if (!checkoutSessionId) return { cancelled: false };
+  try {
+    await expire(checkoutSessionId);
+  } catch {
+    throw new ExtraHoursSettlementError(
+      409,
+      "Stripe could not cancel this Checkout Session. Its payment status will update when Stripe confirms it.",
+    );
+  }
+  return mongoose.connection.transaction(async (session) => {
+    const current = await ExtraHoursRequest.findOne({
+      _id: request._id,
+      studentUserId: userId,
+      status: "awaiting-payment-choice",
+      gatewayCheckoutSessionId: checkoutSessionId,
+    }).session(session);
+    if (!current) return { cancelled: false };
+    const update = await ExtraHoursRequest.updateOne(
+      {
+        _id: current._id,
+        studentUserId: userId,
+        status: "awaiting-payment-choice",
+        gatewayCheckoutSessionId: checkoutSessionId,
+      },
+      { $set: { gatewayPaymentStatus: "cancelled", gatewayCheckoutSessionId: null } },
+      { session },
+    );
+    if (update.modifiedCount !== 1) return { cancelled: false };
+    await notifyGatewayPaymentFailed(
+      {
+        request: req117Record(current),
+        status: "cancelled",
+        attempt: current.gatewayPaymentAttempts ?? 1,
+        occurredAt: new Date(),
+      },
+      session,
+    );
+    return { cancelled: true };
+  });
 }
 
 export async function getApprovedExtraHours(

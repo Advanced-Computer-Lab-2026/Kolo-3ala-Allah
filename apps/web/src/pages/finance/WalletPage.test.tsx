@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WalletPage } from "./WalletPage";
@@ -8,6 +8,11 @@ const mocks = vi.hoisted(() => ({
   role: "advising-student",
   mutate: vi.fn(),
   payMutate: vi.fn(),
+  payMutateAsync: vi.fn(async () => ({
+    requestId: "approved-request-92",
+    checkoutSessionId: "cs_test_demo",
+    checkoutUrl: "https://checkout.stripe.com/c/pay/cs_test_demo",
+  })),
   walletBalance: 1500,
   gatewayPaymentStatus: null as "failed" | "cancelled" | null,
   payPending: false,
@@ -132,6 +137,7 @@ vi.mock("../../shared/api/finance", () => ({
   }),
   useConfirmPaidExtraHours: () => ({
     mutate: mocks.payMutate,
+    mutateAsync: mocks.payMutateAsync,
     variables:
       mocks.payPending || mocks.payErrorMessage
         ? { id: "approved-request-92", method: "wallet" as const }
@@ -140,6 +146,12 @@ vi.mock("../../shared/api/finance", () => ({
     isError: Boolean(mocks.payErrorMessage),
     error: mocks.payErrorMessage ? new Error(mocks.payErrorMessage) : null,
     data: mocks.payResult,
+  }),
+  useCancelStripeCheckout: () => ({
+    mutate: vi.fn(),
+    isPending: false,
+    isError: false,
+    error: null,
   }),
 }));
 
@@ -156,6 +168,7 @@ describe("REQ-90 wallet payment choice", () => {
     mocks.role = "advising-student";
     mocks.mutate.mockClear();
     mocks.payMutate.mockClear();
+    mocks.payMutateAsync.mockClear();
     mocks.walletBalance = 1500;
     mocks.gatewayPaymentStatus = null;
     mocks.payPending = false;
@@ -175,7 +188,7 @@ describe("REQ-90 wallet payment choice", () => {
 
   afterEach(cleanup);
 
-  it("shows the itemized approved cost and both payment choices", () => {
+  it("shows the itemized approved cost and both payment choices", async () => {
     renderWallet();
     expect(screen.getByText(/Data Base I/)).toBeDefined();
     expect(
@@ -202,8 +215,13 @@ describe("REQ-90 wallet payment choice", () => {
     fireEvent.click(payNowButton);
     expect(mocks.payMutate).toHaveBeenCalledWith({ id: "approved-request-92", method: "wallet" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Pay with gateway sandbox" }));
-    expect(mocks.payMutate).toHaveBeenCalledWith({ id: "approved-request-92", method: "gateway" });
+    fireEvent.click(screen.getByRole("button", { name: "Pay with Stripe test mode" }));
+    await waitFor(() =>
+      expect(mocks.payMutateAsync).toHaveBeenCalledWith({
+        id: "approved-request-92",
+        method: "gateway",
+      }),
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "Add to next installment" }));
     expect(mocks.mutate).toHaveBeenCalledWith("approved-request-92");
@@ -223,7 +241,7 @@ describe("REQ-90 wallet payment choice", () => {
       "disabled:cursor-wait",
     );
     expect(
-      screen.getByRole("button", { name: "Pay with gateway sandbox" }).hasAttribute("disabled"),
+      screen.getByRole("button", { name: "Pay with Stripe test mode" }).hasAttribute("disabled"),
     ).toBe(false);
     expect(
       screen.getByRole("button", { name: "Add to next installment" }).hasAttribute("disabled"),
@@ -231,8 +249,8 @@ describe("REQ-90 wallet payment choice", () => {
   });
 
   it.each(["failed", "cancelled"] as const)(
-    "offers a gateway retry after a %s attempt",
-    (status) => {
+    "offers a Stripe retry after a %s attempt",
+    async (status) => {
       mocks.walletBalance = 250;
       mocks.gatewayPaymentStatus = status;
       renderWallet();
@@ -240,16 +258,18 @@ describe("REQ-90 wallet payment choice", () => {
         screen.getByRole("button", { name: "Pay now from wallet" }).hasAttribute("disabled"),
       ).toBe(true);
       expect(
-        screen.getByRole("button", { name: "Retry gateway payment" }).hasAttribute("disabled"),
+        screen.getByRole("button", { name: "Retry Stripe test payment" }).hasAttribute("disabled"),
       ).toBe(false);
       expect(screen.getByRole("status").textContent).toContain(
         `previous gateway payment was ${status}`,
       );
-      fireEvent.click(screen.getByRole("button", { name: "Retry gateway payment" }));
-      expect(mocks.payMutate).toHaveBeenCalledWith({
-        id: "approved-request-92",
-        method: "gateway",
-      });
+      fireEvent.click(screen.getByRole("button", { name: "Retry Stripe test payment" }));
+      await waitFor(() =>
+        expect(mocks.payMutateAsync).toHaveBeenCalledWith({
+          id: "approved-request-92",
+          method: "gateway",
+        }),
+      );
     },
   );
 
@@ -278,14 +298,14 @@ describe("REQ-90 wallet payment choice", () => {
       requestId: "approved-request-92",
       paymentMethod: "gateway",
       paymentTransactionId: null,
-      gatewayPaymentReference: "sandbox_507f1f77bcf86cd799439011",
+      gatewayPaymentReference: "pi_test_507f1f77bcf86cd799439011",
       amount: 1000,
       resultingBalance: null,
       activatedCourses: ["CSEN 501", "MATH 501"],
     };
     const gatewayPaid = renderWallet();
-    expect(screen.getByRole("status").textContent).toContain("confirmed by the gateway sandbox");
-    expect(screen.getByRole("status").textContent).toContain("sandbox_507f1f77bcf86cd799439011");
+    expect(screen.getByRole("status").textContent).toContain("confirmed by Stripe test mode");
+    expect(screen.getByRole("status").textContent).toContain("pi_test_507f1f77bcf86cd799439011");
     expect(screen.getByText(/Chronos does not collect or store card details/)).toBeDefined();
     gatewayPaid.unmount();
 
@@ -327,7 +347,7 @@ describe("REQ-90 wallet payment choice", () => {
     renderWallet();
     expect(screen.queryByRole("button", { name: "Add to next installment" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Pay now from wallet" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Pay with gateway sandbox" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Pay with Stripe test mode" })).toBeNull();
   });
 });
 
@@ -408,7 +428,7 @@ describe("REQ-88 view Coordinator-approved extra-hours requests", () => {
       within(historySection).queryByRole("button", { name: "Pay now from wallet" }),
     ).toBeNull();
     expect(
-      within(historySection).queryByRole("button", { name: "Pay with gateway sandbox" }),
+      within(historySection).queryByRole("button", { name: "Pay with Stripe test mode" }),
     ).toBeNull();
     expect(screen.queryByRole("button", { name: "Pay CSEN 502" })).toBeNull();
   });

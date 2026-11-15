@@ -60,6 +60,13 @@ export const paidExtraHoursSchema = z.object({
   resultingBalance: z.number().nonnegative().nullable(),
   activatedCourses: z.array(z.string()),
 });
+export const stripeCheckoutSchema = z.object({
+  requestId: z.string(),
+  checkoutUrl: z.url(),
+  checkoutSessionId: z.string().startsWith("cs_test_"),
+});
+export const stripeCheckoutCancelSchema = z.object({ cancelled: z.boolean() });
+export const payExtraHoursResultSchema = z.union([paidExtraHoursSchema, stripeCheckoutSchema]);
 export const extraHoursPaymentReceiptSchema = z.object({
   type: z.literal("payment-receipt"),
   requestId: z.string(),
@@ -639,7 +646,7 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "post",
     path: "/api/finance/extra-hours/{id}/pay",
-    summary: "Pay an approved extra-hours request with the wallet or sandbox gateway",
+    summary: "Pay an approved extra-hours request with the wallet or Stripe test Checkout",
     request: {
       params: payExtraHoursParamsSchema,
       body: { content: json(payExtraHoursBodySchema) },
@@ -647,8 +654,8 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
     responses: {
       200: {
         description:
-          "Payment confirmed and approved courses activated; wallet debits only for wallet payments",
-        content: json(paidExtraHoursSchema),
+          "Wallet payment activates approved courses immediately; Stripe returns a hosted test Checkout URL and activates only after a signed webhook confirms payment",
+        content: json(payExtraHoursResultSchema),
       },
       400: { description: "Invalid extra-hours request identifier", content: message },
       401: { description: "Unauthenticated or inactive account" },
@@ -661,8 +668,35 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
         description: "Request is no longer awaiting settlement or wallet funds are insufficient",
         content: message,
       },
-      502: { description: "Sandbox gateway did not confirm payment", content: message },
+      502: { description: "Stripe test Checkout returned an invalid response", content: message },
+      503: {
+        description: "Stripe test-mode configuration or provider is unavailable",
+        content: message,
+      },
       500: { description: "Service unavailable" },
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/finance/extra-hours/{id}/cancel-checkout",
+    summary: "Cancel the signed-in student's active Stripe test Checkout Session",
+    request: { params: payExtraHoursParamsSchema },
+    responses: {
+      200: {
+        description: "Checkout cancelled or no longer active",
+        content: json(stripeCheckoutCancelSchema),
+      },
+      400: { description: "Invalid extra-hours request identifier", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: {
+        description: "Only advising students may cancel their Stripe Checkout",
+        content: message,
+      },
+      404: { description: "Approved extra-hours request not found", content: message },
+      409: {
+        description: "Checkout cannot be cancelled or request is no longer awaiting choice",
+        content: message,
+      },
     },
   });
 }
