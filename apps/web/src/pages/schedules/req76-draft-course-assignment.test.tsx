@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AssignDraftCourseSlots } from "./components/AssignDraftCourseSlots";
 import type { ComponentProps } from "react";
 
-const api = vi.hoisted(() => ({ POST: vi.fn(), PUT: vi.fn() }));
+const api = vi.hoisted(() => ({ POST: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() }));
 vi.mock("../../shared/api/client", () => ({ apiClient: api }));
 afterEach(() => {
   cleanup();
@@ -144,7 +144,7 @@ describe("REQ-76 course assignment interaction", () => {
   });
 });
 
-describe("REQ-77 course slot change interaction", () => {
+describe("REQ-77/78 course slot change and removal interaction", () => {
   it("preselects current groups and changes one component while keeping the other groups", async () => {
     api.PUT.mockResolvedValue({ data: { schedule: { revision: 8 } }, response: { ok: true } });
     const current = ["slot-0", "slot-1", "slot-2", "slot-3"];
@@ -183,5 +183,79 @@ describe("REQ-77 course slot change interaction", () => {
     expect(
       (screen.getByRole("button", { name: "Change course slots" }) as HTMLButtonElement).disabled,
     ).toBe(false);
+  });
+  it("removes the persisted tutorial group and refreshes the weekly schedule", async () => {
+    api.DELETE.mockResolvedValue({ data: { schedule: { revision: 8 } }, response: { ok: true } });
+    const current = ["slot-0", "slot-1", "slot-2", "slot-3"];
+    const client = setup(true, current);
+    fireEvent.click(screen.getByRole("button", { name: "Remove tutorial group" }));
+    await waitFor(() =>
+      expect(api.DELETE).toHaveBeenCalledWith(
+        "/api/schedules/students/{studentId}/draft-courses/{courseCode}/slots/{component}",
+        {
+          params: { path: { studentId: "student", courseCode: "CSEN 501", component: "tutorial" } },
+          body: { expectedRevision: 7, offeringRevision: 3 },
+        },
+      ),
+    );
+    await waitFor(() =>
+      expect(client.getQueryData(["weekly-schedule", "student"])).toEqual({
+        schedule: { revision: 8 },
+      }),
+    );
+  });
+  it("allows restoring a missing component after removal", () => {
+    setup(true, ["slot-0", "slot-3"]);
+    fireEvent.change(screen.getByLabelText("tutorial group"), { target: { value: "1" } });
+    expect(
+      (screen.getByRole("button", { name: "Change course slots" }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+  });
+  it("keeps removal actions tied to persisted groups, not unsaved form selection", () => {
+    setup(true, ["slot-0", "slot-3"]);
+    fireEvent.change(screen.getByLabelText("tutorial group"), { target: { value: "1" } });
+    expect(screen.queryByRole("button", { name: "Remove tutorial group" })).toBeNull();
+  });
+  it("keeps removal failure near the action and allows a retry", async () => {
+    api.DELETE.mockResolvedValue({
+      error: { message: "This draft changed." },
+      response: { ok: false },
+    });
+    setup(true, ["slot-0", "slot-1", "slot-2", "slot-3"]);
+    fireEvent.click(screen.getByRole("button", { name: "Remove tutorial group" }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("This draft changed."),
+    );
+    expect(
+      (screen.getByRole("button", { name: "Remove tutorial group" }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+  });
+  it("disables removal and schedule controls while removal is pending", async () => {
+    let finish!: (result: unknown) => void;
+    api.DELETE.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    setup(true, ["slot-0", "slot-1", "slot-2", "slot-3"]);
+    fireEvent.click(screen.getByRole("button", { name: "Remove tutorial group" }));
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("button", { name: "Removing tutorial group…" }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(true),
+    );
+    expect((screen.getByRole("group") as HTMLFieldSetElement).disabled).toBe(true);
+    expect(
+      (screen.getByRole("button", { name: "Change course slots" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    finish({ data: { schedule: { revision: 8 } }, response: { ok: true } });
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("button", { name: "Remove tutorial group" }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(false),
+    );
   });
 });

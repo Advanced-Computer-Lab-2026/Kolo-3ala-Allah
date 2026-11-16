@@ -1,7 +1,11 @@
 import { useState } from "react";
 import type { paths } from "../../../shared/api/schema";
 import { fieldInput, glassButton } from "../../../shared/ui/styles";
-import { useAssignAdvisingDraftCourseSlots, useChangeAdvisingDraftCourseSlots } from "../queries";
+import {
+  useAssignAdvisingDraftCourseSlots,
+  useChangeAdvisingDraftCourseSlots,
+  useRemoveAdvisingDraftCourseSlot,
+} from "../queries";
 
 type Offering =
   paths["/api/schedules/students/{studentId}/draft-courses/{courseCode}/slots"]["get"]["responses"][200]["content"]["application/json"];
@@ -28,6 +32,7 @@ export function AssignDraftCourseSlots({
   );
   const assign = useAssignAdvisingDraftCourseSlots(studentId, offering.course.code);
   const change = useChangeAdvisingDraftCourseSlots(studentId, offering.course.code);
+  const remove = useRemoveAdvisingDraftCourseSlot(studentId, offering.course.code);
   const mutation = assigned ? change : assign;
   const components = (["lecture", "tutorial", "lab"] as const).filter((component) =>
     offering.slots.some((slot) => slot.component === component),
@@ -52,7 +57,10 @@ export function AssignDraftCourseSlots({
         Select one group per component. All meetings in each group are assigned together. Times use
         Africa/Cairo.
       </p>
-      <fieldset disabled={mutation.isPending} className="mt-3 grid min-w-0 gap-3 sm:grid-cols-3">
+      <fieldset
+        disabled={mutation.isPending || remove.isPending}
+        className="mt-3 grid min-w-0 gap-3 sm:grid-cols-3"
+      >
         {components.map((component) => (
           <label key={component} className="min-w-0 text-sm font-semibold capitalize">
             {component} group
@@ -89,17 +97,54 @@ export function AssignDraftCourseSlots({
           </label>
         ))}
       </fieldset>
+      {assigned &&
+        components.some((component) =>
+          offering.slots.some(
+            (slot) => slot.component === component && assignedSlotIds.includes(slot.id),
+          ),
+        ) && (
+          <div className="mt-3 flex min-w-0 flex-wrap gap-2">
+            {components
+              .filter((component) =>
+                offering.slots.some(
+                  (slot) => slot.component === component && assignedSlotIds.includes(slot.id),
+                ),
+              )
+              .map((component) => (
+                <button
+                  key={component}
+                  className={`${glassButton} min-h-11`}
+                  type="button"
+                  disabled={remove.isPending || mutation.isPending}
+                  onClick={() =>
+                    remove.mutate({
+                      component,
+                      expectedRevision: revision,
+                      offeringRevision: offering.revision,
+                    })
+                  }
+                >
+                  {remove.isPending ? `Removing ${component} group…` : `Remove ${component} group`}
+                </button>
+              ))}
+          </div>
+        )}
       <button
         className={`${glassButton} mt-4 min-h-11`}
         disabled={
           mutation.isPending ||
+          remove.isPending ||
           components.some((component) => !groups[component]) ||
           (assigned &&
-            assignedSlotIds.every((id) =>
-              offering.slots.some(
-                (slot) => slot.id === id && groups[slot.component] === slot.groupNumber,
-              ),
-            ))
+            (() => {
+              const selected = offering.slots
+                .filter((slot) => groups[slot.component] === slot.groupNumber)
+                .map((slot) => slot.id);
+              return (
+                selected.length === assignedSlotIds.length &&
+                selected.every((id) => assignedSlotIds.includes(id))
+              );
+            })())
         }
         type="submit"
       >
@@ -113,7 +158,12 @@ export function AssignDraftCourseSlots({
       </button>
       {mutation.isError && (
         <p className="mt-3 text-sm text-red-700" role="alert">
-          {mutation.error.message} Review the refreshed draft and capacity, then try again.
+          {mutation.error.message} Review the course details before retrying.
+        </p>
+      )}
+      {remove.isError && (
+        <p className="mt-3 text-sm text-red-700" role="alert">
+          {remove.error.message} Review the course details before retrying.
         </p>
       )}
     </form>

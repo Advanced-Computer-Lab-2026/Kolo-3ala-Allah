@@ -45,6 +45,8 @@ export type AssignmentInspectionOptions = {
   mandatoryCourseCodes?: readonly string[];
   completedCourseCodes?: readonly string[];
   maxCreditHours?: number | null;
+  /** Allow an advising draft to omit an entire component while retaining other complete groups. */
+  allowUnassignedComponents?: boolean;
 };
 
 export function inspectAssignments(
@@ -132,6 +134,7 @@ export function inspectAssignments(
     for (const component of components) {
       const slots = assigned.filter((s) => s.component === component);
       const expected = course.requiredSessions?.[component] ?? 0;
+      if (options?.allowUnassignedComponents && slots.length === 0) continue;
       const numbers = new Set(slots.map((s) => s.sessionNumber));
       if (
         slots.length !== expected ||

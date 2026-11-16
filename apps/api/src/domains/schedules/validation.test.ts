@@ -53,6 +53,46 @@ describe("schedule completeness", () => {
       ).issues,
     ).toContain(`${course.code}: all 2 required lab sessions must be assigned.`);
   });
+  it("allows a wholly omitted component only by opt-in and still rejects partial groups", () => {
+    const fullCourse = {
+      code: "CSEN 705",
+      name: "Fictional course",
+      requiredSessions: { lecture: 1, tutorial: 2, lab: 1 },
+    };
+    const fullOffering: CalendarOffering = {
+      ...offering,
+      courseCode: fullCourse.code,
+      slots: ["lecture", "tutorial", "tutorial", "lab"].map((component, index) => ({
+        ...offering.slots[index % 2]!,
+        id: `component-${index}`,
+        component,
+        sessionNumber: component === "tutorial" && index === 2 ? 2 : 1,
+      })),
+    };
+    const partial = {
+      courseCode: fullCourse.code,
+      offeringRevision: 1,
+      slotIds: ["component-0", "component-3"],
+    };
+    expect(
+      inspectAssignments("winter", [], [partial], [fullCourse], [fullOffering]).issues,
+    ).toContain(`${fullCourse.code}: all 2 required tutorial sessions must be assigned.`);
+    expect(
+      inspectAssignments("winter", [], [partial], [fullCourse], [fullOffering], {
+        allowUnassignedComponents: true,
+      }).issues,
+    ).toEqual([]);
+    expect(
+      inspectAssignments(
+        "winter",
+        [],
+        [{ ...partial, slotIds: [...partial.slotIds, "component-1"] }],
+        [fullCourse],
+        [fullOffering],
+        { allowUnassignedComponents: true },
+      ).issues,
+    ).toContain(`${fullCourse.code}: all 2 required tutorial sessions must be assigned.`);
+  });
   it.each([
     { published: false },
     { academicTermId: "spring" },

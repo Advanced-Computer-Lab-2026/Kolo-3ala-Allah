@@ -1,6 +1,7 @@
 import {
   assignAdvisingDraftCourseSlots,
   changeAdvisingDraftCourseSlots,
+  removeAdvisingDraftCourseSlot,
   DraftCourseAssignmentError,
 } from "./draft-course-assignment.js";
 import { assignDraftCourseSlotsBodySchema } from "./calendar-contract.js";
@@ -50,6 +51,8 @@ import { DraftCourseRemovalError, removeAdvisingDraftCourse } from "./draft-cour
 import {
   addDraftCourseBodySchema,
   draftCourseSlotsParamsSchema,
+  removeDraftCourseSlotBodySchema,
+  removeDraftCourseSlotParamsSchema,
   saveDraftScheduleBodySchema,
 } from "./calendar-contract.js";
 import {
@@ -89,6 +92,7 @@ export function schedulesRouter(
     listEligibleAdvisingDraftCourses?: typeof listEligibleAdvisingDraftCourses;
     assignAdvisingDraftCourseSlots?: typeof assignAdvisingDraftCourseSlots;
     changeAdvisingDraftCourseSlots?: typeof changeAdvisingDraftCourseSlots;
+    removeAdvisingDraftCourseSlot?: typeof removeAdvisingDraftCourseSlot;
     getAdvisingDraftCourseSlots?: typeof getAdvisingDraftCourseSlots;
   } = {},
 ) {
@@ -104,6 +108,8 @@ export function schedulesRouter(
       scheduleHelpers.assignAdvisingDraftCourseSlots ?? assignAdvisingDraftCourseSlots,
     changeAdvisingDraftCourseSlots:
       scheduleHelpers.changeAdvisingDraftCourseSlots ?? changeAdvisingDraftCourseSlots,
+    removeAdvisingDraftCourseSlot:
+      scheduleHelpers.removeAdvisingDraftCourseSlot ?? removeAdvisingDraftCourseSlot,
     getStudentSchedule: scheduleHelpers.getStudentSchedule ?? getStudentSchedule,
     getRegisteredCourseDetails:
       scheduleHelpers.getRegisteredCourseDetails ?? getRegisteredCourseDetails,
@@ -456,6 +462,44 @@ export function schedulesRouter(
       throw error;
     }
   });
+
+  // REQ-78: remove one assigned component group while retaining the course and other groups.
+  router.delete(
+    "/schedules/students/:studentId/draft-courses/:courseCode/slots/:component",
+    async (req, res) => {
+      if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
+        res.status(403).json({ message: "Advisor or Coordinator access required." });
+        return;
+      }
+      if (!isTrustedRequestOrigin(req.get("origin"))) {
+        res.status(403).json({ message: "Untrusted request origin." });
+        return;
+      }
+      const params = removeDraftCourseSlotParamsSchema.safeParse(req.params);
+      const body = removeDraftCourseSlotBodySchema.safeParse(req.body);
+      if (!params.success || !body.success) {
+        res.status(400).json({ message: "Invalid student, course, component or revision." });
+        return;
+      }
+      try {
+        res.json(
+          await resolvedSchedule.removeAdvisingDraftCourseSlot(
+            res.locals.user,
+            params.data.studentId,
+            params.data.courseCode,
+            params.data.component,
+            body.data,
+          ),
+        );
+      } catch (error) {
+        if (error instanceof DraftCourseAssignmentError) {
+          res.status(error.status).json({ message: error.message });
+          return;
+        }
+        throw error;
+      }
+    },
+  );
 
   router.get("/schedules/students/:studentId/draft-courses/:courseCode/slots", async (req, res) => {
     if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {

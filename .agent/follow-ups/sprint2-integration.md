@@ -212,6 +212,27 @@ Capture the running application for Advisor and/or Coordinator in `docs/screensh
 update the README captions with route, role, REQ-77 and capture date. Record device and
 accessibility checks that remain untested.
 
+## 9. REQ-78 browser review and removal screenshots
+
+**State:** Advisor and Coordinator can remove an assigned lecture, tutorial or lab group
+from an open advising draft. Replica-set tests cover transactional seat release, rollback,
+concurrent removal, a race to claim released capacity, and restoration through the existing
+assignment/change workflows. When restoration encounters a newer retained offering, the
+backend validates every retained assigned group against current published slots and checks
+clashes across all retained courses before refreshing revisions in the same transaction.
+Harmless edits can be refreshed; missing slots, incomplete groups, unpublished offerings and
+clashes block atomically with a course-specific error. HTTP and component tests also pass.
+The CUA environment has no browser tabs, so the running timetable has not been reviewed for
+this interaction and no REQ-78 screenshot has been captured. The prior REQ-76/77 screenshots
+do not show removal.
+
+**To do:** When a browser is available, use fictional data to remove one component group as
+Advisor or Coordinator, confirm the other sessions remain and a later component assignment
+works. Review at 320 × 568, 390 × 844, 768 × 1024, 1440 × 900 and intermediate widths;
+check keyboard navigation, reduced motion and 200% zoom. Capture the running page in
+`docs/screenshots/` and update the README caption with route, role, REQ-78 and capture date.
+Record physical-device and screen-reader checks that remain untested.
+
 ## Local test environment note
 
 `apps/api/src/domains/accounts/req70-eligible-courses.integration.test.ts` uses
