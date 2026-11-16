@@ -363,7 +363,37 @@ const defaultDependencies = {
     input: CreateSlotChangeRequestRecord,
   ): Promise<SlotChangeRequestView> =>
     withOfferingMutation(input.academicTermId, async (session) => {
-      // The term lock serializes duplicate checks and inserts, including concurrent submissions.
+      const currentSchedule = await StudentSchedule.findOne({
+        _id: input.scheduleId,
+        academicTermId: input.academicTermId,
+      })
+        .session(session)
+        .lean();
+      const workflow = currentSchedule
+        ? await ScheduleWorkflow.findOne({
+            studentUserId: currentSchedule.studentUserId,
+            academicTermId: input.academicTermId,
+          })
+            .session(session)
+            .lean()
+        : null;
+      if (
+        !currentSchedule ||
+        currentSchedule.revision !== input.scheduleRevision ||
+        scheduleStage(
+          currentSchedule.kind,
+          currentSchedule._id.toString(),
+          currentSchedule.revision,
+          workflow?.actions ?? [],
+        ) !== "review-ready"
+      ) {
+        throw new SlotChangeRequestError(
+          409,
+          "Your schedule is no longer Ready for Student Review. Refresh it before requesting a slot change.",
+        );
+      }
+
+      // The term lock serializes the final-stage check, duplicate check and insert.
       const pending = await SlotChangeRequest.exists({
         requester: input.requester,
         academicTermId: input.academicTermId,

@@ -22,6 +22,7 @@ import {
   useCreateAdvisingDraftSchedule,
   useEligibleAdvisingDraftCourses,
   useMarkAdvisingScheduleReady,
+  useProcessAdvisingSchedule,
   useRemoveAdvisingDraftCourse,
   useSaveAdvisingDraftSchedule,
 } from "./queries";
@@ -40,8 +41,10 @@ export function SchedulesPage() {
   const createDraft = useCreateAdvisingDraftSchedule(studentId);
   const saveDraft = useSaveAdvisingDraftSchedule(studentId);
   const markReady = useMarkAdvisingScheduleReady(studentId);
+  const processSchedule = useProcessAdvisingSchedule(studentId);
   const addCourse = useAddAdvisingDraftCourse(studentId);
   const [saveSuccessMessage, setSaveSuccessMessage] = useState<string | null>(null);
+  const [confirmProcess, setConfirmProcess] = useState(false);
   const [courseToRemove, setCourseToRemove] = useState<{
     courseCode: string;
     courseName: string;
@@ -70,6 +73,11 @@ export function SchedulesPage() {
     isAdvisingStudent &&
     schedule?.kind === "advising" &&
     schedule.stage === "draft";
+  const canProcessSchedule =
+    (account.data?.role === "advisor" || account.data?.role === "coordinator") &&
+    isAdvisingStudent &&
+    schedule?.kind === "advising" &&
+    schedule.stage === "review-ready";
   const eligibleCourses = useEligibleAdvisingDraftCourses(studentId, canEditDraft);
   const chosenCourseCodes = new Set(schedule?.courses?.map((course) => course.courseCode) ?? []);
   const inspectedCourseCode = chosenCourseCodes.has(courseToInspect) ? courseToInspect : "";
@@ -82,6 +90,7 @@ export function SchedulesPage() {
 
   useEffect(() => {
     setCourseToInspect("");
+    setConfirmProcess(false);
   }, [studentId]);
 
   function confirmRemoval() {
@@ -596,6 +605,43 @@ export function SchedulesPage() {
                   )}
                 </section>
               )}
+              {canProcessSchedule && (
+                <section
+                  className={`${glassPanel} mb-5 p-5`}
+                  aria-label="Process advising schedule"
+                >
+                  <h2 className="text-sm font-semibold">Process advising schedule</h2>
+                  <p className="mt-1 text-xs text-muted">
+                    Processing finalizes this schedule. Pending slot-change requests and unresolved
+                    extra-hours approval or payment choices must be completed first.
+                  </p>
+                  {schedule.blockingIssues.length > 0 && (
+                    <ul className="mt-3 list-disc space-y-1.5 pl-5 text-xs text-amber-900">
+                      {schedule.blockingIssues.map((issue) => (
+                        <li key={issue}>{issue}</li>
+                      ))}
+                    </ul>
+                  )}
+                  <div className="mt-4 flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      className={glassButton}
+                      disabled={processSchedule.isPending || schedule.blockingIssues.length > 0}
+                      onClick={() => {
+                        processSchedule.reset();
+                        setConfirmProcess(true);
+                      }}
+                    >
+                      Process schedule
+                    </button>
+                    {processSchedule.isError && !confirmProcess && (
+                      <p role="alert" className="text-xs text-red-700">
+                        {processSchedule.error.message}
+                      </p>
+                    )}
+                  </div>
+                </section>
+              )}
               <WeeklyCalendar sessions={schedule.sessions} />
               <p className="mt-4 text-xs text-muted">
                 Read-only schedule · Updated {formatInstant(schedule.updatedAt)}
@@ -627,6 +673,42 @@ export function SchedulesPage() {
             if (!removeCourse.isPending) setCourseToRemove(null);
           }}
           onConfirm={confirmRemoval}
+        />
+      )}
+      {confirmProcess && canProcessSchedule && schedule && (
+        <ConfirmDialog
+          title="Process this advising schedule?"
+          description={
+            <>
+              <p>
+                Processing finalizes the current schedule revision. The student can view and
+                download it afterward, but cannot submit a new pre-processing slot-change request.
+              </p>
+              <p className="mt-2">
+                Any Pending slot-change request or unresolved extra-hours approval or payment choice
+                will prevent processing.
+              </p>
+              {processSchedule.isError && (
+                <p role="alert" className="mt-3 text-red-800">
+                  {processSchedule.error.message}
+                </p>
+              )}
+            </>
+          }
+          confirmLabel={processSchedule.isPending ? "Processing schedule…" : "Process schedule"}
+          pending={processSchedule.isPending}
+          onCancel={() => {
+            if (!processSchedule.isPending) {
+              processSchedule.reset();
+              setConfirmProcess(false);
+            }
+          }}
+          onConfirm={() =>
+            processSchedule.mutate(
+              { expectedRevision: schedule.revision },
+              { onSuccess: () => setConfirmProcess(false) },
+            )
+          }
         />
       )}
     </div>

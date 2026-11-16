@@ -55,6 +55,7 @@ import {
   removeDraftCourseSlotParamsSchema,
   saveDraftScheduleBodySchema,
   markScheduleReadyBodySchema,
+  processScheduleBodySchema,
 } from "./calendar-contract.js";
 import {
   DraftCourseAdditionError,
@@ -71,6 +72,7 @@ import { DraftScheduleSaveError, saveAdvisingDraftSchedule } from "./draft-sched
 import { isTrustedRequestOrigin } from "../../infrastructure/request-origin.js";
 import { addBachelorProjectToAdvisingSchedule, BachelorProjectError } from "./bachelor-project.js";
 import { markAdvisingScheduleReady, ScheduleReviewReadyError } from "./review-ready.js";
+import { processAdvisingSchedule, ScheduleProcessingError } from "./process-advising-schedule.js";
 
 export function schedulesRouter(
   auth: Auth,
@@ -97,6 +99,7 @@ export function schedulesRouter(
     removeAdvisingDraftCourseSlot?: typeof removeAdvisingDraftCourseSlot;
     getAdvisingDraftCourseSlots?: typeof getAdvisingDraftCourseSlots;
     markAdvisingScheduleReady?: typeof markAdvisingScheduleReady;
+    processAdvisingSchedule?: typeof processAdvisingSchedule;
   } = {},
 ) {
   const resolvedTemplates = {
@@ -131,6 +134,7 @@ export function schedulesRouter(
       scheduleHelpers.getAdvisingDraftCourseSlots ?? getAdvisingDraftCourseSlots,
     markAdvisingScheduleReady:
       scheduleHelpers.markAdvisingScheduleReady ?? markAdvisingScheduleReady,
+    processAdvisingSchedule: scheduleHelpers.processAdvisingSchedule ?? processAdvisingSchedule,
   };
 
   const router = Router();
@@ -301,6 +305,45 @@ export function schedulesRouter(
       );
     } catch (error) {
       if (error instanceof ScheduleReviewReadyError) {
+        res.status(error.status).json({ message: error.message });
+        return;
+      }
+      throw error;
+    }
+  });
+
+  router.post("/schedules/students/:studentId/process", async (req, res) => {
+    if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
+      res.status(403).json({ message: "Advisor or Coordinator access required." });
+      return;
+    }
+    if (!isTrustedRequestOrigin(req.get("origin"))) {
+      res.status(403).json({ message: "Untrusted request origin." });
+      return;
+    }
+
+    const params = studentParameterSchema.safeParse(req.params);
+    const body = processScheduleBodySchema.safeParse(req.body);
+    if (!params.success || !body.success) {
+      const message = !params.success
+        ? params.error.issues[0]?.message
+        : !body.success
+          ? body.error.issues[0]?.message
+          : undefined;
+      res.status(400).json({ message: message ?? "Invalid student or schedule revision." });
+      return;
+    }
+
+    try {
+      res.json(
+        await resolvedSchedule.processAdvisingSchedule(
+          res.locals.user,
+          params.data.studentId,
+          body.data.expectedRevision,
+        ),
+      );
+    } catch (error) {
+      if (error instanceof ScheduleProcessingError) {
         res.status(error.status).json({ message: error.message });
         return;
       }

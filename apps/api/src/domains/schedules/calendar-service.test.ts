@@ -5,6 +5,7 @@ import { AcademicTerm } from "../terms/model.js";
 import { Course } from "../courses/model.js";
 import { CourseOffering } from "../offerings/model.js";
 import type { CurrentAccount, ScheduleStudent } from "../accounts/service.js";
+import type { MandatoryCourseCandidates } from "../advising/service.js";
 import { weeklyScheduleSchema } from "./calendar-contract.js";
 import { getProcessedScheduleExport } from "./export-service.js";
 
@@ -98,7 +99,7 @@ function setup() {
     getWorkflow: vi.fn(async () => workflow),
     getCourses: vi.fn(async () => [course]),
     getOfferings: vi.fn(async () => [offering]),
-    getMandatoryCandidates: vi.fn(async () => ({
+    getMandatoryCandidates: vi.fn(async (): Promise<MandatoryCourseCandidates> => ({
       studentId: caller.id,
       candidates: [],
     })),
@@ -187,6 +188,32 @@ describe("weekly schedule reads", () => {
     expect(result.schedule?.sessions).toHaveLength(3);
     expect(deps.getSchedule).toHaveBeenCalledWith(caller.id, student.currentAcademicTermId);
   });
+  it("rechecks current mandatory courses on review-ready schedules", async () => {
+    const { service, deps } = setup();
+    deps.getMandatoryCandidates.mockResolvedValue({
+      studentId: caller.id,
+      candidates: [
+        {
+          courseCode: "CSEN 502",
+          courseName: "Algorithms",
+          creditHours: 6,
+          courseType: "core",
+          sourceStatuses: ["failed"],
+          latestAcademicTermLabel: "Winter 2025",
+          latestGrade: "F",
+          mandatory: true,
+        },
+      ],
+    });
+
+    const result = await service.getWeeklySchedule(
+      { ...caller, id: "advisor", role: "advisor" },
+      caller.id,
+    );
+
+    expect(deps.getMandatoryCandidates).toHaveBeenCalledWith(caller.id);
+    expect(result.schedule?.blockingIssues).toContain("CSEN 502: mandatory course is missing.");
+  });
   it("denies another student before querying their records", async () => {
     const { service, deps } = setup();
     await expect(service.getWeeklySchedule(caller, "other")).rejects.toMatchObject({ status: 403 });
@@ -220,7 +247,7 @@ describe("weekly schedule reads", () => {
       "This schedule revision has no completed academic validation.",
     );
   });
-  it("limits REQ-79 academic rules to drafts and preserves released schedule visibility", async () => {
+  it("hides review-ready schedules when current academic rules become blocking", async () => {
     const { deps, workflow } = setup();
     workflow.actions[0]!.action = "ready-for-student-review";
     const getMandatoryCandidates = vi.fn(async () => ({
@@ -242,9 +269,9 @@ describe("weekly schedule reads", () => {
 
     const result = await service.getWeeklySchedule(caller, caller.id);
 
-    expect(result.availability).toBe("available");
-    expect(result.schedule?.stage).toBe("review-ready");
-    expect(getMandatoryCandidates).not.toHaveBeenCalled();
+    expect(result.availability).toBe("not-released");
+    expect(result.schedule).toBeNull();
+    expect(getMandatoryCandidates).toHaveBeenCalledWith(caller.id);
   });
   it("reports when required advising validation data is unavailable", async () => {
     const { deps, workflow } = setup();
