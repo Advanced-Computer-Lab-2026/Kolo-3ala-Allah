@@ -361,6 +361,37 @@ export function useSaveAdvisingDraftSchedule(studentId: string | null) {
   });
 }
 
+export function useMarkAdvisingScheduleReady(studentId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { expectedRevision: number }) => {
+      if (!studentId) throw new Error("Select an advising student first.");
+      const { data, error, response } = await apiClient.POST(
+        "/api/schedules/students/{studentId}/review-ready",
+        {
+          params: { path: { studentId } },
+          body: input,
+        },
+      );
+      if (!data || !response.ok)
+        throw new Error(
+          error && "message" in error
+            ? String(error.message)
+            : "Could not release this schedule for student review.",
+        );
+      return data;
+    },
+    onSuccess: async (schedule) => {
+      queryClient.setQueryData(["weekly-schedule", studentId], schedule);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["weekly-schedule", studentId] }),
+        queryClient.invalidateQueries({ queryKey: ["schedule-students"] }),
+        queryClient.invalidateQueries({ queryKey: ["advising-students"] }),
+      ]);
+    },
+  });
+}
+
 export function useAssignAdvisingDraftCourseSlots(studentId: string | null, courseCode: string) {
   const client = useQueryClient();
   return useMutation({

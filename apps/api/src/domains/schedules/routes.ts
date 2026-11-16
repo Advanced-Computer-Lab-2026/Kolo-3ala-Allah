@@ -54,6 +54,7 @@ import {
   removeDraftCourseSlotBodySchema,
   removeDraftCourseSlotParamsSchema,
   saveDraftScheduleBodySchema,
+  markScheduleReadyBodySchema,
 } from "./calendar-contract.js";
 import {
   DraftCourseAdditionError,
@@ -69,6 +70,7 @@ import {
 import { DraftScheduleSaveError, saveAdvisingDraftSchedule } from "./draft-schedule-save.js";
 import { isTrustedRequestOrigin } from "../../infrastructure/request-origin.js";
 import { addBachelorProjectToAdvisingSchedule, BachelorProjectError } from "./bachelor-project.js";
+import { markAdvisingScheduleReady, ScheduleReviewReadyError } from "./review-ready.js";
 
 export function schedulesRouter(
   auth: Auth,
@@ -94,6 +96,7 @@ export function schedulesRouter(
     changeAdvisingDraftCourseSlots?: typeof changeAdvisingDraftCourseSlots;
     removeAdvisingDraftCourseSlot?: typeof removeAdvisingDraftCourseSlot;
     getAdvisingDraftCourseSlots?: typeof getAdvisingDraftCourseSlots;
+    markAdvisingScheduleReady?: typeof markAdvisingScheduleReady;
   } = {},
 ) {
   const resolvedTemplates = {
@@ -126,6 +129,8 @@ export function schedulesRouter(
       scheduleHelpers.listEligibleAdvisingDraftCourses ?? listEligibleAdvisingDraftCourses,
     getAdvisingDraftCourseSlots:
       scheduleHelpers.getAdvisingDraftCourseSlots ?? getAdvisingDraftCourseSlots,
+    markAdvisingScheduleReady:
+      scheduleHelpers.markAdvisingScheduleReady ?? markAdvisingScheduleReady,
   };
 
   const router = Router();
@@ -262,6 +267,45 @@ export function schedulesRouter(
       valid: schedule.schedule.blockingIssues.length === 0,
       blockingIssues: schedule.schedule.blockingIssues,
     });
+  });
+
+  router.post("/schedules/students/:studentId/review-ready", async (req, res) => {
+    if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
+      res.status(403).json({ message: "Advisor or Coordinator access required." });
+      return;
+    }
+    if (!isTrustedRequestOrigin(req.get("origin"))) {
+      res.status(403).json({ message: "Untrusted request origin." });
+      return;
+    }
+
+    const params = studentParameterSchema.safeParse(req.params);
+    const body = markScheduleReadyBodySchema.safeParse(req.body);
+    if (!params.success || !body.success) {
+      const message = !params.success
+        ? params.error.issues[0]?.message
+        : !body.success
+          ? body.error.issues[0]?.message
+          : undefined;
+      res.status(400).json({ message: message ?? "Invalid student or schedule revision." });
+      return;
+    }
+
+    try {
+      res.json(
+        await resolvedSchedule.markAdvisingScheduleReady(
+          res.locals.user,
+          params.data.studentId,
+          body.data.expectedRevision,
+        ),
+      );
+    } catch (error) {
+      if (error instanceof ScheduleReviewReadyError) {
+        res.status(error.status).json({ message: error.message });
+        return;
+      }
+      throw error;
+    }
   });
 
   router.get("/schedules/students/:studentId", async (req, res) => {

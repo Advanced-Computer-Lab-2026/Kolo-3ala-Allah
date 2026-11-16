@@ -72,11 +72,7 @@ export function scheduleReopenedNotification(
   };
 }
 
-/**
- * REQ-80 is not implemented. The only current writer of `ready-for-student-review` is an
- * approved slot change, which keeps an already-released schedule in review and is covered
- * by the slot-change decision notification. Call this in REQ-80's transaction.
- */
+/** Publish the release notice with REQ-80's workflow transition in its transaction. */
 export async function notifyScheduleReadyForReview(
   schedule: ReleasedSchedule,
   occurredAt: Date,
@@ -86,7 +82,7 @@ export async function notifyScheduleReadyForReview(
   if (event) await publishStudentNotifications([event], session);
 }
 
-/** REQ-81 is not implemented. Call this in the processing transaction. */
+/** Call this in the REQ-81 processing transaction. */
 export async function notifyScheduleProcessed(
   schedule: ReleasedSchedule,
   occurredAt: Date,
@@ -96,7 +92,7 @@ export async function notifyScheduleProcessed(
   if (event) await publishStudentNotifications([event], session);
 }
 
-/** REQ-82 is not implemented. Call this in the reopening transaction, with its reason. */
+/** Call this in the REQ-82 reopening transaction, with its reason. */
 export async function notifyScheduleReopened(
   schedule: ReleasedSchedule,
   reason: string,
