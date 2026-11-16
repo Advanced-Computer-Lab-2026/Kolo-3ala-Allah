@@ -115,6 +115,12 @@ export const markScheduleReadyBodySchema = z
 export const processScheduleBodySchema = z
   .object({ expectedRevision: z.number().int().positive() })
   .strict();
+export const reopenScheduleBodySchema = z
+  .object({
+    expectedRevision: z.number().int().positive(),
+    reason: z.string().trim().min(1).max(500),
+  })
+  .strict();
 export type WeeklySchedule = z.infer<typeof weeklyScheduleSchema>;
 export const processedScheduleSchema = weeklyScheduleSchema.extend({
   availability: z.literal("available"),
@@ -304,6 +310,27 @@ export function registerSchedulesOpenApi(registry: OpenAPIRegistry) {
           "Schedule is stale, invalid, not review-ready, or blocked by pending requests or unresolved extra-hours decisions",
         content: message,
       },
+      500: { description: "Service unavailable" },
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/schedules/students/{studentId}/reopen",
+    summary: "Reopen a processed advising schedule with a reason",
+    request: {
+      params: studentParameterSchema,
+      body: { required: true, content: json(reopenScheduleBodySchema) },
+    },
+    responses: {
+      200: {
+        description: "Reopened advising schedule returned to draft and hidden from the student",
+        content: json(weeklyScheduleSchema),
+      },
+      400: { description: "Invalid request or non-advising student", content: message },
+      401: { description: "Authentication required" },
+      403: { description: "Advisor or Coordinator access required", content: message },
+      404: { description: "Student, term or processed schedule not found", content: message },
+      409: { description: "Schedule is stale or is not processed", content: message },
       500: { description: "Service unavailable" },
     },
   });

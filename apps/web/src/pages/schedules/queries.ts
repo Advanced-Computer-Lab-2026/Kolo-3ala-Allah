@@ -427,6 +427,41 @@ export function useProcessAdvisingSchedule(studentId: string | null) {
   });
 }
 
+export function useReopenAdvisingSchedule(studentId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { expectedRevision: number; reason: string }) => {
+      if (!studentId) throw new Error("Select an advising student first.");
+      const { data, error, response } = await apiClient.POST(
+        "/api/schedules/students/{studentId}/reopen",
+        {
+          params: { path: { studentId } },
+          body: input,
+        },
+      );
+      if (!data || !response.ok)
+        throw new Error(
+          error && "message" in error
+            ? String(error.message)
+            : "Could not reopen this advising schedule.",
+        );
+      return data;
+    },
+    onSuccess: async (schedule) => {
+      queryClient.setQueryData(["weekly-schedule", studentId], schedule);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["weekly-schedule", studentId] }),
+        queryClient.invalidateQueries({ queryKey: ["schedule-students"] }),
+        queryClient.invalidateQueries({ queryKey: ["advising-students"] }),
+        queryClient.invalidateQueries({ queryKey: ["my-schedule"] }),
+      ]);
+    },
+    onError: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["weekly-schedule", studentId] });
+    },
+  });
+}
+
 export function useAssignAdvisingDraftCourseSlots(studentId: string | null, courseCode: string) {
   const client = useQueryClient();
   return useMutation({

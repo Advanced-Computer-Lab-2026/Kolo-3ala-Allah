@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../../app.js";
 import type { Auth } from "../../infrastructure/auth.js";
 import type { CurrentAccount, ScheduleStudent } from "../accounts/service.js";
+import { ScheduleWorkflow, StudentSchedule } from "../schedules/model.js";
 import type { WeeklySchedule } from "../schedules/calendar-contract.js";
 import { SlotChangeRequest } from "./model.js";
 import { createRequestsService } from "./service.js";
@@ -19,7 +20,11 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         dbName: databaseName,
         serverSelectionTimeoutMS: 5000,
       });
-      await SlotChangeRequest.init();
+      await Promise.all([
+        SlotChangeRequest.init(),
+        StudentSchedule.init(),
+        ScheduleWorkflow.init(),
+      ]);
     });
     afterAll(async () => {
       try {
@@ -37,7 +42,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       }
     });
 
-    function fixture(termId = new Types.ObjectId().toString()) {
+    async function fixture(termId = new Types.ObjectId().toString()) {
       const profileId = new Types.ObjectId();
       const caller: CurrentAccount = {
         id: new Types.ObjectId().toString(),
@@ -59,6 +64,30 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         instructor: "Fictional instructor",
       }));
       const now = new Date("2026-11-13T12:00:00.000Z");
+      const scheduleId = new Types.ObjectId().toString();
+      await StudentSchedule.create({
+        _id: scheduleId,
+        studentUserId: caller.id,
+        academicTermId: termId,
+        kind: "advising",
+        revision: 1,
+        requiredCourseCodes: ["CSEN 501"],
+        assignments: [],
+      });
+      await ScheduleWorkflow.create({
+        studentUserId: caller.id,
+        academicTermId: termId,
+        actions: [
+          {
+            action: "ready-for-student-review",
+            occurredAt: now,
+            actorUserId: "coordinator-fixture",
+            actorRole: "coordinator",
+            sourceId: scheduleId,
+            revision: 1,
+          },
+        ],
+      });
       const weekly: WeeklySchedule = {
         student: {
           id: caller.id,
@@ -68,7 +97,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         },
         availability: "available",
         schedule: {
-          id: new Types.ObjectId().toString(),
+          id: scheduleId,
           revision: 1,
           kind: "advising",
           stage: "review-ready",
@@ -116,7 +145,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
     }
 
     it("rejects the same Pending slot even when the note and schedule revision change", async () => {
-      const f = fixture();
+      const f = await fixture();
       const scheduleBefore = structuredClone(f.weekly.schedule);
       await f.service.createSlotChangeRequest(f.caller, f.input);
       expect(f.weekly.schedule).toEqual(scheduleBefore);
@@ -134,7 +163,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
     });
 
     it("creates exactly one Pending request under simultaneous submissions", async () => {
-      const f = fixture();
+      const f = await fixture();
       const results = await Promise.allSettled([
         f.service.createSlotChangeRequest(f.caller, f.input),
         f.service.createSlotChangeRequest(f.caller, f.input),
@@ -150,7 +179,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
     });
 
     it("allows independent requests for different assigned components", async () => {
-      const f = fixture();
+      const f = await fixture();
       for (const slot of f.slots) {
         await f.service.createSlotChangeRequest(f.caller, {
           courseCode: slot.courseCode,
@@ -164,8 +193,8 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
     });
 
     it("allows different students to request the same slot", async () => {
-      const first = fixture();
-      const second = fixture(first.weekly.schedule!.term.id);
+      const first = await fixture();
+      const second = await fixture(first.weekly.schedule!.term.id);
       await first.service.createSlotChangeRequest(first.caller, first.input);
       await second.service.createSlotChangeRequest(second.caller, second.input);
       expect(
@@ -179,7 +208,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
     it.each(["Approved", "Rejected", "Withdrawn"] as const)(
       "allows a new request after the existing request is %s",
       async (status) => {
-        const f = fixture();
+        const f = await fixture();
         const previous = await f.service.createSlotChangeRequest(f.caller, f.input);
         await SlotChangeRequest.updateOne(
           { _id: previous.id },
@@ -201,7 +230,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
     );
 
     it("blocks further duplicates when legacy Pending duplicates already exist", async () => {
-      const f = fixture();
+      const f = await fixture();
       const first = await f.service.createSlotChangeRequest(f.caller, f.input);
       const record = await SlotChangeRequest.findById(first.id).lean();
       await SlotChangeRequest.create({ ...record, _id: new Types.ObjectId() });
@@ -212,7 +241,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
     });
 
     it("returns a clear HTTP 409 when a student repeats a submission", async () => {
-      const f = fixture();
+      const f = await fixture();
       const auth = {
         api: { getSession: async () => ({ user: { ...f.caller, active: true } }) },
       } as unknown as Auth;

@@ -26,8 +26,13 @@ vi.mock("../advising/components/StudentPreferencesCard", () => ({
 
 const studentId = "507f1f77bcf86cd799439011";
 
-function schedule(stage: "review-ready" | "processed", issues: string[] = []) {
-  const status = stage === "processed" ? "processed" : "ready-for-student-review";
+function schedule(stage: "draft" | "review-ready" | "processed", issues: string[] = []) {
+  const status =
+    stage === "processed"
+      ? "processed"
+      : stage === "draft"
+        ? "reopened"
+        : "ready-for-student-review";
   return {
     availability: "available",
     student: {
@@ -148,5 +153,55 @@ describe("REQ-81 process advising schedule", () => {
 
     expect(await screen.findByText(/Read-only schedule/)).toBeDefined();
     expect(screen.queryByRole("region", { name: "Process advising schedule" })).toBeNull();
+  });
+
+  it("requires a reason and reopens the processed revision into a hidden draft", async () => {
+    let currentSchedule = schedule("processed");
+    setupApi(currentSchedule);
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/schedules/students")
+        return {
+          data: [
+            {
+              id: studentId,
+              fullName: "Advising Student",
+              studentId: "64-10001",
+              studentType: "advising-student",
+            },
+          ],
+          response: { ok: true, status: 200 } as Response,
+        };
+      if (path === "/api/schedules/students/{studentId}")
+        return { data: currentSchedule, response: { ok: true, status: 200 } as Response };
+      return { data: [], response: { ok: true, status: 200 } as Response };
+    });
+    api.POST.mockImplementation(async (path: string, options: { body: unknown }) => {
+      expect(path).toBe("/api/schedules/students/{studentId}/reopen");
+      expect(options.body).toEqual({ expectedRevision: 3, reason: "Correct course placement" });
+      currentSchedule = schedule("draft");
+      return { data: currentSchedule, response: { ok: true, status: 200 } as Response };
+    });
+
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Reopen schedule" }));
+    expect(
+      await screen.findByRole("heading", { name: "Reopen this advising schedule?" }),
+    ).toBeDefined();
+    expect(screen.getByText(/student will no longer be able to view or download/i)).toBeDefined();
+    const submit = screen.getAllByRole("button", { name: "Reopen schedule" }).at(-1)!;
+    expect(submit).toHaveProperty("disabled", true);
+    fireEvent.change(screen.getByLabelText(/Reason/), {
+      target: { value: "Correct course placement" },
+    });
+    expect(submit).toHaveProperty("disabled", false);
+    fireEvent.click(submit);
+
+    await waitFor(() => {
+      expect(api.POST).toHaveBeenCalledWith("/api/schedules/students/{studentId}/reopen", {
+        params: { path: { studentId } },
+        body: { expectedRevision: 3, reason: "Correct course placement" },
+      });
+    });
+    expect(await screen.findByText(/Draft schedule/)).toBeDefined();
   });
 });

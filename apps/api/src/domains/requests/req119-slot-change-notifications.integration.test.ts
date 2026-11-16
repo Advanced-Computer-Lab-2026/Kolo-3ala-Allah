@@ -5,6 +5,7 @@ import { AccountIdentity, StudentProfile } from "../accounts/model.js";
 import type { CurrentAccount, ScheduleStudent } from "../accounts/service.js";
 import { Notification } from "../notifications/model.js";
 import { notifications } from "../notifications/service.js";
+import { ScheduleWorkflow, StudentSchedule } from "../schedules/model.js";
 import type { WeeklySchedule } from "../schedules/calendar-contract.js";
 import { SlotChangeRequest } from "./model.js";
 import { createRequestsService } from "./service.js";
@@ -26,6 +27,8 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       await Promise.all([
         AccountIdentity.init(),
         StudentProfile.init(),
+        ScheduleWorkflow.init(),
+        StudentSchedule.init(),
         SlotChangeRequest.init(),
         Notification.init(),
       ]);
@@ -103,6 +106,30 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         instructor: "Fictional instructor",
       }));
       const now = new Date("2026-11-14T10:00:00.000Z");
+      const scheduleId = new Types.ObjectId().toString();
+      await StudentSchedule.create({
+        _id: scheduleId,
+        studentUserId: caller.id,
+        academicTermId: termId,
+        kind: "advising",
+        revision: 1,
+        requiredCourseCodes: ["CSEN 501"],
+        assignments: [],
+      });
+      await ScheduleWorkflow.create({
+        studentUserId: caller.id,
+        academicTermId: termId,
+        actions: [
+          {
+            action: "ready-for-student-review",
+            occurredAt: now,
+            actorUserId: advisorId ?? "coordinator-fixture",
+            actorRole: "coordinator",
+            sourceId: scheduleId,
+            revision: 1,
+          },
+        ],
+      });
       const weekly: WeeklySchedule = {
         student: {
           id: caller.id,
@@ -112,7 +139,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         },
         availability: "available",
         schedule: {
-          id: new Types.ObjectId().toString(),
+          id: scheduleId,
           revision: 1,
           kind: "advising",
           stage,

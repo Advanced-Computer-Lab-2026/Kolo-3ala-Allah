@@ -148,7 +148,7 @@ and formatting live in `apps/api/src/domains/notifications/req117-notifications.
 | `graduation.exit-exam-decided`      | Exit exam approved/rejected (`POST /graduation/students/:id/exit-exam-requests/:id/decision`)     | Request's student           | `graduation:exit-exam:<id>:decided`                             | `/my-graduation-plan` | Implemented           |
 | `schedules.ready-for-review`        | Schedule marked Ready for Student Review (`POST /api/schedules/students/:studentId/review-ready`) | Schedule's advising student | `schedules:<scheduleId>:ready-for-review:<revision>`            | `/schedule`           | Implemented — REQ-80  |
 | `schedules.processed`               | Schedule processed (`POST /api/schedules/students/:studentId/process`)                            | Schedule's advising student | `schedules:<scheduleId>:processed:<revision>`                   | `/schedule`           | Implemented — REQ-81  |
-| `schedules.reopened`                | Schedule reopened with a reason                                                                   | Schedule's advising student | `schedules:<scheduleId>:reopened:<revision>`                    | `/schedule`           | Helper only — REQ-82  |
+| `schedules.reopened`                | Schedule reopened with a reason                                                                   | Schedule's advising student | `schedules:<scheduleId>:reopened:<revision>`                    | `/schedule`           | Implemented — REQ-82  |
 | `finance.refund-issued`             | Paid amount refunded to the wallet                                                                | Request's student           | `finance:extra-hours:<id>:refunded:<refundTxId>`                | `/wallet`             | Implemented — REQ-102 |
 | `finance.deferred-charge-cancelled` | Unpaid deferred charge cancelled                                                                  | Request's student           | `finance:extra-hours:<id>:deferred-charge-cancelled:<chargeId>` | `/wallet`             | Implemented — REQ-102 |
 
@@ -156,7 +156,9 @@ REQ-80 publishes `notifyScheduleReadyForReview` with the workflow action in one 
 its replica-set tests verify the student recipient and rollback on publish failure. The
 `notifyScheduleProcessed` now publishes REQ-81's final-schedule notice in the same transaction
 as the processing history. Its replica-set rollback and recipient verification remain pending
-locally without `MONGODB_TEST_URI`. `notifyScheduleReopened` remains helper-only for REQ-82.
+locally without `MONGODB_TEST_URI`. REQ-82 publishes `notifyScheduleReopened` with its
+reason and workflow history in the same transaction; replica-set verification remains pending
+locally without `MONGODB_TEST_URI`.
 Finance refund/cancellation events are published by REQ-102 with the corresponding reversal transaction; its seven
 replica-set rollback and idempotency cases passed on 16 November 2026 against the local `rs0`
 replica set. Schedule helpers skip standard schedules.

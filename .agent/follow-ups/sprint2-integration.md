@@ -2,20 +2,20 @@
 
 Recorded 14 November 2026, after `main` was merged into `feat/sprint2-integration`
 (merge `f748403`, pending-work fix `ab67922`). These items were found while checking
-the branch's REQ-121–126 work against `.agent/requirements/requirements.md`. Each one
-is unimplemented or partial. The workbook defines the expected behavior; confirm it
+the branch's REQ-121–126 work against `.agent/requirements/requirements.md`. Remaining
+items are unimplemented or partial. The workbook defines the expected behavior; confirm it
 there before building. Remove an item from this file when it ships.
 
 ## 1. Record schedule reopening automatically (REQ-82 → REQ-123)
 
-**State:** The REQ-123–126 history page, filters, search and CSV export read
-`ScheduleWorkflow` actions with `action: "processed" | "reopened"`. REQ-81 now records
-`processed` with its student notification in the processing transaction. REQ-82 is not
-implemented, so production code still does not write `reopened` actions.
+**State:** Shipped in REQ-82. Advisors and Coordinators can reopen a processed advising
+schedule with a required reason. The term-locked transaction records the actor snapshot,
+revision and reason and publishes the student's notice; the existing history and CSV views
+read the new `reopened` action. Replica-set tests require a configured `MONGODB_TEST_URI`.
 
-**To do:** When REQ-82 is built, call `recordScheduleActivity` from
+**Implementation:** `reopenAdvisingSchedule` calls `recordScheduleActivity` from
 `apps/api/src/domains/schedules/activity-recording.ts` inside the **same MongoDB
-transaction** as the schedule mutation. Pass:
+transaction** as the workflow transition. It passes:
 
 - `actorUserId`, `actorRole`, `actorName`, `actorEmail`: a snapshot of the acting
   staff member. REQ-12 requires history to survive removing that advisor, so do not
@@ -29,9 +29,9 @@ Workbook rule to enforce on the backend:
 - REQ-82: reopening returns the schedule to Draft and hides it from the student until
   it is marked Ready for Student Review again.
 
-REQ-81 integration tests cover successful history/notification writes, unresolved
-request blockers, and transaction rollback. Its replica-set tests require a configured
-`MONGODB_TEST_URI`.
+The reopened event becomes the latest schedule transition, returning it to Draft and hiding it
+from the student until a new Ready for Student Review action. Its student notification also
+commits or rolls back with history.
 
 ## 2. Workflow actions not written by main's request workflows (REQ-122 status column)
 
@@ -47,7 +47,7 @@ The following other advising actions are not yet written by their production wor
 | `awaiting-payment-choice`      | REQ-87 approval / REQ-90–93 settlement                                           |
 | `deferred-to-next-installment` | REQ-92 confirmation                                                              |
 | `ready-to-process`             | No production workflow emits this intermediate action; REQ-81 processes directly |
-| `processed`, `reopened`        | REQ-81 implemented; REQ-82 (see item 1)                                          |
+| `processed`, `reopened`        | REQ-81 and REQ-82 implemented                                                    |
 
 As a workaround, `getPendingWork` (`apps/api/src/domains/schedules/activity-service.ts`)
 reads Pending slot-change requests and open extra-hours requests directly and uses
@@ -80,15 +80,15 @@ domain, a new request `type`, and tests in
   request groups, at phone, tablet and desktop widths.
 - Remote GitHub Actions run for the merged branch.
 
-## 5. Remaining REQ-117 reopening notification (REQ-82)
+## 5. REQ-117 reopening notification verification (REQ-82)
 
-**State:** REQ-117 is wired for swap opened/completed, slot-change decisions, extra-hours
+**State:** Shipped in REQ-82. REQ-117 is wired for swap opened/completed, slot-change decisions, extra-hours
 decisions, wallet/gateway payment success, recorded gateway failure/cancellation, deferred
 charges, refunds and deferred-charge cancellations, graduation-plan acceptance and exit-exam
 decisions (see the REQ-117 section of `docs/notifications.md`). REQ-80 publishes its
 ready-for-review event with the release action, and REQ-81 publishes its processed event
-with processing history in the same transaction. Only the REQ-82 reopening event remains
-helper-only because that workflow does not exist on `main`.
+with processing history in the same transaction. REQ-82 now publishes the reopening event
+with its required reason and history in the same transaction.
 
 **Rules for every helper:** call it inside the **same MongoDB transaction** as the
 workflow's conditional write, after that write succeeds, passing the transaction `session`.
@@ -105,7 +105,7 @@ checks recipient, stable event ID, blocked/incomplete drafts, and transaction ro
 notification publication fails. Do not add another ready notification to the slot-change
 re-stamp.
 
-**Tests to add for the remaining event:** replica-set integration tests following
+**Verification:** replica-set integration tests following
 `apps/api/src/domains/notifications/req117-student-notifications.integration.test.ts`:
 
 1. Success: exactly one notification of the type, to that student only, with the event ID
