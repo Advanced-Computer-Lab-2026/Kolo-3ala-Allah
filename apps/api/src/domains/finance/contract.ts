@@ -188,6 +188,7 @@ export const myExtraHoursHistoryRecordSchema = z.object({
     "paid",
     "rejected",
     "withdrawn",
+    "cancelled",
   ]),
   settlementOption: extraHoursSettlementOptionSchema.nullable(),
   paymentMethod: z.enum(["wallet", "gateway"]).nullable(),
@@ -228,7 +229,7 @@ export const extraHoursFinancialRecordSchema = z.object({
     studentId: z.string(),
   }),
   amount: z.number().nonnegative(),
-  status: z.enum(["deferred", "paid"]),
+  status: z.enum(["deferred", "paid", "cancelled"]),
   settlementOption: extraHoursSettlementOptionSchema,
   paymentMethod: z.enum(["wallet", "gateway"]).nullable(),
   settlementStatus: extraHoursSettlementStatusSchema.nullable(),
@@ -269,6 +270,27 @@ export const extraHoursFinancialRecordDetailSchema = extraHoursFinancialRecordSc
       installmentDueAt: z.iso.datetime().nullable(),
     })
     .nullable(),
+  reversal: z
+    .object({
+      type: z.enum(["refund", "deferred-charge-cancellation"]),
+      cancelledAt: z.iso.datetime(),
+      cancelledByUserId: z.string(),
+      refundTransactionReference: z.string().nullable(),
+    })
+    .nullable(),
+});
+
+export const reverseExtraHoursParamsSchema = z.object({
+  requestId: z.string().regex(/^[a-f\d]{24}$/i, "Invalid extra-hours financial record identifier."),
+});
+export const reverseExtraHoursResultSchema = z.object({
+  requestId: z.string(),
+  status: z.literal("cancelled"),
+  type: z.enum(["refund", "deferred-charge-cancellation"]),
+  amount: z.number().nonnegative(),
+  reversalTransactionId: z.string().nullable(),
+  resultingBalance: z.number().nonnegative().nullable(),
+  cancelledAt: z.iso.datetime(),
 });
 
 const financialRecordDateSchema = z.iso.date();
@@ -368,6 +390,7 @@ export const coordinatorExtraHoursRequestSchema = z.object({
     "paid",
     "rejected",
     "withdrawn",
+    "cancelled",
   ]),
   decision: z.enum(["pending", "approved", "rejected", "withdrawn"]),
   responseNote: z.string().nullable(),
@@ -397,6 +420,7 @@ export const advisorExtraHoursRequestSchema = z.object({
     "paid",
     "rejected",
     "withdrawn",
+    "cancelled",
   ]),
   requestedHours: z.number().int().positive(),
   courses: z.array(
@@ -573,6 +597,29 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
       },
       404: {
         description: "No matching paid or deferred extra-hours financial record",
+        content: message,
+      },
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/finance/extra-hours/financial-records/{requestId}/reversal",
+    summary:
+      "Cancel an eligible paid or unpaid deferred extra-hours request and reverse its charge",
+    request: { params: reverseExtraHoursParamsSchema },
+    responses: {
+      200: {
+        description: "Request cancelled and refund credited or outstanding deferred charge removed",
+        content: json(reverseExtraHoursResultSchema),
+      },
+      400: { description: "Malformed financial record identifier", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: {
+        description: "Only coordinators and administrators may reverse extra-hours charges",
+        content: message,
+      },
+      409: {
+        description: "Request is not eligible or its charge has already been settled or reversed",
         content: message,
       },
     },

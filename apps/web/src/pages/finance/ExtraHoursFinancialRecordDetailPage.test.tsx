@@ -7,8 +7,9 @@ import { ExtraHoursFinancialRecordDetailPage } from "./ExtraHoursFinancialRecord
 const mocks = vi.hoisted(() => ({
   role: "coordinator" as string,
   requestId: "507f1f77bcf86cd799439011" as string | null,
-  phase: "success" as "loading" | "error" | "not-found" | "success" | "deferred",
+  phase: "success" as "loading" | "error" | "not-found" | "success" | "deferred" | "reversed",
   refetch: vi.fn(),
+  mutate: vi.fn(),
 }));
 
 vi.mock("../accounts/session", () => ({
@@ -16,6 +17,7 @@ vi.mock("../accounts/session", () => ({
 }));
 
 vi.mock("../../shared/api/finance", () => ({
+  useReverseExtraHoursRequest: () => ({ isPending: false, isError: false, mutate: mocks.mutate }),
   useExtraHoursFinancialRecordDetail: (requestId: string | null) => {
     mocks.requestId = requestId;
     if (!requestId) {
@@ -90,6 +92,7 @@ vi.mock("../../shared/api/finance", () => ({
             installmentId: "507f1f77bcf86cd799439023",
             installmentDueAt: "2026-12-01T10:00:00.000Z",
           },
+          reversal: null,
         },
         isPending: false,
         isError: false,
@@ -102,9 +105,9 @@ vi.mock("../../shared/api/finance", () => ({
         requestId: "507f1f77bcf86cd799439011",
         student: { id: "student-a", fullName: "Mariam Example", studentId: "64-12345" },
         amount: 3400,
-        status: "paid",
+        status: mocks.phase === "reversed" ? "cancelled" : "paid",
         settlementOption: "pay-now",
-        settlementStatus: "settled",
+        settlementStatus: mocks.phase === "reversed" ? "cancelled" : "settled",
         transactionReference: "507f1f77bcf86cd799439012",
         deferredChargeReference: null,
         recordedAt: "2026-11-02T10:00:00.000Z",
@@ -135,6 +138,15 @@ vi.mock("../../shared/api/finance", () => ({
           type: "payment-debit",
         },
         deferredCharge: null,
+        reversal:
+          mocks.phase === "reversed"
+            ? {
+                type: "refund",
+                cancelledAt: "2026-11-05T10:00:00.000Z",
+                cancelledByUserId: "coordinator-a",
+                refundTransactionReference: "507f1f77bcf86cd799439099",
+              }
+            : null,
       },
       isPending: false,
       isError: false,
@@ -150,6 +162,7 @@ afterEach(() => {
   mocks.phase = "success";
   mocks.requestId = "507f1f77bcf86cd799439011";
   mocks.refetch.mockReset();
+  mocks.mutate.mockReset();
 });
 
 function renderDetail(requestId = "507f1f77bcf86cd799439011") {
@@ -185,7 +198,7 @@ describe("REQ-101 extra-hours financial record detail page", () => {
     expect(screen.getAllByText(/2,400/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/1,000/).length).toBeGreaterThan(0);
     expect(screen.getByText("Approved for overload.")).toBeDefined();
-    expect(screen.queryByRole("button", { name: /refund|cancel|settle|edit/i })).toBeNull();
+    expect(screen.getByRole("button", { name: "Refund and cancel request" })).toBeDefined();
     expect(screen.getByRole("link", { name: "Back to results" })).toBeDefined();
   });
 
@@ -233,4 +246,32 @@ describe("REQ-101 extra-hours financial record detail page", () => {
       expect(screen.getByText("Home")).toBeDefined();
     },
   );
+});
+
+describe("REQ-102 financial record reversal action", () => {
+  it("requires confirmation before refunding a paid request", () => {
+    const confirm = vi.fn().mockReturnValue(true);
+    window.confirm = confirm;
+    renderDetail();
+    fireEvent.click(screen.getByRole("button", { name: "Refund and cancel request" }));
+    expect(confirm).toHaveBeenCalled();
+    expect(mocks.mutate).toHaveBeenCalledOnce();
+    window.confirm = undefined as unknown as typeof window.confirm;
+  });
+
+  it("offers cancellation for an outstanding deferred charge", () => {
+    mocks.phase = "deferred";
+    renderDetail("507f1f77bcf86cd799439021");
+    expect(
+      screen.getByRole("button", { name: "Cancel deferred charge and request" }),
+    ).toBeDefined();
+  });
+
+  it("shows retained reversal history after cancellation", () => {
+    mocks.phase = "reversed";
+    renderDetail();
+    expect(screen.getByRole("heading", { name: "Reversal history" })).toBeDefined();
+    expect(screen.getByText("507f1f77bcf86cd799439099")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Refund and cancel request" })).toBeNull();
+  });
 });

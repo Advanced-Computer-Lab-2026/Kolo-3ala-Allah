@@ -11,6 +11,7 @@ import {
   getOwnExtraHoursHistory,
   getOwnExtraHoursReceipt,
   getOwnWallet,
+  reverseExtraHoursRequest,
   searchExtraHoursFinancialRecords,
 } from "./service.js";
 import {
@@ -28,6 +29,7 @@ import {
   extraHoursRequestingAdvisorsQuerySchema,
   advisorExtraHoursRequestsQuerySchema,
   withdrawExtraHoursParamsSchema,
+  reverseExtraHoursParamsSchema,
 } from "./contract.js";
 import { generateExtraHoursReceiptPdf } from "./receipt-pdf.js";
 import { extraCreditHoursService, ExtraCreditHoursRequestError } from "./extra-credit-hours.js";
@@ -44,6 +46,7 @@ export function financeRouter(
     cancelStripeCheckout?: typeof cancelStripeCheckout;
     searchExtraHoursFinancialRecords?: typeof searchExtraHoursFinancialRecords;
     getExtraHoursFinancialRecordDetail?: typeof getExtraHoursFinancialRecordDetail;
+    reverseExtraHoursRequest?: typeof reverseExtraHoursRequest;
     getExtraCreditHoursContext?: typeof extraCreditHoursService.getContext;
     createExtraCreditHoursRequest?: typeof extraCreditHoursService.createRequest;
     searchExtraHoursByStudentId?: typeof extraCreditHoursService.searchByStudentId;
@@ -65,6 +68,7 @@ export function financeRouter(
       service.searchExtraHoursFinancialRecords ?? searchExtraHoursFinancialRecords,
     getExtraHoursFinancialRecordDetail:
       service.getExtraHoursFinancialRecordDetail ?? getExtraHoursFinancialRecordDetail,
+    reverseExtraHoursRequest: service.reverseExtraHoursRequest ?? reverseExtraHoursRequest,
     getExtraCreditHoursContext:
       service.getExtraCreditHoursContext ?? extraCreditHoursService.getContext,
     createExtraCreditHoursRequest:
@@ -198,6 +202,25 @@ export function financeRouter(
       return;
     }
     res.json(detail);
+  });
+
+  router.post("/finance/extra-hours/financial-records/:requestId/reversal", async (req, res) => {
+    if (res.locals.user.role !== "coordinator" && res.locals.user.role !== "administrator") {
+      res
+        .status(403)
+        .json({ message: "Only coordinators and administrators may reverse extra-hours charges." });
+      return;
+    }
+    const parsed = reverseExtraHoursParamsSchema.safeParse(req.params);
+    if (!parsed.success) {
+      res.status(400).json({
+        message: parsed.error.issues[0]?.message ?? "Invalid financial record identifier.",
+      });
+      return;
+    }
+    res.json(
+      await resolvedService.reverseExtraHoursRequest(res.locals.user.id, parsed.data.requestId),
+    );
   });
 
   router.get("/finance/extra-hours/context", async (req, res) => {

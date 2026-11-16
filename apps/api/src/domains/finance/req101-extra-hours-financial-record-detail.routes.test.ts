@@ -55,6 +55,7 @@ const paidDetail = {
     type: "payment-debit" as const,
   },
   deferredCharge: null,
+  reversal: null,
 };
 
 const deferredDetail = {
@@ -87,6 +88,7 @@ const deferredDetail = {
     installmentId: "507f1f77bcf86cd799439023",
     installmentDueAt: "2026-12-01T10:00:00.000Z",
   },
+  reversal: null,
 };
 
 async function start(
@@ -97,13 +99,22 @@ async function start(
     if (requestId === deferredDetail.requestId) return deferredDetail;
     return null;
   }),
+  reverseExtraHoursRequest = vi.fn(async (_actorUserId: string, requestId: string) => ({
+    requestId,
+    status: "cancelled" as const,
+    type: "refund" as const,
+    amount: 2400,
+    reversalTransactionId: "507f1f77bcf86cd799439099",
+    resultingBalance: 2400,
+    cancelledAt: "2026-11-16T10:00:00.000Z",
+  })),
 ) {
   server = createApp(authFor(role, active), {
-    finance: { getExtraHoursFinancialRecordDetail },
+    finance: { getExtraHoursFinancialRecordDetail, reverseExtraHoursRequest },
   }).listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server!.once("listening", resolve));
   const { port } = server.address() as { port: number };
-  return { port, getExtraHoursFinancialRecordDetail };
+  return { port, getExtraHoursFinancialRecordDetail, reverseExtraHoursRequest };
 }
 
 describe("REQ-101 extra-hours financial record detail routes", () => {
@@ -188,5 +199,31 @@ describe("REQ-101 extra-hours financial record detail routes", () => {
     expect(await missing.json()).toEqual({
       message: "Extra-hours financial record not found.",
     });
+  });
+});
+
+describe("REQ-102 extra-hours reversal route", () => {
+  it.each(["coordinator", "administrator"])(
+    "allows %s to reverse a financial record",
+    async (role) => {
+      const { port, reverseExtraHoursRequest } = await start(role);
+      const response = await fetch(
+        `http://127.0.0.1:${port}/api/finance/extra-hours/financial-records/${paidDetail.requestId}/reversal`,
+        { method: "POST" },
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ status: "cancelled", type: "refund" });
+      expect(reverseExtraHoursRequest).toHaveBeenCalledWith("staff-101", paidDetail.requestId);
+    },
+  );
+
+  it.each(["advisor", "normal-student", "advising-student"])("rejects %s", async (role) => {
+    const { port, reverseExtraHoursRequest } = await start(role);
+    const response = await fetch(
+      `http://127.0.0.1:${port}/api/finance/extra-hours/financial-records/${paidDetail.requestId}/reversal`,
+      { method: "POST" },
+    );
+    expect(response.status).toBe(403);
+    expect(reverseExtraHoursRequest).not.toHaveBeenCalled();
   });
 });

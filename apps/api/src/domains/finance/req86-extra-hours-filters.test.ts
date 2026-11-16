@@ -4,13 +4,29 @@ import { createExtraCreditHoursService, extraHoursSearchCriteria } from "./extra
 describe("REQ-86 extra-hours filter criteria", () => {
   it("keeps every stored status when no filter is active", () => {
     expect(extraHoursSearchCriteria()).toEqual({
-      statuses: ["pending", "awaiting-payment-choice", "deferred", "paid", "rejected", "withdrawn"],
+      statuses: [
+        "pending",
+        "awaiting-payment-choice",
+        "deferred",
+        "paid",
+        "rejected",
+        "withdrawn",
+        "cancelled",
+      ],
     });
   });
 
   it("filters by requesting Advisor without narrowing status", () => {
     expect(extraHoursSearchCriteria({ advisorId: "advisor-a" })).toEqual({
-      statuses: ["pending", "awaiting-payment-choice", "deferred", "paid", "rejected", "withdrawn"],
+      statuses: [
+        "pending",
+        "awaiting-payment-choice",
+        "deferred",
+        "paid",
+        "rejected",
+        "withdrawn",
+        "cancelled",
+      ],
       advisorId: "advisor-a",
     });
   });
@@ -21,6 +37,7 @@ describe("REQ-86 extra-hours filter criteria", () => {
       "awaiting-payment-choice",
       "deferred",
       "paid",
+      "cancelled",
     ]);
     expect(extraHoursSearchCriteria({ decision: "rejected" }).statuses).toEqual(["rejected"]);
     expect(
@@ -32,16 +49,28 @@ describe("REQ-86 extra-hours filter criteria", () => {
   it("maps the stored next-installment choice and leaves an unchosen request unmatched", () => {
     expect(extraHoursSearchCriteria({ settlementOption: "next-installment" }).statuses).toEqual([
       "deferred",
+      "cancelled",
     ]);
   });
 
   it("maps a confirmed wallet payment to the pay-now settlement option", () => {
-    expect(extraHoursSearchCriteria({ settlementOption: "pay-now" }).statuses).toEqual(["paid"]);
+    expect(extraHoursSearchCriteria({ settlementOption: "pay-now" }).statuses).toEqual([
+      "paid",
+      "cancelled",
+    ]);
   });
 
   it("keeps settlement status separate from the request status", () => {
     expect(extraHoursSearchCriteria({ settlementStatus: "outstanding" })).toEqual({
-      statuses: ["pending", "awaiting-payment-choice", "deferred", "paid", "rejected", "withdrawn"],
+      statuses: [
+        "pending",
+        "awaiting-payment-choice",
+        "deferred",
+        "paid",
+        "rejected",
+        "withdrawn",
+        "cancelled",
+      ],
       settlementStatus: "outstanding",
     });
     expect(extraHoursSearchCriteria({ settlementStatus: "settled" }).settlementStatus).toBe(
@@ -57,7 +86,7 @@ describe("REQ-86 extra-hours filter criteria", () => {
       extraHoursSearchCriteria({ advisorId: "advisor-a", decision: "approved" }),
     ).toMatchObject({
       advisorId: "advisor-a",
-      statuses: ["awaiting-payment-choice", "deferred", "paid"],
+      statuses: ["awaiting-payment-choice", "deferred", "paid", "cancelled"],
     });
     expect(
       extraHoursSearchCriteria({
@@ -65,7 +94,7 @@ describe("REQ-86 extra-hours filter criteria", () => {
         decision: "approved",
         settlementOption: "next-installment",
       }).statuses,
-    ).toEqual(["deferred"]);
+    ).toEqual(["deferred", "cancelled"]);
     expect(
       extraHoursSearchCriteria({
         advisorId: "advisor-a",
@@ -74,7 +103,7 @@ describe("REQ-86 extra-hours filter criteria", () => {
         settlementStatus: "outstanding",
       }),
     ).toEqual({
-      statuses: ["deferred"],
+      statuses: ["deferred", "cancelled"],
       advisorId: "advisor-a",
       settlementStatus: "outstanding",
     });
@@ -146,6 +175,8 @@ describe("REQ-86 extra-hours filter query", () => {
       stored("deferred", "deferred"),
       stored("paid", "paid"),
       stored("pending", "pending"),
+      stored("refunded", "cancelled", "refund"),
+      stored("deferred-cancelled", "cancelled", "deferred-charge-cancellation"),
     ]);
     const service = createExtraCreditHoursService(
       {},
@@ -170,12 +201,16 @@ describe("REQ-86 extra-hours filter query", () => {
       "next-installment",
       "pay-now",
       null,
+      "pay-now",
+      "next-installment",
     ]);
     expect(results.map((result) => result.status)).toEqual([
       "awaiting-payment-choice",
       "deferred",
       "paid",
       "pending",
+      "cancelled",
+      "cancelled",
     ]);
   });
 
@@ -231,14 +266,24 @@ describe("REQ-86 extra-hours filter query", () => {
   });
 });
 
-function stored(id: string, status: "pending" | "awaiting-payment-choice" | "deferred" | "paid") {
+function stored(
+  id: string,
+  status: "pending" | "awaiting-payment-choice" | "deferred" | "paid" | "cancelled",
+  reversalType?: "refund" | "deferred-charge-cancellation",
+) {
   return {
     id,
     studentUserId: "student-a",
     advisorUserId: "advisor-a",
     academicTermId: "term-1",
     status,
-    settlementStatus: status === "paid" ? ("settled" as const) : null,
+    settlementStatus:
+      status === "paid"
+        ? ("settled" as const)
+        : status === "cancelled"
+          ? ("cancelled" as const)
+          : null,
+    ...(reversalType ? { reversalType } : {}),
     courses: [],
     requestedHours: 3,
     totalCost: 2400,

@@ -240,6 +240,59 @@ describe("REQ-101 extra-hours financial record detail", () => {
     expect(findOnePayment).not.toHaveBeenCalled();
   });
 
+  it("retains reversal actor, time and refund reference in a cancelled financial detail", async () => {
+    const cancelledAt = new Date("2026-11-05T10:00:00.000Z");
+    const refundId = "507f1f77bcf86cd799439099";
+    findOneRequest.mockReturnValue(
+      lean({
+        _id: { toString: () => paidRequestId },
+        studentUserId,
+        academicTermId: "winter-2026",
+        status: "cancelled",
+        totalCost: 2400,
+        approvedAt: new Date("2026-11-01T10:00:00.000Z"),
+        activatedAt: new Date("2026-11-02T10:00:00.000Z"),
+        paymentMethod: "wallet",
+        paymentTransactionId: { toString: () => paymentId },
+        refundTransactionId: { toString: () => refundId },
+        cancelledAt,
+        cancelledByUserId: "coordinator-a",
+        reversalType: "refund",
+        courses: [
+          {
+            courseCode: "CSEN 401",
+            courseName: "Networks",
+            creditHours: 3,
+            pricePerHour: 800,
+            subtotal: 2400,
+          },
+        ],
+      }),
+    );
+    findOnePayment.mockReturnValue(
+      lean({
+        _id: { toString: () => paymentId },
+        amount: 2400,
+        occurredAt: new Date("2026-11-02T10:00:00.000Z"),
+        type: "payment-debit",
+        related: { type: "request", id: paidRequestId },
+      }),
+    );
+
+    const detail = await getExtraHoursFinancialRecordDetail(paidRequestId);
+
+    expect(detail).toMatchObject({
+      status: "cancelled",
+      settlementStatus: "cancelled",
+      reversal: {
+        type: "refund",
+        cancelledAt: cancelledAt.toISOString(),
+        cancelledByUserId: "coordinator-a",
+        refundTransactionReference: refundId,
+      },
+    });
+  });
+
   it("returns null for unknown, pending, mismatched or unrelated finance links", async () => {
     findOneRequest.mockReturnValue(lean(null));
     expect(await getExtraHoursFinancialRecordDetail(paidRequestId)).toBeNull();

@@ -32,6 +32,8 @@ import {
   notifyExtraHoursDeferred,
   notifyExtraHoursPaid,
   notifyGatewayPaymentFailed,
+  notifyDeferredChargeCancelled,
+  notifyExtraHoursRefunded,
 } from "./req117-notifications.js";
 
 type ExtraHoursFinancialRecord = z.infer<typeof extraHoursFinancialRecordSchema>;
@@ -39,13 +41,14 @@ type ExtraHoursFinancialRecordDetail = z.infer<typeof extraHoursFinancialRecordD
 type SettledExtraHoursRequest = {
   _id: Types.ObjectId;
   studentUserId: string;
-  status: "deferred" | "paid";
+  status: "deferred" | "paid" | "cancelled";
   totalCost: number;
   deferredChargeId?: Types.ObjectId | null;
   paymentTransactionId?: Types.ObjectId | null;
   paymentMethod?: "wallet" | "gateway" | null;
   gatewayPaymentReference?: string | null;
   activatedAt?: Date | null;
+  reversalType?: "refund" | "deferred-charge-cancellation" | null;
   createdAt?: Date;
 };
 
@@ -56,6 +59,177 @@ export class ExtraHoursSettlementError extends Error {
   ) {
     super(message);
   }
+}
+
+/** Cancel a paid or unpaid deferred extra-hours request and reverse its settlement atomically. */
+export async function reverseExtraHoursRequest(
+  actorUserId: string,
+  requestId: string,
+  now = new Date(),
+): Promise<z.infer<typeof import("./contract.js").reverseExtraHoursResultSchema>> {
+  if (!Types.ObjectId.isValid(requestId)) {
+    throw new ExtraHoursSettlementError(404, "Extra-hours financial record not found.");
+  }
+
+  // Create the student's ledger account before opening the transaction. The balance update,
+  // refund row, charge reversal and request cancellation still commit as one unit below.
+  const candidate = await ExtraHoursRequest.findOne({
+    _id: requestId,
+    status: { $in: ["paid", "deferred"] },
+  })
+    .select("studentUserId status")
+    .lean();
+  if (!candidate)
+    throw new ExtraHoursSettlementError(409, "This request is not eligible for reversal.");
+  if (candidate.status === "paid") await ensureWalletAccount(candidate.studentUserId);
+
+  return mongoose.connection.transaction(async (session) => {
+    const request = await ExtraHoursRequest.findOne({
+      _id: requestId,
+      status: { $in: ["paid", "deferred"] },
+    }).session(session);
+    if (!request)
+      throw new ExtraHoursSettlementError(409, "This request is not eligible for reversal.");
+
+    const originalStatus = request.status;
+    let reversalType: "refund" | "deferred-charge-cancellation";
+    let reversalTransactionId: Types.ObjectId | null = null;
+    let resultingBalance: number | null = null;
+
+    if (originalStatus === "paid") {
+      const method = request.paymentMethod ?? (request.paymentTransactionId ? "wallet" : "gateway");
+      if (method === "wallet") {
+        const payment = request.paymentTransactionId
+          ? await WalletTransaction.findOne({
+              _id: request.paymentTransactionId,
+              userId: request.studentUserId,
+              type: "payment-debit",
+              "related.type": "request",
+              "related.id": request._id.toString(),
+            })
+              .session(session)
+              .lean()
+          : null;
+        if (!isExactExtraHoursPaymentLineage(payment, request._id.toString(), request.totalCost)) {
+          throw new ExtraHoursSettlementError(
+            409,
+            "The original wallet payment could not be verified.",
+          );
+        }
+      } else if (!request.gatewayPaymentReference || !request.activatedAt) {
+        throw new ExtraHoursSettlementError(
+          409,
+          "The original gateway payment could not be verified.",
+        );
+      }
+
+      const wallet = await WalletAccount.findOneAndUpdate(
+        { userId: request.studentUserId },
+        { $inc: { balance: request.totalCost } },
+        { returnDocument: "after", session, runValidators: true },
+      );
+      if (!wallet) throw new Error("Student wallet account was not created.");
+      const [refund] = await WalletTransaction.create(
+        [
+          {
+            userId: request.studentUserId,
+            seedTag: request.seedTag ?? null,
+            type: "refund-credit",
+            amount: request.totalCost,
+            occurredAt: now,
+            related: {
+              type: "request",
+              id: request._id.toString(),
+              label: "Refund for cancelled extra hours",
+            },
+            resultingBalance: wallet.balance,
+          },
+        ],
+        { session },
+      );
+      if (!refund) throw new Error("The refund transaction was not created.");
+      reversalType = "refund";
+      reversalTransactionId = refund._id;
+      resultingBalance = wallet.balance;
+      await notifyExtraHoursRefunded(
+        {
+          request: req117Record(request),
+          refundTransactionId: refund._id.toString(),
+          amount: request.totalCost,
+          refundedAt: now,
+        },
+        session,
+      );
+    } else {
+      if (!request.deferredChargeId) {
+        throw new ExtraHoursSettlementError(409, "The deferred charge could not be verified.");
+      }
+      const charge = await DeferredCharge.findOne({
+        _id: request.deferredChargeId,
+        studentUserId: request.studentUserId,
+        requestId: request._id,
+        status: "outstanding",
+      }).session(session);
+      if (
+        !isExactExtraHoursDeferredChargeLineage(
+          charge,
+          request._id.toString(),
+          request.totalCost,
+        ) ||
+        charge?.status !== "outstanding"
+      ) {
+        throw new ExtraHoursSettlementError(
+          409,
+          "Only an unpaid deferred charge can be cancelled.",
+        );
+      }
+      const cancelled = await DeferredCharge.updateOne(
+        { _id: charge._id, requestId: request._id, status: "outstanding" },
+        { $set: { status: "cancelled" } },
+        { session },
+      );
+      if (cancelled.modifiedCount !== 1) {
+        throw new ExtraHoursSettlementError(409, "This deferred charge is no longer outstanding.");
+      }
+      reversalType = "deferred-charge-cancellation";
+      await notifyDeferredChargeCancelled(
+        {
+          request: req117Record(request),
+          chargeId: charge._id.toString(),
+          cancelledAt: now,
+        },
+        session,
+      );
+    }
+
+    const updated = await ExtraHoursRequest.updateOne(
+      { _id: request._id, status: originalStatus },
+      {
+        $set: {
+          status: "cancelled",
+          cancelledAt: now,
+          cancelledByUserId: actorUserId,
+          reversalType,
+          refundTransactionId: reversalTransactionId,
+          activatedCreditHours: 0,
+          activeCourseCodes: [],
+        },
+      },
+      { session },
+    );
+    if (updated.modifiedCount !== 1) {
+      throw new ExtraHoursSettlementError(409, "This request is no longer eligible for reversal.");
+    }
+    return {
+      requestId: request._id.toString(),
+      status: "cancelled" as const,
+      type: reversalType,
+      amount: request.totalCost,
+      reversalTransactionId: reversalTransactionId?.toString() ?? null,
+      resultingBalance,
+      cancelledAt: now.toISOString(),
+    };
+  });
 }
 
 function req117Record(request: {
@@ -140,17 +314,23 @@ export async function getOwnExtraHoursHistory(
     const settlementStatus =
       status === "paid"
         ? "settled"
-        : request.deferredChargeId
-          ? (statusByChargeId.get(request.deferredChargeId.toString()) ?? null)
-          : null;
+        : status === "cancelled"
+          ? "cancelled"
+          : request.deferredChargeId
+            ? (statusByChargeId.get(request.deferredChargeId.toString()) ?? null)
+            : null;
     return {
       id: request._id.toString(),
       academicTermId: request.academicTermId,
       status,
       settlementOption:
-        status === "paid" ? "pay-now" : status === "deferred" ? "next-installment" : null,
+        status === "paid" || request.reversalType === "refund"
+          ? "pay-now"
+          : status === "deferred" || request.reversalType === "deferred-charge-cancellation"
+            ? "next-installment"
+            : null,
       paymentMethod:
-        status === "paid"
+        status === "paid" || request.reversalType === "refund"
           ? (request.paymentMethod ??
             (request.paymentTransactionId
               ? "wallet"
@@ -840,7 +1020,10 @@ async function mapExtraHoursFinancialRecords(
     if (!student) continue;
     const requestId = request._id.toString();
 
-    if (request.status === "paid") {
+    if (
+      request.status === "paid" ||
+      (request.status === "cancelled" && request.reversalType === "refund")
+    ) {
       const method =
         request.paymentMethod ??
         (request.paymentTransactionId
@@ -855,10 +1038,10 @@ async function mapExtraHoursFinancialRecords(
           requestId,
           student,
           amount: request.totalCost,
-          status: "paid",
+          status: request.status === "cancelled" ? "cancelled" : "paid",
           settlementOption: "pay-now",
           paymentMethod: "wallet",
-          settlementStatus: "settled",
+          settlementStatus: request.status === "cancelled" ? "cancelled" : "settled",
           transactionReference: request.paymentTransactionId.toString(),
           deferredChargeReference: null,
           recordedAt: payment!.occurredAt.toISOString(),
@@ -870,10 +1053,10 @@ async function mapExtraHoursFinancialRecords(
           requestId,
           student,
           amount: request.totalCost,
-          status: "paid",
+          status: request.status === "cancelled" ? "cancelled" : "paid",
           settlementOption: "pay-now",
           paymentMethod: "gateway",
-          settlementStatus: "settled",
+          settlementStatus: request.status === "cancelled" ? "cancelled" : "settled",
           transactionReference: request.gatewayPaymentReference,
           deferredChargeReference: null,
           recordedAt: request.activatedAt.toISOString(),
@@ -882,6 +1065,11 @@ async function mapExtraHoursFinancialRecords(
       continue;
     }
 
+    if (
+      request.status !== "deferred" &&
+      !(request.status === "cancelled" && request.reversalType === "deferred-charge-cancellation")
+    )
+      continue;
     if (!request.deferredChargeId) continue;
     const charge = chargeById.get(request.deferredChargeId.toString());
     if (!isExactExtraHoursDeferredChargeLineage(charge, requestId, request.totalCost)) continue;
@@ -896,10 +1084,10 @@ async function mapExtraHoursFinancialRecords(
       requestId,
       student,
       amount: request.totalCost,
-      status: "deferred",
+      status: request.status === "cancelled" ? "cancelled" : "deferred",
       settlementOption: "next-installment",
       paymentMethod: null,
-      settlementStatus,
+      settlementStatus: request.status === "cancelled" ? "cancelled" : settlementStatus,
       transactionReference: null,
       deferredChargeReference: request.deferredChargeId.toString(),
       recordedAt: (
@@ -979,10 +1167,10 @@ function recordedAtBounds(dateFrom?: string, dateTo?: string) {
 
 function requestStatusesForSettlementOption(
   settlementOption?: "pay-now" | "next-installment",
-): Array<"deferred" | "paid"> {
-  if (settlementOption === "pay-now") return ["paid"];
-  if (settlementOption === "next-installment") return ["deferred"];
-  return ["deferred", "paid"];
+): Array<"deferred" | "paid" | "cancelled"> {
+  if (settlementOption === "pay-now") return ["paid", "cancelled"];
+  if (settlementOption === "next-installment") return ["deferred", "cancelled"];
+  return ["deferred", "paid", "cancelled"];
 }
 
 export function matchesFinancialRecordFilters(
@@ -1036,27 +1224,23 @@ export async function searchExtraHoursFinancialRecords(input: {
     if (input.settlementOption === "next-installment") return [];
     let request = await ExtraHoursRequest.findOne({
       gatewayPaymentReference: input.transactionReference,
-      status: "paid",
+      status: { $in: ["paid", "cancelled"] },
     }).lean();
     if (!request && Types.ObjectId.isValid(input.transactionReference)) {
       const paymentId = new Types.ObjectId(input.transactionReference);
       const linkedPayment = await WalletTransaction.findOne({
         _id: paymentId,
-        type: "payment-debit",
+        type: { $in: ["payment-debit", "refund-credit"] },
         "related.type": "request",
       })
         .select("related amount occurredAt type")
         .lean();
       const relatedRequestId = linkedPayment?.related?.id;
-      if (
-        relatedRequestId &&
-        Types.ObjectId.isValid(relatedRequestId) &&
-        isExactExtraHoursPaymentLineage(linkedPayment, relatedRequestId, linkedPayment.amount)
-      ) {
+      if (relatedRequestId && Types.ObjectId.isValid(relatedRequestId)) {
         request = await ExtraHoursRequest.findOne({
           _id: relatedRequestId,
-          paymentTransactionId: paymentId,
-          status: "paid",
+          $or: [{ paymentTransactionId: paymentId }, { refundTransactionId: paymentId }],
+          status: { $in: ["paid", "cancelled"] },
           totalCost: linkedPayment.amount,
         }).lean();
       }
@@ -1074,7 +1258,7 @@ export async function searchExtraHoursFinancialRecords(input: {
     const request = await ExtraHoursRequest.findOne({
       _id: charge.requestId,
       deferredChargeId: chargeId,
-      status: "deferred",
+      status: { $in: ["deferred", "cancelled"] },
       totalCost: charge.amount,
     }).lean();
     if (
@@ -1088,7 +1272,9 @@ export async function searchExtraHoursFinancialRecords(input: {
     const query: Record<string, unknown> = { status: { $in: statuses } };
     if (input.status === "settled" && !input.settlementOption) {
       // paid records are settled; deferred settled charges need charge lookup below
-    } else if (input.status === "outstanding" || input.status === "cancelled") {
+    } else if (input.status === "cancelled") {
+      // Include both explicitly cancelled requests and historical cancelled deferred charges.
+    } else if (input.status === "outstanding") {
       const charges = await DeferredCharge.find({ status: input.status })
         .select("requestId")
         .lean();
@@ -1119,9 +1305,31 @@ export async function getExtraHoursFinancialRecordDetail(
 
   const request = await ExtraHoursRequest.findOne({
     _id: requestId,
-    status: { $in: ["paid", "deferred"] },
+    status: { $in: ["paid", "deferred", "cancelled"] },
   }).lean();
-  if (!request || (request.status !== "paid" && request.status !== "deferred")) return null;
+  if (
+    !request ||
+    (request.status !== "paid" && request.status !== "deferred" && request.status !== "cancelled")
+  )
+    return null;
+  const originalStatus =
+    request.status === "cancelled"
+      ? request.reversalType === "refund"
+        ? "paid"
+        : request.reversalType === "deferred-charge-cancellation"
+          ? "deferred"
+          : null
+      : request.status;
+  if (!originalStatus) return null;
+  const reversal =
+    request.cancelledAt && request.cancelledByUserId && request.reversalType
+      ? {
+          type: request.reversalType,
+          cancelledAt: request.cancelledAt.toISOString(),
+          cancelledByUserId: request.cancelledByUserId,
+          refundTransactionReference: request.refundTransactionId?.toString() ?? null,
+        }
+      : null;
 
   const student = await resolveFinancialRecordStudent(request.studentUserId);
   if (!student) return null;
@@ -1134,7 +1342,7 @@ export async function getExtraHoursFinancialRecordDetail(
     subtotal: course.subtotal,
   }));
 
-  if (request.status === "paid") {
+  if (originalStatus === "paid") {
     const method =
       request.paymentMethod ??
       (request.paymentTransactionId
@@ -1173,10 +1381,10 @@ export async function getExtraHoursFinancialRecordDetail(
       requestId: request._id.toString(),
       student,
       amount: request.totalCost,
-      status: "paid",
+      status: request.status === "cancelled" ? "cancelled" : "paid",
       settlementOption: "pay-now",
       paymentMethod: method,
-      settlementStatus: "settled",
+      settlementStatus: request.status === "cancelled" ? "cancelled" : "settled",
       transactionReference: paymentReference,
       deferredChargeReference: null,
       recordedAt: (paymentOccurredAt ?? request.createdAt ?? new Date(0)).toISOString(),
@@ -1192,6 +1400,7 @@ export async function getExtraHoursFinancialRecordDetail(
         type: paymentType,
       },
       deferredCharge: null,
+      reversal,
     };
   }
 
@@ -1219,7 +1428,7 @@ export async function getExtraHoursFinancialRecordDetail(
     requestId: request._id.toString(),
     student,
     amount: request.totalCost,
-    status: "deferred",
+    status: request.status === "cancelled" ? "cancelled" : "deferred",
     settlementOption: "next-installment",
     paymentMethod: null,
     settlementStatus,
@@ -1245,5 +1454,6 @@ export async function getExtraHoursFinancialRecordDetail(
       installmentId: charge!.installmentId ? charge!.installmentId.toString() : null,
       installmentDueAt: installment?.dueAt ? installment.dueAt.toISOString() : null,
     },
+    reversal,
   };
 }
