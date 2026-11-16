@@ -149,14 +149,16 @@ and formatting live in `apps/api/src/domains/notifications/req117-notifications.
 | `schedules.ready-for-review`        | Schedule marked Ready for Student Review                                                      | Schedule's advising student | `schedules:<scheduleId>:ready-for-review:<revision>`            | `/schedule`           | Helper only — REQ-80  |
 | `schedules.processed`               | Schedule processed                                                                            | Schedule's advising student | `schedules:<scheduleId>:processed:<revision>`                   | `/schedule`           | Helper only — REQ-81  |
 | `schedules.reopened`                | Schedule reopened with a reason                                                               | Schedule's advising student | `schedules:<scheduleId>:reopened:<revision>`                    | `/schedule`           | Helper only — REQ-82  |
-| `finance.refund-issued`             | Paid amount refunded to the wallet                                                            | Request's student           | `finance:extra-hours:<id>:refunded:<refundTxId>`                | `/wallet`             | Helper only — REQ-102 |
-| `finance.deferred-charge-cancelled` | Unpaid deferred charge cancelled                                                              | Request's student           | `finance:extra-hours:<id>:deferred-charge-cancelled:<chargeId>` | `/wallet`             | Helper only — REQ-102 |
+| `finance.refund-issued`             | Paid amount refunded to the wallet                                                            | Request's student           | `finance:extra-hours:<id>:refunded:<refundTxId>`                | `/wallet`             | Implemented — REQ-102 |
+| `finance.deferred-charge-cancelled` | Unpaid deferred charge cancelled                                                              | Request's student           | `finance:extra-hours:<id>:deferred-charge-cancelled:<chargeId>` | `/wallet`             | Implemented — REQ-102 |
 
-Helper-only producers are exported from `schedules/req117-notifications.ts`
+Schedule helper-only producers are exported from `schedules/req117-notifications.ts`
 (`notifyScheduleReadyForReview`, `notifyScheduleProcessed`, `notifyScheduleReopened`) and
 `finance/req117-notifications.ts` (`notifyExtraHoursRefunded`,
-`notifyDeferredChargeCancelled`). Call them inside the future workflow's transaction; see
-`.agent/follow-ups/sprint2-integration.md`. Schedule helpers skip standard schedules.
+`notifyDeferredChargeCancelled`). These refund/cancellation events are published by REQ-102 with the corresponding finance
+reversal transaction. Its seven replica-set rollback and idempotency cases passed on 16 November 2026 against the local `rs0` replica set.
+Schedule helpers skip standard schedules; their producers remain in
+`.agent/follow-ups/sprint2-integration.md`.
 
 ### Decisions
 
@@ -319,19 +321,17 @@ write fails or a publish throws, the transaction aborts, so there is no request 
 notices and no notice without its request. A transient transaction error retries the whole
 callback with the same occurrence ID.
 
-| Trigger                                                                              | Type                                   | Event ID                                              | Action link                     |
-| ------------------------------------------------------------------------------------ | -------------------------------------- | ----------------------------------------------------- | ------------------------------- |
-| REQ-107 submit plan, `POST /api/graduation/plans/{planId}/submit`                    | `graduation.plan-submitted`            | `graduation:plan:<planId>:submitted:<submittedAt ms>` | `/graduation-plan?student=<id>` |
-| REQ-108 exit exam, `POST /api/graduation/students/{id}/exit-exam-requests`           | `graduation.exit-exam-requested`       | `graduation:exit-exam:<requestId>:submitted`          | `/graduation-plan?student=<id>` |
-| REQ-64 removal, `POST /api/advising/students/{id}/mandatory-course-removal-requests` | `advising.mandatory-removal-requested` | `advising:mandatory-removal:<requestId>:submitted`    | `/pending-work`                 |
-| REQ-83 extra hours, `POST /api/finance/extra-hours`                                  | `finance.extra-hours-requested`        | `finance:extra-hours:<requestId>:submitted`           | `/extra-hours`                  |
-| REQ-102 financial reversal                                                           | Not produced                           | —                                                     | —                               |
+| Trigger                                                                              | Type                                                   | Event ID                                              | Action link                     |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------ | ----------------------------------------------------- | ------------------------------- |
+| REQ-107 submit plan, `POST /api/graduation/plans/{planId}/submit`                    | `graduation.plan-submitted`                            | `graduation:plan:<planId>:submitted:<submittedAt ms>` | `/graduation-plan?student=<id>` |
+| REQ-108 exit exam, `POST /api/graduation/students/{id}/exit-exam-requests`           | `graduation.exit-exam-requested`                       | `graduation:exit-exam:<requestId>:submitted`          | `/graduation-plan?student=<id>` |
+| REQ-64 removal, `POST /api/advising/students/{id}/mandatory-course-removal-requests` | `advising.mandatory-removal-requested`                 | `advising:mandatory-removal:<requestId>:submitted`    | `/pending-work`                 |
+| REQ-83 extra hours, `POST /api/finance/extra-hours`                                  | `finance.extra-hours-requested`                        | `finance:extra-hours:<requestId>:submitted`           | `/extra-hours`                  |
+| REQ-102 separate reversal request                                                    | Not produced: REQ-102 runs the staff reversal directly | —                                                     | —                               |
 
 Producers: [graduation](../apps/api/src/domains/graduation/req120-notifications.ts),
 [advising](../apps/api/src/domains/advising/req120-notifications.ts) and
-[finance](../apps/api/src/domains/finance/req120-notifications.ts). Financial reversal is
-not reachable on `main`: there is no cancelled or withdrawn extra-hours request state and no
-REQ-96/REQ-102 workflow. The REQ-120 section of
+[finance](../apps/api/src/domains/finance/req120-notifications.ts). The REQ-102 student refund/cancellation notices are implemented. A separate notice for a student cancellation request awaiting Coordinator action remains unavailable because REQ-102 performs the reversal directly. The REQ-120 section of
 [the Sprint 2 follow-ups](../.agent/follow-ups/sprint2-integration.md) records where its
 producer belongs.
 

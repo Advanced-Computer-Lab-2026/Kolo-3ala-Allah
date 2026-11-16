@@ -7,7 +7,10 @@ describe("REQ-96 withdrawn status handling", () => {
     expect(extraHoursSearchCriteria({ decision: "pending" }).statuses).not.toContain("withdrawn");
     expect(extraHoursSearchCriteria({ decision: "approved" }).statuses).not.toContain("withdrawn");
     expect(extraHoursSearchCriteria({ decision: "rejected" }).statuses).not.toContain("withdrawn");
-    expect(extraHoursSearchCriteria({ settlementOption: "pay-now" }).statuses).toEqual(["paid"]);
+    expect(extraHoursSearchCriteria({ settlementOption: "pay-now" }).statuses).toEqual([
+      "paid",
+      "cancelled",
+    ]);
     expect(extraHoursSearchCriteria({ settlementOption: "pay-now" }).statuses).not.toContain(
       "withdrawn",
     );

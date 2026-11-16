@@ -266,6 +266,29 @@ export function useExtraHoursFinancialRecordDetail(requestId: string | null) {
   });
 }
 
+export function useReverseExtraHoursRequest(requestId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const { data, error, response } = await apiClient.POST(
+        "/api/finance/extra-hours/financial-records/{requestId}/reversal",
+        { params: { path: { requestId } } },
+      );
+      if (!data || !response.ok) {
+        throw new Error(apiErrorMessage(error, "Could not reverse this extra-hours charge."));
+      }
+      return data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["finance", "wallet"] });
+      void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "history"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["finance", "extra-hours", "financial-records"],
+      });
+    },
+  });
+}
+
 export function useDecideExtraHoursRequest(studentId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({

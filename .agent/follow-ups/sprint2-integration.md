@@ -81,12 +81,12 @@ domain, a new request `type`, and tests in
   request groups, at phone, tablet and desktop widths.
 - Remote GitHub Actions run for the merged branch.
 
-## 5. REQ-117 student notifications not yet wired (REQ-80, REQ-81, REQ-82, REQ-102)
+## 5. REQ-117 student notifications not yet wired (REQ-80, REQ-81, REQ-82)
 
 **State:** REQ-117 is wired for swap opened/completed, slot-change decisions, extra-hours
 decisions, wallet/gateway payment success, recorded gateway failure/cancellation, deferred
-charges, graduation-plan acceptance and exit-exam decisions (see the REQ-117 section of
-`docs/notifications.md`). The events below have exported, unit-tested helpers
+charges, refunds and deferred-charge cancellations, graduation-plan acceptance and exit-exam
+decisions (see the REQ-117 section of `docs/notifications.md`). The events below have exported, unit-tested helpers
 (`apps/api/src/domains/notifications/req117-notifications.test.ts`) but no caller, because
 the producing workflow does not exist on `main`.
 
@@ -96,13 +96,11 @@ Never call it after commit or outside a transaction. Build the input from the re
 returned in that transaction. If the helper throws, let the transaction abort. Event IDs are
 stable per occurrence, so a retried transaction does not duplicate the notification.
 
-| Event (type)                                                    | Blocking requirement | Helper and file                                                                                                                                   | Where to call it                                                                                                                                                                                                                                                                                                  | Recipient rule                                                                               | Event ID                                                               |
-| --------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Schedule ready for review (`schedules.ready-for-review`)        | REQ-80               | `notifyScheduleReadyForReview(schedule, occurredAt, session)`, `apps/api/src/domains/schedules/req117-notifications.ts`                           | The REQ-80 service function that pushes the `ready-for-student-review` workflow action for a validated draft, in the transaction that pushes that action. Do not add it to `replaceAdvisingScheduleSlot` (`schedules/slot-change-service.ts`): that re-stamp is covered by the slot-change decision notification. | `schedule.studentUserId` of the `StudentSchedule`; skipped when `kind !== "advising"`.       | `schedules:<scheduleId>:ready-for-review:<revision>`                   |
-| Schedule processed (`schedules.processed`)                      | REQ-81               | `notifyScheduleProcessed(schedule, occurredAt, session)`, same file                                                                               | The REQ-81 processing function, in the transaction that pushes the `processed` action and calls `recordScheduleActivity` (item 1).                                                                                                                                                                                | Same as above.                                                                               | `schedules:<scheduleId>:processed:<revision>`                          |
-| Schedule reopened (`schedules.reopened`)                        | REQ-82               | `notifyScheduleReopened(schedule, reason, occurredAt, session)`, same file                                                                        | The REQ-82 reopening function, in the transaction that pushes the `reopened` action; pass the required reason (the builder throws when it is blank).                                                                                                                                                              | Same as above.                                                                               | `schedules:<scheduleId>:reopened:<revision>`                           |
-| Paid amount refunded (`finance.refund-issued`)                  | REQ-102              | `notifyExtraHoursRefunded({ request, refundTransactionId, amount, refundedAt }, session)`, `apps/api/src/domains/finance/req117-notifications.ts` | The REQ-102 refund function, in the transaction that credits the wallet (`refund-credit` `WalletTransaction`) and revokes the hours/courses, after the conditional write that prevents a second refund.                                                                                                           | `request.studentUserId` of the `ExtraHoursRequest` (advising students only by construction). | `finance:extra-hours:<requestId>:refunded:<refundTransactionId>`       |
-| Deferred charge cancelled (`finance.deferred-charge-cancelled`) | REQ-102              | `notifyDeferredChargeCancelled({ request, chargeId, cancelledAt }, session)`, same file                                                           | The REQ-102 cancellation function, in the transaction that sets the `DeferredCharge` to `cancelled` and revokes the hours/courses.                                                                                                                                                                                | Same as above.                                                                               | `finance:extra-hours:<requestId>:deferred-charge-cancelled:<chargeId>` |
+| Event (type)                                             | Blocking requirement | Helper and file                                                                                                         | Where to call it                                                                                                                                                                                                                                                                                                  | Recipient rule                                                                         | Event ID                                             |
+| -------------------------------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Schedule ready for review (`schedules.ready-for-review`) | REQ-80               | `notifyScheduleReadyForReview(schedule, occurredAt, session)`, `apps/api/src/domains/schedules/req117-notifications.ts` | The REQ-80 service function that pushes the `ready-for-student-review` workflow action for a validated draft, in the transaction that pushes that action. Do not add it to `replaceAdvisingScheduleSlot` (`schedules/slot-change-service.ts`): that re-stamp is covered by the slot-change decision notification. | `schedule.studentUserId` of the `StudentSchedule`; skipped when `kind !== "advising"`. | `schedules:<scheduleId>:ready-for-review:<revision>` |
+| Schedule processed (`schedules.processed`)               | REQ-81               | `notifyScheduleProcessed(schedule, occurredAt, session)`, same file                                                     | The REQ-81 processing function, in the transaction that pushes the `processed` action and calls `recordScheduleActivity` (item 1).                                                                                                                                                                                | Same as above.                                                                         | `schedules:<scheduleId>:processed:<revision>`        |
+| Schedule reopened (`schedules.reopened`)                 | REQ-82               | `notifyScheduleReopened(schedule, reason, occurredAt, session)`, same file                                              | The REQ-82 reopening function, in the transaction that pushes the `reopened` action; pass the required reason (the builder throws when it is blank).                                                                                                                                                              | Same as above.                                                                         | `schedules:<scheduleId>:reopened:<revision>`         |
 
 **Test to add when wiring each one:** a replica-set integration test following
 `apps/api/src/domains/notifications/req117-student-notifications.integration.test.ts`:
@@ -159,30 +157,28 @@ section of `docs/notifications.md`.
   `infrastructure/req119-demo.integration.test.ts` through the services. It has not been
   run in a browser at phone, tablet and desktop widths.
 
-## 7. REQ-120 financial-reversal notifications (REQ-102 → REQ-120)
+## 7. REQ-120 financial-reversal notifications
 
 Recorded 14 November 2026 on `feat/req-120-coordinator-notifications`; REQ-96 status
 updated 16 November 2026.
 
 **State:** REQ-120 notifies Coordinators of submitted graduation plans and of exit-exam,
 mandatory-course removal and extra-hours requests (see `docs/notifications.md`). REQ-96
-Advisor withdrawal is implemented: it records a withdrawn status and actor/time for an
-Advisor's own Pending request before a Coordinator decision. The fifth trigger, a
-financial-reversal request requiring action, still has no producer because REQ-102 and
-the cancellation state that makes a request eligible are unavailable:
+Advisor withdrawal records the actor/time for an Advisor's own Pending request. REQ-102
+now provides a single Coordinator/Administrator action that cancels and reverses an eligible
+paid or unpaid-deferred request atomically. The separate REQ-120 notification for a financial
+reversal awaiting Coordinator action remains unimplemented because REQ-102 does not create a
+separate student cancellation request before the staff action.
 
-- `ExtraHoursRequest.status` is `pending | awaiting-payment-choice | deferred | paid | rejected | withdrawn`.
-  There is no cancelled request state; `withdrawn` applies only to an Advisor's own Pending
-  request before Coordinator decision and is not eligible for a financial reversal.
-- REQ-102 (refund a paid charge or cancel an unpaid deferred charge for an eligible cancelled
-  request) is not implemented. No production code writes `DeferredCharge.status: "cancelled"`
-  or a refund `WalletTransaction`; only demo seeds do.
+- `ExtraHoursRequest.status` includes `cancelled`; `withdrawn` remains limited to the
+  requesting Advisor's own Pending request before Coordinator decision.
+- REQ-102 writes refunds and deferred-charge cancellations in the production finance service.
 - `gatewayPaymentStatus: "cancelled"` records a cancelled gateway payment attempt, not a
   cancelled request, and needs no reversal.
 
-**To do when REQ-102 (and the cancellation that makes a request eligible) lands:** in the
-finance transaction that moves an approved, paid or deferred request into the cancelled
-state that awaits a refund or charge cancellation, add a builder and publish to
+**To do if a separate cancellation-request workflow is added:** in the transaction that moves
+an eligible approved, paid or deferred request into a state awaiting Coordinator reversal,
+add a builder and publish to
 `findActiveCoordinatorUserIds(session)` from
 `apps/api/src/domains/accounts/req120-coordinator-recipients.ts`, following
 `apps/api/src/domains/finance/req120-notifications.ts`:
@@ -195,7 +191,7 @@ state that awaits a refund or charge cancellation, add a builder and publish to
   publish fails, and add `finance.reversal-requested` to `req120NotificationTypes` in
   `apps/api/src/domains/notifications/demo-req120.ts` plus a demo example.
 
-Do not notify on the REQ-102 refund itself: that is the Coordinator's own action.
+Do not notify on the REQ-102 reversal itself: that is the Coordinator's own action.
 
 **Related gap:** REQ-69 (Coordinator approves or rejects a mandatory-course removal) has an
 API but no page, so `advising.mandatory-removal-requested` links to `/pending-work`, which
@@ -245,7 +241,7 @@ while that Advisor remains assigned to the student. The API claim is conditional
 Coordinator approval claim; replica-set and drawer component tests pass. The CUA
 environment has no browser, so the running student-details drawer has not been checked
 at the required viewport sizes and no REQ-96 screenshot exists. REQ-102 approved-request
-cancellation/refund is still unavailable and is not part of REQ-96.
+cancellation/refund is implemented separately and is not part of REQ-96.
 
 **To do:** With fictional data, withdraw one Pending request from the Advisor's assigned
 student details drawer, then confirm the request remains visible as Withdrawn and the
@@ -253,6 +249,21 @@ withdraw action is absent. Review 320 × 568, 390 × 844, 768 × 1024, 1440 × 9
 intermediate widths, 200% zoom, keyboard navigation and reduced motion. Capture the
 running app and add a README caption for route, Advisor role, REQ-96 and capture date.
 Record physical-device and screen-reader checks that remain untested.
+
+## 11. REQ-102 cancellation and reversal browser review
+
+**State:** Coordinator and Administrator can refund a paid wallet/gateway charge or cancel
+an outstanding deferred charge. The transaction tests cover exactly-once refunds, no wallet
+credit for deferred cancellation, rollback on notification failure, active extra-hours removal,
+and retained reversal history. The CUA environment failed to initialize, so the running
+financial-record detail has not been reviewed at phone, tablet or desktop widths and no
+REQ-102 screenshot has been captured.
+
+**To do:** With fictional data, review paid and outstanding-deferred details at 320 × 568,
+390 × 844, 768 × 1024, 1440 × 900 and intermediate widths. Check confirmation and pending/error
+states, keyboard interaction, 200% zoom and reduced motion. Capture the running page and add a
+README caption with route, Coordinator or Administrator role, REQ-102 and capture date. Record
+physical-device and screen-reader checks that remain untested.
 
 ## Local test environment note
 

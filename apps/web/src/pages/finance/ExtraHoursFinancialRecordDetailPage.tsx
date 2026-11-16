@@ -1,6 +1,9 @@
 import { Link, Navigate, useLocation, useParams } from "react-router";
 import { useAccount } from "../accounts/session";
-import { useExtraHoursFinancialRecordDetail } from "../../shared/api/finance";
+import {
+  useExtraHoursFinancialRecordDetail,
+  useReverseExtraHoursRequest,
+} from "../../shared/api/finance";
 import { formatInstant, humanize } from "../../shared/ui/labels";
 import { glassButton, glassPanel, pageIntro, pageTitle } from "../../shared/ui/styles";
 
@@ -18,6 +21,7 @@ export function ExtraHoursFinancialRecordDetailPage() {
   const location = useLocation();
   const validId = objectIdPattern.test(requestId) ? requestId : null;
   const detail = useExtraHoursFinancialRecordDetail(validId);
+  const reversal = useReverseExtraHoursRequest(validId ?? "");
   const backState = location.state;
 
   if (
@@ -241,6 +245,83 @@ export function ExtraHoursFinancialRecordDetailPage() {
                   </dd>
                 </div>
               </dl>
+            </section>
+          )}
+
+          {detail.data.reversal && (
+            <section
+              aria-labelledby="financial-record-reversal"
+              className="border-t border-line pt-4"
+            >
+              <h3 id="financial-record-reversal" className="text-sm font-semibold text-ink">
+                Reversal history
+              </h3>
+              <dl className="mt-3 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="text-xs font-medium text-muted">Action</dt>
+                  <dd className="mt-1 text-ink">{humanize(detail.data.reversal.type)}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-medium text-muted">Cancelled</dt>
+                  <dd className="mt-1 text-ink">
+                    {formatInstant(detail.data.reversal.cancelledAt)}
+                  </dd>
+                </div>
+                {detail.data.reversal.refundTransactionReference && (
+                  <div className="min-w-0 sm:col-span-2">
+                    <dt className="text-xs font-medium text-muted">Refund transaction</dt>
+                    <dd className="mt-1 break-all text-ink">
+                      {detail.data.reversal.refundTransactionReference}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            </section>
+          )}
+
+          {!detail.data.reversal && detail.data.status !== "cancelled" && (
+            <section
+              className="space-y-3 border-t border-line pt-4"
+              aria-label="Reverse financial record"
+            >
+              <p className="text-sm text-muted">
+                {detail.data.status === "paid"
+                  ? "Cancelling this request refunds the full amount to the student's wallet and removes its active extra hours."
+                  : "Cancelling this request removes the outstanding amount from the next installment without a wallet credit."}
+              </p>
+              {reversal.isError && (
+                <p role="alert" className="text-sm text-red-800">
+                  {reversal.error.message}
+                </p>
+              )}
+              <button
+                type="button"
+                className={glassButton}
+                disabled={
+                  reversal.isPending ||
+                  (detail.data.status === "deferred" &&
+                    detail.data.settlementStatus !== "outstanding")
+                }
+                onClick={() => {
+                  const action =
+                    detail.data.status === "paid"
+                      ? "refund this payment to the student's wallet"
+                      : "remove this unpaid charge from the next installment";
+                  if (
+                    window.confirm(
+                      `Cancel this extra-hours request and ${action}? Related active extra hours will be removed.`,
+                    )
+                  ) {
+                    reversal.mutate();
+                  }
+                }}
+              >
+                {reversal.isPending
+                  ? "Reversing…"
+                  : detail.data.status === "paid"
+                    ? "Refund and cancel request"
+                    : "Cancel deferred charge and request"}
+              </button>
             </section>
           )}
         </article>

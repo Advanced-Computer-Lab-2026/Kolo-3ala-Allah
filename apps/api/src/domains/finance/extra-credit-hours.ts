@@ -58,7 +58,14 @@ export type CoordinatorExtraHoursRequest = {
   student: { id: string; fullName: string; studentId: string };
   advisor: { id: string; fullName: string | null } | null;
   academicTermId: string;
-  status: "pending" | "awaiting-payment-choice" | "deferred" | "paid" | "rejected" | "withdrawn";
+  status:
+    | "pending"
+    | "awaiting-payment-choice"
+    | "deferred"
+    | "paid"
+    | "rejected"
+    | "withdrawn"
+    | "cancelled";
   decision: "pending" | "approved" | "rejected" | "withdrawn";
   responseNote: string | null;
   decidedAt: string | null;
@@ -104,8 +111,14 @@ const extraHoursStatuses = [
   "paid",
   "rejected",
   "withdrawn",
+  "cancelled",
 ] as const;
-const approvedExtraHoursStatuses = ["awaiting-payment-choice", "deferred", "paid"] as const;
+const approvedExtraHoursStatuses = [
+  "awaiting-payment-choice",
+  "deferred",
+  "paid",
+  "cancelled",
+] as const;
 const settlementStatuses = ["outstanding", "settled", "cancelled"] as const;
 
 export type ExtraHoursSearchFilters = {
@@ -125,10 +138,14 @@ export function extraHoursSearchCriteria(filters: ExtraHoursSearchFilters = {}):
   if (filters.decision === "approved") statuses = new Set(approvedExtraHoursStatuses);
   if (filters.decision === "rejected") statuses = new Set(["rejected"]);
   if (filters.settlementOption === "next-installment") {
-    statuses = new Set([...statuses].filter((status) => status === "deferred"));
+    statuses = new Set(
+      [...statuses].filter((status) => status === "deferred" || status === "cancelled"),
+    );
   }
   if (filters.settlementOption === "pay-now") {
-    statuses = new Set([...statuses].filter((status) => status === "paid"));
+    statuses = new Set(
+      [...statuses].filter((status) => status === "paid" || status === "cancelled"),
+    );
   }
   return {
     statuses: statuses.size === 0 ? null : [...statuses],
@@ -160,6 +177,7 @@ async function listExtraHoursRequests(
     if (charges.length > 0)
       alternatives.push({ deferredChargeId: { $in: charges.map((charge) => charge._id) } });
     if (criteria.settlementStatus === "settled") alternatives.push({ status: "paid" });
+    if (criteria.settlementStatus === "cancelled") alternatives.push({ status: "cancelled" });
     if (alternatives.length === 0) return [];
     query.$or = alternatives;
   }
@@ -181,9 +199,11 @@ async function listExtraHoursRequests(
     const settlementStatus =
       request.status === "paid"
         ? "settled"
-        : request.deferredChargeId
-          ? (chargeStatus.get(request.deferredChargeId.toString()) ?? null)
-          : null;
+        : request.status === "cancelled"
+          ? "cancelled"
+          : request.deferredChargeId
+            ? (chargeStatus.get(request.deferredChargeId.toString()) ?? null)
+            : null;
     return [
       {
         id: request._id.toString(),
@@ -191,6 +211,7 @@ async function listExtraHoursRequests(
         advisorUserId: request.advisorUserId ?? null,
         academicTermId: request.academicTermId,
         status: request.status as (typeof extraHoursStatuses)[number],
+        ...(request.reversalType ? { reversalType: request.reversalType } : {}),
         settlementStatus:
           settlementStatus && settlementStatuses.includes(settlementStatus)
             ? settlementStatus
@@ -908,9 +929,12 @@ export function createExtraCreditHoursService(
             responseNote: record.responseNote,
             decidedAt: record.decidedAt ? record.decidedAt.toISOString() : null,
             settlementOption:
-              record.status === "deferred"
+              record.status === "deferred" ||
+              (record.status === "cancelled" &&
+                record.reversalType === "deferred-charge-cancellation")
                 ? "next-installment"
-                : record.status === "paid"
+                : record.status === "paid" ||
+                    (record.status === "cancelled" && record.reversalType === "refund")
                   ? "pay-now"
                   : null,
             settlementStatus: record.settlementStatus,
