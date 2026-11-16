@@ -95,8 +95,9 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
     });
 
     it("slot change: submission reaches the assigned advisor, the decision reaches the student", async () => {
-      const student = account("advising-student");
-      const advisorKey = await advisorKeyOf("advising-student");
+      const studentKey = "advising-student-9";
+      const student = account(studentKey);
+      const advisorKey = await advisorKeyOf(studentKey);
       const weekly = await calendarService.getWeeklySchedule(student, student.id);
       const lab = weekly.schedule!.sessions.find((session) => session.component === "lab")!;
       let requestId = "";
@@ -125,15 +126,16 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
             responseNote: "Moved to the open lab group.",
           }),
         ),
-      ).toEqual({ "advising-student": ["requests.slot-change-decided"] });
+      ).toEqual({ [studentKey]: ["requests.slot-change-decided"] });
     });
 
     it("reassignment: the new advisor is told, and later requests go to them, not the old advisor", async () => {
-      const oldAdvisorKey = await advisorKeyOf("advising-student");
+      const studentKey = "advising-student-9";
+      const oldAdvisorKey = await advisorKeyOf(studentKey);
       const newAdvisorKey = [...accounts].find(
         ([key, value]) => value.role === "advisor" && key !== oldAdvisorKey,
       )![0];
-      const student = account("advising-student");
+      const student = account(studentKey);
 
       expect(
         await gained(() => assignAdvisorToAdvisingStudent(student.id, account(newAdvisorKey).id)),

@@ -758,7 +758,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
     it("exposes real weekly assignments and hides private, incomplete, reopened and stale drafts", async () => {
       await provisionDemoSystem(auth, "create", "DemoPassword123!");
       const expected = [
-        "available",
+        "not-released",
         "available",
         "not-released",
         "not-released",

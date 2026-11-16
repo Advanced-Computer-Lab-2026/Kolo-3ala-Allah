@@ -91,7 +91,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       expect(slotNotices.every((notice) => notice.actionUrl === "/slot-change-requests")).toBe(
         true,
       );
-      expect(slotNotices[3]!.body).toContain("Mohamed Salah (64-10002) withdrew");
+      expect(slotNotices[3]!.body).toContain("Salma Nasser (64-10012) withdrew");
       expect(
         await Notification.countDocuments({
           type: { $in: types.slice(1) },
@@ -118,22 +118,24 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       const youssef = user("advising-student-3").id;
       await assignAdvisorToAdvisingStudent(youssef, nadia);
 
-      // Mohamed Salah submits, then withdraws, a lab slot-change request.
-      const mohamed = { ...user("advising-student"), role: "advising-student" as const };
-      const weekly = await calendarService.getWeeklySchedule(mohamed, mohamed.id);
+      // Salma Nasser submits, then withdraws a tutorial slot-change request.
+      const salma = { ...user("advising-student-11"), role: "advising-student" as const };
+      const weekly = await calendarService.getWeeklySchedule(salma, salma.id);
       expect(weekly.schedule).toMatchObject({
         stage: "review-ready",
         workflow: { status: "ready-for-student-review" },
         blockingIssues: [],
       });
-      const lab = weekly.schedule!.sessions.find((session) => session.component === "lab")!;
-      const request = await requestsService.createSlotChangeRequest(mohamed, {
-        courseCode: lab.courseCode,
-        componentType: "lab",
-        currentSlotId: lab.id,
-        preferenceNote: "Any later lab group works for me.",
+      const tutorial = weekly.schedule!.sessions.find(
+        (session) => session.courseCode === "CSEN 501" && session.component === "tutorial",
+      )!;
+      const request = await requestsService.createSlotChangeRequest(salma, {
+        courseCode: tutorial.courseCode,
+        componentType: "tutorial",
+        currentSlotId: tutorial.id,
+        preferenceNote: "Any later tutorial group works for me.",
       });
-      await requestsService.withdrawSlotChangeRequest(mohamed, request.id);
+      await requestsService.withdrawSlotChangeRequest(salma, request.id);
 
       const received = (await req119Inbox(nadia)).slice(before);
       expect(received.map((notice) => notice.type)).toEqual([

@@ -171,7 +171,6 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("demo scenario acceptance", () =>
   it("exposes the schedule visibility matrix from actual demo assignments", async () => {
     const visible = [
       "normal-student",
-      "advising-student",
       "advising-student-2",
       "advising-student-7",
       "advising-student-9",
@@ -179,9 +178,9 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("demo scenario acceptance", () =>
       "advising-student-11",
     ];
     const hidden = [
+      "advising-student",
       "advising-student-3",
       "advising-student-4",
-      "advising-student-5",
       "advising-student-6",
       "advising-student-8",
       "advising-student-14",
@@ -196,6 +195,11 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("demo scenario acceptance", () =>
       expect(weekly.availability, key).not.toBe("available");
       expect(weekly.schedule, key).toBeNull();
     }
+    const unscheduled = weeklyScheduleSchema.parse(
+      await read("advising-student-5", "/schedules/me"),
+    );
+    expect(unscheduled.availability).toBe("no-schedule");
+    expect(unscheduled.schedule).toBeNull();
     const normal = weeklyScheduleSchema.parse(await read("normal-student", "/schedules/me"));
     expect(
       normal.schedule!.sessions.filter(
@@ -211,7 +215,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("demo scenario acceptance", () =>
       { _id: demoTermId },
       { $set: { advisingDeadline: new Date(Date.now() + 24 * 60 * 60 * 1000) } },
     );
-    const studentKey = "advising-student";
+    const studentKey = "advising-student-11";
     const student = entries.find((entry) => entry.fixture.key === studentKey)!.user;
     const studentId = student.id;
 

@@ -127,31 +127,31 @@ API paths in the last table are relative to `apps/api/src/`; paths prefixed with
 
 All rows use the local password chosen during the first `pnpm demo:init`. There is no public signup. Primary account names and suffixes are from `demo-fixtures.ts`; student IDs and sample academic data are supplied by `demo-profiles.ts`.
 
-| Actor key             | Role             | Login email                                      | Fixture / notes                                                                       |
-| --------------------- | ---------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| `normal-student`      | Normal Student   | `chronos.normal-student@student.guc.edu.eg`      | Omar Ahmed · student ID `64-10001` · processed standard group 1                       |
-| `normal-student-2`    | Normal Student   | `chronos.normal-student-2@student.guc.edu.eg`    | Mina Youssef · `64-10099` · processed Group 2; swap workflow fixture                  |
-| `advising-student`    | Advising Student | `chronos.advising-student@student.guc.edu.eg`    | Mohamed Salah · `64-10002` · review-ready                                             |
-| `advising-student-2`  | Advising Student | `chronos.advising-student-2@student.guc.edu.eg`  | Mariam El-Sayed · `64-10003` · processed                                              |
-| `advising-student-3`  | Advising Student | `chronos.advising-student-3@student.guc.edu.eg`  | Youssef Ali · `64-10004` · incomplete draft                                           |
-| `advising-student-4`  | Advising Student | `chronos.advising-student-4@student.guc.edu.eg`  | Nour Ibrahim · `64-10005` · reopened / hidden                                         |
-| `advising-student-5`  | Advising Student | `chronos.advising-student-5@student.guc.edu.eg`  | Laila Samir · `64-10006` · no schedule; enrollment inactive, account active           |
-| `advising-student-6`  | Advising Student | `chronos.advising-student-6@student.guc.edu.eg`  | Ahmed Tarek · `64-10007` · complete private draft                                     |
-| `advising-student-7`  | Advising Student | `chronos.advising-student-7@student.guc.edu.eg`  | Farida Mahmoud · `64-10008` · review release with pending-approval workflow           |
-| `advising-student-8`  | Advising Student | `chronos.advising-student-8@student.guc.edu.eg`  | Hana Khaled · `64-10009` · stale release / hidden                                     |
-| `advising-student-9`  | Advising Student | `chronos.advising-student-9@student.guc.edu.eg`  | Adam Sherif · `64-10010` · review-ready                                               |
-| `advising-student-10` | Advising Student | `chronos.advising-student-10@student.guc.edu.eg` | Dina Hossam · `64-10011` · processed                                                  |
-| `advising-student-11` | Advising Student | `chronos.advising-student-11@student.guc.edu.eg` | Salma Nasser · `64-10012` · REQ-47 comparison / slot-change and notification fixtures |
-| `advising-student-12` | Advising Student | `chronos.advising-student-12@student.guc.edu.eg` | Yara Hassan · `64-10013` · EGP 250 wallet and EGP 600 gateway retry example           |
-| `advising-student-13` | Advising Student | `chronos.advising-student-13@student.guc.edu.eg` | Mariam Samir · `64-10014` · REQ-73 draft schedule / extra-hours example               |
-| `advising-student-14` | Advising Student | `chronos.advising-student-14@student.guc.edu.eg` | Rana Nabil · `64-10015` · REQ-76 slot assignment                                      |
-| `advisor`             | Advisor          | `chronos.advisor@guc.edu.eg`                     | Dr. Nadia Hassan                                                                      |
-| `advisor-2`           | Advisor          | `chronos.advisor-2@guc.edu.eg`                   | Dr. Amr Farouk                                                                        |
-| `advisor-3`           | Advisor          | `chronos.advisor-3@guc.edu.eg`                   | Dr. Manal Youssef                                                                     |
-| `advisor-4`           | Advisor          | `chronos.advisor-4@guc.edu.eg`                   | Dr. Hany Adel                                                                         |
-| `advisor-5`           | Advisor          | `chronos.advisor-5@guc.edu.eg`                   | Dr. Tamer Ibrahim                                                                     |
-| `coordinator`         | Coordinator      | `chronos.coordinator@guc.edu.eg`                 | Dr. Karim Mostafa                                                                     |
-| `administrator`       | Administrator    | `chronos.administrator@guc.edu.eg`               | Salma Adel                                                                            |
+| Actor key             | Role             | Login email                                      | Fixture / notes                                                                              |
+| --------------------- | ---------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `normal-student`      | Normal Student   | `chronos.normal-student@student.guc.edu.eg`      | Omar Ahmed · student ID `64-10001` · processed standard group 1                              |
+| `normal-student-2`    | Normal Student   | `chronos.normal-student-2@student.guc.edu.eg`    | Mina Youssef · `64-10099` · processed Group 2; swap workflow fixture                         |
+| `advising-student`    | Advising Student | `chronos.advising-student@student.guc.edu.eg`    | Mohamed Salah · `64-10002` · review-ready workflow, hidden while CSEN 401 removal is pending |
+| `advising-student-2`  | Advising Student | `chronos.advising-student-2@student.guc.edu.eg`  | Mariam El-Sayed · `64-10003` · processed                                                     |
+| `advising-student-3`  | Advising Student | `chronos.advising-student-3@student.guc.edu.eg`  | Youssef Ali · `64-10004` · incomplete draft                                                  |
+| `advising-student-4`  | Advising Student | `chronos.advising-student-4@student.guc.edu.eg`  | Nour Ibrahim · `64-10005` · reopened / hidden                                                |
+| `advising-student-5`  | Advising Student | `chronos.advising-student-5@student.guc.edu.eg`  | Laila Samir · `64-10006` · no schedule; enrollment inactive, account active                  |
+| `advising-student-6`  | Advising Student | `chronos.advising-student-6@student.guc.edu.eg`  | Ahmed Tarek · `64-10007` · complete private draft                                            |
+| `advising-student-7`  | Advising Student | `chronos.advising-student-7@student.guc.edu.eg`  | Farida Mahmoud · `64-10008` · review release with pending-approval workflow                  |
+| `advising-student-8`  | Advising Student | `chronos.advising-student-8@student.guc.edu.eg`  | Hana Khaled · `64-10009` · stale release / hidden                                            |
+| `advising-student-9`  | Advising Student | `chronos.advising-student-9@student.guc.edu.eg`  | Adam Sherif · `64-10010` · review-ready                                                      |
+| `advising-student-10` | Advising Student | `chronos.advising-student-10@student.guc.edu.eg` | Dina Hossam · `64-10011` · processed                                                         |
+| `advising-student-11` | Advising Student | `chronos.advising-student-11@student.guc.edu.eg` | Salma Nasser · `64-10012` · REQ-47 comparison / slot-change and notification fixtures        |
+| `advising-student-12` | Advising Student | `chronos.advising-student-12@student.guc.edu.eg` | Yara Hassan · `64-10013` · EGP 250 wallet and EGP 600 gateway retry example                  |
+| `advising-student-13` | Advising Student | `chronos.advising-student-13@student.guc.edu.eg` | Mariam Samir · `64-10014` · REQ-73 draft schedule / extra-hours example                      |
+| `advising-student-14` | Advising Student | `chronos.advising-student-14@student.guc.edu.eg` | Rana Nabil · `64-10015` · REQ-76 slot assignment                                             |
+| `advisor`             | Advisor          | `chronos.advisor@guc.edu.eg`                     | Dr. Nadia Hassan                                                                             |
+| `advisor-2`           | Advisor          | `chronos.advisor-2@guc.edu.eg`                   | Dr. Amr Farouk                                                                               |
+| `advisor-3`           | Advisor          | `chronos.advisor-3@guc.edu.eg`                   | Dr. Manal Youssef                                                                            |
+| `advisor-4`           | Advisor          | `chronos.advisor-4@guc.edu.eg`                   | Dr. Hany Adel                                                                                |
+| `advisor-5`           | Advisor          | `chronos.advisor-5@guc.edu.eg`                   | Dr. Tamer Ibrahim                                                                            |
+| `coordinator`         | Coordinator      | `chronos.coordinator@guc.edu.eg`                 | Dr. Karim Mostafa                                                                            |
+| `administrator`       | Administrator    | `chronos.administrator@guc.edu.eg`               | Salma Adel                                                                                   |
 
 ## Result labels and safety
 
@@ -577,12 +577,12 @@ Source: [Requirement 39](../.agent/requirements/requirements.md#requirement-39).
 
 ### Req 49 — Download or print a processed schedule
 
-Source: [Requirement 49](../.agent/requirements/requirements.md#requirement-49). Fresh demo: Normal Student and `advising-student-2` have processed schedules; primary Advising Student is review-ready.
+Source: [Requirement 49](../.agent/requirements/requirements.md#requirement-49). Fresh demo: Normal Student and `advising-student-2` have processed schedules; the primary Advising Student has a review-ready workflow but is hidden while a mandatory-course removal is pending.
 
-| ID         | Steps                                                                                                                               | Expected outcome                                                                                                           | Result  |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------- |
-| REQ-049-01 | As each processed student, open the timetable and use download and print. Inspect the output.                                       | Output matches the student's processed courses, components, times and locations.                                           | Pending |
-| REQ-049-02 | Inspect export controls as the primary review-ready student and as student 5 with no schedule. Attempt to export a peer's schedule. | Unprocessed/absent schedules cannot be presented as processed exports; student access stays limited to their own schedule. | Pending |
+| ID         | Steps                                                                                                                                          | Expected outcome                                                                                                           | Result  |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------- |
+| REQ-049-01 | As each processed student, open the timetable and use download and print. Inspect the output.                                                  | Output matches the student's processed courses, components, times and locations.                                           | Pending |
+| REQ-049-02 | Inspect export controls as the student-hidden primary Advising Student and as student 5 with no schedule. Attempt to export a peer's schedule. | Unprocessed/absent schedules cannot be presented as processed exports; student access stays limited to their own schedule. | Pending |
 
 ### Req 50 — List advising students
 
@@ -1561,7 +1561,7 @@ Source: [Requirement 119](../.agent/requirements/requirements.md#requirement-119
 | REQ119-06 | Owner with a Pending request; another advising student.                                                                        | Withdraw the request, withdraw it again, then attempt the withdrawal as the other student. Repeat on Approved and Rejected requests. | One "Slot-change request withdrawn" notice reaches the assigned advisor. The repeat and terminal-state attempts (409) and the foreign attempt (404) send nothing.   | Passed (automated): slot-change integration test                                    |
 | REQ119-07 | Owner with a Pending request; a concurrent review decision.                                                                    | Let a review win before the conditional write; race two withdrawals with a review; make publishing fail during withdrawal.           | No notice if the review wins; at most one withdrawal notice per request. A publishing failure leaves the request Pending.                                           | Passed (automated): slot-change integration test                                    |
 | REQ119-08 | Isolated database; demo accounts.                                                                                              | Run `pnpm demo:init` twice and `pnpm demo:delete`. In between, mark a notice read and trigger each event through the services.       | Demo advisors' inboxes hold each seeded example once; read state survives reruns; cleanup removes only demo REQ-119 notices and the example request.                | Passed (automated demo test and CLI run on `chronos_req119_demo`, 14 November 2026) |
-| REQ119-09 | Demo coordinator, Mohamed Salah and Dr. Nadia Hassan in a browser.                                                             | Follow the [live walkthrough](notifications.md#req-119-live-walkthrough) at phone and desktop widths.                                | Each step adds the described notice to Dr. Nadia Hassan's inbox only; notice links open the stated pages.                                                           | Pending                                                                             |
+| REQ119-09 | Demo coordinator, Salma Nasser and Dr. Nadia Hassan in a browser.                                                              | Follow the [live walkthrough](notifications.md#req-119-live-walkthrough) at phone and desktop widths.                                | Each step adds the described notice to Dr. Nadia Hassan's inbox only; notice links open the stated pages.                                                           | Pending                                                                             |
 
 ## REQ-120 — Coordinator notifications for submitted plans and requests requiring action
 

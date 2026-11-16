@@ -73,6 +73,12 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         revision: 1,
         requiredCourseCodes: ["CSEN 501"],
         assignments: [],
+        validation: {
+          revision: 1,
+          checkedAt: now,
+          checkedBy: "coordinator-fixture",
+          blockingIssues: [],
+        },
       });
       await ScheduleWorkflow.create({
         studentUserId: caller.id,
@@ -150,6 +156,22 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       await f.service.createSlotChangeRequest(f.caller, f.input);
       expect(f.weekly.schedule).toEqual(scheduleBefore);
       f.weekly.schedule!.revision += 1;
+      const schedule = await StudentSchedule.findById(f.weekly.schedule!.id);
+      const workflow = await ScheduleWorkflow.findOne({
+        studentUserId: f.caller.id,
+        academicTermId: f.weekly.schedule!.term.id,
+      });
+      if (!schedule || !workflow) throw new Error("Could not load the slot-change test schedule.");
+      if (!schedule.validation) throw new Error("Test schedule validation evidence is missing.");
+      schedule.revision = f.weekly.schedule!.revision;
+      schedule.validation.revision = f.weekly.schedule!.revision;
+      await schedule.save();
+      const release = workflow.actions.find(
+        (action) => action.action === "ready-for-student-review",
+      );
+      if (!release) throw new Error("Could not load the test schedule's review-ready action.");
+      release.revision = f.weekly.schedule!.revision;
+      await workflow.save();
       await expect(
         f.service.createSlotChangeRequest(f.caller, {
           ...f.input,
