@@ -94,6 +94,52 @@ export function useRequestExtraCreditHours(studentId: string) {
       void queryClient.invalidateQueries({
         queryKey: ["finance", "extra-hours", "context", studentId],
       });
+      void queryClient.invalidateQueries({
+        queryKey: ["finance", "extra-hours", "mine", studentId],
+      });
+    },
+  });
+}
+
+export function useAdvisorExtraHoursRequests(studentId: string) {
+  return useQuery({
+    queryKey: ["finance", "extra-hours", "mine", studentId],
+    enabled: Boolean(studentId),
+    queryFn: async () => {
+      const { data, error, response } = await apiClient.GET("/api/finance/extra-hours/mine", {
+        params: { query: { studentId } },
+      });
+      if (!data || !response.ok)
+        throw new Error(apiErrorMessage(error, "Could not load your extra-hours requests."));
+      return data;
+    },
+  });
+}
+
+export function useWithdrawExtraHoursRequest(studentId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { data, error, response } = await apiClient.POST(
+        "/api/finance/extra-hours/{id}/withdraw",
+        {
+          params: { path: { id } },
+        },
+      );
+      if (!data || !response.ok)
+        throw new Error(apiErrorMessage(error, "Could not withdraw this request."));
+      return data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["finance", "extra-hours", "mine", studentId],
+      });
+      void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "search"] });
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["finance", "extra-hours", "mine", studentId],
+      });
     },
   });
 }

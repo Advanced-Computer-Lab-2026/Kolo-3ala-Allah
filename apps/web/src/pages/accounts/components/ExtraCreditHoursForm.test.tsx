@@ -1,10 +1,16 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { canRequestExtraCreditHours, ExtraCreditHoursForm } from "./ExtraCreditHoursForm";
 
 const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
+  withdrawMutate: vi.fn(),
+  requestRows: [] as Array<Record<string, unknown>>,
+  withdrawIsPending: false,
+  withdrawError: null as Error | null,
+  requestsError: null as Error | null,
+  refetch: vi.fn(),
   isPending: false,
   context: {
     studentId: "aaaaaaaaaaaaaaaaaaaaaaaa",
@@ -46,11 +52,31 @@ vi.mock("../../../shared/api/finance", () => ({
     mutate: mocks.mutate,
     isPending: mocks.isPending,
   }),
+  useAdvisorExtraHoursRequests: () => ({
+    data: mocks.requestRows,
+    isPending: false,
+    isError: Boolean(mocks.requestsError),
+    error: mocks.requestsError,
+    refetch: mocks.refetch,
+  }),
+  useWithdrawExtraHoursRequest: () => ({
+    mutate: mocks.withdrawMutate,
+    reset: vi.fn(),
+    isPending: mocks.withdrawIsPending,
+    isError: Boolean(mocks.withdrawError),
+    error: mocks.withdrawError,
+  }),
 }));
 
 afterEach(() => {
   cleanup();
   mocks.mutate.mockReset();
+  mocks.withdrawMutate.mockReset();
+  mocks.requestRows = [];
+  mocks.withdrawIsPending = false;
+  mocks.withdrawError = null;
+  mocks.requestsError = null;
+  mocks.refetch.mockReset();
   mocks.isPending = false;
   mocks.context.blockedReason = null;
 });
@@ -135,4 +161,90 @@ describe("REQ-83 extra credit hours form", () => {
     expect(screen.queryByRole("button", { name: "Request extra credit hours" })).toBeNull();
     expect(mocks.mutate).not.toHaveBeenCalled();
   });
+});
+
+describe("REQ-96 advisor withdrawal interaction", () => {
+  it("offers withdrawal for a pending own request and confirms the targeted request", () => {
+    mocks.requestRows = [
+      {
+        id: "request-1",
+        status: "pending",
+        requestedHours: 2,
+        courses: [{ courseCode: "CSEN 501", courseName: "Networks" }],
+        totalCost: 1600,
+        submittedAt: "2026-11-16T10:00:00Z",
+        decidedAt: null,
+        responseNote: null,
+        withdrawnAt: null,
+      },
+    ];
+    render(<ExtraCreditHoursForm studentId="aaaaaaaaaaaaaaaaaaaaaaaa" />);
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw request" }));
+    const dialog = screen.getByRole("dialog", { name: /Withdraw this extra-hours request/ });
+    expect(dialog).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Withdraw request" }));
+    expect(mocks.withdrawMutate).toHaveBeenCalledWith(
+      "request-1",
+      expect.objectContaining({ onSuccess: expect.any(Function) }),
+    );
+    const [, options] = mocks.withdrawMutate.mock.calls[0] as [string, { onSuccess: () => void }];
+    act(() => options.onSuccess());
+    expect(screen.getByRole("status").textContent).toContain("request withdrawn");
+    expect(mocks.refetch).toHaveBeenCalled();
+  });
+
+  it("keeps the dialog open during pending work and shows a retryable failure", () => {
+    mocks.requestRows = [
+      {
+        id: "request-1",
+        status: "pending",
+        requestedHours: 2,
+        courses: [{ courseCode: "CSEN 501", courseName: "Networks" }],
+        totalCost: 1600,
+        submittedAt: "2026-11-16T10:00:00Z",
+        decidedAt: null,
+        responseNote: null,
+        withdrawnAt: null,
+      },
+    ];
+    const view = render(<ExtraCreditHoursForm studentId="aaaaaaaaaaaaaaaaaaaaaaaa" />);
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw request" }));
+    mocks.withdrawIsPending = true;
+    mocks.withdrawError = new Error("This extra-hours request has already been decided.");
+    view.rerender(<ExtraCreditHoursForm studentId="aaaaaaaaaaaaaaaaaaaaaaaa" />);
+    const dialog = screen.getByRole("dialog", { name: /Withdraw this extra-hours request/ });
+    expect(within(dialog).getByRole("alert").textContent).toContain("already been decided");
+    expect(
+      within(dialog).getByRole("button", { name: "Withdrawing…" }).hasAttribute("disabled"),
+    ).toBe(true);
+  });
+
+  it("offers a retry when the Advisor request list fails to load", () => {
+    mocks.requestsError = new Error("Request list unavailable.");
+    render(<ExtraCreditHoursForm studentId="aaaaaaaaaaaaaaaaaaaaaaaa" />);
+    expect(screen.getByRole("alert").textContent).toContain("unavailable");
+    fireEvent.click(screen.getByRole("button", { name: "Retry loading requests" }));
+    expect(mocks.refetch).toHaveBeenCalled();
+  });
+
+  it.each(["awaiting-payment-choice", "rejected", "paid", "deferred", "withdrawn"])(
+    "does not offer withdrawal for %s",
+    (status) => {
+      mocks.requestRows = [
+        {
+          id: "request-1",
+          status,
+          requestedHours: 2,
+          courses: [{ courseCode: "CSEN 501" }],
+          totalCost: 1600,
+          submittedAt: "2026-11-16T10:00:00Z",
+          decidedAt: null,
+          responseNote: null,
+          withdrawnAt: null,
+        },
+      ];
+      render(<ExtraCreditHoursForm studentId="aaaaaaaaaaaaaaaaaaaaaaaa" />);
+      expect(screen.queryByRole("button", { name: "Withdraw request" })).toBeNull();
+    },
+  );
 });

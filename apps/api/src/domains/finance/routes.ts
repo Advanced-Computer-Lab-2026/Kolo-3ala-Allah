@@ -26,6 +26,8 @@ import {
   extraHoursFinancialRecordDetailParamsSchema,
   extraHoursFinancialRecordSearchQuerySchema,
   extraHoursRequestingAdvisorsQuerySchema,
+  advisorExtraHoursRequestsQuerySchema,
+  withdrawExtraHoursParamsSchema,
 } from "./contract.js";
 import { generateExtraHoursReceiptPdf } from "./receipt-pdf.js";
 import { extraCreditHoursService, ExtraCreditHoursRequestError } from "./extra-credit-hours.js";
@@ -47,6 +49,8 @@ export function financeRouter(
     searchExtraHoursByStudentId?: typeof extraCreditHoursService.searchByStudentId;
     listRequestingAdvisors?: typeof extraCreditHoursService.listRequestingAdvisors;
     decideExtraHoursRequest?: typeof extraCreditHoursService.decideRequest;
+    listOwnExtraHoursRequests?: typeof extraCreditHoursService.listOwnRequests;
+    withdrawExtraHoursRequest?: typeof extraCreditHoursService.withdrawRequest;
   } = {},
 ) {
   const resolvedService = {
@@ -71,6 +75,10 @@ export function financeRouter(
       service.listRequestingAdvisors ?? extraCreditHoursService.listRequestingAdvisors,
     decideExtraHoursRequest:
       service.decideExtraHoursRequest ?? extraCreditHoursService.decideRequest,
+    listOwnExtraHoursRequests:
+      service.listOwnExtraHoursRequests ?? extraCreditHoursService.listOwnRequests,
+    withdrawExtraHoursRequest:
+      service.withdrawExtraHoursRequest ?? extraCreditHoursService.withdrawRequest,
   };
   const router = Router();
 
@@ -222,6 +230,36 @@ export function financeRouter(
     res
       .status(201)
       .json(await resolvedService.createExtraCreditHoursRequest(res.locals.user, parsed.data));
+  });
+
+  router.get("/finance/extra-hours/mine", async (req, res) => {
+    if (res.locals.user.role !== "advisor") {
+      res.status(403).json({ message: "Advisor access required." });
+      return;
+    }
+    const parsed = advisorExtraHoursRequestsQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res
+        .status(400)
+        .json({ message: parsed.error.issues[0]?.message ?? "Select an advising student." });
+      return;
+    }
+    res.json(
+      await resolvedService.listOwnExtraHoursRequests(res.locals.user, parsed.data.studentId),
+    );
+  });
+
+  router.post("/finance/extra-hours/:id/withdraw", async (req, res) => {
+    if (res.locals.user.role !== "advisor") {
+      res.status(403).json({ message: "Advisor access required." });
+      return;
+    }
+    const parsed = withdrawExtraHoursParamsSchema.safeParse(req.params);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid extra-hours request identifier." });
+      return;
+    }
+    res.json(await resolvedService.withdrawExtraHoursRequest(res.locals.user, parsed.data.id));
   });
 
   router.get("/finance/extra-hours/advisors", async (req, res) => {

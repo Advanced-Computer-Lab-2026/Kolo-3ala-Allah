@@ -159,20 +159,24 @@ section of `docs/notifications.md`.
   `infrastructure/req119-demo.integration.test.ts` through the services. It has not been
   run in a browser at phone, tablet and desktop widths.
 
-## 7. REQ-120 financial-reversal notifications (REQ-96, REQ-102 → REQ-120)
+## 7. REQ-120 financial-reversal notifications (REQ-102 → REQ-120)
 
-Recorded 14 November 2026 on `feat/req-120-coordinator-notifications`.
+Recorded 14 November 2026 on `feat/req-120-coordinator-notifications`; REQ-96 status
+updated 16 November 2026.
 
 **State:** REQ-120 notifies Coordinators of submitted graduation plans and of exit-exam,
-mandatory-course removal and extra-hours requests (see `docs/notifications.md`). The
-fifth trigger, a financial-reversal request requiring action, has no producer because no
-such state exists on `main`:
+mandatory-course removal and extra-hours requests (see `docs/notifications.md`). REQ-96
+Advisor withdrawal is implemented: it records a withdrawn status and actor/time for an
+Advisor's own Pending request before a Coordinator decision. The fifth trigger, a
+financial-reversal request requiring action, still has no producer because REQ-102 and
+the cancellation state that makes a request eligible are unavailable:
 
-- `ExtraHoursRequest.status` is `pending | awaiting-payment-choice | deferred | paid | rejected`.
-  There is no cancelled or withdrawn request state.
-- REQ-96 (withdraw before approval) and REQ-102 (refund a paid charge or cancel an unpaid
-  deferred charge for an eligible cancelled request) are not implemented. No production code
-  writes `DeferredCharge.status: "cancelled"` or a refund `WalletTransaction`; only demo seeds do.
+- `ExtraHoursRequest.status` is `pending | awaiting-payment-choice | deferred | paid | rejected | withdrawn`.
+  There is no cancelled request state; `withdrawn` applies only to an Advisor's own Pending
+  request before Coordinator decision and is not eligible for a financial reversal.
+- REQ-102 (refund a paid charge or cancel an unpaid deferred charge for an eligible cancelled
+  request) is not implemented. No production code writes `DeferredCharge.status: "cancelled"`
+  or a refund `WalletTransaction`; only demo seeds do.
 - `gatewayPaymentStatus: "cancelled"` records a cancelled gateway payment attempt, not a
   cancelled request, and needs no reversal.
 
@@ -231,6 +235,23 @@ Advisor or Coordinator, confirm the other sessions remain and a later component 
 works. Review at 320 × 568, 390 × 844, 768 × 1024, 1440 × 900 and intermediate widths;
 check keyboard navigation, reduced motion and 200% zoom. Capture the running page in
 `docs/screenshots/` and update the README caption with route, role, REQ-78 and capture date.
+Record physical-device and screen-reader checks that remain untested.
+
+## 10. REQ-96 advisor withdrawal browser review
+
+**State:** Pending extra-hours requests can be withdrawn by their requesting Advisor
+while that Advisor remains assigned to the student. The API claim is conditional on
+`status: "pending"`, stores the actor and UTC timestamp, and races against the production
+Coordinator approval claim; replica-set and drawer component tests pass. The CUA
+environment has no browser, so the running student-details drawer has not been checked
+at the required viewport sizes and no REQ-96 screenshot exists. REQ-102 approved-request
+cancellation/refund is still unavailable and is not part of REQ-96.
+
+**To do:** With fictional data, withdraw one Pending request from the Advisor's assigned
+student details drawer, then confirm the request remains visible as Withdrawn and the
+withdraw action is absent. Review 320 × 568, 390 × 844, 768 × 1024, 1440 × 900 and
+intermediate widths, 200% zoom, keyboard navigation and reduced motion. Capture the
+running app and add a README caption for route, Advisor role, REQ-96 and capture date.
 Record physical-device and screen-reader checks that remain untested.
 
 ## Local test environment note

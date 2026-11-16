@@ -1,9 +1,13 @@
 import { useState } from "react";
 import {
+  useAdvisorExtraHoursRequests,
   useExtraCreditHoursContext,
   useRequestExtraCreditHours,
+  useWithdrawExtraHoursRequest,
 } from "../../../shared/api/finance";
-import { fieldInput, primaryButton } from "../../../shared/ui/styles";
+import { Dialog, DialogClose } from "../../../shared/ui/Dialog";
+import { formatInstant } from "../../../shared/ui/labels";
+import { fieldInput, glassButton, primaryButton } from "../../../shared/ui/styles";
 
 export function canRequestExtraCreditHours(
   role: string | undefined,
@@ -19,6 +23,10 @@ function money(amount: number) {
 export function ExtraCreditHoursForm({ studentId }: { studentId: string }) {
   const context = useExtraCreditHoursContext(studentId);
   const request = useRequestExtraCreditHours(studentId);
+  const requests = useAdvisorExtraHoursRequests(studentId);
+  const withdraw = useWithdrawExtraHoursRequest(studentId);
+  const [confirmWithdraw, setConfirmWithdraw] = useState<string | null>(null);
+  const [withdrawnMessage, setWithdrawnMessage] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [requestedHours, setRequestedHours] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -192,6 +200,131 @@ export function ExtraCreditHoursForm({ studentId }: { studentId: string }) {
             </>
           )}
         </div>
+      ) : null}
+      <section
+        className="space-y-2 border-t border-line pt-3"
+        aria-labelledby="extra-hours-own-requests"
+      >
+        <h4 id="extra-hours-own-requests" className="text-sm font-semibold text-ink">
+          Your extra-hours requests
+        </h4>
+        {requests.isPending ? (
+          <p className="text-sm text-muted" role="status">
+            Loading your requests…
+          </p>
+        ) : null}
+        {requests.isError ? (
+          <div>
+            <p className="text-sm text-red-800" role="alert">
+              {requests.error.message}
+            </p>
+            <button
+              type="button"
+              className={`${glassButton} mt-2`}
+              onClick={() => void requests.refetch()}
+            >
+              Retry loading requests
+            </button>
+          </div>
+        ) : null}
+        {requests.data?.length === 0 ? (
+          <p className="text-sm text-muted">You have not requested extra hours for this student.</p>
+        ) : null}
+        {requests.data?.map((item) => (
+          <div
+            key={item.id}
+            className="flex flex-col gap-2 border-t border-line py-2 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="min-w-0 text-sm text-ink">
+              <p className="font-medium">
+                {item.courses
+                  .map((course) => `${course.courseCode} ${course.courseName}`)
+                  .join(", ")}{" "}
+                · {item.requestedHours} hours · {money(item.totalCost)}
+              </p>
+              <p className="text-muted">Submitted {formatInstant(item.submittedAt)}</p>
+              <p className={item.status === "withdrawn" ? "text-red-800" : "text-muted"}>
+                {item.status === "awaiting-payment-choice"
+                  ? "Approved · awaiting payment choice"
+                  : item.status === "withdrawn"
+                    ? "Withdrawn"
+                    : item.status === "rejected"
+                      ? "Rejected"
+                      : item.status === "deferred"
+                        ? "Deferred to next installment"
+                        : item.status === "paid"
+                          ? "Paid"
+                          : "Pending Coordinator decision"}
+              </p>
+              {item.responseNote ? (
+                <p className="text-muted">Coordinator response: {item.responseNote}</p>
+              ) : null}
+              {item.withdrawnAt ? (
+                <p className="text-muted">Withdrawn {formatInstant(item.withdrawnAt)}</p>
+              ) : null}
+            </div>
+            {item.status === "pending" ? (
+              <button
+                type="button"
+                className={glassButton}
+                onClick={() => {
+                  withdraw.reset();
+                  setWithdrawnMessage(null);
+                  setConfirmWithdraw(item.id);
+                }}
+                disabled={withdraw.isPending}
+              >
+                Withdraw request
+              </button>
+            ) : null}
+          </div>
+        ))}
+      </section>
+      {withdrawnMessage ? (
+        <p className="text-sm font-medium text-red-800" role="status">
+          {withdrawnMessage}
+        </p>
+      ) : null}
+      {confirmWithdraw ? (
+        <Dialog
+          labelledBy="withdraw-extra-hours-title"
+          onClose={() => setConfirmWithdraw(null)}
+          className="max-w-lg"
+          dismissible={!withdraw.isPending}
+        >
+          <h2 id="withdraw-extra-hours-title" className="text-lg font-semibold text-ink">
+            Withdraw this extra-hours request?
+          </h2>
+          <p className="mt-2 text-sm text-muted">
+            This removes the request from Coordinator review. A request that has already received a
+            decision cannot be withdrawn.
+          </p>
+          {withdraw.isError ? (
+            <p role="alert" className="mt-3 text-sm font-semibold text-red-800">
+              {withdraw.error.message}
+            </p>
+          ) : null}
+          <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <DialogClose className={glassButton}>Keep request</DialogClose>
+            <button
+              type="button"
+              className={primaryButton}
+              disabled={withdraw.isPending}
+              onClick={() =>
+                withdraw.mutate(confirmWithdraw, {
+                  onSuccess: () => {
+                    setConfirmWithdraw(null);
+                    setSubmitted(null);
+                    setWithdrawnMessage("Extra-hours request withdrawn.");
+                    void requests.refetch();
+                  },
+                })
+              }
+            >
+              {withdraw.isPending ? "Withdrawing…" : "Withdraw request"}
+            </button>
+          </div>
+        </Dialog>
       ) : null}
     </section>
   );
