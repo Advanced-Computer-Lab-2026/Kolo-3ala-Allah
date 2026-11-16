@@ -88,6 +88,15 @@ export const eligibleDraftCourseSchema = z.object({
 });
 export const addDraftCourseParamsSchema = removeDraftCourseParamsSchema;
 export const draftCourseSlotsParamsSchema = removeDraftCourseParamsSchema;
+export const removeDraftCourseSlotParamsSchema = removeDraftCourseParamsSchema.extend({
+  component: z.enum(components),
+});
+export const removeDraftCourseSlotBodySchema = z
+  .object({
+    expectedRevision: z.number().int().positive(),
+    offeringRevision: z.number().int().positive(),
+  })
+  .strict();
 export const addDraftCourseBodySchema = z.object({
   courseCode: z
     .string()
@@ -182,6 +191,29 @@ export function registerSchedulesOpenApi(registry: OpenAPIRegistry) {
       409: {
         description:
           "Stale draft/offering, unassigned course, invalid groups, overlap or no capacity",
+        content: message,
+      },
+    },
+  });
+  registry.registerPath({
+    method: "delete",
+    path: "/api/schedules/students/{studentId}/draft-courses/{courseCode}/slots/{component}",
+    summary: "Remove an assigned lecture, tutorial, or lab group from an advising draft course",
+    request: {
+      params: removeDraftCourseSlotParamsSchema,
+      body: { content: json(removeDraftCourseSlotBodySchema) },
+    },
+    responses: {
+      200: {
+        description: "Updated draft; removed group seats released atomically",
+        content: json(weeklyScheduleSchema),
+      },
+      400: { description: "Invalid identifiers, component, or revision", content: message },
+      401: { description: "Authentication required" },
+      403: { description: "Advisor or Coordinator access required", content: message },
+      404: { description: "Student or draft not found", content: message },
+      409: {
+        description: "Stale draft/offering, no group assigned, or schedule is not an open draft",
         content: message,
       },
     },

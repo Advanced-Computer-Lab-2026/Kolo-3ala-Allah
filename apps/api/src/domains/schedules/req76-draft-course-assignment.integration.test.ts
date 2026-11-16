@@ -6,7 +6,10 @@ import { Course } from "../courses/model.js";
 import { CourseOffering } from "../offerings/model.js";
 import { termService } from "../terms/service.js";
 import { assignAdvisingDraftCourseSlots } from "./draft-course-assignment.js";
-import { changeAdvisingDraftCourseSlots } from "./draft-course-assignment.js";
+import {
+  changeAdvisingDraftCourseSlots,
+  removeAdvisingDraftCourseSlot,
+} from "./draft-course-assignment.js";
 import { ScheduleWorkflow, StudentSchedule } from "./model.js";
 import { initScheduleFixtureModels } from "./test-support.js";
 
@@ -281,7 +284,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-76 atomic draft slot assignm
   });
 });
 
-describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-77 atomic draft slot replacement", () => {
+describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-76/77/78 advising draft slot mutations", () => {
   const dbName = `chronos_req77_test_${randomUUID().replaceAll("-", "")}`;
   let termId: string;
   let counter = 300;
@@ -381,6 +384,179 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-77 atomic draft slot replace
       },
     };
   }
+  async function assignedPair() {
+    const selected = await fixture();
+    const retained = await fixture();
+    const studentId = await selected.student();
+    await CourseOffering.updateOne(
+      { _id: retained.offering._id },
+      {
+        $set: {
+          "slots.$[slot].startTime": "12:00",
+          "slots.$[slot].endTime": "14:00",
+        },
+        $inc: { revision: 1 },
+      },
+      { arrayFilters: [{ "slot.id": { $in: retained.initial.slotIds } }] },
+    );
+    await StudentSchedule.updateOne(
+      { studentUserId: studentId },
+      {
+        $addToSet: { requiredCourseCodes: retained.code },
+        $push: {
+          assignments: { courseCode: retained.code, offeringRevision: 1, slotIds: [] },
+        },
+      },
+    );
+    await assignAdvisingDraftCourseSlots(actor, studentId, selected.code, selected.initial);
+    await assignAdvisingDraftCourseSlots(actor, studentId, retained.code, {
+      ...retained.initial,
+      expectedRevision: 2,
+      offeringRevision: 2,
+    });
+    return { selected, retained, studentId };
+  }
+  it("refreshes a harmless retained offering revision while restoring a removed component", async () => {
+    const { selected, retained, studentId } = await assignedPair();
+    await removeAdvisingDraftCourseSlot(actor, studentId, selected.code, "tutorial", {
+      expectedRevision: 3,
+      offeringRevision: 1,
+    });
+    await removeAdvisingDraftCourseSlot(actor, studentId, retained.code, "tutorial", {
+      expectedRevision: 4,
+      offeringRevision: 2,
+    });
+    // A harmless published edit increments the offering revision without changing the retained groups.
+    await CourseOffering.updateOne({ _id: retained.offering._id }, { $inc: { revision: 1 } });
+    const retainedBefore = await CourseOffering.findById(retained.offering._id).lean();
+    const changed = await changeAdvisingDraftCourseSlots(actor, studentId, selected.code, {
+      expectedRevision: 5,
+      offeringRevision: 1,
+      slotIds: selected.initial.slotIds,
+    });
+    expect(changed.schedule?.revision).toBe(6);
+    const persisted = await StudentSchedule.findOne({ studentUserId: studentId }).lean();
+    expect(persisted?.assignments).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          courseCode: retained.code,
+          offeringRevision: 3,
+          slotIds: ["old-0", "old-3"],
+        }),
+      ]),
+    );
+    const retainedAfter = await CourseOffering.findById(retained.offering._id).lean();
+    expect(retainedAfter?.slots.map((slot) => slot.assignedStudentCount)).toEqual(
+      retainedBefore?.slots.map((slot) => slot.assignedStudentCount),
+    );
+  });
+  it.each(["unpublished", "missing-slot", "incomplete-group", "clash"] as const)(
+    "rejects a retained course with %s state without changing assignments or capacity",
+    async (problem) => {
+      const { selected, retained, studentId } = await assignedPair();
+      if (problem === "unpublished") {
+        await CourseOffering.updateOne(
+          { _id: retained.offering._id },
+          { $set: { published: false }, $inc: { revision: 1 } },
+        );
+      } else if (problem === "missing-slot") {
+        await CourseOffering.updateOne(
+          { _id: retained.offering._id },
+          { $pull: { slots: { id: "old-1" } }, $inc: { revision: 1 } },
+        );
+      } else if (problem === "incomplete-group") {
+        await StudentSchedule.updateOne(
+          { studentUserId: studentId, "assignments.courseCode": retained.code },
+          { $set: { "assignments.$.slotIds": ["old-0", "old-1", "old-3"] } },
+        );
+        await CourseOffering.updateOne({ _id: retained.offering._id }, { $inc: { revision: 1 } });
+      } else {
+        await CourseOffering.updateOne(
+          { _id: retained.offering._id, "slots.id": "old-0" },
+          {
+            $set: { "slots.$.day": 3, "slots.$.startTime": "09:00", "slots.$.endTime": "10:00" },
+            $inc: { revision: 1 },
+          },
+        );
+      }
+      const scheduleBefore = await StudentSchedule.findOne({ studentUserId: studentId }).lean();
+      const selectedBefore = await CourseOffering.findById(selected.offering._id).lean();
+      const retainedBefore = await CourseOffering.findById(retained.offering._id).lean();
+      await expect(
+        changeAdvisingDraftCourseSlots(actor, studentId, selected.code, {
+          expectedRevision: 3,
+          offeringRevision: 1,
+          slotIds: selected.replacement.slotIds,
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringContaining(retained.code),
+      });
+      expect(await StudentSchedule.findOne({ studentUserId: studentId }).lean()).toEqual(
+        scheduleBefore,
+      );
+      expect(await CourseOffering.findById(selected.offering._id).lean()).toEqual(selectedBefore);
+      expect(await CourseOffering.findById(retained.offering._id).lean()).toEqual(retainedBefore);
+    },
+  );
+  it("rejects a timetable clash between two retained courses before refreshing revisions", async () => {
+    const { selected, retained, studentId } = await assignedPair();
+    const retainedOther = await fixture();
+    await CourseOffering.updateOne(
+      { _id: retainedOther.offering._id },
+      {
+        $set: {
+          "slots.$[slot].startTime": "15:00",
+          "slots.$[slot].endTime": "17:00",
+        },
+        $inc: { revision: 1 },
+      },
+      { arrayFilters: [{ "slot.id": { $in: retainedOther.initial.slotIds } }] },
+    );
+    await StudentSchedule.updateOne(
+      { studentUserId: studentId },
+      {
+        $addToSet: { requiredCourseCodes: retainedOther.code },
+        $push: {
+          assignments: { courseCode: retainedOther.code, offeringRevision: 2, slotIds: [] },
+        },
+      },
+    );
+    await assignAdvisingDraftCourseSlots(actor, studentId, retainedOther.code, {
+      ...retainedOther.initial,
+      expectedRevision: 3,
+      offeringRevision: 2,
+    });
+    await CourseOffering.updateOne(
+      { _id: selected.offering._id, "slots.id": "old-0" },
+      { $set: { "slots.$.day": 0, "slots.$.startTime": "18:30", "slots.$.endTime": "20:30" } },
+    );
+    await CourseOffering.updateOne(
+      { _id: retained.offering._id, "slots.id": "old-0" },
+      {
+        $set: { "slots.$.day": 0, "slots.$.startTime": "19:00", "slots.$.endTime": "21:00" },
+        $inc: { revision: 1 },
+      },
+    );
+    await CourseOffering.updateOne(
+      { _id: retainedOther.offering._id, "slots.id": "old-0" },
+      {
+        $set: { "slots.$.day": 0, "slots.$.startTime": "20:00", "slots.$.endTime": "22:00" },
+        $inc: { revision: 1 },
+      },
+    );
+    const before = await StudentSchedule.findOne({ studentUserId: studentId }).lean();
+    const offeringBefore = await CourseOffering.findById(retained.offering._id).lean();
+    await expect(
+      changeAdvisingDraftCourseSlots(actor, studentId, selected.code, {
+        expectedRevision: 4,
+        offeringRevision: 1,
+        slotIds: selected.replacement.slotIds,
+      }),
+    ).rejects.toMatchObject({ status: 409, message: expect.stringContaining("timetable clash") });
+    expect(await StudentSchedule.findOne({ studentUserId: studentId }).lean()).toEqual(before);
+    expect(await CourseOffering.findById(retained.offering._id).lean()).toEqual(offeringBefore);
+  });
   it("releases the old groups and reserves replacements in one revision; rejects no-op and stale edits", async () => {
     const f = await fixture();
     const studentId = await f.student();
@@ -413,6 +589,197 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-77 atomic draft slot replace
     await expect(
       changeAdvisingDraftCourseSlots(actor, studentId, f.code, f.replacement),
     ).rejects.toMatchObject({ status: 409 });
+  });
+  it("removes every meeting in one component, releases seats, and permits later change or reassignment", async () => {
+    const f = await fixture();
+    const studentId = await f.student();
+    await assignAdvisingDraftCourseSlots(actor, studentId, f.code, f.initial);
+    await StudentSchedule.updateOne(
+      { studentUserId: studentId },
+      {
+        $set: {
+          validation: {
+            revision: 2,
+            checkedAt: new Date(),
+            checkedBy: actor.id,
+            blockingIssues: ["stale issue"],
+          },
+        },
+      },
+    );
+    const removed = await removeAdvisingDraftCourseSlot(actor, studentId, f.code, "tutorial", {
+      expectedRevision: 2,
+      offeringRevision: 1,
+    });
+    expect(removed.schedule?.revision).toBe(3);
+    expect(
+      (await StudentSchedule.findOne({ studentUserId: studentId }).lean())?.validation,
+    ).toBeUndefined();
+    expect(removed.schedule?.sessions.map((slot) => slot.id)).toEqual([
+      f.code + ":old-0",
+      f.code + ":old-3",
+    ]);
+    expect(
+      (await StudentSchedule.findOne({ studentUserId: studentId }).lean())?.assignments[0]?.slotIds,
+    ).toEqual(["old-0", "old-3"]);
+    expect(
+      (await CourseOffering.findById(f.offering._id))!.slots.map(
+        (slot) => slot.assignedStudentCount,
+      ),
+    ).toEqual([1, 0, 0, 1, 0, 0, 0, 0]);
+
+    const restored = await changeAdvisingDraftCourseSlots(actor, studentId, f.code, {
+      expectedRevision: 3,
+      offeringRevision: 1,
+      slotIds: ["old-0", "old-1", "old-2", "old-3"],
+    });
+    expect(restored.schedule?.revision).toBe(4);
+    expect(restored.schedule?.sessions.map((slot) => slot.id)).toHaveLength(4);
+
+    const removedLecture = await removeAdvisingDraftCourseSlot(
+      actor,
+      studentId,
+      f.code,
+      "lecture",
+      {
+        expectedRevision: 4,
+        offeringRevision: 1,
+      },
+    );
+    expect(removedLecture.schedule?.revision).toBe(5);
+    const removedTutorial = await removeAdvisingDraftCourseSlot(
+      actor,
+      studentId,
+      f.code,
+      "tutorial",
+      {
+        expectedRevision: 5,
+        offeringRevision: 1,
+      },
+    );
+    expect(removedTutorial.schedule?.sessions).toHaveLength(1);
+    const removedLab = await removeAdvisingDraftCourseSlot(actor, studentId, f.code, "lab", {
+      expectedRevision: 6,
+      offeringRevision: 1,
+    });
+    expect(removedLab.schedule?.sessions).toEqual([]);
+    const reassigned = await assignAdvisingDraftCourseSlots(actor, studentId, f.code, {
+      expectedRevision: 7,
+      offeringRevision: 1,
+      slotIds: f.initial.slotIds,
+    });
+    expect(reassigned.schedule?.sessions).toHaveLength(4);
+  });
+  it("allows only one concurrent removal at a draft revision and releases each seat once", async () => {
+    const f = await fixture();
+    const studentId = await f.student();
+    await assignAdvisingDraftCourseSlots(actor, studentId, f.code, f.initial);
+    const input = { expectedRevision: 2, offeringRevision: 1 };
+    const results = await Promise.allSettled([
+      removeAdvisingDraftCourseSlot(actor, studentId, f.code, "tutorial", input),
+      removeAdvisingDraftCourseSlot(
+        { ...actor, role: "coordinator" },
+        studentId,
+        f.code,
+        "tutorial",
+        input,
+      ),
+    ]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.filter((result) => result.status === "rejected")).toMatchObject([
+      { reason: { status: 409 } },
+    ]);
+    expect((await StudentSchedule.findOne({ studentUserId: studentId }).lean())?.revision).toBe(3);
+    expect(
+      (await CourseOffering.findById(f.offering._id))!.slots.map(
+        (slot) => slot.assignedStudentCount,
+      ),
+    ).toEqual([1, 0, 0, 1, 0, 0, 0, 0]);
+  });
+  it("allows only one student to take seats released by a completed removal", async () => {
+    const f = await fixture(1);
+    const holder = await f.student();
+    const contenders = [await f.student(), await f.student()];
+    await assignAdvisingDraftCourseSlots(actor, holder, f.code, f.initial);
+    let revision = 2;
+    for (const component of ["lecture", "tutorial", "lab"] as const) {
+      await removeAdvisingDraftCourseSlot(actor, holder, f.code, component, {
+        expectedRevision: revision++,
+        offeringRevision: 1,
+      });
+    }
+    const results = await Promise.allSettled(
+      contenders.map((studentId) =>
+        assignAdvisingDraftCourseSlots(actor, studentId, f.code, {
+          expectedRevision: 1,
+          offeringRevision: 1,
+          slotIds: f.initial.slotIds,
+        }),
+      ),
+    );
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.filter((result) => result.status === "rejected")).toMatchObject([
+      { reason: { status: 409 } },
+    ]);
+    const schedule = await StudentSchedule.find({ studentUserId: { $in: contenders } }).lean();
+    expect(schedule.map((item) => item.assignments[0]!.slotIds.length).sort()).toEqual([0, 4]);
+    const offering = await CourseOffering.findById(f.offering._id).lean();
+    expect(offering!.slots.map((slot) => slot.assignedStudentCount)).toEqual([
+      1, 1, 1, 1, 0, 0, 0, 0,
+    ]);
+  });
+  it("rejects an unassigned component and stale offering without changing the draft", async () => {
+    const f = await fixture();
+    const studentId = await f.student();
+    await assignAdvisingDraftCourseSlots(actor, studentId, f.code, f.initial);
+    await expect(
+      removeAdvisingDraftCourseSlot(actor, studentId, f.code, "tutorial", {
+        expectedRevision: 2,
+        offeringRevision: 99,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await removeAdvisingDraftCourseSlot(actor, studentId, f.code, "tutorial", {
+      expectedRevision: 2,
+      offeringRevision: 1,
+    });
+    const scheduleBefore = await StudentSchedule.findOne({ studentUserId: studentId }).lean();
+    await expect(
+      removeAdvisingDraftCourseSlot(actor, studentId, f.code, "tutorial", {
+        expectedRevision: 3,
+        offeringRevision: 1,
+      }),
+    ).rejects.toMatchObject({ status: 409, message: expect.stringContaining("No tutorial group") });
+    expect(await StudentSchedule.findOne({ studentUserId: studentId }).lean()).toEqual(
+      scheduleBefore,
+    );
+  });
+  it("rolls released seats back when the conditional draft write loses", async () => {
+    const f = await fixture();
+    const studentId = await f.student();
+    await assignAdvisingDraftCourseSlots(actor, studentId, f.code, f.initial);
+    const scheduleBefore = await StudentSchedule.findOne({ studentUserId: studentId }).lean();
+    const offeringBefore = await CourseOffering.findById(f.offering._id).lean();
+    const update = vi.spyOn(StudentSchedule, "updateOne").mockResolvedValueOnce({
+      acknowledged: true,
+      matchedCount: 0,
+      modifiedCount: 0,
+      upsertedCount: 0,
+      upsertedId: null,
+    } as never);
+    try {
+      await expect(
+        removeAdvisingDraftCourseSlot(actor, studentId, f.code, "tutorial", {
+          expectedRevision: 2,
+          offeringRevision: 1,
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+    } finally {
+      update.mockRestore();
+    }
+    expect(await StudentSchedule.findOne({ studentUserId: studentId }).lean()).toEqual(
+      scheduleBefore,
+    );
+    expect(await CourseOffering.findById(f.offering._id).lean()).toEqual(offeringBefore);
   });
   it("allows only one concurrent replacement to take the final seat and preserves the loser's old groups", async () => {
     const f = await fixture(2);
@@ -495,7 +862,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-77 atomic draft slot replace
     const oldOfferingBefore = await CourseOffering.findById(f.offering._id).lean();
     await expect(
       changeAdvisingDraftCourseSlots(actor, studentId, f.code, f.replacement),
-    ).rejects.toMatchObject({ status: 409, message: expect.stringContaining("overlap") });
+    ).rejects.toMatchObject({ status: 409, message: expect.stringContaining("timetable clash") });
     expect(await StudentSchedule.findOne({ studentUserId: studentId }).lean()).toEqual(before);
     expect(await CourseOffering.findById(f.offering._id).lean()).toEqual(oldOfferingBefore);
   });

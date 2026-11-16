@@ -6,6 +6,7 @@ import { requestLocal as fetch } from "../../test-utils/local-http.js";
 import type {
   assignAdvisingDraftCourseSlots,
   changeAdvisingDraftCourseSlots,
+  removeAdvisingDraftCourseSlot,
 } from "./draft-course-assignment.js";
 
 let server: Server | undefined;
@@ -27,6 +28,16 @@ async function start(role: string | null) {
     schedule: null,
   }));
   const changeSlots = vi.fn<typeof changeAdvisingDraftCourseSlots>(async () => ({
+    availability: "no-schedule",
+    student: {
+      id: studentId,
+      fullName: "Fictional student",
+      studentId: "64-10001",
+      studentType: "advising-student",
+    },
+    schedule: null,
+  }));
+  const removeSlot = vi.fn<typeof removeAdvisingDraftCourseSlot>(async () => ({
     availability: "no-schedule",
     student: {
       id: studentId,
@@ -59,12 +70,14 @@ async function start(role: string | null) {
     scheduleHelpers: {
       assignAdvisingDraftCourseSlots: getSlots,
       changeAdvisingDraftCourseSlots: changeSlots,
+      removeAdvisingDraftCourseSlot: removeSlot,
     },
   }).listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server!.once("listening", resolve));
   return {
     getSlots,
     changeSlots,
+    removeSlot,
     url: `http://127.0.0.1:${(server.address() as { port: number }).port}/api/schedules/students/${studentId}/draft-courses/CSEN%20501/slots`,
   };
 }
@@ -161,5 +174,51 @@ describe("REQ-77 change assigned course slot HTTP boundary", () => {
       ).status,
     ).toBe(403);
     expect(changeSlots).not.toHaveBeenCalled();
+  });
+});
+
+describe("REQ-78 remove assigned component group HTTP boundary", () => {
+  async function remove(
+    url: string,
+    component = "tutorial",
+    body: unknown = { expectedRevision: 2, offeringRevision: 1 },
+    origin = "http://localhost:5173",
+  ) {
+    return fetch(`${url}/${component}`, {
+      method: "DELETE",
+      headers: { "content-type": "application/json", origin },
+      body: JSON.stringify(body),
+    });
+  }
+  it.each(["advisor", "coordinator"])(
+    "allows %s and forwards validated selection",
+    async (role) => {
+      const { removeSlot, url } = await start(role);
+      expect((await remove(url)).status).toBe(200);
+      expect(removeSlot).toHaveBeenCalledWith(
+        expect.objectContaining({ role }),
+        studentId,
+        "CSEN 501",
+        "tutorial",
+        { expectedRevision: 2, offeringRevision: 1 },
+      );
+    },
+  );
+  it.each(["administrator", "normal-student", "advising-student", null])(
+    "rejects %s",
+    async (role) => {
+      const { removeSlot, url } = await start(role);
+      expect((await remove(url)).status).toBe(role ? 403 : 401);
+      expect(removeSlot).not.toHaveBeenCalled();
+    },
+  );
+  it("rejects malformed input and untrusted origins before mutation", async () => {
+    const { removeSlot, url } = await start("advisor");
+    expect((await remove(url, "seminar")).status).toBe(400);
+    expect(
+      (await remove(url, "lecture", { expectedRevision: 0, offeringRevision: 1 })).status,
+    ).toBe(400);
+    expect((await remove(url, "lecture", undefined, "https://untrusted.example")).status).toBe(403);
+    expect(removeSlot).not.toHaveBeenCalled();
   });
 });

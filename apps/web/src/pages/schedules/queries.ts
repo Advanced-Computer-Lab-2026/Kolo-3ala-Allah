@@ -419,3 +419,43 @@ export function useChangeAdvisingDraftCourseSlots(studentId: string | null, cour
     },
   });
 }
+
+export function useRemoveAdvisingDraftCourseSlot(studentId: string | null, courseCode: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (
+      input: NonNullable<
+        paths["/api/schedules/students/{studentId}/draft-courses/{courseCode}/slots/{component}"]["delete"]["requestBody"]
+      >["content"]["application/json"] & {
+        component: paths["/api/schedules/students/{studentId}/draft-courses/{courseCode}/slots/{component}"]["delete"]["parameters"]["path"]["component"];
+      },
+    ) => {
+      if (!studentId) throw new Error("Select an advising student first.");
+      const { data, error, response } = await apiClient.DELETE(
+        "/api/schedules/students/{studentId}/draft-courses/{courseCode}/slots/{component}",
+        {
+          params: { path: { studentId, courseCode, component: input.component } },
+          body: {
+            expectedRevision: input.expectedRevision,
+            offeringRevision: input.offeringRevision,
+          },
+        },
+      );
+      if (!data || !response.ok)
+        throw new Error(
+          error && "message" in error
+            ? String(error.message)
+            : "Could not remove the assigned group.",
+        );
+      return data;
+    },
+    onSuccess: (schedule) => {
+      client.setQueryData(["weekly-schedule", studentId], schedule);
+      void client.invalidateQueries({ queryKey: ["advising-draft-course-slots", studentId] });
+    },
+    onError: () => {
+      void client.invalidateQueries({ queryKey: ["advising-draft-course-slots", studentId] });
+      void client.invalidateQueries({ queryKey: ["weekly-schedule", studentId] });
+    },
+  });
+}
