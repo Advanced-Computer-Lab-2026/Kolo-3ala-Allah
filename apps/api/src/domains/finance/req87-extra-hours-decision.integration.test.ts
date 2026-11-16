@@ -281,6 +281,28 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       expect(["awaiting-payment-choice", "rejected"]).toContain(racedDoc?.status);
       expect(["Approve once.", "Reject once."]).toContain(racedDoc?.responseNote);
 
+      const withdrawRace = await createPending(newCode, 3);
+      const withdrawRaceResults = await Promise.allSettled([
+        extraCreditHoursService.decideRequest(coordinator(), withdrawRace.id, {
+          decision: "approved",
+          responseNote: "Coordinator approval race.",
+        }),
+        extraCreditHoursService.withdrawRequest(
+          { id: advisorUserId, role: "advisor" },
+          withdrawRace.id,
+        ),
+      ]);
+      expect(withdrawRaceResults.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+      const withdrawRaceDoc = await ExtraHoursRequest.findById(withdrawRace.id).lean();
+      expect(["withdrawn", "awaiting-payment-choice"]).toContain(withdrawRaceDoc?.status);
+      if (withdrawRaceDoc?.status === "withdrawn") {
+        expect(withdrawRaceDoc.withdrawnByUserId).toBe(advisorUserId);
+        expect(withdrawRaceDoc.approvedAt ?? null).toBeNull();
+      } else {
+        expect(withdrawRaceDoc?.approvedAt).toBeInstanceOf(Date);
+        expect(withdrawRaceDoc?.withdrawnAt ?? null).toBeNull();
+      }
+
       const stale = await createPending(newCode, 3);
       await createAcademicCourseRecordFixture({
         studentUserId,

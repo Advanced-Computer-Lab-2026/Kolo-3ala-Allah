@@ -181,7 +181,14 @@ export const extraHoursSettlementStatusSchema = z.enum(["outstanding", "settled"
 export const myExtraHoursHistoryRecordSchema = z.object({
   id: z.string(),
   academicTermId: z.string(),
-  status: z.enum(["pending", "awaiting-payment-choice", "deferred", "paid", "rejected"]),
+  status: z.enum([
+    "pending",
+    "awaiting-payment-choice",
+    "deferred",
+    "paid",
+    "rejected",
+    "withdrawn",
+  ]),
   settlementOption: extraHoursSettlementOptionSchema.nullable(),
   paymentMethod: z.enum(["wallet", "gateway"]).nullable(),
   settlementStatus: extraHoursSettlementStatusSchema.nullable(),
@@ -354,8 +361,15 @@ export const coordinatorExtraHoursRequestSchema = z.object({
     })
     .nullable(),
   academicTermId: z.string(),
-  status: z.enum(["pending", "awaiting-payment-choice", "deferred", "paid", "rejected"]),
-  decision: extraHoursDecisionSchema,
+  status: z.enum([
+    "pending",
+    "awaiting-payment-choice",
+    "deferred",
+    "paid",
+    "rejected",
+    "withdrawn",
+  ]),
+  decision: z.enum(["pending", "approved", "rejected", "withdrawn"]),
   responseNote: z.string().nullable(),
   decidedAt: z.iso.datetime().nullable(),
   settlementOption: extraHoursSettlementOptionSchema.nullable(),
@@ -370,6 +384,42 @@ export const coordinatorExtraHoursRequestSchema = z.object({
   submittedAt: z.iso.datetime(),
 });
 export const coordinatorExtraHoursRequestsSchema = z.array(coordinatorExtraHoursRequestSchema);
+
+export const advisorExtraHoursRequestsQuerySchema = z.object({
+  studentId: z.string().regex(/^[a-f\d]{24}$/i, "Select an advising student."),
+});
+export const advisorExtraHoursRequestSchema = z.object({
+  id: z.string(),
+  status: z.enum([
+    "pending",
+    "awaiting-payment-choice",
+    "deferred",
+    "paid",
+    "rejected",
+    "withdrawn",
+  ]),
+  requestedHours: z.number().int().positive(),
+  courses: z.array(
+    z.object({
+      courseCode: z.string(),
+      courseName: z.string(),
+      creditHours: z.number().positive(),
+      subtotal: z.number().nonnegative(),
+    }),
+  ),
+  totalCost: z.number().nonnegative(),
+  submittedAt: z.iso.datetime(),
+  decidedAt: z.iso.datetime().nullable(),
+  responseNote: z.string().nullable(),
+  withdrawnAt: z.iso.datetime().nullable(),
+});
+export const advisorExtraHoursRequestsSchema = z.array(advisorExtraHoursRequestSchema);
+export const withdrawExtraHoursParamsSchema = deferExtraHoursParamsSchema;
+export const withdrawExtraHoursResultSchema = z.object({
+  id: z.string(),
+  status: z.literal("withdrawn"),
+  withdrawnAt: z.iso.datetime(),
+});
 
 export const extraHoursDecisionResultSchema = z.object({
   id: z.string(),
@@ -425,6 +475,42 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
       401: { description: "Unauthenticated or inactive account" },
       403: { description: "Only advising students may view approved extra-hours requests" },
       500: { description: "Service unavailable" },
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/finance/extra-hours/mine",
+    summary: "Advisor reads own extra-hours requests for a currently assigned advising student",
+    request: { query: advisorExtraHoursRequestsQuerySchema },
+    responses: {
+      200: {
+        description: "Own requests and their stored statuses",
+        content: json(advisorExtraHoursRequestsSchema),
+      },
+      400: { description: "Invalid advising student identifier", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Only Advisors may read their requests", content: message },
+      404: { description: "Student is outside the Advisor's current assignment", content: message },
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/finance/extra-hours/{id}/withdraw",
+    summary: "Advisor withdraws own pending extra-hours request before Coordinator decision",
+    request: { params: withdrawExtraHoursParamsSchema },
+    responses: {
+      200: {
+        description: "Request marked withdrawn with UTC actor timestamp",
+        content: json(withdrawExtraHoursResultSchema),
+      },
+      400: { description: "Invalid request identifier", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Only Advisors may withdraw requests", content: message },
+      404: {
+        description: "Request not found or outside current Advisor assignment",
+        content: message,
+      },
+      409: { description: "Request is no longer pending", content: message },
     },
   });
   registry.registerPath({

@@ -58,8 +58,8 @@ export type CoordinatorExtraHoursRequest = {
   student: { id: string; fullName: string; studentId: string };
   advisor: { id: string; fullName: string | null } | null;
   academicTermId: string;
-  status: "pending" | "awaiting-payment-choice" | "deferred" | "paid" | "rejected";
-  decision: "pending" | "approved" | "rejected";
+  status: "pending" | "awaiting-payment-choice" | "deferred" | "paid" | "rejected" | "withdrawn";
+  decision: "pending" | "approved" | "rejected" | "withdrawn";
   responseNote: string | null;
   decidedAt: string | null;
   settlementOption: "pay-now" | "next-installment" | null;
@@ -103,6 +103,7 @@ const extraHoursStatuses = [
   "deferred",
   "paid",
   "rejected",
+  "withdrawn",
 ] as const;
 const approvedExtraHoursStatuses = ["awaiting-payment-choice", "deferred", "paid"] as const;
 const settlementStatuses = ["outstanding", "settled", "cancelled"] as const;
@@ -275,6 +276,30 @@ type ExtraHoursDecisionWrite = {
   decidedAt: Date;
   approvedAt?: Date;
 };
+
+async function listAdvisorExtraHoursRequests(advisorUserId: string, studentUserId: string) {
+  const requests = await ExtraHoursRequest.find({ advisorUserId, studentUserId })
+    .sort({ createdAt: -1, _id: -1 })
+    .lean();
+  return requests.map((request) => ({
+    id: request._id.toString(),
+    status: request.status,
+    requestedHours:
+      request.requestedHours ??
+      request.courses.reduce((sum, course) => sum + course.creditHours, 0),
+    courses: request.courses.map((course) => ({
+      courseCode: course.courseCode,
+      courseName: course.courseName,
+      creditHours: course.creditHours,
+      subtotal: course.subtotal,
+    })),
+    totalCost: request.totalCost,
+    submittedAt: (request.createdAt ?? new Date(0)).toISOString(),
+    decidedAt: request.decidedAt?.toISOString() ?? null,
+    responseNote: request.responseNote ?? null,
+    withdrawnAt: request.withdrawnAt?.toISOString() ?? null,
+  }));
+}
 
 function storedExtraHoursRequest(request: {
   _id: { toString(): string };
@@ -720,6 +745,54 @@ export function createExtraCreditHoursService(
       };
     },
 
+    async listOwnRequests(caller: Caller, studentUserId: string) {
+      if (caller.role !== "advisor") {
+        throw new ExtraCreditHoursRequestError(403, "Advisor access required.");
+      }
+      const assigned = await deps.isAssignedAdvisor(caller.id, studentUserId);
+      if (!assigned) {
+        throw new ExtraCreditHoursRequestError(404, "Advising student not found.");
+      }
+      return listAdvisorExtraHoursRequests(caller.id, studentUserId);
+    },
+
+    async withdrawRequest(caller: Caller, requestId: string) {
+      if (caller.role !== "advisor") {
+        throw new ExtraCreditHoursRequestError(403, "Advisor access required.");
+      }
+      if (!Types.ObjectId.isValid(requestId)) {
+        throw new ExtraCreditHoursRequestError(400, "Invalid extra-hours request identifier.");
+      }
+      const existing = await ExtraHoursRequest.findOne({ _id: requestId, advisorUserId: caller.id })
+        .select("studentUserId")
+        .lean();
+      if (!existing) throw new ExtraCreditHoursRequestError(404, "Extra-hours request not found.");
+      const assigned = await deps.isAssignedAdvisor(caller.id, existing.studentUserId);
+      if (!assigned) throw new ExtraCreditHoursRequestError(404, "Extra-hours request not found.");
+      const withdrawnAt = new Date();
+      const updated = await ExtraHoursRequest.findOneAndUpdate(
+        {
+          _id: requestId,
+          advisorUserId: caller.id,
+          studentUserId: existing.studentUserId,
+          status: "pending",
+        },
+        { $set: { status: "withdrawn", withdrawnAt, withdrawnByUserId: caller.id } },
+        { returnDocument: "after", overwriteImmutable: true, runValidators: true },
+      ).lean();
+      if (!updated) {
+        throw new ExtraCreditHoursRequestError(
+          409,
+          "Only a pending extra-hours request can be withdrawn.",
+        );
+      }
+      return {
+        id: updated._id.toString(),
+        status: "withdrawn" as const,
+        withdrawnAt: withdrawnAt.toISOString(),
+      };
+    },
+
     async decideRequest(
       caller: Caller,
       requestId: string,
@@ -829,7 +902,9 @@ export function createExtraCreditHoursService(
                 ? "pending"
                 : record.status === "rejected"
                   ? "rejected"
-                  : "approved",
+                  : record.status === "withdrawn"
+                    ? "withdrawn"
+                    : "approved",
             responseNote: record.responseNote,
             decidedAt: record.decidedAt ? record.decidedAt.toISOString() : null,
             settlementOption:

@@ -31,7 +31,7 @@ function formatKind(type: "refund-credit" | "payment-debit") {
 }
 
 function formatExtraHoursStatus(
-  status: "pending" | "awaiting-payment-choice" | "deferred" | "paid" | "rejected",
+  status: "pending" | "awaiting-payment-choice" | "deferred" | "paid" | "rejected" | "withdrawn",
 ) {
   return (
     {
@@ -40,6 +40,7 @@ function formatExtraHoursStatus(
       deferred: "Deferred",
       paid: "Paid",
       rejected: "Rejected",
+      withdrawn: "Withdrawn by Advisor",
     }[status] ?? status
   );
 }

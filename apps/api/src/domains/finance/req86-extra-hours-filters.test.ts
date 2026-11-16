@@ -4,13 +4,13 @@ import { createExtraCreditHoursService, extraHoursSearchCriteria } from "./extra
 describe("REQ-86 extra-hours filter criteria", () => {
   it("keeps every stored status when no filter is active", () => {
     expect(extraHoursSearchCriteria()).toEqual({
-      statuses: ["pending", "awaiting-payment-choice", "deferred", "paid", "rejected"],
+      statuses: ["pending", "awaiting-payment-choice", "deferred", "paid", "rejected", "withdrawn"],
     });
   });
 
   it("filters by requesting Advisor without narrowing status", () => {
     expect(extraHoursSearchCriteria({ advisorId: "advisor-a" })).toEqual({
-      statuses: ["pending", "awaiting-payment-choice", "deferred", "paid", "rejected"],
+      statuses: ["pending", "awaiting-payment-choice", "deferred", "paid", "rejected", "withdrawn"],
       advisorId: "advisor-a",
     });
   });
@@ -41,7 +41,7 @@ describe("REQ-86 extra-hours filter criteria", () => {
 
   it("keeps settlement status separate from the request status", () => {
     expect(extraHoursSearchCriteria({ settlementStatus: "outstanding" })).toEqual({
-      statuses: ["pending", "awaiting-payment-choice", "deferred", "paid", "rejected"],
+      statuses: ["pending", "awaiting-payment-choice", "deferred", "paid", "rejected", "withdrawn"],
       settlementStatus: "outstanding",
     });
     expect(extraHoursSearchCriteria({ settlementStatus: "settled" }).settlementStatus).toBe(
