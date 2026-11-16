@@ -135,39 +135,39 @@ and formatting live in `apps/api/src/domains/notifications/req117-notifications.
 
 ### Events
 
-| Type                                | Trigger (route)                                                                               | Recipient                   | Event ID                                                        | Link                  | State                 |
-| ----------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------- | --------------------------------------------------------------- | --------------------- | --------------------- |
-| `requests.swap-opened`              | Swap request created (`POST /requests/swap-requests`)                                         | Requester (normal)          | `requests:swap:<id>:opened`                                     | `/requests`           | Implemented           |
-| `requests.swap-completed`           | Swap completed (`POST /requests/swap-requests/:id/complete`)                                  | Requester and completer     | `requests:swap:<id>:completed`                                  | `/requests`           | Implemented           |
-| `requests.slot-change-decided`      | Slot change approved/rejected (`PATCH /requests/slot-change-requests/:id/review`)             | Requesting advising student | `requests:slot-change:<id>:decided`                             | `/schedule`           | Implemented           |
-| `finance.extra-hours-decided`       | Coordinator decision (`POST /finance/extra-hours/:id/decision`)                               | Request's student           | `finance:extra-hours:<id>:decided`                              | `/wallet`             | Implemented           |
-| `finance.payment-succeeded`         | Wallet or gateway payment committed (`POST /finance/extra-hours/:id/pay`)                     | Request's student           | `finance:extra-hours:<id>:paid:<walletTxId or gatewayRef>`      | `/wallet`             | Implemented           |
-| `finance.payment-failed`            | Gateway attempt recorded as failed/cancelled (same route, 502 response)                       | Request's student           | `finance:extra-hours:<id>:payment-<failed\|cancelled>:<n>`      | `/wallet`             | Implemented           |
-| `finance.deferred-charge-created`   | Deferral confirmed (`POST /finance/extra-hours/:id/defer`)                                    | Request's student           | `finance:extra-hours:<id>:deferred`                             | `/wallet`             | Implemented           |
-| `graduation.plan-accepted`          | Plan accepted (`POST /graduation/plans/:planId/decision`)                                     | Plan's student              | `graduation:plan:<id>:accepted`                                 | `/my-graduation-plan` | Implemented           |
-| `graduation.exit-exam-decided`      | Exit exam approved/rejected (`POST /graduation/students/:id/exit-exam-requests/:id/decision`) | Request's student           | `graduation:exit-exam:<id>:decided`                             | `/my-graduation-plan` | Implemented           |
-| `schedules.ready-for-review`        | Schedule marked Ready for Student Review                                                      | Schedule's advising student | `schedules:<scheduleId>:ready-for-review:<revision>`            | `/schedule`           | Helper only — REQ-80  |
-| `schedules.processed`               | Schedule processed                                                                            | Schedule's advising student | `schedules:<scheduleId>:processed:<revision>`                   | `/schedule`           | Helper only — REQ-81  |
-| `schedules.reopened`                | Schedule reopened with a reason                                                               | Schedule's advising student | `schedules:<scheduleId>:reopened:<revision>`                    | `/schedule`           | Helper only — REQ-82  |
-| `finance.refund-issued`             | Paid amount refunded to the wallet                                                            | Request's student           | `finance:extra-hours:<id>:refunded:<refundTxId>`                | `/wallet`             | Implemented — REQ-102 |
-| `finance.deferred-charge-cancelled` | Unpaid deferred charge cancelled                                                              | Request's student           | `finance:extra-hours:<id>:deferred-charge-cancelled:<chargeId>` | `/wallet`             | Implemented — REQ-102 |
+| Type                                | Trigger (route)                                                                                   | Recipient                   | Event ID                                                        | Link                  | State                 |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------- | --------------------------------------------------------------- | --------------------- | --------------------- |
+| `requests.swap-opened`              | Swap request created (`POST /requests/swap-requests`)                                             | Requester (normal)          | `requests:swap:<id>:opened`                                     | `/requests`           | Implemented           |
+| `requests.swap-completed`           | Swap completed (`POST /requests/swap-requests/:id/complete`)                                      | Requester and completer     | `requests:swap:<id>:completed`                                  | `/requests`           | Implemented           |
+| `requests.slot-change-decided`      | Slot change approved/rejected (`PATCH /requests/slot-change-requests/:id/review`)                 | Requesting advising student | `requests:slot-change:<id>:decided`                             | `/schedule`           | Implemented           |
+| `finance.extra-hours-decided`       | Coordinator decision (`POST /finance/extra-hours/:id/decision`)                                   | Request's student           | `finance:extra-hours:<id>:decided`                              | `/wallet`             | Implemented           |
+| `finance.payment-succeeded`         | Wallet or gateway payment committed (`POST /finance/extra-hours/:id/pay`)                         | Request's student           | `finance:extra-hours:<id>:paid:<walletTxId or gatewayRef>`      | `/wallet`             | Implemented           |
+| `finance.payment-failed`            | Gateway attempt recorded as failed/cancelled (same route, 502 response)                           | Request's student           | `finance:extra-hours:<id>:payment-<failed\|cancelled>:<n>`      | `/wallet`             | Implemented           |
+| `finance.deferred-charge-created`   | Deferral confirmed (`POST /finance/extra-hours/:id/defer`)                                        | Request's student           | `finance:extra-hours:<id>:deferred`                             | `/wallet`             | Implemented           |
+| `graduation.plan-accepted`          | Plan accepted (`POST /graduation/plans/:planId/decision`)                                         | Plan's student              | `graduation:plan:<id>:accepted`                                 | `/my-graduation-plan` | Implemented           |
+| `graduation.exit-exam-decided`      | Exit exam approved/rejected (`POST /graduation/students/:id/exit-exam-requests/:id/decision`)     | Request's student           | `graduation:exit-exam:<id>:decided`                             | `/my-graduation-plan` | Implemented           |
+| `schedules.ready-for-review`        | Schedule marked Ready for Student Review (`POST /api/schedules/students/:studentId/review-ready`) | Schedule's advising student | `schedules:<scheduleId>:ready-for-review:<revision>`            | `/schedule`           | Implemented — REQ-80  |
+| `schedules.processed`               | Schedule processed                                                                                | Schedule's advising student | `schedules:<scheduleId>:processed:<revision>`                   | `/schedule`           | Helper only — REQ-81  |
+| `schedules.reopened`                | Schedule reopened with a reason                                                                   | Schedule's advising student | `schedules:<scheduleId>:reopened:<revision>`                    | `/schedule`           | Helper only — REQ-82  |
+| `finance.refund-issued`             | Paid amount refunded to the wallet                                                                | Request's student           | `finance:extra-hours:<id>:refunded:<refundTxId>`                | `/wallet`             | Implemented — REQ-102 |
+| `finance.deferred-charge-cancelled` | Unpaid deferred charge cancelled                                                                  | Request's student           | `finance:extra-hours:<id>:deferred-charge-cancelled:<chargeId>` | `/wallet`             | Implemented — REQ-102 |
 
-Schedule helper-only producers are exported from `schedules/req117-notifications.ts`
-(`notifyScheduleReadyForReview`, `notifyScheduleProcessed`, `notifyScheduleReopened`) and
-`finance/req117-notifications.ts` (`notifyExtraHoursRefunded`,
-`notifyDeferredChargeCancelled`). These refund/cancellation events are published by REQ-102 with the corresponding finance
-reversal transaction. Its seven replica-set rollback and idempotency cases passed on 16 November 2026 against the local `rs0` replica set.
-Schedule helpers skip standard schedules; their producers remain in
-`.agent/follow-ups/sprint2-integration.md`.
+REQ-80 publishes `notifyScheduleReadyForReview` with the workflow action in one transaction;
+its replica-set tests verify the student recipient and rollback on publish failure. The
+remaining schedule helper-only producers are `notifyScheduleProcessed` and
+`notifyScheduleReopened` in `schedules/req117-notifications.ts`. Finance refund/cancellation
+events are published by REQ-102 with the corresponding reversal transaction; its seven
+replica-set rollback and idempotency cases passed on 16 November 2026 against the local `rs0`
+replica set. Schedule helpers skip standard schedules.
 
 ### Decisions
 
 - **Rejected graduation plans are not sent.** REQ-114 makes a plan visible to the student
   only after acceptance, and REQ-113 returns a rejected plan privately to its Advisor.
-- **Ready for Student Review.** The only current writer of `ready-for-student-review` is an
-  approved slot change, which re-stamps an already-released schedule at its new revision. That
-  student already receives the slot-change decision (which says the updated schedule remains
-  ready for review), so no second notification is sent. REQ-80 should call the helper.
+- **Ready for Student Review.** REQ-80 validates the current draft and atomically writes the
+  `ready-for-student-review` workflow action and student notification. An approved slot change
+  can also re-stamp an already-released schedule at its new revision; that update is covered
+  by its slot-change decision notification and does not send a second ready notice.
 - **Swap cleanup is silent.** Completing a swap withdraws the participants' other Open
   requests in the same transaction. Withdrawal is not a REQ-117 event, so it sends nothing.
 - **Gateway failures** are notified because the attempt is recorded (and committed) with the

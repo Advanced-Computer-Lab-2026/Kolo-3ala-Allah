@@ -21,6 +21,7 @@ import {
   useAdvisingDraftCourseSlots,
   useCreateAdvisingDraftSchedule,
   useEligibleAdvisingDraftCourses,
+  useMarkAdvisingScheduleReady,
   useRemoveAdvisingDraftCourse,
   useSaveAdvisingDraftSchedule,
 } from "./queries";
@@ -38,6 +39,7 @@ export function SchedulesPage() {
   const removeCourse = useRemoveAdvisingDraftCourse(studentId);
   const createDraft = useCreateAdvisingDraftSchedule(studentId);
   const saveDraft = useSaveAdvisingDraftSchedule(studentId);
+  const markReady = useMarkAdvisingScheduleReady(studentId);
   const addCourse = useAddAdvisingDraftCourse(studentId);
   const [saveSuccessMessage, setSaveSuccessMessage] = useState<string | null>(null);
   const [courseToRemove, setCourseToRemove] = useState<{
@@ -572,6 +574,25 @@ export function SchedulesPage() {
                         <li key={issue}>{issue}</li>
                       ))}
                     </ul>
+                  )}
+                  {schedule.blockingIssues.length === 0 && (
+                    <div className="mt-4 flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        className={glassButton}
+                        disabled={markReady.isPending}
+                        onClick={() => markReady.mutate({ expectedRevision: schedule.revision })}
+                      >
+                        {markReady.isPending
+                          ? "Marking ready for review…"
+                          : "Mark Ready for Student Review"}
+                      </button>
+                      {markReady.isError && (
+                        <p role="alert" className="text-xs text-red-700">
+                          {markReady.error.message}
+                        </p>
+                      )}
+                    </div>
                   )}
                 </section>
               )}

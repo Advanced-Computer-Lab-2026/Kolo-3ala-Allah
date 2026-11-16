@@ -109,6 +109,9 @@ export const addDraftCourseBodySchema = z.object({
 export const saveDraftScheduleBodySchema = z.object({
   expectedRevision: z.number().int().positive().optional(),
 });
+export const markScheduleReadyBodySchema = z
+  .object({ expectedRevision: z.number().int().positive() })
+  .strict();
 export type WeeklySchedule = z.infer<typeof weeklyScheduleSchema>;
 export const processedScheduleSchema = weeklyScheduleSchema.extend({
   availability: z.literal("available"),
@@ -250,6 +253,30 @@ export function registerSchedulesOpenApi(registry: OpenAPIRegistry) {
     responses: {
       200: { description: "Role-scoped student choices", content: json(z.array(studentSchema)) },
       ...errors,
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/schedules/students/{studentId}/review-ready",
+    summary: "Mark a completed and valid advising schedule Ready for Student Review",
+    request: {
+      params: studentParameterSchema,
+      body: { required: true, content: json(markScheduleReadyBodySchema) },
+    },
+    responses: {
+      200: {
+        description: "Advising schedule is available to the student for review",
+        content: json(weeklyScheduleSchema),
+      },
+      400: { description: "Invalid request or non-advising student", content: message },
+      401: { description: "Authentication required" },
+      403: { description: "Advisor or Coordinator access required", content: message },
+      404: { description: "Student, term or draft schedule not found", content: message },
+      409: {
+        description: "Stale, incomplete, invalid or already released schedule",
+        content: message,
+      },
+      500: { description: "Service unavailable" },
     },
   });
   registry.registerPath({

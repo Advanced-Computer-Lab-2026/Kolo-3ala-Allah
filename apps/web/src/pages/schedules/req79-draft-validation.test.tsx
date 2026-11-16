@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router";
@@ -130,6 +130,7 @@ describe("REQ-79 view all validation issues in draft schedule", () => {
     expect(await screen.findByRole("region", { name: "Schedule validation issues" })).toBeDefined();
     expect(screen.getByText("Draft validation issues")).toBeDefined();
     expect(screen.getByText("7 issues require attention")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Mark Ready for Student Review" })).toBeNull();
 
     for (const issue of issues) {
       expect(screen.getByText(issue)).toBeDefined();
@@ -174,6 +175,46 @@ describe("REQ-79 view all validation issues in draft schedule", () => {
     expect(
       screen.getByText(/All validation checks passed: mandatory courses, required slots/i),
     ).toBeDefined();
+    expect(screen.getByRole("button", { name: "Mark Ready for Student Review" })).toBeDefined();
+  });
+
+  it("releases a valid draft from the staff timetable", async () => {
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/schedules/students") {
+        return {
+          data: [
+            {
+              id: studentId,
+              fullName: "Advising Student",
+              studentId: "64-10001",
+              studentType: "advising-student",
+            },
+          ],
+          response: { ok: true, status: 200 } as Response,
+        };
+      }
+      if (path === "/api/schedules/students/{studentId}") {
+        return {
+          data: scheduleWithIssues([]),
+          response: { ok: true, status: 200 } as Response,
+        };
+      }
+      return { data: [], response: { ok: true, status: 200 } as Response };
+    });
+    api.POST.mockResolvedValue({
+      data: scheduleWithIssues([]),
+      response: { ok: true, status: 200 } as Response,
+    });
+
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Mark Ready for Student Review" }));
+
+    await waitFor(() => {
+      expect(api.POST).toHaveBeenCalledWith("/api/schedules/students/{studentId}/review-ready", {
+        params: { path: { studentId } },
+        body: { expectedRevision: 1 },
+      });
+    });
   });
 
   it("does not expose the draft validation panel to administrators", async () => {
