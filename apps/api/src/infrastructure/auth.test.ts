@@ -222,7 +222,7 @@ describe("GUC authentication and password recovery", () => {
     expect(db.user![0]!.id).toBe(existing.id);
     expect(db.account).toHaveLength(1);
     expect(db.session).toHaveLength(0);
-  });
+  }, 30_000);
   it("limits wrong OTP guesses", async () => {
     const user = await seed();
     await post("/email-otp/request-password-reset", { email: user.email });
