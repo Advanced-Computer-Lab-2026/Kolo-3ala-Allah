@@ -129,7 +129,25 @@ function renderPage() {
   );
 }
 
-describe("REQ-99 extra-hours financial record search page", () => {
+describe("REQ-98/99 extra-hours financial record list and search page", () => {
+  it.each(["coordinator", "administrator"])(
+    "shows the full record list to %s by default",
+    (role) => {
+      mocks.role = role;
+      mocks.phase = "results";
+      renderPage();
+      expect(mocks.search).toEqual({});
+      expect(screen.getByRole("list", { name: "Extra-hours financial records" })).toBeDefined();
+      expect(screen.getAllByText("Mariam Example · 64-12345")).toHaveLength(2);
+      expect(screen.getByText("Request 507f1f77bcf86cd799439011")).toBeDefined();
+      expect(screen.getByText("507f1f77bcf86cd799439012")).toBeDefined();
+      expect(screen.getByText("507f1f77bcf86cd799439022")).toBeDefined();
+      expect(screen.getByText(/2,400/)).toBeDefined();
+      expect(screen.getByText(/4,000/)).toBeDefined();
+      expect(screen.getAllByText("Recorded")).toHaveLength(2);
+    },
+  );
+
   it.each(["coordinator", "administrator"])("lets %s search by student ID", (role) => {
     mocks.role = role;
     mocks.phase = "results";
@@ -174,9 +192,7 @@ describe("REQ-99 extra-hours financial record search page", () => {
     cleanup();
     mocks.phase = "empty";
     renderPage();
-    fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "64-12345" } });
-    fireEvent.click(screen.getByRole("button", { name: "Search" }));
-    expect(screen.getByText(/No extra-hours financial records matched/)).toBeDefined();
+    expect(screen.getByText("No extra-hours financial records found.")).toBeDefined();
 
     cleanup();
     mocks.phase = "error";
@@ -188,7 +204,7 @@ describe("REQ-99 extra-hours financial record search page", () => {
     expect(mocks.refetch).toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
-    expect(mocks.search).toBeNull();
+    expect(mocks.search).toEqual({});
   });
 
   it.each(["advisor", "normal-student", "advising-student"])(
@@ -200,11 +216,10 @@ describe("REQ-99 extra-hours financial record search page", () => {
     },
   );
 
-  it("validates the selected identifier before searching", () => {
+  it("shows all records for an empty search and validates nonempty identifiers", () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
-    expect(screen.getByRole("alert").textContent).toMatch(/search identifier|student ID/i);
-    expect(mocks.search).toBeNull();
+    expect(mocks.search).toEqual({});
 
     fireEvent.change(screen.getByLabelText("Search by"), { target: { value: "requestId" } });
     fireEvent.change(screen.getByLabelText("Request ID"), { target: { value: "bad" } });
@@ -226,7 +241,7 @@ describe("REQ-99 extra-hours financial record search page", () => {
     expect(screen.queryByText("507f1f77bcf86cd799439012")).toBeNull();
     expect(
       screen.getByText(
-        "Search by one identifier and/or filter by date, settlement option and status.",
+        "Results are cleared. Select Search to view records matching your current criteria, or select Clear to restore the full list.",
       ),
     ).toBeDefined();
     expect((screen.getByLabelText("Student ID") as HTMLInputElement).value).toBe("64-99999");
@@ -353,7 +368,7 @@ describe("REQ-127 export filtered extra-hours financial records", () => {
       mocks.role = role;
       mocks.phase = "results";
       renderPage();
-      expect(screen.queryByRole("button", { name: "Export records" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Export records" })).toBeDefined();
 
       fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "64-12345" } });
       fireEvent.change(screen.getByLabelText("Settlement option"), {

@@ -148,7 +148,7 @@ export function financeRouter(
   router.get("/finance/extra-hours/financial-records", async (req, res) => {
     if (res.locals.user.role !== "coordinator" && res.locals.user.role !== "administrator") {
       res.status(403).json({
-        message: "Only coordinators and administrators may search extra-hours financial records.",
+        message: "Only coordinators and administrators may view extra-hours financial records.",
       });
       return;
     }
@@ -171,9 +171,7 @@ export function financeRouter(
     const parsed = extraHoursFinancialRecordSearchQuerySchema.safeParse(req.query);
     if (!parsed.success) {
       res.status(400).json({
-        message:
-          parsed.error.issues[0]?.message ??
-          "Provide a search identifier or at least one of date, settlement option or status.",
+        message: parsed.error.issues[0]?.message ?? "Provide valid search identifiers and filters.",
       });
       return;
     }

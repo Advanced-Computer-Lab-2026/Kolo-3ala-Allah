@@ -52,6 +52,21 @@ async function start(
 
 describe("REQ-99 extra-hours financial record search routes", () => {
   it.each(["coordinator", "administrator"])(
+    "allows %s to list all financial records without search parameters",
+    async (role) => {
+      const { port, searchExtraHoursFinancialRecords } = await start(role);
+      const response = await fetch(
+        `http://127.0.0.1:${port}/api/finance/extra-hours/financial-records`,
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual([
+        expect.objectContaining({ requestId: "507f1f77bcf86cd799439011" }),
+      ]);
+      expect(searchExtraHoursFinancialRecords).toHaveBeenCalledWith({});
+    },
+  );
+
+  it.each(["coordinator", "administrator"])(
     "allows %s to search by each identifier",
     async (role) => {
       const { port, searchExtraHoursFinancialRecords } = await start(role);
@@ -152,9 +167,6 @@ describe("REQ-99 extra-hours financial record search routes", () => {
           `http://127.0.0.1:${port}/api/finance/extra-hours/financial-records?studentId=bad`,
         )
       ).status,
-    ).toBe(400);
-    expect(
-      (await fetch(`http://127.0.0.1:${port}/api/finance/extra-hours/financial-records`)).status,
     ).toBe(400);
     expect(searchExtraHoursFinancialRecords).not.toHaveBeenCalled();
   });

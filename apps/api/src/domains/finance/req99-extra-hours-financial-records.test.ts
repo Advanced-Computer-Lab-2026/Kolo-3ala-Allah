@@ -9,6 +9,10 @@ import {
 } from "./service.js";
 
 describe("REQ-99 extra-hours financial record search contract", () => {
+  it("allows an empty query to list all eligible financial records", () => {
+    expect(extraHoursFinancialRecordSearchQuerySchema.parse({})).toEqual({});
+  });
+
   it("requires the staff financial-record DTO fields", () => {
     const parsed = extraHoursFinancialRecordSchema.parse({
       requestId: "507f1f77bcf86cd799439011",
@@ -52,8 +56,8 @@ describe("REQ-99 extra-hours financial record search contract", () => {
     ).toEqual({ deferredChargeReference: "507f1f77bcf86cd799439013" });
   });
 
-  it("rejects blank, malformed, combined and unknown search fields", () => {
-    expect(() => extraHoursFinancialRecordSearchQuerySchema.parse({})).toThrow();
+  it("rejects malformed, combined and unknown search fields", () => {
+    expect(extraHoursFinancialRecordSearchQuerySchema.parse({ studentId: " " })).toEqual({});
     expect(() =>
       extraHoursFinancialRecordSearchQuerySchema.parse({ studentId: "6412345" }),
     ).toThrow();

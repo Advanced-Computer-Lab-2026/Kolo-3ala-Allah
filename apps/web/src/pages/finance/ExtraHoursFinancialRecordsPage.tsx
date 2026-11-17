@@ -75,22 +75,8 @@ function compactFilters(filters: {
   };
 }
 
-function validateValue(
-  criterion: ExtraHoursFinancialRecordSearchCriterion,
-  value: string,
-  requireValue: boolean,
-) {
-  if (!value) {
-    return requireValue
-      ? criterion === "studentId"
-        ? "Enter a student ID."
-        : criterion === "requestId"
-          ? "Enter a request ID."
-          : criterion === "transactionReference"
-            ? "Enter a transaction reference."
-            : "Enter a deferred-charge reference."
-      : null;
-  }
+function validateValue(criterion: ExtraHoursFinancialRecordSearchCriterion, value: string) {
+  if (!value) return null;
   if (criterion === "studentId" && !studentIdPattern.test(value)) {
     return "Enter a student ID in the XX-XXXX format.";
   }
@@ -130,7 +116,7 @@ export function ExtraHoursFinancialRecordsPage() {
     "" | NonNullable<ExtraHoursFinancialRecordFilters["status"]>
   >(restored?.status ?? "");
   const [submitted, setSubmitted] = useState<ExtraHoursFinancialRecordSearch | null>(
-    restored?.submitted ?? null,
+    restored?.submitted ?? {},
   );
   const [inputError, setInputError] = useState<string | null>(null);
   const search = useExtraHoursFinancialRecordSearch(submitted);
@@ -186,17 +172,10 @@ export function ExtraHoursFinancialRecordsPage() {
             status,
           });
           const hasFilters = Object.keys(filters).length > 0;
-          const valueError = validateValue(criterion, trimmed, !hasFilters);
+          const valueError = validateValue(criterion, trimmed);
           const dateError = validateDates(dateFrom, dateTo);
           if (valueError || dateError) {
             setInputError(valueError ?? dateError);
-            setSubmitted(null);
-            return;
-          }
-          if (!trimmed && !hasFilters) {
-            setInputError(
-              "Provide a search identifier or at least one of date, settlement option or status.",
-            );
             setSubmitted(null);
             return;
           }
@@ -264,7 +243,7 @@ export function ExtraHoursFinancialRecordsPage() {
               setDateTo("");
               setSettlementOption("");
               setStatus("");
-              setSubmitted(null);
+              setSubmitted({});
               setInputError(null);
               setCriterion("studentId");
             }}
@@ -381,11 +360,12 @@ export function ExtraHoursFinancialRecordsPage() {
 
       <section className="mt-6" aria-labelledby="financial-record-results">
         <h2 id="financial-record-results" className="sr-only">
-          Search results
+          Financial records
         </h2>
         {!submitted && (
           <p className="text-sm text-muted">
-            Search by one identifier and/or filter by date, settlement option and status.
+            Results are cleared. Select Search to view records matching your current criteria, or
+            select Clear to restore the full list.
           </p>
         )}
         {submitted && search.isPending && (
@@ -411,14 +391,14 @@ export function ExtraHoursFinancialRecordsPage() {
         )}
         {submitted && search.isSuccess && search.data.length === 0 && (
           <p className={`${glassPanel} p-4 text-sm text-muted`}>
-            No extra-hours financial records matched that search.
+            No extra-hours financial records found.
           </p>
         )}
         {submitted && search.isSuccess && search.data.length > 0 && (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-muted" aria-live="polite">
-                {search.data.length} matching record{search.data.length === 1 ? "" : "s"}
+                {search.data.length} record{search.data.length === 1 ? "" : "s"}
               </p>
               <button
                 className={glassButton}
@@ -430,7 +410,7 @@ export function ExtraHoursFinancialRecordsPage() {
                 Export records
               </button>
             </div>
-            <ul className="space-y-3" aria-label="Matching extra-hours financial records">
+            <ul className="space-y-3" aria-label="Extra-hours financial records">
               {search.data.map((record) => (
                 <li key={record.requestId} className={`${glassPanel} space-y-3 p-4`}>
                   <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">

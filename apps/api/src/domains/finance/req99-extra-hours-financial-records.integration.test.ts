@@ -12,7 +12,7 @@ import {
 } from "./model.js";
 
 describe.skipIf(!process.env.MONGODB_TEST_URI)(
-  "REQ-99 extra-hours financial record search persistence",
+  "REQ-98/99 extra-hours financial record listing and search persistence",
   { timeout: 30000 },
   () => {
     const databaseName = `chronos_req99_test_${randomUUID().replaceAll("-", "")}`;
@@ -56,7 +56,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       return { requests, charges, installments, wallet };
     }
 
-    it("searches paid and deferred financial records by all four identifiers without mutation", async () => {
+    it("lists paid, deferred and cancelled financial records and searches by all four identifiers without mutation", async () => {
       const studentAId = await createStudentFixture({ name: "REQ-99 Student A" });
       const studentBId = await createStudentFixture({ name: "REQ-99 Student B" });
       const studentA = await getStudentDetails(studentAId);
@@ -66,44 +66,56 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
 
       const paymentId = new mongoose.Types.ObjectId();
       const otherPaymentId = new mongoose.Types.ObjectId();
-      const [pending, paid, deferred, otherPaid] = await ExtraHoursRequest.create([
-        {
-          studentUserId: studentAId,
-          academicTermId: "winter-2026",
-          status: "pending",
-          courses: [course("CSEN 401", 3, 800, 2400)],
-          totalCost: 2400,
-        },
-        {
-          studentUserId: studentAId,
-          academicTermId: "winter-2026",
-          status: "paid",
-          courses: [course("CSEN 401", 3, 800, 2400)],
-          totalCost: 2400,
-          approvedAt: new Date("2026-11-01T10:00:00.000Z"),
-          activatedAt: new Date("2026-11-02T10:00:00.000Z"),
-          paymentTransactionId: paymentId,
-        },
-        {
-          studentUserId: studentAId,
-          academicTermId: "winter-2026",
-          status: "deferred",
-          courses: [course("MATH 301", 4, 1000, 4000)],
-          totalCost: 4000,
-          approvedAt: new Date("2026-11-03T10:00:00.000Z"),
-          activatedAt: new Date("2026-11-04T10:00:00.000Z"),
-        },
-        {
-          studentUserId: studentBId,
-          academicTermId: "winter-2026",
-          status: "paid",
-          courses: [course("CSEN 502", 6, 100, 600)],
-          totalCost: 600,
-          approvedAt: new Date("2026-11-05T10:00:00.000Z"),
-          activatedAt: new Date("2026-11-06T10:00:00.000Z"),
-          paymentTransactionId: otherPaymentId,
-        },
-      ]);
+      const [pending, paid, deferred, otherPaid, cancelledDeferred] =
+        await ExtraHoursRequest.create([
+          {
+            studentUserId: studentAId,
+            academicTermId: "winter-2026",
+            status: "pending",
+            courses: [course("CSEN 401", 3, 800, 2400)],
+            totalCost: 2400,
+          },
+          {
+            studentUserId: studentAId,
+            academicTermId: "winter-2026",
+            status: "paid",
+            courses: [course("CSEN 401", 3, 800, 2400)],
+            totalCost: 2400,
+            approvedAt: new Date("2026-11-01T10:00:00.000Z"),
+            activatedAt: new Date("2026-11-02T10:00:00.000Z"),
+            paymentTransactionId: paymentId,
+          },
+          {
+            studentUserId: studentAId,
+            academicTermId: "winter-2026",
+            status: "deferred",
+            courses: [course("MATH 301", 4, 1000, 4000)],
+            totalCost: 4000,
+            approvedAt: new Date("2026-11-03T10:00:00.000Z"),
+            activatedAt: new Date("2026-11-04T10:00:00.000Z"),
+          },
+          {
+            studentUserId: studentBId,
+            academicTermId: "winter-2026",
+            status: "paid",
+            courses: [course("CSEN 502", 6, 100, 600)],
+            totalCost: 600,
+            approvedAt: new Date("2026-11-05T10:00:00.000Z"),
+            activatedAt: new Date("2026-11-06T10:00:00.000Z"),
+            paymentTransactionId: otherPaymentId,
+          },
+          {
+            studentUserId: studentAId,
+            academicTermId: "winter-2026",
+            status: "cancelled",
+            reversalType: "deferred-charge-cancellation",
+            courses: [course("MATH 302", 2, 500, 1000)],
+            totalCost: 1000,
+            approvedAt: new Date("2026-11-03T11:00:00.000Z"),
+            activatedAt: new Date("2026-11-04T11:00:00.000Z"),
+            cancelledAt: new Date("2026-11-05T11:00:00.000Z"),
+          },
+        ]);
 
       await WalletTransaction.create([
         {
@@ -154,17 +166,71 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         { _id: deferred!._id },
         { $set: { deferredChargeId: charge._id } },
       );
+      const cancelledCharge = await DeferredCharge.create({
+        studentUserId: studentAId,
+        requestId: cancelledDeferred!._id,
+        installmentId: new mongoose.Types.ObjectId(),
+        amount: 1000,
+        status: "cancelled",
+        confirmedAt: new Date("2026-11-04T11:00:00.000Z"),
+      });
+      await ExtraHoursRequest.updateOne(
+        { _id: cancelledDeferred!._id },
+        { $set: { deferredChargeId: cancelledCharge._id } },
+      );
 
       const before = await snapshot();
+
+      const allRecords = await searchExtraHoursFinancialRecords({});
+      expect(allRecords).toHaveLength(4);
+      expect(allRecords.map((record) => record.requestId).sort()).toEqual(
+        [
+          paid!._id.toString(),
+          deferred!._id.toString(),
+          otherPaid!._id.toString(),
+          cancelledDeferred!._id.toString(),
+        ].sort(),
+      );
+      expect(allRecords).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            requestId: paid!._id.toString(),
+            student: expect.objectContaining({ fullName: "REQ-99 Student A" }),
+            amount: 2400,
+            settlementOption: "pay-now",
+            transactionReference: paymentId.toString(),
+            recordedAt: expect.any(String),
+            status: "paid",
+          }),
+          expect.objectContaining({
+            requestId: deferred!._id.toString(),
+            student: expect.objectContaining({ fullName: "REQ-99 Student A" }),
+            amount: 4000,
+            settlementOption: "next-installment",
+            deferredChargeReference: expect.any(String),
+            recordedAt: expect.any(String),
+            status: "deferred",
+          }),
+          expect.objectContaining({
+            requestId: cancelledDeferred!._id.toString(),
+            student: expect.objectContaining({ fullName: "REQ-99 Student A" }),
+            amount: 1000,
+            settlementOption: "next-installment",
+            settlementStatus: "cancelled",
+            deferredChargeReference: cancelledCharge._id.toString(),
+            recordedAt: expect.any(String),
+            status: "cancelled",
+          }),
+        ]),
+      );
 
       const byStudent = await searchExtraHoursFinancialRecords({
         studentId: studentA!.studentId!,
       });
-      expect(byStudent).toHaveLength(2);
-      expect(byStudent.map((record) => record.requestId)).toEqual([
-        deferred!._id.toString(),
-        paid!._id.toString(),
-      ]);
+      expect(byStudent).toHaveLength(3);
+      expect(byStudent.map((record) => record.requestId).sort()).toEqual(
+        [deferred!._id.toString(), paid!._id.toString(), cancelledDeferred!._id.toString()].sort(),
+      );
       expect(byStudent.every((record) => record.student.studentId === studentA!.studentId)).toBe(
         true,
       );
