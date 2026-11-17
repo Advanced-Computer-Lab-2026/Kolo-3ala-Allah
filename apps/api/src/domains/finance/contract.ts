@@ -324,21 +324,11 @@ export const extraHoursFinancialRecordSearchQuerySchema = z
       query.transactionReference,
       query.deferredChargeReference,
     ].filter((value) => value !== undefined);
-    const filterKeys = [query.dateFrom, query.dateTo, query.settlementOption, query.status].filter(
-      (value) => value !== undefined,
-    );
     if (searchKeys.length > 1) {
       context.addIssue({
         code: "custom",
         message:
           "Provide exactly one of student ID, request ID, transaction reference or deferred-charge reference.",
-      });
-    }
-    if (searchKeys.length === 0 && filterKeys.length === 0) {
-      context.addIssue({
-        code: "custom",
-        message:
-          "Provide a search identifier or at least one of date, settlement option or status.",
       });
     }
     if (query.dateFrom && query.dateTo && query.dateFrom > query.dateTo) {
@@ -556,20 +546,22 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "get",
     path: "/api/finance/extra-hours/financial-records",
-    summary: "Coordinator or Administrator search and filter of extra-hours financial records",
+    summary:
+      "Coordinator or Administrator list, search and filter of extra-hours financial records",
     request: { query: extraHoursFinancialRecordSearchQuerySchema },
     responses: {
       200: {
-        description: "Matching paid or deferred extra-hours financial records, or an empty list",
+        description:
+          "All paid, deferred and cancelled extra-hours financial records when no query is supplied, otherwise matching records; returns an empty list when there are no matches",
         content: json(extraHoursFinancialRecordsSchema),
       },
       400: {
-        description: "Missing, malformed, duplicated, or combined search identifiers or filters",
+        description: "Malformed, duplicated, or combined search identifiers or filters",
         content: message,
       },
       401: { description: "Unauthenticated or inactive account" },
       403: {
-        description: "Only coordinators and administrators may search financial records",
+        description: "Only coordinators and administrators may view financial records",
         content: message,
       },
     },

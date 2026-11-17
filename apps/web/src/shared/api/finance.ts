@@ -207,10 +207,6 @@ export type ExtraHoursFinancialRecordSearch = {
 
 export function useExtraHoursFinancialRecordSearch(search: ExtraHoursFinancialRecordSearch | null) {
   const filters = search?.filters ?? {};
-  const hasSearch = Boolean(search?.value);
-  const hasFilters = Boolean(
-    filters.dateFrom || filters.dateTo || filters.settlementOption || filters.status,
-  );
   return useQuery({
     queryKey: [
       "finance",
@@ -224,7 +220,7 @@ export function useExtraHoursFinancialRecordSearch(search: ExtraHoursFinancialRe
       filters.settlementOption ?? null,
       filters.status ?? null,
     ],
-    enabled: Boolean(search && (hasSearch || hasFilters)),
+    enabled: Boolean(search),
     queryFn: async () => {
       const query: Record<string, string> = { ...filters };
       if (search?.criterion && search.value) query[search.criterion] = search.value;
