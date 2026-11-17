@@ -2,37 +2,36 @@
 
 Recorded 14 November 2026, after `main` was merged into `feat/sprint2-integration`
 (merge `f748403`, pending-work fix `ab67922`). These items were found while checking
-the branch's REQ-121–126 work against `.agent/requirements/requirements.md`. Each one
-is unimplemented or partial. The workbook defines the expected behavior; confirm it
+the branch's REQ-121–126 work against `.agent/requirements/requirements.md`. Remaining
+items are unimplemented or partial. The workbook defines the expected behavior; confirm it
 there before building. Remove an item from this file when it ships.
 
-## 1. Record schedule processing and reopening automatically (REQ-81, REQ-82 → REQ-123)
+## 1. Record schedule reopening automatically (REQ-82 → REQ-123)
 
-**State:** The REQ-123–126 history page, filters, search and CSV export read
-`ScheduleWorkflow` actions with `action: "processed" | "reopened"`. No production
-code writes those actions, because REQ-81 (process) and REQ-82 (reopen) are not
-implemented on `main` or on this branch. The history only shows seeded or test records.
+**State:** Shipped in REQ-82. Advisors and Coordinators can reopen a processed advising
+schedule with a required reason. The term-locked transaction records the actor snapshot,
+revision and reason and publishes the student's notice; the existing history and CSV views
+read the new `reopened` action. Replica-set tests require a configured `MONGODB_TEST_URI`.
 
-**To do:** When REQ-81/82 are built, call `recordScheduleActivity` from
+**Implementation:** `reopenAdvisingSchedule` calls `recordScheduleActivity` from
 `apps/api/src/domains/schedules/activity-recording.ts` inside the **same MongoDB
-transaction** as the schedule mutation. Pass:
+transaction** as the workflow transition. It passes:
 
 - `actorUserId`, `actorRole`, `actorName`, `actorEmail`: a snapshot of the acting
   staff member. REQ-12 requires history to survive removing that advisor, so do not
   rely on a later account lookup.
-- `revision`: the schedule version that was processed or reopened.
+- `revision`: the schedule version that was reopened.
 - `sourceId`: the schedule ID.
 - `reason`: required for `reopened`. The recorder throws if it is blank.
 
-Workbook rules to enforce on the backend:
+Workbook rule to enforce on the backend:
 
-- REQ-81: processing is blocked while any slot-change request is Pending or while a
-  required approval or payment choice is unresolved.
 - REQ-82: reopening returns the schedule to Draft and hides it from the student until
   it is marked Ready for Student Review again.
 
-Add integration tests showing that a failed mutation records no history and that a
-successful one records exactly one entry.
+The reopened event becomes the latest schedule transition, returning it to Draft and hiding it
+from the student until a new Ready for Student Review action. Its student notification also
+commits or rolls back with history.
 
 ## 2. Workflow actions not written by main's request workflows (REQ-122 status column)
 
@@ -41,14 +40,14 @@ successful one records exactly one entry.
 REQ-80 writes `ready-for-student-review` with its notification in one transaction.
 The following other advising actions are not yet written by their production workflows:
 
-| Action                         | Expected writer                                 |
-| ------------------------------ | ----------------------------------------------- |
-| `change-request-pending`       | REQ-40 slot-change submission / REQ-48 decision |
-| `pending-approval`             | REQ-83 extra-hours request / REQ-87 decision    |
-| `awaiting-payment-choice`      | REQ-87 approval / REQ-90–93 settlement          |
-| `deferred-to-next-installment` | REQ-92 confirmation                             |
-| `ready-to-process`             | REQ-81 prerequisites (not implemented)          |
-| `processed`, `reopened`        | REQ-81, REQ-82 (see item 1)                     |
+| Action                         | Expected writer                                                                  |
+| ------------------------------ | -------------------------------------------------------------------------------- |
+| `change-request-pending`       | REQ-40 slot-change submission / REQ-48 decision                                  |
+| `pending-approval`             | REQ-83 extra-hours request / REQ-87 decision                                     |
+| `awaiting-payment-choice`      | REQ-87 approval / REQ-90–93 settlement                                           |
+| `deferred-to-next-installment` | REQ-92 confirmation                                                              |
+| `ready-to-process`             | No production workflow emits this intermediate action; REQ-81 processes directly |
+| `processed`, `reopened`        | REQ-81 and REQ-82 implemented                                                    |
 
 As a workaround, `getPendingWork` (`apps/api/src/domains/schedules/activity-service.ts`)
 reads Pending slot-change requests and open extra-hours requests directly and uses
@@ -81,15 +80,15 @@ domain, a new request `type`, and tests in
   request groups, at phone, tablet and desktop widths.
 - Remote GitHub Actions run for the merged branch.
 
-## 5. Remaining REQ-117 schedule notifications (REQ-81, REQ-82)
+## 5. REQ-117 reopening notification verification (REQ-82)
 
-**State:** REQ-117 is wired for swap opened/completed, slot-change decisions, extra-hours
+**State:** Shipped in REQ-82. REQ-117 is wired for swap opened/completed, slot-change decisions, extra-hours
 decisions, wallet/gateway payment success, recorded gateway failure/cancellation, deferred
 charges, refunds and deferred-charge cancellations, graduation-plan acceptance and exit-exam
-decisions (see the REQ-117 section of `docs/notifications.md`). REQ-80 now publishes its
-ready-for-review event in the same transaction as the workflow action. The remaining events
-below have exported helpers but no caller because their producing workflows do not exist on
-`main`.
+decisions (see the REQ-117 section of `docs/notifications.md`). REQ-80 publishes its
+ready-for-review event with the release action, and REQ-81 publishes its processed event
+with processing history in the same transaction. REQ-82 now publishes the reopening event
+with its required reason and history in the same transaction.
 
 **Rules for every helper:** call it inside the **same MongoDB transaction** as the
 workflow's conditional write, after that write succeeds, passing the transaction `session`.
@@ -97,17 +96,16 @@ Never call it after commit or outside a transaction. Build the input from the re
 returned in that transaction. If the helper throws, let the transaction abort. Event IDs are
 stable per occurrence, so a retried transaction does not duplicate the notification.
 
-| Event (type)                               | Blocking requirement | Helper and file                                                            | Where to call it                                                                                                                                     | Recipient rule | Event ID                                      |
-| ------------------------------------------ | -------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | --------------------------------------------- |
-| Schedule processed (`schedules.processed`) | REQ-81               | `notifyScheduleProcessed(schedule, occurredAt, session)`, same file        | The REQ-81 processing function, in the transaction that pushes the `processed` action and calls `recordScheduleActivity` (item 1).                   | Same as above. | `schedules:<scheduleId>:processed:<revision>` |
-| Schedule reopened (`schedules.reopened`)   | REQ-82               | `notifyScheduleReopened(schedule, reason, occurredAt, session)`, same file | The REQ-82 reopening function, in the transaction that pushes the `reopened` action; pass the required reason (the builder throws when it is blank). | Same as above. | `schedules:<scheduleId>:reopened:<revision>`  |
+| Event (type)                             | Blocking requirement | Helper and file                                                            | Where to call it                                                                                                                                     | Recipient rule | Event ID                                     |
+| ---------------------------------------- | -------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | -------------------------------------------- |
+| Schedule reopened (`schedules.reopened`) | REQ-82               | `notifyScheduleReopened(schedule, reason, occurredAt, session)`, same file | The REQ-82 reopening function, in the transaction that pushes the `reopened` action; pass the required reason (the builder throws when it is blank). | Same as above. | `schedules:<scheduleId>:reopened:<revision>` |
 
 **Schedule-ready verification:** `apps/api/src/domains/schedules/req80-review-ready.integration.test.ts`
 checks recipient, stable event ID, blocked/incomplete drafts, and transaction rollback if
 notification publication fails. Do not add another ready notification to the slot-change
 re-stamp.
 
-**Tests to add when wiring the remaining events:** replica-set integration tests following
+**Verification:** replica-set integration tests following
 `apps/api/src/domains/notifications/req117-student-notifications.integration.test.ts`:
 
 1. Success: exactly one notification of the type, to that student only, with the event ID
@@ -117,8 +115,6 @@ re-stamp.
    back (schedule action/revision, wallet balance, charge status unchanged).
 4. Retry or a repeated action does not add a second notification.
 5. Schedule helpers: a standard (normal-student) schedule produces no notification.
-
-Move each remaining helper-only row to "Implemented" when its workflow ships.
 
 **Judgment calls a later agent might revisit:**
 

@@ -3,9 +3,16 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useAccount } from "../accounts/session";
 import { QueryState } from "../../shared/ui/QueryState";
-import { ConfirmDialog } from "../../shared/ui/Dialog";
+import { ConfirmDialog, Dialog, DialogClose } from "../../shared/ui/Dialog";
 import { Icon } from "../../shared/ui/Icon";
-import { glassPanel, pageIntro, pageTitle, glassButton, fieldInput } from "../../shared/ui/styles";
+import {
+  glassPanel,
+  pageIntro,
+  pageTitle,
+  glassButton,
+  fieldInput,
+  primaryButton,
+} from "../../shared/ui/styles";
 import { humanize, formatInstant } from "../../shared/ui/labels";
 import {
   useScheduleStudents,
@@ -22,6 +29,8 @@ import {
   useCreateAdvisingDraftSchedule,
   useEligibleAdvisingDraftCourses,
   useMarkAdvisingScheduleReady,
+  useProcessAdvisingSchedule,
+  useReopenAdvisingSchedule,
   useRemoveAdvisingDraftCourse,
   useSaveAdvisingDraftSchedule,
 } from "./queries";
@@ -40,8 +49,13 @@ export function SchedulesPage() {
   const createDraft = useCreateAdvisingDraftSchedule(studentId);
   const saveDraft = useSaveAdvisingDraftSchedule(studentId);
   const markReady = useMarkAdvisingScheduleReady(studentId);
+  const processSchedule = useProcessAdvisingSchedule(studentId);
+  const reopenSchedule = useReopenAdvisingSchedule(studentId);
   const addCourse = useAddAdvisingDraftCourse(studentId);
   const [saveSuccessMessage, setSaveSuccessMessage] = useState<string | null>(null);
+  const [confirmProcess, setConfirmProcess] = useState(false);
+  const [confirmReopen, setConfirmReopen] = useState(false);
+  const [reopenReason, setReopenReason] = useState("");
   const [courseToRemove, setCourseToRemove] = useState<{
     courseCode: string;
     courseName: string;
@@ -70,6 +84,16 @@ export function SchedulesPage() {
     isAdvisingStudent &&
     schedule?.kind === "advising" &&
     schedule.stage === "draft";
+  const canProcessSchedule =
+    (account.data?.role === "advisor" || account.data?.role === "coordinator") &&
+    isAdvisingStudent &&
+    schedule?.kind === "advising" &&
+    schedule.stage === "review-ready";
+  const canReopenSchedule =
+    (account.data?.role === "advisor" || account.data?.role === "coordinator") &&
+    isAdvisingStudent &&
+    schedule?.kind === "advising" &&
+    schedule.stage === "processed";
   const eligibleCourses = useEligibleAdvisingDraftCourses(studentId, canEditDraft);
   const chosenCourseCodes = new Set(schedule?.courses?.map((course) => course.courseCode) ?? []);
   const inspectedCourseCode = chosenCourseCodes.has(courseToInspect) ? courseToInspect : "";
@@ -82,6 +106,9 @@ export function SchedulesPage() {
 
   useEffect(() => {
     setCourseToInspect("");
+    setConfirmProcess(false);
+    setConfirmReopen(false);
+    setReopenReason("");
   }, [studentId]);
 
   function confirmRemoval() {
@@ -596,6 +623,71 @@ export function SchedulesPage() {
                   )}
                 </section>
               )}
+              {canProcessSchedule && (
+                <section
+                  className={`${glassPanel} mb-5 p-5`}
+                  aria-label="Process advising schedule"
+                >
+                  <h2 className="text-sm font-semibold">Process advising schedule</h2>
+                  <p className="mt-1 text-xs text-muted">
+                    Processing finalizes this schedule. Pending slot-change requests and unresolved
+                    extra-hours approval or payment choices must be completed first.
+                  </p>
+                  {schedule.blockingIssues.length > 0 && (
+                    <ul className="mt-3 list-disc space-y-1.5 pl-5 text-xs text-amber-900">
+                      {schedule.blockingIssues.map((issue) => (
+                        <li key={issue}>{issue}</li>
+                      ))}
+                    </ul>
+                  )}
+                  <div className="mt-4 flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      className={glassButton}
+                      disabled={processSchedule.isPending || schedule.blockingIssues.length > 0}
+                      onClick={() => {
+                        processSchedule.reset();
+                        setConfirmProcess(true);
+                      }}
+                    >
+                      Process schedule
+                    </button>
+                    {processSchedule.isError && !confirmProcess && (
+                      <p role="alert" className="text-xs text-red-700">
+                        {processSchedule.error.message}
+                      </p>
+                    )}
+                  </div>
+                </section>
+              )}
+              {canReopenSchedule && (
+                <section className={`${glassPanel} mb-5 p-5`} aria-label="Reopen advising schedule">
+                  <h2 className="text-sm font-semibold">Reopen advising schedule</h2>
+                  <p className="mt-1 text-xs text-muted">
+                    Reopening returns the schedule to Draft and hides it from the student until it
+                    is completed, validated, and marked Ready for Student Review again.
+                  </p>
+                  <div className="mt-4 flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      className={glassButton}
+                      disabled={reopenSchedule.isPending}
+                      onClick={() => {
+                        reopenSchedule.reset();
+                        setReopenReason("");
+                        setConfirmReopen(true);
+                      }}
+                    >
+                      Reopen schedule
+                    </button>
+                    {reopenSchedule.isError && !confirmReopen && (
+                      <p role="alert" className="text-xs text-red-700">
+                        {reopenSchedule.error.message}
+                      </p>
+                    )}
+                  </div>
+                </section>
+              )}
               <WeeklyCalendar sessions={schedule.sessions} />
               <p className="mt-4 text-xs text-muted">
                 Read-only schedule · Updated {formatInstant(schedule.updatedAt)}
@@ -628,6 +720,122 @@ export function SchedulesPage() {
           }}
           onConfirm={confirmRemoval}
         />
+      )}
+      {confirmProcess && canProcessSchedule && schedule && (
+        <ConfirmDialog
+          title="Process this advising schedule?"
+          description={
+            <>
+              <p>
+                Processing finalizes the current schedule revision. The student can view and
+                download it afterward, but cannot submit a new pre-processing slot-change request.
+              </p>
+              <p className="mt-2">
+                Any Pending slot-change request or unresolved extra-hours approval or payment choice
+                will prevent processing.
+              </p>
+              {processSchedule.isError && (
+                <p role="alert" className="mt-3 text-red-800">
+                  {processSchedule.error.message}
+                </p>
+              )}
+            </>
+          }
+          confirmLabel={processSchedule.isPending ? "Processing schedule…" : "Process schedule"}
+          pending={processSchedule.isPending}
+          onCancel={() => {
+            if (!processSchedule.isPending) {
+              processSchedule.reset();
+              setConfirmProcess(false);
+            }
+          }}
+          onConfirm={() =>
+            processSchedule.mutate(
+              { expectedRevision: schedule.revision },
+              { onSuccess: () => setConfirmProcess(false) },
+            )
+          }
+        />
+      )}
+      {confirmReopen && canReopenSchedule && schedule && (
+        <Dialog
+          labelledBy="reopen-schedule-title"
+          onClose={() => {
+            if (!reopenSchedule.isPending) {
+              reopenSchedule.reset();
+              setConfirmReopen(false);
+              setReopenReason("");
+            }
+          }}
+          dismissible={!reopenSchedule.isPending}
+          className="max-w-lg"
+        >
+          <h2
+            id="reopen-schedule-title"
+            tabIndex={-1}
+            className="font-editorial text-2xl leading-tight"
+          >
+            Reopen this advising schedule?
+          </h2>
+          <p className="mt-3 text-sm leading-relaxed text-muted">
+            The student will no longer be able to view or download this schedule. It will return to
+            Draft and stay hidden until it is completed, validated, and released for student review
+            again.
+          </p>
+          <form
+            className="mt-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              reopenSchedule.mutate(
+                { expectedRevision: schedule.revision, reason: reopenReason.trim() },
+                {
+                  onSuccess: () => {
+                    setConfirmReopen(false);
+                    setReopenReason("");
+                  },
+                },
+              );
+            }}
+          >
+            <label htmlFor="reopen-schedule-reason" className="block text-sm font-medium">
+              Reason <span aria-hidden="true">*</span>
+            </label>
+            <textarea
+              id="reopen-schedule-reason"
+              className={`${fieldInput} mt-1 min-h-28 resize-y text-base`}
+              value={reopenReason}
+              onChange={(event) => setReopenReason(event.target.value)}
+              maxLength={500}
+              required
+              aria-describedby="reopen-schedule-reason-help"
+              data-dialog-initial-focus
+            />
+            <p id="reopen-schedule-reason-help" className="mt-1 text-xs text-muted">
+              Explain why the finalized schedule needs changes. Up to 500 characters.
+            </p>
+            {reopenSchedule.isError && (
+              <p role="alert" className="mt-3 text-sm text-red-800">
+                {reopenSchedule.error.message}
+              </p>
+            )}
+            <div className="mt-7 flex flex-wrap justify-end gap-3 border-t border-line pt-5">
+              <DialogClose className={glassButton} disabled={reopenSchedule.isPending}>
+                Cancel
+              </DialogClose>
+              <button
+                type="submit"
+                className={primaryButton}
+                disabled={
+                  reopenSchedule.isPending ||
+                  !reopenReason.trim() ||
+                  reopenReason.trim().length > 500
+                }
+              >
+                {reopenSchedule.isPending ? "Reopening schedule…" : "Reopen schedule"}
+              </button>
+            </div>
+          </form>
+        </Dialog>
       )}
     </div>
   );

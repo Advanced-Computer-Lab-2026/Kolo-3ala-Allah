@@ -147,16 +147,19 @@ and formatting live in `apps/api/src/domains/notifications/req117-notifications.
 | `graduation.plan-accepted`          | Plan accepted (`POST /graduation/plans/:planId/decision`)                                         | Plan's student              | `graduation:plan:<id>:accepted`                                 | `/my-graduation-plan` | Implemented           |
 | `graduation.exit-exam-decided`      | Exit exam approved/rejected (`POST /graduation/students/:id/exit-exam-requests/:id/decision`)     | Request's student           | `graduation:exit-exam:<id>:decided`                             | `/my-graduation-plan` | Implemented           |
 | `schedules.ready-for-review`        | Schedule marked Ready for Student Review (`POST /api/schedules/students/:studentId/review-ready`) | Schedule's advising student | `schedules:<scheduleId>:ready-for-review:<revision>`            | `/schedule`           | Implemented — REQ-80  |
-| `schedules.processed`               | Schedule processed                                                                                | Schedule's advising student | `schedules:<scheduleId>:processed:<revision>`                   | `/schedule`           | Helper only — REQ-81  |
-| `schedules.reopened`                | Schedule reopened with a reason                                                                   | Schedule's advising student | `schedules:<scheduleId>:reopened:<revision>`                    | `/schedule`           | Helper only — REQ-82  |
+| `schedules.processed`               | Schedule processed (`POST /api/schedules/students/:studentId/process`)                            | Schedule's advising student | `schedules:<scheduleId>:processed:<revision>`                   | `/schedule`           | Implemented — REQ-81  |
+| `schedules.reopened`                | Schedule reopened with a reason                                                                   | Schedule's advising student | `schedules:<scheduleId>:reopened:<revision>`                    | `/schedule`           | Implemented — REQ-82  |
 | `finance.refund-issued`             | Paid amount refunded to the wallet                                                                | Request's student           | `finance:extra-hours:<id>:refunded:<refundTxId>`                | `/wallet`             | Implemented — REQ-102 |
 | `finance.deferred-charge-cancelled` | Unpaid deferred charge cancelled                                                                  | Request's student           | `finance:extra-hours:<id>:deferred-charge-cancelled:<chargeId>` | `/wallet`             | Implemented — REQ-102 |
 
 REQ-80 publishes `notifyScheduleReadyForReview` with the workflow action in one transaction;
 its replica-set tests verify the student recipient and rollback on publish failure. The
-remaining schedule helper-only producers are `notifyScheduleProcessed` and
-`notifyScheduleReopened` in `schedules/req117-notifications.ts`. Finance refund/cancellation
-events are published by REQ-102 with the corresponding reversal transaction; its seven
+`notifyScheduleProcessed` now publishes REQ-81's final-schedule notice in the same transaction
+as the processing history. Its replica-set rollback and recipient verification remain pending
+locally without `MONGODB_TEST_URI`. REQ-82 publishes `notifyScheduleReopened` with its
+reason and workflow history in the same transaction; replica-set verification remains pending
+locally without `MONGODB_TEST_URI`.
+Finance refund/cancellation events are published by REQ-102 with the corresponding reversal transaction; its seven
 replica-set rollback and idempotency cases passed on 16 November 2026 against the local `rs0`
 replica set. Schedule helpers skip standard schedules.
 
@@ -168,6 +171,9 @@ replica set. Schedule helpers skip standard schedules.
   `ready-for-student-review` workflow action and student notification. An approved slot change
   can also re-stamp an already-released schedule at its new revision; that update is covered
   by its slot-change decision notification and does not send a second ready notice.
+- **Processing.** REQ-81 publishes one revision-specific final-schedule notification in the
+  transaction that records the `processed` workflow action. Slot-change requests and unresolved
+  extra-hours approvals/payment choices block that transition.
 - **Swap cleanup is silent.** Completing a swap withdraws the participants' other Open
   requests in the same transaction. Withdrawal is not a REQ-117 event, so it sends nothing.
 - **Gateway failures** are notified because the attempt is recorded (and committed) with the
@@ -255,17 +261,17 @@ match live ones:
 
 1. An assignment notice for each tagged demo advising student, sent to that student's
    demo advisor, with the `eventId` a live assignment would have used.
-2. A withdrawn example. Mohamed Salah (`chronos.advising-student`) submits and then
-   withdraws a tutorial slot-change request through the REQ-40 and REQ-42 services. The
-   request's preference note is "Demo REQ-119: example request withdrawn by the student."
+2. A withdrawn example. Salma Nasser (`chronos.advising-student-11`) submits and then
+   withdraws a CSEN 501 tutorial slot-change request through the REQ-40 and REQ-42 services.
+   The request's preference note is "Demo REQ-119: example request withdrawn by the student."
 3. Submitted (and withdrawn) notices for demo slot-change requests that have no REQ-119
    notice yet, such as the REQ-47 requests in a database seeded before REQ-119. On a
    fresh database, REQ-40 sends those notices when the requests are created.
 
 After a fresh `demo:init`, Dr. Nadia Hassan (`chronos.advisor@guc.edu.eg`) has seven
 unread REQ-119 notices: assignments of Mohamed Salah, Ahmed Tarek and Salma Nasser,
-two submitted requests from Salma Nasser, and Mohamed Salah's submitted and withdrawn
-example. Each other demo advisor has assignment notices for their own students only.
+two submitted requests from Salma Nasser, and Salma's submitted and withdrawn example.
+Each other demo advisor has assignment notices for their own students only.
 
 Reruns do not duplicate notices, change their read state or create another example
 request. `pnpm demo:delete` removes REQ-119 notices from tagged demo inboxes and the
@@ -281,8 +287,9 @@ All demo accounts use the local `SEED_USER_PASSWORD`.
    assigned to Dr. Manal Youssef), choose Dr. Nadia Hassan under **Assign or reassign
    advisor**, and save. Dr. Nadia Hassan receives "New advising student assigned".
    Dr. Manal Youssef receives nothing. Assigning another advisor notifies only that advisor.
-2. **Submission.** Sign in as Mohamed Salah (`chronos.advising-student@student.guc.edu.eg`).
-   His schedule is Ready for Student Review and the advising deadline is 31 January 2027,
+2. **Submission.** Sign in as Salma Nasser
+   (`chronos.advising-student-11@student.guc.edu.eg`). Her schedule is Ready for Student
+   Review and the advising deadline is 31 January 2027,
    23:59:59 Cairo time. Open **Schedule**, select a course, choose **Request Change** on
    one of its slots, and submit. Dr. Nadia Hassan receives "Slot-change request submitted
    for <course>".

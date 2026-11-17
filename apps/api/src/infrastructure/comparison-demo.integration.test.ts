@@ -74,7 +74,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         const slot = weekly.schedule!.sessions.find(
           (s) => s.courseCode === "CSEN 501" && s.component === "lab",
         )!;
-        expect(await SlotChangeRequest.countDocuments({ requester: profile!._id })).toBe(2);
+        expect(await SlotChangeRequest.countDocuments({ requester: profile!._id })).toBe(3);
         const seededLabRequest = await SlotChangeRequest.findOne({
           requester: profile!._id,
           "currentSlot.id": slot.id,

@@ -30,7 +30,7 @@ export const demoReq119NotificationTypes = [
 
 /** Fixture that submits and withdraws one example request through REQ-40/REQ-42. */
 export const demoReq119WithdrawnExample = {
-  studentKey: "advising-student",
+  studentKey: "advising-student-11",
   preferenceNote: "Demo REQ-119: example request withdrawn by the student.",
 } as const;
 
@@ -86,7 +86,8 @@ export async function initDemoReq119Notifications(auth: Auth) {
       const weekly = await calendarService.getWeeklySchedule(caller, caller.id);
       const slot =
         weekly.schedule?.sessions.find(
-          (s) => s.component === "tutorial" && !pendingSlots.has(s.id),
+          (s) =>
+            s.courseCode === "CSEN 501" && s.component === "tutorial" && !pendingSlots.has(s.id),
         ) ?? weekly.schedule?.sessions.find((s) => !pendingSlots.has(s.id));
       if (slot) {
         const request = await requestsService.createSlotChangeRequest(caller, {

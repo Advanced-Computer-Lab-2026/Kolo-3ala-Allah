@@ -27,7 +27,7 @@ const currentSlot = {
   instructor: "Dr. Ali",
 };
 
-function setup(options: { status?: string; deadline?: Date } = {}) {
+function setup(options: { status?: string; stage?: string; deadline?: Date } = {}) {
   const student: ScheduleStudent = {
     id: advisingStudent.id,
     fullName: advisingStudent.name,
@@ -49,7 +49,7 @@ function setup(options: { status?: string; deadline?: Date } = {}) {
       id: "507f1f77bcf86cd799439013",
       revision: 4,
       kind: "advising",
-      stage: "review-ready",
+      stage: options.stage ?? "review-ready",
       workflow: {
         status: options.status ?? "ready-for-student-review",
         blockingStep: null,
@@ -160,6 +160,22 @@ describe("REQ-40 advising student slot-change requests", () => {
 
   it("rejects schedules that are no longer strictly Ready for Student Review", async () => {
     const { service, createSlotChangeRequest } = setup({ status: "change-request-pending" });
+
+    await expect(
+      service.createSlotChangeRequest(advisingStudent, {
+        courseCode: currentSlot.courseCode,
+        componentType: currentSlot.component,
+        currentSlotId: currentSlot.id,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(createSlotChangeRequest).not.toHaveBeenCalled();
+  });
+
+  it("rejects a slot-change request after the schedule is processed", async () => {
+    const { service, createSlotChangeRequest } = setup({
+      status: "processed",
+      stage: "processed",
+    });
 
     await expect(
       service.createSlotChangeRequest(advisingStudent, {

@@ -56,8 +56,8 @@ export async function provisionDemoSystem(
     const term = await provisionDemoTerm(mode);
     await provisionDemoCourses(mode);
     const offerings = await provisionDemoOfferings(mode, term?._id.toString());
-    await provisionDemoSchedules(auth, mode, term?._id.toString(), offerings);
     await provisionDemoTranscripts(auth);
+    await provisionDemoSchedules(auth, mode, term?._id.toString(), offerings);
     await provisionDemoSlotChangeRequests(auth);
     await initDemoReq119Notifications(auth);
     await provisionDemoReq117(auth, mode);
