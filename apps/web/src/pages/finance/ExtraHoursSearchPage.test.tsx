@@ -44,6 +44,11 @@ const pendingRequest = {
   ],
   totalCost: 2400,
   submittedAt: "2026-11-06T08:00:00.000Z",
+  requestHistory: {
+    status: "pending",
+    decision: { result: "pending", decidedAt: null, responseNote: null },
+    events: [],
+  },
 };
 
 const deferredRequest = {
@@ -65,6 +70,11 @@ const deferredRequest = {
   ],
   requestedHours: 4,
   totalCost: 4000,
+  requestHistory: {
+    status: "deferred",
+    decision: { result: "approved", decidedAt: null, responseNote: null },
+    events: [{ kind: "deferred", occurredAt: null }],
+  },
 };
 
 const paidRequest = {
@@ -73,6 +83,11 @@ const paidRequest = {
   status: "paid" as const,
   settlementOption: "pay-now" as const,
   settlementStatus: "settled" as const,
+  requestHistory: {
+    status: "paid",
+    decision: { result: "approved", decidedAt: null, responseNote: null },
+    events: [{ kind: "paid", occurredAt: null }],
+  },
   courses: [
     {
       ...deferredRequest.courses[0]!,
@@ -141,6 +156,15 @@ vi.mock("../../shared/api/finance", () => ({
             decision: "approved",
             responseNote: "Eligibility and cost confirmed.",
             decidedAt: "2026-11-06T10:00:00.000Z",
+            requestHistory: {
+              status: "awaiting-payment-choice",
+              decision: {
+                result: "approved",
+                decidedAt: "2026-11-06T10:00:00.000Z",
+                responseNote: "Eligibility and cost confirmed.",
+              },
+              events: [],
+            },
           },
         ],
       };
@@ -157,6 +181,15 @@ vi.mock("../../shared/api/finance", () => ({
             decision: "rejected",
             responseNote: "The request is not approved.",
             decidedAt: "2026-11-06T10:00:00.000Z",
+            requestHistory: {
+              status: "rejected",
+              decision: {
+                result: "rejected",
+                decidedAt: "2026-11-06T10:00:00.000Z",
+                responseNote: "The request is not approved.",
+              },
+              events: [],
+            },
           },
         ],
       };
@@ -222,7 +255,7 @@ describe("REQ-85 extra-hours search", () => {
     expect(screen.getAllByText("Student ID").length).toBeGreaterThan(0);
     expect(screen.getAllByText("64-12345").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Pending").length).toBeGreaterThan(0);
-    expect(screen.getByText("Deferred")).toBeTruthy();
+    expect(screen.getByText("Deferred to next installment")).toBeTruthy();
     expect(screen.getByText("Paid")).toBeTruthy();
     expect(screen.getByText(/CSEN 401/)).toBeTruthy();
     expect(screen.getByText(/MATH 301/)).toBeTruthy();
@@ -266,7 +299,7 @@ describe("REQ-85 extra-hours search", () => {
     expect(screen.getByRole("status").textContent).toContain(
       "No extra-hours requests found for this student ID.",
     );
-    expect(screen.queryByText("Deferred")).toBeNull();
+    expect(screen.queryByText("Deferred to next installment")).toBeNull();
 
     fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "64-22222" } });
     fireEvent.click(screen.getByRole("button", { name: "Search" }));

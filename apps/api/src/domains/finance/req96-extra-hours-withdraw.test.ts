@@ -47,6 +47,11 @@ describe("REQ-96 withdrawn status handling", () => {
             responseNote: null,
             decidedAt: null,
             submittedAt: new Date("2026-11-16T10:00:00.000Z"),
+            requestHistory: {
+              status: "withdrawn",
+              decision: { result: "withdrawn", decidedAt: null, responseNote: null },
+              events: [{ kind: "withdrawn", occurredAt: null }],
+            },
           },
         ],
       },

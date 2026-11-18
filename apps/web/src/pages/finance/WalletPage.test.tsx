@@ -116,7 +116,21 @@ vi.mock("../../shared/api/finance", () => ({
     refetch: vi.fn(),
   }),
   useMyExtraHoursHistory: () => ({
-    data: mocks.history,
+    data: mocks.history.map((record) => ({
+      ...record,
+      requestHistory: {
+        status: record.status,
+        decision: {
+          result:
+            record.status === "pending" || record.status === "rejected"
+              ? record.status
+              : "approved",
+          decidedAt: record.approvedAt,
+          responseNote: null,
+        },
+        events: [],
+      },
+    })),
     isPending: mocks.historyPending,
     isError: mocks.historyError,
     refetch: mocks.historyRefetch,
@@ -535,14 +549,12 @@ describe("REQ-97 extra-hours settlement history", () => {
     expect(screen.getByText("Settled")).toBeDefined();
     expect(screen.getByText("Outstanding")).toBeDefined();
     expect(screen.getByText("Awaiting payment choice")).toBeDefined();
-    expect(screen.getByText("Deferred")).toBeDefined();
+    expect(screen.getByText("Deferred to next installment")).toBeDefined();
   });
 
   it("shows an empty state and a retry action after an error", () => {
     const empty = renderWallet();
-    expect(
-      screen.getByText("No extra-hours payment or deferred-charge records have been recorded."),
-    ).toBeDefined();
+    expect(screen.getByText("No extra-hours requests have been recorded.")).toBeDefined();
     empty.unmount();
 
     mocks.historyError = true;

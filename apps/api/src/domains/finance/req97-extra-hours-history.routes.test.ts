@@ -59,6 +59,21 @@ describe("REQ-97 personal extra-hours history route", () => {
         totalCost: 600,
         approvedAt: "2026-11-05T10:00:00.000Z",
         submittedAt: "2026-11-06T10:00:00.000Z",
+        requestHistory: {
+          status: "deferred" as const,
+          decision: {
+            result: "approved" as const,
+            decidedAt: "2026-11-05T10:00:00.000Z",
+            responseNote: null,
+          },
+          events: [
+            {
+              kind: "awaiting-payment-choice" as const,
+              occurredAt: "2026-11-05T10:00:00.000Z",
+            },
+            { kind: "deferred" as const, occurredAt: null },
+          ],
+        },
       },
     ];
     const { port, getOwnExtraHoursHistory } = await start(

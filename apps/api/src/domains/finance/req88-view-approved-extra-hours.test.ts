@@ -58,6 +58,18 @@ describe("REQ-88 approved extra-hours view contract", () => {
       totalCost: 4000,
       approvedAt: "2026-11-01T10:00:00.000Z",
       submittedAt: "2026-10-31T10:00:00.000Z",
+      requestHistory: {
+        status: "deferred",
+        decision: {
+          result: "approved",
+          decidedAt: "2026-11-01T10:00:00.000Z",
+          responseNote: null,
+        },
+        events: [
+          { kind: "awaiting-payment-choice", occurredAt: "2026-11-01T10:00:00.000Z" },
+          { kind: "deferred", occurredAt: "2026-11-02T10:00:00.000Z" },
+        ],
+      },
     });
     expect(parsed.approvedAt).toBe("2026-11-01T10:00:00.000Z");
     expect(parsed.courses[0]?.pricePerHour).toBe(1000);

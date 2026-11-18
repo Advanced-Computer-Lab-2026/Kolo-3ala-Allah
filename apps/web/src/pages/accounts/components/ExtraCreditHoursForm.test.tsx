@@ -53,7 +53,23 @@ vi.mock("../../../shared/api/finance", () => ({
     isPending: mocks.isPending,
   }),
   useAdvisorExtraHoursRequests: () => ({
-    data: mocks.requestRows,
+    data: mocks.requestRows.map((record) => ({
+      ...record,
+      requestHistory: {
+        status: record.status,
+        decision: {
+          result:
+            record.status === "pending" ||
+            record.status === "rejected" ||
+            record.status === "withdrawn"
+              ? record.status
+              : "approved",
+          decidedAt: record.decidedAt,
+          responseNote: record.responseNote,
+        },
+        events: [],
+      },
+    })),
     isPending: false,
     isError: Boolean(mocks.requestsError),
     error: mocks.requestsError,

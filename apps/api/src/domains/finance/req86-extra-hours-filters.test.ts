@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createExtraCreditHoursService, extraHoursSearchCriteria } from "./extra-credit-hours.js";
+import { extraHoursRequestHistory } from "./extra-hours-history.js";
 
 describe("REQ-86 extra-hours filter criteria", () => {
   it("keeps every stored status when no filter is active", () => {
@@ -290,5 +291,6 @@ function stored(
     responseNote: null,
     decidedAt: null,
     submittedAt: new Date("2026-11-06T08:00:00.000Z"),
+    requestHistory: extraHoursRequestHistory({ status, reversalType: reversalType ?? null }),
   };
 }

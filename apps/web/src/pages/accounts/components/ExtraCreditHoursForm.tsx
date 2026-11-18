@@ -8,6 +8,7 @@ import {
 import { Dialog, DialogClose } from "../../../shared/ui/Dialog";
 import { formatInstant } from "../../../shared/ui/labels";
 import { fieldInput, glassButton, primaryButton } from "../../../shared/ui/styles";
+import { ExtraHoursRequestHistory, ExtraHoursStatus } from "../../finance/ExtraHoursRequestHistory";
 
 export function canRequestExtraCreditHours(
   role: string | undefined,
@@ -231,38 +232,20 @@ export function ExtraCreditHoursForm({ studentId }: { studentId: string }) {
           <p className="text-sm text-muted">You have not requested extra hours for this student.</p>
         ) : null}
         {requests.data?.map((item) => (
-          <div
-            key={item.id}
-            className="flex flex-col gap-2 border-t border-line py-2 sm:flex-row sm:items-center sm:justify-between"
-          >
-            <div className="min-w-0 text-sm text-ink">
-              <p className="font-medium">
-                {item.courses
-                  .map((course) => `${course.courseCode} ${course.courseName}`)
-                  .join(", ")}{" "}
-                · {item.requestedHours} hours · {money(item.totalCost)}
-              </p>
-              <p className="text-muted">Submitted {formatInstant(item.submittedAt)}</p>
-              <p className={item.status === "withdrawn" ? "text-red-800" : "text-muted"}>
-                {item.status === "awaiting-payment-choice"
-                  ? "Approved · awaiting payment choice"
-                  : item.status === "withdrawn"
-                    ? "Withdrawn"
-                    : item.status === "rejected"
-                      ? "Rejected"
-                      : item.status === "deferred"
-                        ? "Deferred to next installment"
-                        : item.status === "paid"
-                          ? "Paid"
-                          : "Pending Coordinator decision"}
-              </p>
-              {item.responseNote ? (
-                <p className="text-muted">Coordinator response: {item.responseNote}</p>
-              ) : null}
-              {item.withdrawnAt ? (
-                <p className="text-muted">Withdrawn {formatInstant(item.withdrawnAt)}</p>
-              ) : null}
+          <div key={item.id} className="space-y-3 border-t border-line py-3">
+            <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0 text-sm text-ink">
+                <p className="wrap-break-word font-medium">
+                  {item.courses
+                    .map((course) => `${course.courseCode} ${course.courseName}`)
+                    .join(", ")}{" "}
+                  · {item.requestedHours} hours · {money(item.totalCost)}
+                </p>
+                <p className="text-muted">Submitted {formatInstant(item.submittedAt)}</p>
+              </div>
+              <ExtraHoursStatus status={item.requestHistory.status} />
             </div>
+            <ExtraHoursRequestHistory history={item.requestHistory} />
             {item.status === "pending" ? (
               <button
                 type="button"

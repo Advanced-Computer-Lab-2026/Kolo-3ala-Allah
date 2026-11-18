@@ -11,6 +11,8 @@ import { courseService, getCoursesByCodes } from "../courses/service.js";
 import { hasAcceptedGraduationPlan } from "../graduation/service.js";
 import { getCurrentTermCreditLoad } from "../schedules/service.js";
 import { Types } from "mongoose";
+import { extraHoursRequestHistory } from "./extra-hours-history.js";
+import type { ExtraHoursRequestHistory } from "./contract.js";
 import { DeferredCharge, ExtraHoursRequest } from "./model.js";
 import { notifyExtraHoursDecided } from "./req117-notifications.js";
 import { createExtraHoursRequestWithCoordinatorNotice } from "./req120-notifications.js";
@@ -79,6 +81,7 @@ export type CoordinatorExtraHoursRequest = {
   >;
   totalCost: number;
   submittedAt: string;
+  requestHistory: ExtraHoursRequestHistory;
 };
 
 export type ExtraCreditHoursContext = {
@@ -229,6 +232,10 @@ async function listExtraHoursRequests(
         responseNote: request.responseNote ?? null,
         decidedAt: request.decidedAt ?? null,
         submittedAt: request.createdAt ?? new Date(0),
+        requestHistory: extraHoursRequestHistory({
+          ...request,
+          status: request.status as (typeof extraHoursStatuses)[number],
+        }),
       },
     ];
   });
@@ -319,6 +326,10 @@ async function listAdvisorExtraHoursRequests(advisorUserId: string, studentUserI
     decidedAt: request.decidedAt?.toISOString() ?? null,
     responseNote: request.responseNote ?? null,
     withdrawnAt: request.withdrawnAt?.toISOString() ?? null,
+    requestHistory: extraHoursRequestHistory({
+      ...request,
+      status: request.status as (typeof extraHoursStatuses)[number],
+    }),
   }));
 }
 
@@ -918,14 +929,7 @@ export function createExtraCreditHoursService(
               : null,
             academicTermId: record.academicTermId,
             status: record.status,
-            decision:
-              record.status === "pending"
-                ? "pending"
-                : record.status === "rejected"
-                  ? "rejected"
-                  : record.status === "withdrawn"
-                    ? "withdrawn"
-                    : "approved",
+            decision: record.requestHistory.decision.result,
             responseNote: record.responseNote,
             decidedAt: record.decidedAt ? record.decidedAt.toISOString() : null,
             settlementOption:
@@ -951,6 +955,7 @@ export function createExtraCreditHoursService(
             })),
             totalCost: record.totalCost,
             submittedAt: record.submittedAt.toISOString(),
+            requestHistory: record.requestHistory,
           },
         ];
       });
