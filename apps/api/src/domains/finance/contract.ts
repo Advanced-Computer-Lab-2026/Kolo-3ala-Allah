@@ -178,6 +178,41 @@ export const extraHoursSettlementStatusSchema = z.enum(["outstanding", "settled"
   error: "Select a settlement status.",
 });
 
+export const extraHoursRequestHistorySchema = z.object({
+  status: z.enum([
+    "pending",
+    "awaiting-payment-choice",
+    "paid",
+    "deferred",
+    "failed",
+    "cancelled",
+    "refunded",
+    "rejected",
+    "withdrawn",
+  ]),
+  decision: z.object({
+    result: z.enum(["pending", "approved", "rejected", "withdrawn"]),
+    decidedAt: z.iso.datetime().nullable(),
+    responseNote: z.string().nullable(),
+  }),
+  events: z.array(
+    z.object({
+      kind: z.enum([
+        "withdrawn",
+        "awaiting-payment-choice",
+        "gateway-payment-failed",
+        "gateway-payment-cancelled",
+        "paid",
+        "deferred",
+        "cancelled",
+        "refunded",
+      ]),
+      occurredAt: z.iso.datetime().nullable(),
+    }),
+  ),
+});
+export type ExtraHoursRequestHistory = z.infer<typeof extraHoursRequestHistorySchema>;
+
 export const myExtraHoursHistoryRecordSchema = z.object({
   id: z.string(),
   academicTermId: z.string(),
@@ -205,6 +240,7 @@ export const myExtraHoursHistoryRecordSchema = z.object({
   totalCost: z.number().nonnegative(),
   approvedAt: z.iso.datetime().nullable(),
   submittedAt: z.iso.datetime(),
+  requestHistory: extraHoursRequestHistorySchema,
 });
 export const myExtraHoursHistorySchema = z.array(myExtraHoursHistoryRecordSchema);
 
@@ -395,6 +431,7 @@ export const coordinatorExtraHoursRequestSchema = z.object({
   ),
   totalCost: z.number().nonnegative(),
   submittedAt: z.iso.datetime(),
+  requestHistory: extraHoursRequestHistorySchema,
 });
 export const coordinatorExtraHoursRequestsSchema = z.array(coordinatorExtraHoursRequestSchema);
 
@@ -426,6 +463,7 @@ export const advisorExtraHoursRequestSchema = z.object({
   decidedAt: z.iso.datetime().nullable(),
   responseNote: z.string().nullable(),
   withdrawnAt: z.iso.datetime().nullable(),
+  requestHistory: extraHoursRequestHistorySchema,
 });
 export const advisorExtraHoursRequestsSchema = z.array(advisorExtraHoursRequestSchema);
 export const withdrawExtraHoursParamsSchema = deferExtraHoursParamsSchema;

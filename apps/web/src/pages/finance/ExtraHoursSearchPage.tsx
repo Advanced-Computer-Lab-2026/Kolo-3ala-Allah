@@ -8,6 +8,7 @@ import {
   type ExtraHoursSearchFilters,
 } from "../../shared/api/finance";
 import { formatInstant, humanize } from "../../shared/ui/labels";
+import { ExtraHoursRequestHistory, ExtraHoursStatus } from "./ExtraHoursRequestHistory";
 import {
   detailLabel,
   fieldInput,
@@ -271,7 +272,7 @@ export function ExtraHoursSearchPage() {
               <li key={request.id} className={`${glassPanel} grid gap-3 p-4`}>
                 <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
                   <h2 className="text-base font-semibold text-ink">{request.student.fullName}</h2>
-                  <p className="text-sm text-ink">{humanize(request.status)}</p>
+                  <ExtraHoursStatus status={request.requestHistory.status} />
                 </div>
                 <dl className="grid gap-2 text-sm sm:grid-cols-2">
                   <div className="min-w-0">
@@ -283,20 +284,10 @@ export function ExtraHoursSearchPage() {
                     <dd className="text-ink">{request.advisor?.fullName ?? "Not recorded"}</dd>
                   </div>
                   <div className="min-w-0">
-                    <dt className="text-muted">Coordinator decision</dt>
-                    <dd className="text-ink">
-                      {request.decision === "approved"
-                        ? "Approved"
-                        : request.decision === "rejected"
-                          ? "Rejected"
-                          : "Pending"}
-                    </dd>
-                  </div>
-                  <div className="min-w-0">
                     <dt className="text-muted">Settlement option</dt>
                     <dd className="text-ink">
                       {request.settlementOption === "pay-now"
-                        ? "Pay now with wallet"
+                        ? "Pay now"
                         : request.settlementOption === "next-installment"
                           ? "Add to next installment"
                           : "Not selected"}
@@ -332,15 +323,7 @@ export function ExtraHoursSearchPage() {
                     </li>
                   ))}
                 </ul>
-                {request.responseNote ? (
-                  <div className="min-w-0 text-sm">
-                    <p className="text-muted">Response note</p>
-                    <p className="text-ink">{request.responseNote}</p>
-                  </div>
-                ) : null}
-                {request.decidedAt ? (
-                  <p className="text-sm text-ink">Decided {formatInstant(request.decidedAt)}</p>
-                ) : null}
+                <ExtraHoursRequestHistory history={request.requestHistory} />
                 {request.status === "pending" ? (
                   <div className="grid gap-3">
                     <div className="min-w-0">

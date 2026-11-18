@@ -41,6 +41,11 @@ async function start(role: string | null, active = true) {
       courses: [],
       totalCost: 2400,
       submittedAt: "2026-11-06T08:00:00.000Z",
+      requestHistory: {
+        status: "pending" as const,
+        decision: { result: "pending" as const, decidedAt: null, responseNote: null },
+        events: [],
+      },
     },
   ]);
   const createExtraCreditHoursRequest = vi.fn();

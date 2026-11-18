@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createExtraCreditHoursService } from "./extra-credit-hours.js";
+import { extraHoursRequestHistory } from "./extra-hours-history.js";
 
 const studentA = { id: "student-a", fullName: "Mariam Example", studentId: "64-12345" };
 const studentB = { id: "student-b", fullName: "Omar Example", studentId: "64-99999" };
@@ -32,6 +33,7 @@ function record(input: {
     responseNote: null,
     decidedAt: null,
     submittedAt: new Date("2026-11-06T08:00:00.000Z"),
+    requestHistory: extraHoursRequestHistory(input),
   };
 }
 

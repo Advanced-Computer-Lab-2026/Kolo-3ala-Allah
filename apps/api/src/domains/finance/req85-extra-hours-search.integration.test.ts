@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getAccountIdentity, getStudentDetails } from "../accounts/service.js";
 import { createAdvisorFixture, createStudentFixture } from "../accounts/test-support.js";
 import { extraCreditHoursService } from "./extra-credit-hours.js";
+import { getOwnExtraHoursHistory } from "./service.js";
 import {
   DeferredCharge,
   ExtraHoursRequest,
@@ -87,6 +88,9 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
           requestedHours: 4,
           totalCost: 4000,
           approvedAt: new Date("2026-11-05T08:00:00.000Z"),
+          decidedAt: new Date("2026-11-05T08:00:00.000Z"),
+          responseNote: "Approved for this term.",
+          activatedAt: new Date("2026-11-06T10:00:00.000Z"),
           createdAt: new Date("2026-11-06T09:00:00.000Z"),
         },
         {
@@ -186,6 +190,45 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       expect(noRequests).toEqual([]);
       expect(otherStudentId).not.toBe(studentId);
       expect(await snapshot()).toEqual(before);
+    });
+
+    it("shows the same Coordinator decision and deferred history to all three authorized roles", async () => {
+      const [student, advisor, coordinator] = await Promise.all([
+        getOwnExtraHoursHistory(studentUserId),
+        extraCreditHoursService.listOwnRequests(
+          { id: advisorUserId, role: "advisor" },
+          studentUserId,
+        ),
+        extraCreditHoursService.searchByStudentId(studentId),
+      ]);
+      const deferred = coordinator.find((request) => request.status === "deferred");
+      expect(deferred?.requestHistory).toEqual({
+        status: "deferred",
+        decision: {
+          result: "approved",
+          decidedAt: "2026-11-05T08:00:00.000Z",
+          responseNote: "Approved for this term.",
+        },
+        events: [
+          { kind: "awaiting-payment-choice", occurredAt: "2026-11-05T08:00:00.000Z" },
+          { kind: "deferred", occurredAt: "2026-11-06T10:00:00.000Z" },
+        ],
+      });
+      expect(student.find((request) => request.id === deferred?.id)?.requestHistory).toEqual(
+        deferred?.requestHistory,
+      );
+      expect(advisor.find((request) => request.id === deferred?.id)?.requestHistory).toEqual(
+        deferred?.requestHistory,
+      );
+      expect(await getOwnExtraHoursHistory(otherStudentUserId)).not.toContainEqual(
+        expect.objectContaining({ id: deferred?.id }),
+      );
+      await expect(
+        extraCreditHoursService.listOwnRequests(
+          { id: advisorUserId, role: "advisor" },
+          otherStudentUserId,
+        ),
+      ).rejects.toMatchObject({ status: 404 });
     });
   },
 );

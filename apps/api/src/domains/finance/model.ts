@@ -103,6 +103,18 @@ const extraHoursRequestSchema = new Schema(
     gatewayPaymentReference: { type: String, trim: true, default: null },
     gatewayCheckoutSessionId: { type: String, trim: true, default: null },
     gatewayPaymentStatus: { type: String, enum: ["failed", "cancelled"], default: null },
+    gatewayPaymentHistory: {
+      type: [
+        new Schema(
+          {
+            status: { type: String, enum: ["failed", "cancelled"], required: true },
+            occurredAt: { type: Date, default: null },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
     gatewayPaymentAttempts: { type: Number, min: 0, default: 0 },
     deferredChargeId: { type: Schema.Types.ObjectId, default: null },
     paymentTransactionId: { type: Schema.Types.ObjectId, default: null },

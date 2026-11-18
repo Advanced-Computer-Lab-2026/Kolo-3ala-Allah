@@ -12,6 +12,7 @@ import {
 } from "../../shared/api/finance";
 import { QueryState } from "../../shared/ui/QueryState";
 import { formatCairoDate } from "../../shared/ui/labels";
+import { ExtraHoursRequestHistory, ExtraHoursStatus } from "./ExtraHoursRequestHistory";
 import {
   glassButton,
   glassPanel,
@@ -30,29 +31,6 @@ function formatKind(type: "refund-credit" | "payment-debit") {
   return type === "refund-credit" ? "Refund credit" : "Payment debit";
 }
 
-function formatExtraHoursStatus(
-  status:
-    | "pending"
-    | "awaiting-payment-choice"
-    | "deferred"
-    | "paid"
-    | "rejected"
-    | "withdrawn"
-    | "cancelled",
-) {
-  return (
-    {
-      pending: "Pending",
-      "awaiting-payment-choice": "Awaiting payment choice",
-      deferred: "Deferred",
-      paid: "Paid",
-      rejected: "Rejected",
-      withdrawn: "Withdrawn by Advisor",
-      cancelled: "Cancelled",
-    }[status] ?? status
-  );
-}
-
 function formatSettlementOption(
   option: "pay-now" | "next-installment" | null,
   method: "wallet" | "gateway" | null,
@@ -68,13 +46,6 @@ function formatSettlementStatus(status: "outstanding" | "settled" | "cancelled" 
   if (status === "settled") return "Settled";
   if (status === "cancelled") return "Cancelled";
   return "Not applicable";
-}
-
-function extraHoursStatusStyle(status: string) {
-  if (status === "paid") return "bg-emerald-500/15 text-emerald-900";
-  if (status === "deferred") return "bg-amber-500/15 text-amber-950";
-  if (status === "rejected") return "bg-slate-500/15 text-slate-900";
-  return "bg-wash text-secondary";
 }
 
 export function WalletPage() {
@@ -340,14 +311,11 @@ export function WalletPage() {
           </div>
           {extraHoursHistory.data?.length === 0 && (
             <p className="px-5 py-8 text-sm text-muted">
-              No extra-hours payment or deferred-charge records have been recorded.
+              No extra-hours requests have been recorded.
             </p>
           )}
           {extraHoursHistory.data && extraHoursHistory.data.length > 0 && (
-            <ul
-              className="divide-y divide-line"
-              aria-label="Extra-hours payment and deferred-charge history"
-            >
+            <ul className="divide-y divide-line" aria-label="Extra-hours request history">
               {extraHoursHistory.data.map((record) => (
                 <li key={record.id} className="min-w-0 space-y-3 p-5">
                   <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
@@ -386,11 +354,7 @@ export function WalletPage() {
                     <div className="min-w-0">
                       <dt className="text-xs font-medium text-muted">Status</dt>
                       <dd className="mt-1">
-                        <span
-                          className={`inline-flex min-h-6 items-center rounded-md px-2 py-0.5 text-xs font-semibold ${extraHoursStatusStyle(record.status)}`}
-                        >
-                          {formatExtraHoursStatus(record.status)}
-                        </span>
+                        <ExtraHoursStatus status={record.requestHistory.status} />
                       </dd>
                     </div>
                     <div className="min-w-0">
@@ -406,6 +370,7 @@ export function WalletPage() {
                       </dd>
                     </div>
                   </dl>
+                  <ExtraHoursRequestHistory history={record.requestHistory} />
                   {(record.status === "paid" || record.status === "deferred") && (
                     <div className="flex flex-wrap gap-2">
                       <button

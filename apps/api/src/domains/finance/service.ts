@@ -1,4 +1,5 @@
 import type { WalletSummary } from "./contract.js";
+import { extraHoursRequestHistory, legacyGatewayOutcome } from "./extra-hours-history.js";
 import mongoose, { Types } from "mongoose";
 import {
   findAdvisingStudentsByStudentId,
@@ -354,6 +355,7 @@ export async function getOwnExtraHoursHistory(
       totalCost: request.totalCost,
       approvedAt: request.approvedAt ? request.approvedAt.toISOString() : null,
       submittedAt: (request.createdAt ?? new Date(0)).toISOString(),
+      requestHistory: extraHoursRequestHistory({ ...request, status }),
     };
   });
 }
@@ -506,12 +508,15 @@ export async function confirmPaidExtraHours(
     }
     if (!session.id.startsWith("cs_test_"))
       throw new ExtraHoursSettlementError(502, "Stripe returned a non-test Checkout Session.");
+    const legacyOutcome = legacyGatewayOutcome(request);
     const update = await ExtraHoursRequest.updateOne(
       {
         _id: request._id,
         studentUserId: userId,
         status: "awaiting-payment-choice",
-        gatewayPaymentAttempts: request.gatewayPaymentAttempts ?? 0,
+        gatewayPaymentAttempts: request.gatewayPaymentAttempts ?? null,
+        gatewayCheckoutSessionId: request.gatewayCheckoutSessionId ?? null,
+        gatewayPaymentStatus: request.gatewayPaymentStatus ?? null,
       },
       {
         $set: {
@@ -519,6 +524,7 @@ export async function confirmPaidExtraHours(
           gatewayPaymentStatus: null,
           gatewayPaymentAttempts: attempt,
         },
+        ...(legacyOutcome ? { $push: { gatewayPaymentHistory: legacyOutcome } } : {}),
       },
     );
     if (update.modifiedCount !== 1)
@@ -576,6 +582,7 @@ export async function confirmPaidExtraHours(
         paymentTransactionId = payment._id;
       }
 
+      const legacyOutcome = legacyGatewayOutcome(request);
       const updated = await ExtraHoursRequest.updateOne(
         { _id: request._id, studentUserId: userId, status: "awaiting-payment-choice" },
         {
@@ -592,6 +599,7 @@ export async function confirmPaidExtraHours(
             ),
             activeCourseCodes: request.courses.map((course) => course.courseCode),
           },
+          ...(legacyOutcome ? { $push: { gatewayPaymentHistory: legacyOutcome } } : {}),
         },
         { session },
       );
@@ -711,7 +719,10 @@ export async function handleStripeCheckoutWebhook(payload: Buffer, signature: st
         status: "awaiting-payment-choice",
         gatewayCheckoutSessionId: checkout.id,
       },
-      { $set: { gatewayPaymentStatus: status, gatewayCheckoutSessionId: null } },
+      {
+        $set: { gatewayPaymentStatus: status, gatewayCheckoutSessionId: null },
+        $push: { gatewayPaymentHistory: { status, occurredAt: now } },
+      },
       { session },
     );
     if (update.modifiedCount !== 1) return;
@@ -760,6 +771,7 @@ export async function cancelStripeCheckout(
       gatewayCheckoutSessionId: checkoutSessionId,
     }).session(session);
     if (!current) return { cancelled: false };
+    const occurredAt = new Date();
     const update = await ExtraHoursRequest.updateOne(
       {
         _id: current._id,
@@ -767,7 +779,10 @@ export async function cancelStripeCheckout(
         status: "awaiting-payment-choice",
         gatewayCheckoutSessionId: checkoutSessionId,
       },
-      { $set: { gatewayPaymentStatus: "cancelled", gatewayCheckoutSessionId: null } },
+      {
+        $set: { gatewayPaymentStatus: "cancelled", gatewayCheckoutSessionId: null },
+        $push: { gatewayPaymentHistory: { status: "cancelled", occurredAt } },
+      },
       { session },
     );
     if (update.modifiedCount !== 1) return { cancelled: false };
@@ -776,7 +791,7 @@ export async function cancelStripeCheckout(
         request: req117Record(current),
         status: "cancelled",
         attempt: current.gatewayPaymentAttempts ?? 1,
-        occurredAt: new Date(),
+        occurredAt,
       },
       session,
     );
