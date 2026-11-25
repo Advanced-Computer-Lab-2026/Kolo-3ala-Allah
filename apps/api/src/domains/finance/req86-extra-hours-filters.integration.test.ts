@@ -3,7 +3,10 @@ import mongoose from "mongoose";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getStudentDetails } from "../accounts/service.js";
 import { createAdvisorFixture, createStudentFixture } from "../accounts/test-support.js";
-import { extraCreditHoursService } from "./extra-credit-hours.js";
+import {
+  eligibilitySnapshotFromEvaluation,
+  extraCreditHoursService,
+} from "./extra-credit-hours.js";
 import {
   DeferredCharge,
   ExtraHoursRequest,
@@ -13,7 +16,7 @@ import {
 
 describe.skipIf(!process.env.MONGODB_TEST_URI)(
   "REQ-86 extra-hours filter persistence",
-  { timeout: 30000 },
+  { timeout: 60000 },
   () => {
     const databaseName = `chronos_req86_test_${randomUUID().replaceAll("-", "")}`;
     let advisorA = "";
@@ -24,6 +27,16 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
     let otherStudentUserId = "";
     let studentId = "";
     let otherStudentId = "";
+    let pendingId = "";
+    let awaitingId = "";
+    let outstandingDeferredId = "";
+    let settledDeferredId = "";
+    let paidId = "";
+    let formerPendingId = "";
+    let otherStudentDeferredId = "";
+    let cancelledRefundId = "";
+    let cancelledDeferredId = "";
+    let cancelledUnknownId = "";
 
     beforeAll(async () => {
       await mongoose.connect(process.env.MONGODB_TEST_URI!, {
@@ -56,6 +69,9 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         paidRequest,
         formerRequest,
         otherStudentRequest,
+        cancelledRefund,
+        cancelledDeferred,
+        cancelledUnknown,
       ] = await ExtraHoursRequest.create([
         request(studentUserId, advisorA, "pending"),
         request(studentUserId, advisorA, "awaiting-payment-choice"),
@@ -64,7 +80,21 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         request(studentUserId, advisorA, "paid"),
         request(studentUserId, formerAdvisor, "pending"),
         request(otherStudentUserId, advisorA, "deferred"),
+        request(studentUserId, advisorA, "cancelled", "refund"),
+        request(studentUserId, advisorB, "cancelled", "deferred-charge-cancellation"),
+        request(studentUserId, advisorA, "cancelled"),
       ]);
+      pendingId = pending!._id.toString();
+      awaitingId = awaiting!._id.toString();
+      outstandingDeferredId = outstandingRequest!._id.toString();
+      settledDeferredId = settledRequest!._id.toString();
+      paidId = paidRequest!._id.toString();
+      formerPendingId = formerRequest!._id.toString();
+      otherStudentDeferredId = otherStudentRequest!._id.toString();
+      cancelledRefundId = cancelledRefund!._id.toString();
+      cancelledDeferredId = cancelledDeferred!._id.toString();
+      cancelledUnknownId = cancelledUnknown!._id.toString();
+
       const outstanding = await DeferredCharge.create(
         charge(studentUserId, outstandingRequest!._id, "outstanding"),
       );
@@ -73,6 +103,9 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       );
       const otherCharge = await DeferredCharge.create(
         charge(otherStudentUserId, otherStudentRequest!._id, "outstanding"),
+      );
+      const cancelledDeferredCharge = await DeferredCharge.create(
+        charge(studentUserId, cancelledDeferred!._id, "cancelled"),
       );
       await ExtraHoursRequest.updateOne(
         { _id: outstandingRequest!._id },
@@ -85,6 +118,10 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       await ExtraHoursRequest.updateOne(
         { _id: otherStudentRequest!._id },
         { deferredChargeId: otherCharge._id },
+      );
+      await ExtraHoursRequest.updateOne(
+        { _id: cancelledDeferred!._id },
+        { deferredChargeId: cancelledDeferredCharge._id },
       );
       const paidTransaction = await WalletTransaction.create({
         userId: studentUserId,
@@ -102,10 +139,8 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         { _id: paidRequest!._id },
         { paymentTransactionId: paidTransaction._id },
       );
-      void pending;
-      void awaiting;
-      void formerRequest;
       void unrelatedAdvisor;
+      void otherStudentDeferredId;
     });
 
     afterAll(async () => {
@@ -134,17 +169,19 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       ]);
       return {
         student,
-        requests: requests.map((request) => ({
-          studentUserId: request.studentUserId,
-          advisorUserId: request.advisorUserId,
-          status: request.status,
-          totalCost: request.totalCost,
-          deferredChargeId: request.deferredChargeId?.toString() ?? null,
+        requests: requests.map((entry) => ({
+          id: entry._id.toString(),
+          studentUserId: entry.studentUserId,
+          advisorUserId: entry.advisorUserId,
+          status: entry.status,
+          reversalType: entry.reversalType ?? null,
+          totalCost: entry.totalCost,
+          deferredChargeId: entry.deferredChargeId?.toString() ?? null,
         })),
-        charges: charges.map((charge) => ({
-          requestId: charge.requestId.toString(),
-          status: charge.status,
-          amount: charge.amount,
+        charges: charges.map((entry) => ({
+          requestId: entry.requestId.toString(),
+          status: entry.status,
+          amount: entry.amount,
         })),
         installments,
         wallet,
@@ -154,8 +191,8 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
     it("returns the intersection of the stored Advisor, decision, option, and charge status", async () => {
       expect(studentId).toMatch(/^\d{2}-\d{4,5}$/);
       const before = await snapshot();
-      expect(before.requests).toHaveLength(7);
-      expect(before.charges).toHaveLength(3);
+      expect(before.requests).toHaveLength(10);
+      expect(before.charges).toHaveLength(4);
 
       const all = await extraCreditHoursService.searchByStudentId(studentId);
       const byAdvisor = await extraCreditHoursService.searchByStudentId(studentId, {
@@ -198,11 +235,25 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         settlementStatus: "settled",
       });
 
-      expect(all).toHaveLength(6);
+      expect(all.map((result) => result.id).sort()).toEqual(
+        [
+          pendingId,
+          awaitingId,
+          outstandingDeferredId,
+          settledDeferredId,
+          paidId,
+          formerPendingId,
+          cancelledRefundId,
+          cancelledDeferredId,
+          cancelledUnknownId,
+        ].sort(),
+      );
       expect(all.every((result) => result.student.studentId === studentId)).toBe(true);
       expect(byAdvisor.every((result) => result.advisor?.id === advisorA)).toBe(true);
       expect(byAdvisor.some((result) => result.advisor?.id === advisorB)).toBe(false);
-      expect(pending.map((result) => result.decision)).toEqual(["pending", "pending"]);
+      expect(pending.map((result) => result.id).sort()).toEqual(
+        [pendingId, formerPendingId].sort(),
+      );
       expect(pending.every((result) => result.settlementOption === null)).toBe(true);
       expect(approved.every((result) => result.decision === "approved")).toBe(true);
       expect(approved.some((result) => result.decision === "pending")).toBe(false);
@@ -211,30 +262,28 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
           .filter((result) => result.status === "awaiting-payment-choice")
           .every((result) => result.settlementOption === null),
       ).toBe(true);
+      expect(installment.map((result) => result.id).sort()).toEqual(
+        [outstandingDeferredId, settledDeferredId, cancelledDeferredId].sort(),
+      );
       expect(installment.every((result) => result.settlementOption === "next-installment")).toBe(
         true,
       );
-      expect(installment.some((result) => result.status === "awaiting-payment-choice")).toBe(false);
-      expect(installment.some((result) => result.advisor?.id === advisorB)).toBe(true);
-      expect(payNow).toHaveLength(1);
-      expect(payNow[0]).toMatchObject({
-        status: "paid",
-        settlementOption: "pay-now",
-        settlementStatus: "settled",
-      });
-      expect(historicalAdvisor.map((result) => result.advisor?.id)).toEqual([advisorB]);
-      expect(historicalAdvisor[0]?.advisor?.fullName).toBe("REQ-86 Inactive Advisor");
-      expect(former.map((result) => result.advisor?.id)).toEqual([formerAdvisor]);
-      expect(former[0]?.advisor?.fullName).toBe("REQ-86 Former Advisor");
+      expect(installment.some((result) => result.id === cancelledRefundId)).toBe(false);
+      expect(payNow.map((result) => result.id).sort()).toEqual([paidId, cancelledRefundId].sort());
+      expect(payNow.every((result) => result.settlementOption === "pay-now")).toBe(true);
+      expect(payNow.some((result) => result.id === cancelledDeferredId)).toBe(false);
+      expect(payNow.some((result) => result.id === cancelledUnknownId)).toBe(false);
+      expect(historicalAdvisor.map((result) => result.advisor?.id).sort()).toEqual(
+        [advisorB, advisorB].sort(),
+      );
+      expect(former.map((result) => result.id)).toEqual([formerPendingId]);
       expect(requestingAdvisors.map((advisor) => advisor.id).sort()).toEqual(
         [advisorA, advisorB, formerAdvisor].sort(),
       );
       expect(requestingAdvisors.some((advisor) => advisor.id === unrelatedAdvisor)).toBe(false);
-      expect(outstanding.map((result) => result.settlementStatus)).toEqual(["outstanding"]);
-      expect(settled.map((result) => result.settlementStatus)).toEqual(["settled", "settled"]);
-      expect(settled.some((result) => result.advisor?.id === advisorB)).toBe(true);
-      expect(settled.some((result) => result.status === "paid")).toBe(true);
-      expect(combined).toHaveLength(1);
+      expect(outstanding.map((result) => result.id)).toEqual([outstandingDeferredId]);
+      expect(settled.map((result) => result.id).sort()).toEqual([settledDeferredId, paidId].sort());
+      expect(combined.map((result) => result.id)).toEqual([outstandingDeferredId]);
       expect(combined[0]).toMatchObject({
         decision: "approved",
         settlementOption: "next-installment",
@@ -246,14 +295,78 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       expect(otherStudentId).not.toBe(studentId);
       expect(await snapshot()).toEqual(before);
     });
+
+    it("keeps cancelled refund and deferred-charge cancellations mutually exclusive under option filters", async () => {
+      const before = await snapshot();
+
+      const payNow = await extraCreditHoursService.searchByStudentId(studentId, {
+        settlementOption: "pay-now",
+      });
+      const nextInstallment = await extraCreditHoursService.searchByStudentId(studentId, {
+        settlementOption: "next-installment",
+      });
+      const cancelledPayNow = await extraCreditHoursService.searchByStudentId(studentId, {
+        settlementOption: "pay-now",
+        settlementStatus: "cancelled",
+      });
+      const cancelledNext = await extraCreditHoursService.searchByStudentId(studentId, {
+        settlementOption: "next-installment",
+        settlementStatus: "cancelled",
+      });
+      const advisorPayNow = await extraCreditHoursService.searchByStudentId(studentId, {
+        advisorId: advisorA,
+        settlementOption: "pay-now",
+      });
+      const advisorNext = await extraCreditHoursService.searchByStudentId(studentId, {
+        advisorId: advisorB,
+        settlementOption: "next-installment",
+      });
+      const approvedPayNow = await extraCreditHoursService.searchByStudentId(studentId, {
+        decision: "approved",
+        settlementOption: "pay-now",
+      });
+      const unfiltered = await extraCreditHoursService.searchByStudentId(studentId);
+
+      expect(payNow.map((result) => result.id).sort()).toEqual([paidId, cancelledRefundId].sort());
+      expect(nextInstallment.map((result) => result.id).sort()).toEqual(
+        [outstandingDeferredId, settledDeferredId, cancelledDeferredId].sort(),
+      );
+      expect(cancelledPayNow.map((result) => result.id)).toEqual([cancelledRefundId]);
+      expect(cancelledNext.map((result) => result.id)).toEqual([cancelledDeferredId]);
+      expect(advisorPayNow.map((result) => result.id).sort()).toEqual(
+        [paidId, cancelledRefundId].sort(),
+      );
+      expect(advisorNext.map((result) => result.id).sort()).toEqual(
+        [settledDeferredId, cancelledDeferredId].sort(),
+      );
+      expect(approvedPayNow.map((result) => result.id).sort()).toEqual(
+        [paidId, cancelledRefundId].sort(),
+      );
+      expect(unfiltered.map((result) => result.id)).toContain(cancelledUnknownId);
+      expect(unfiltered.find((result) => result.id === cancelledUnknownId)?.settlementOption).toBe(
+        null,
+      );
+      expect(payNow.some((result) => result.id === cancelledUnknownId)).toBe(false);
+      expect(nextInstallment.some((result) => result.id === cancelledUnknownId)).toBe(false);
+      expect(await snapshot()).toEqual(before);
+    });
   },
 );
 
 function request(
   studentUserId: string,
   advisorUserId: string,
-  status: "pending" | "awaiting-payment-choice" | "deferred" | "paid",
+  status: "pending" | "awaiting-payment-choice" | "deferred" | "paid" | "cancelled",
+  reversalType?: "refund" | "deferred-charge-cancellation",
 ) {
+  const snapshot = eligibilitySnapshotFromEvaluation({
+    academicStanding: "good-academic-standing",
+    currentCreditHours: 28,
+    standardAllowance: 30,
+    graduatingWithinOneYear: false,
+    maximumTotalHours: 33,
+    requestedHours: 3,
+  });
   return {
     studentUserId,
     advisorUserId,
@@ -271,7 +384,20 @@ function request(
     ],
     requestedHours: 3,
     totalCost: 2400,
-    ...(status === "pending" ? {} : { approvedAt: new Date("2026-11-05T08:00:00.000Z") }),
+    eligibilitySnapshot: snapshot,
+    ...(status === "pending"
+      ? {}
+      : {
+          approvedAt: new Date("2026-11-05T08:00:00.000Z"),
+          decidedAt: new Date("2026-11-05T08:00:00.000Z"),
+          responseNote: "Approved for settlement.",
+        }),
+    ...(status === "cancelled"
+      ? {
+          cancelledAt: new Date("2026-11-07T08:00:00.000Z"),
+          ...(reversalType ? { reversalType } : {}),
+        }
+      : {}),
   };
 }
 

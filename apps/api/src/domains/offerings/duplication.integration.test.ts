@@ -788,6 +788,101 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       expect(afterPublish).not.toContain(`${courseCode}: offering is unpublished.`);
     });
 
+    it("rolls back earlier inserts when a later create fails inside the duplication transaction", async () => {
+      const { source, target } = await previousPair();
+      const first = await createCourse({ lecture: 1, tutorial: 0, lab: 0 });
+      const second = await createCourse({ lecture: 1, tutorial: 0, lab: 0 });
+      const third = await createCourse({ lecture: 1, tutorial: 0, lab: 0 });
+      const unrelated = await createCourse({ lecture: 1, tutorial: 0, lab: 0 });
+      for (const [courseCode, day] of [
+        [first, 1],
+        [second, 2],
+        [third, 3],
+      ] as const) {
+        await insertOffering({
+          academicTermId: source.id,
+          courseCode,
+          published: true,
+          slots: [
+            slot({
+              id: `rollback-${courseCode}`,
+              component: "lecture",
+              groupNumber: "1",
+              day,
+              startTime: "09:00",
+              endTime: "10:00",
+              room: `R${day}`,
+              maximumCapacity: 10,
+              assignedStudentCount: 2,
+            }),
+          ],
+        });
+      }
+      const preexisting = await insertOffering({
+        academicTermId: target.id,
+        courseCode: unrelated,
+        published: false,
+        slots: [
+          slot({
+            id: "preexisting-target",
+            component: "lecture",
+            groupNumber: "1",
+            day: 4,
+            startTime: "11:00",
+            endTime: "12:00",
+            room: "KEEP",
+            maximumCapacity: 8,
+          }),
+        ],
+      });
+      const sourceBefore = await CourseOffering.find({ academicTermId: source.id })
+        .sort({ courseCode: 1 })
+        .lean();
+      const preexistingBefore = await CourseOffering.findById(preexisting.id).lean();
+
+      let createdCount = 0;
+      await expect(
+        duplicateOfferings(
+          {
+            sourceAcademicYear: source.academicYear,
+            sourceSeason: source.season,
+            targetAcademicTermId: target.id,
+          },
+          {
+            createOne: async (document, session) => {
+              createdCount += 1;
+              if (createdCount === 3) {
+                throw new Error("Forced duplication failure after earlier inserts.");
+              }
+              const [created] = await CourseOffering.create([document], { session });
+              return created!;
+            },
+          },
+        ),
+      ).rejects.toThrow("Forced duplication failure after earlier inserts.");
+
+      expect(await CourseOffering.countDocuments({ academicTermId: target.id })).toBe(1);
+      expect(await CourseOffering.findById(preexisting.id).lean()).toEqual(preexistingBefore);
+      expect(
+        await CourseOffering.find({ academicTermId: source.id }).sort({ courseCode: 1 }).lean(),
+      ).toEqual(sourceBefore);
+
+      const retry = await duplicate(source, target.id);
+      expect(retry.copied.map((item) => item.courseCode).sort()).toEqual(
+        [first, second, third].sort(),
+      );
+      expect(retry.skipped).toEqual([]);
+      expect(await CourseOffering.countDocuments({ academicTermId: target.id })).toBe(4);
+      expect(
+        (await CourseOffering.find({ academicTermId: target.id }).lean()).every(
+          (offering) =>
+            offering.courseCode === unrelated ||
+            (offering.published === false &&
+              offering.slots.every((item) => item.assignedStudentCount === 0)),
+        ),
+      ).toBe(true);
+    });
+
     it("still creates, reviews, updates and deletes offerings through the existing paths", async () => {
       const target = await createTerm("spring", "2026-02-01T00:00:00Z");
       const courseCode = await createCourse({ lecture: 1, tutorial: 0, lab: 0 });

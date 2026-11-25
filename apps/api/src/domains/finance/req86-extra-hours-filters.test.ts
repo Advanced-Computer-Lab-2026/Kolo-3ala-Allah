@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { createExtraCreditHoursService, extraHoursSearchCriteria } from "./extra-credit-hours.js";
+import {
+  createExtraCreditHoursService,
+  extraHoursSearchCriteria,
+  mappedSettlementOption,
+} from "./extra-credit-hours.js";
 import { extraHoursRequestHistory } from "./extra-hours-history.js";
 
 describe("REQ-86 extra-hours filter criteria", () => {
@@ -48,17 +52,17 @@ describe("REQ-86 extra-hours filter criteria", () => {
   });
 
   it("maps the stored next-installment choice and leaves an unchosen request unmatched", () => {
-    expect(extraHoursSearchCriteria({ settlementOption: "next-installment" }).statuses).toEqual([
-      "deferred",
-      "cancelled",
-    ]);
+    expect(extraHoursSearchCriteria({ settlementOption: "next-installment" })).toEqual({
+      statuses: ["deferred", "cancelled"],
+      settlementOption: "next-installment",
+    });
   });
 
   it("maps a confirmed wallet payment to the pay-now settlement option", () => {
-    expect(extraHoursSearchCriteria({ settlementOption: "pay-now" }).statuses).toEqual([
-      "paid",
-      "cancelled",
-    ]);
+    expect(extraHoursSearchCriteria({ settlementOption: "pay-now" })).toEqual({
+      statuses: ["paid", "cancelled"],
+      settlementOption: "pay-now",
+    });
   });
 
   it("keeps settlement status separate from the request status", () => {
@@ -94,8 +98,12 @@ describe("REQ-86 extra-hours filter criteria", () => {
         advisorId: "advisor-a",
         decision: "approved",
         settlementOption: "next-installment",
-      }).statuses,
-    ).toEqual(["deferred", "cancelled"]);
+      }),
+    ).toEqual({
+      statuses: ["deferred", "cancelled"],
+      advisorId: "advisor-a",
+      settlementOption: "next-installment",
+    });
     expect(
       extraHoursSearchCriteria({
         advisorId: "advisor-a",
@@ -106,6 +114,7 @@ describe("REQ-86 extra-hours filter criteria", () => {
     ).toEqual({
       statuses: ["deferred", "cancelled"],
       advisorId: "advisor-a",
+      settlementOption: "next-installment",
       settlementStatus: "outstanding",
     });
   });
@@ -168,6 +177,19 @@ describe("REQ-86 extra-hours filter query", () => {
       }),
     ).toEqual([]);
     expect(listRequests).not.toHaveBeenCalled();
+  });
+
+  it("maps cancellation origins to distinct settlement options", () => {
+    expect(mappedSettlementOption("paid")).toBe("pay-now");
+    expect(mappedSettlementOption("deferred")).toBe("next-installment");
+    expect(mappedSettlementOption("cancelled", "refund")).toBe("pay-now");
+    expect(mappedSettlementOption("cancelled", "deferred-charge-cancellation")).toBe(
+      "next-installment",
+    );
+    expect(mappedSettlementOption("cancelled")).toBeNull();
+    expect(mappedSettlementOption("cancelled", null)).toBeNull();
+    expect(mappedSettlementOption("pending")).toBeNull();
+    expect(mappedSettlementOption("awaiting-payment-choice")).toBeNull();
   });
 
   it("reports a settlement option only after next-installment is stored", async () => {

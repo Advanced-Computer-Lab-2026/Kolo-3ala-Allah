@@ -24,9 +24,17 @@ import type {
   UpdateOfferingInput,
 } from "./contract.js";
 import { updateOfferingSchema } from "./contract.js";
-import { Types, type ClientSession } from "mongoose";
+import mongoose, { Types, type ClientSession } from "mongoose";
 import { withOfferingMutation } from "./mutation.js";
 export { withOfferingMutation } from "./mutation.js";
+
+/** Optional runtime hooks for duplication; production uses CourseOffering.create. */
+export type DuplicateOfferingsRuntime = {
+  createOne?: (
+    document: Record<string, unknown>,
+    session: ClientSession,
+  ) => Promise<{ _id: { toString(): string } }>;
+};
 
 export class OfferingReferenceError extends Error {}
 
@@ -1039,8 +1047,27 @@ function duplicateKeyFrom(error: unknown): boolean {
   );
 }
 
+async function createDuplicatedOfferingDocument(
+  document: Record<string, unknown>,
+  session: ClientSession,
+  runtime: DuplicateOfferingsRuntime,
+) {
+  if (runtime.createOne) return runtime.createOne(document, session);
+  const [created] = await CourseOffering.create([document], { session });
+  return created!;
+}
+
+/**
+ * REQ-24: duplicate prior-term offerings into a target term as unpublished drafts.
+ * Inserts run in one Mongo transaction so an unexpected failure rolls back the batch.
+ * Concurrent duplicate-key conflicts abort the attempt and retry; already-present
+ * target courses are skipped without rewriting them. The offering-term mutation lock
+ * is intentionally avoided so seat reconciliation cannot rewrite offerings that must
+ * be skipped.
+ */
 export async function duplicateOfferings(
   input: DuplicateOfferingsInput,
+  runtime: DuplicateOfferingsRuntime = {},
 ): Promise<DuplicateOfferingsResult> {
   const source = await findAcademicTermByYearAndSeason(
     input.sourceAcademicYear,
@@ -1069,46 +1096,58 @@ export async function duplicateOfferings(
   }));
   for (const copy of copies) await validateOfferingState(copy.document as OfferingRecord);
 
-  const copied: { id: string; courseCode: string }[] = [];
-  const skipped: DuplicateOfferingsResult["skipped"] = [];
-  // Each copy is one new document. The term+course unique index rejects a concurrent
-  // insert; that course is skipped. This does not take the offering-term mutation lock,
-  // because that lock reconciles seat counts and would rewrite offerings that must be skipped.
-  for (const copy of copies) {
-    const existing = await CourseOffering.exists({
-      academicTermId: targetTermId,
-      courseCode: copy.courseCode,
-    });
-    if (existing) {
-      skipped.push({ courseCode: copy.courseCode, reason: "already-exists" });
-      continue;
-    }
+  const maxAttempts = 8;
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
-      const created = await CourseOffering.create(copy.document);
-      copied.push({ id: created._id.toString(), courseCode: copy.courseCode });
+      const { copied, skipped } = await mongoose.connection.transaction(async (session) => {
+        const copiedBatch: { id: string; courseCode: string }[] = [];
+        const skippedBatch: DuplicateOfferingsResult["skipped"] = [];
+        for (const copy of copies) {
+          const existing = await CourseOffering.exists({
+            academicTermId: targetTermId,
+            courseCode: copy.courseCode,
+          }).session(session);
+          if (existing) {
+            skippedBatch.push({ courseCode: copy.courseCode, reason: "already-exists" });
+            continue;
+          }
+          // Duplicate-key aborts the transaction; the outer loop retries after the race.
+          const created = await createDuplicatedOfferingDocument(
+            copy.document as Record<string, unknown>,
+            session,
+            runtime,
+          );
+          copiedBatch.push({ id: created._id.toString(), courseCode: copy.courseCode });
+        }
+        return { copied: copiedBatch, skipped: skippedBatch };
+      });
+
+      const targetOfferings = await CourseOffering.find({ academicTermId: targetTermId }).lean();
+      return {
+        sourceTerm: termSummary(source),
+        targetTerm: termSummary(target),
+        copied: copied.map((item) => {
+          const offering = targetOfferings.find(
+            (candidate) => candidate._id.toString() === item.id,
+          );
+          return {
+            offeringId: item.id,
+            courseCode: item.courseCode,
+            conflicts: offering ? listResourceConflicts(offering, targetOfferings) : [],
+          };
+        }),
+        skipped,
+      };
     } catch (error) {
-      if (duplicateKeyFrom(error)) {
-        skipped.push({ courseCode: copy.courseCode, reason: "already-exists" });
-        continue;
-      }
+      lastError = error;
+      if (duplicateKeyFrom(error) && attempt < maxAttempts) continue;
       throw error;
     }
   }
-
-  const targetOfferings = await CourseOffering.find({ academicTermId: targetTermId }).lean();
-  return {
-    sourceTerm: termSummary(source),
-    targetTerm: termSummary(target),
-    copied: copied.map((item) => {
-      const offering = targetOfferings.find((candidate) => candidate._id.toString() === item.id);
-      return {
-        offeringId: item.id,
-        courseCode: item.courseCode,
-        conflicts: offering ? listResourceConflicts(offering, targetOfferings) : [],
-      };
-    }),
-    skipped,
-  };
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("Could not duplicate course offerings after concurrent retries.");
 }
 
 export function createOfferingService() {

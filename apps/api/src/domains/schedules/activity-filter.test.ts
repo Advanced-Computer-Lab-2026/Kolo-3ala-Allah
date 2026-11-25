@@ -37,4 +37,13 @@ describe("schedule activity filters and export", () => {
     expect(csv).toContain(`"'=HYPERLINK(""x"")"`);
     expect(csv).toContain(`"'+1"`);
   });
+
+  it("guards formula cells that begin with control characters or whitespace", () => {
+    const csv = historyCsv([
+      { ...entry, staffName: "\u0000=cmd", reason: "\t@SUM(1)", studentId: " =1" },
+    ]);
+    expect(csv).toContain(`"'\u0000=cmd"`);
+    expect(csv).toContain(`"'\t@SUM(1)"`);
+    expect(csv).toContain(`"' =1"`);
+  });
 });
