@@ -49,6 +49,28 @@ const extraHoursCourseSchema = new Schema(
   { _id: false },
 );
 
+/** Immutable academic eligibility evidence captured at REQ-83 submission (REQ-84). */
+const extraHoursEligibilitySnapshotSchema = new Schema(
+  {
+    academicStanding: {
+      type: String,
+      enum: ["good-academic-standing", "probation"],
+      default: null,
+    },
+    currentCreditHours: { type: Number, required: true, min: 0 },
+    standardAllowance: { type: Number, default: null, min: 1 },
+    graduatingWithinOneYear: { type: Boolean, required: true },
+    allowedExtraHours: { type: Number, default: null, min: 0 },
+    requestedHours: { type: Number, required: true, min: 1 },
+    resultingTotalHours: { type: Number, required: true, min: 0 },
+    maximumTotalHours: { type: Number, required: true, min: 1 },
+    absoluteMaximumHours: { type: Number, required: true, min: 1 },
+    withinAbsoluteMaximum: { type: Boolean, required: true },
+    eligible: { type: Boolean, required: true },
+  },
+  { _id: false },
+);
+
 const extraHoursRequestSchema = new Schema(
   {
     studentUserId: { type: String, required: true, immutable: true },
@@ -73,6 +95,14 @@ const extraHoursRequestSchema = new Schema(
     courses: { type: [extraHoursCourseSchema], required: true, immutable: true },
     requestedHours: { type: Number, min: 1, default: null, immutable: true },
     totalCost: { type: Number, required: true, min: 0, immutable: true },
+    // Optional in persistence so historical pre-snapshot documents remain readable.
+    // Current REQ-83/REQ-120 creation always supplies a complete immutable snapshot.
+    eligibilitySnapshot: {
+      type: extraHoursEligibilitySnapshotSchema,
+      required: false,
+      default: undefined,
+      immutable: true,
+    },
     approvedAt: {
       type: Date,
       immutable: true,

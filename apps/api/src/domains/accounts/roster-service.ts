@@ -189,6 +189,33 @@ export async function searchAdvisingStudents(query: string): Promise<RosterStude
   });
 }
 
+/** Batch advising-student identity for Finance list DTOs (REQ-84); never returns credentials. */
+export async function findAdvisingStudentsByUserIds(
+  userIds: readonly string[],
+): Promise<{ id: string; fullName: string; studentId: string }[]> {
+  const validIds = [...new Set(userIds.filter((id) => Types.ObjectId.isValid(id)))];
+  if (validIds.length === 0) return [];
+
+  const [users, profiles] = await Promise.all([
+    AccountIdentity.find({ _id: { $in: validIds }, role: "advising-student" })
+      .select("_id name")
+      .lean(),
+    StudentProfile.find({ userId: { $in: validIds } })
+      .select("userId studentId")
+      .lean(),
+  ]);
+  const studentIdByUser = new Map(
+    profiles.flatMap((profile) =>
+      profile.studentId ? [[profile.userId, profile.studentId] as const] : [],
+    ),
+  );
+  return users.flatMap((user) => {
+    const id = user._id.toString();
+    const studentId = studentIdByUser.get(id);
+    return user.name && studentId ? [{ id, fullName: user.name, studentId }] : [];
+  });
+}
+
 /** Exact GUC student ID lookup used by REQ-51. Returns advising students only. */
 export async function findAdvisingStudentsByStudentId(
   studentId: string,

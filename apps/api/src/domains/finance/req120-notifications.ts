@@ -65,6 +65,19 @@ export async function createExtraHoursRequestWithCoordinatorNotice(doc: {
   courses: { courseCode: string }[];
   requestedHours: number;
   totalCost: number;
+  eligibilitySnapshot: {
+    academicStanding: "good-academic-standing" | "probation" | null;
+    currentCreditHours: number;
+    standardAllowance: number | null;
+    graduatingWithinOneYear: boolean;
+    allowedExtraHours: number | null;
+    requestedHours: number;
+    resultingTotalHours: number;
+    maximumTotalHours: number;
+    absoluteMaximumHours: number;
+    withinAbsoluteMaximum: boolean;
+    eligible: boolean;
+  };
 }) {
   return mongoose.connection.transaction(async (session) => {
     const [request] = await ExtraHoursRequest.create([doc], { session });

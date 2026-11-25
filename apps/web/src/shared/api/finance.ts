@@ -154,10 +154,9 @@ export type ExtraHoursSearchFilters = {
 export function useExtraHoursRequestingAdvisors(studentId: string | null) {
   return useQuery({
     queryKey: ["finance", "extra-hours", "advisors", studentId],
-    enabled: Boolean(studentId),
     queryFn: async () => {
       const { data, error, response } = await apiClient.GET("/api/finance/extra-hours/advisors", {
-        params: { query: { studentId: studentId! } },
+        params: { query: studentId ? { studentId } : {} },
       });
       if (!data || !response.ok) {
         throw new Error(apiErrorMessage(error, "Could not load requesting Advisors."));
@@ -173,10 +172,14 @@ export function useExtraHoursSearch(
 ) {
   return useQuery({
     queryKey: ["finance", "extra-hours", "search", studentId, filters],
-    enabled: Boolean(studentId),
     queryFn: async () => {
       const { data, error, response } = await apiClient.GET("/api/finance/extra-hours", {
-        params: { query: { studentId: studentId!, ...filters } },
+        params: {
+          query: {
+            ...(studentId ? { studentId } : {}),
+            ...filters,
+          },
+        },
       });
       if (!data || !response.ok) {
         throw new Error(apiErrorMessage(error, "Could not search extra-hours requests."));

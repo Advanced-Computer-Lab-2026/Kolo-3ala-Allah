@@ -1,6 +1,7 @@
 import type { Auth } from "../../infrastructure/auth.js";
 import { demoSeedTag } from "../../infrastructure/demo-fixtures.js";
 import { getTaggedDemoUsers } from "../../infrastructure/demo-users.js";
+import { eligibilitySnapshotFromEvaluation } from "./extra-credit-hours.js";
 import {
   DeferredCharge,
   ExtraHoursRequest,
@@ -9,6 +10,41 @@ import {
   WalletTransaction,
 } from "./model.js";
 import { demoTermId } from "../terms/demo-terms.js";
+
+/** Current-schema demo evidence from the canonical REQ-83 snapshot helper. */
+function demoEligibilitySnapshot(requestedHours: number) {
+  return eligibilitySnapshotFromEvaluation({
+    academicStanding: "good-academic-standing",
+    currentCreditHours: 20,
+    standardAllowance: 30,
+    graduatingWithinOneYear: false,
+    maximumTotalHours: 33,
+    requestedHours,
+  });
+}
+
+/**
+ * Idempotently attach the fixture eligibility snapshot to a known tagged demo
+ * ExtraHoursRequest. Does not touch untagged/unknown legacy records.
+ */
+async function ensureTaggedDemoEligibilitySnapshot(
+  query: { studentUserId: string; seedTag: string; demoKey: string },
+  requestedHours: number,
+) {
+  await ExtraHoursRequest.updateOne(
+    {
+      ...query,
+      $or: [{ eligibilitySnapshot: null }, { eligibilitySnapshot: { $exists: false } }],
+    },
+    {
+      $set: {
+        requestedHours,
+        eligibilitySnapshot: demoEligibilitySnapshot(requestedHours),
+      },
+    },
+    { overwriteImmutable: true, runValidators: true },
+  );
+}
 
 export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete") {
   if (mode === "create")
@@ -115,13 +151,16 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
           { upsert: true, runValidators: true },
         );
       }
+      const deferredChoiceQuery = {
+        studentUserId: user.id,
+        seedTag: demoSeedTag,
+        demoKey: "approved-deferred-choice",
+      };
       await ExtraHoursRequest.updateOne(
-        { studentUserId: user.id, seedTag: demoSeedTag, demoKey: "approved-deferred-choice" },
+        deferredChoiceQuery,
         {
           $setOnInsert: {
-            studentUserId: user.id,
-            seedTag: demoSeedTag,
-            demoKey: "approved-deferred-choice",
+            ...deferredChoiceQuery,
             academicTermId: demoTermId,
             status: "awaiting-payment-choice",
             courses: [
@@ -140,19 +179,26 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
                 subtotal: 400,
               },
             ],
+            requestedHours: 10,
             totalCost: 1000,
+            eligibilitySnapshot: demoEligibilitySnapshot(10),
             approvedAt: new Date("2026-10-30T10:00:00.000Z"),
           },
         },
         { upsert: true, runValidators: true },
       );
+      await ensureTaggedDemoEligibilitySnapshot(deferredChoiceQuery, 10);
+
+      const stripeRetryQuery = {
+        studentUserId: user.id,
+        seedTag: demoSeedTag,
+        demoKey: "approved-stripe-retry",
+      };
       await ExtraHoursRequest.updateOne(
-        { studentUserId: user.id, seedTag: demoSeedTag, demoKey: "approved-stripe-retry" },
+        stripeRetryQuery,
         {
           $setOnInsert: {
-            studentUserId: user.id,
-            seedTag: demoSeedTag,
-            demoKey: "approved-stripe-retry",
+            ...stripeRetryQuery,
             academicTermId: demoTermId,
             status: "awaiting-payment-choice",
             courses: [
@@ -164,7 +210,9 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
                 subtotal: 600,
               },
             ],
+            requestedHours: 6,
             totalCost: 600,
+            eligibilitySnapshot: demoEligibilitySnapshot(6),
             approvedAt: new Date("2026-11-06T11:00:00.000Z"),
             gatewayPaymentStatus: "cancelled",
             gatewayPaymentAttempts: 1,
@@ -172,13 +220,18 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
         },
         { upsert: true, runValidators: true },
       );
+      await ensureTaggedDemoEligibilitySnapshot(stripeRetryQuery, 6);
+
+      const installmentChoiceQuery = {
+        studentUserId: user.id,
+        seedTag: demoSeedTag,
+        demoKey: "approved-installment-choice",
+      };
       await ExtraHoursRequest.updateOne(
-        { studentUserId: user.id, seedTag: demoSeedTag, demoKey: "approved-installment-choice" },
+        installmentChoiceQuery,
         {
           $setOnInsert: {
-            studentUserId: user.id,
-            seedTag: demoSeedTag,
-            demoKey: "approved-installment-choice",
+            ...installmentChoiceQuery,
             academicTermId: demoTermId,
             status: "awaiting-payment-choice",
             courses: [
@@ -190,12 +243,15 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
                 subtotal: 400,
               },
             ],
+            requestedHours: 4,
             totalCost: 400,
+            eligibilitySnapshot: demoEligibilitySnapshot(4),
             approvedAt: new Date("2026-11-06T12:00:00.000Z"),
           },
         },
         { upsert: true, runValidators: true },
       );
+      await ensureTaggedDemoEligibilitySnapshot(installmentChoiceQuery, 4);
 
       const paidTransaction = await WalletTransaction.findOne({
         userId: user.id,
@@ -204,13 +260,16 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
       }).lean();
       if (!paidTransaction)
         throw new Error("REQ-97 demo paid request requires its linked wallet transaction.");
+      const historyPaidQuery = {
+        studentUserId: user.id,
+        seedTag: demoSeedTag,
+        demoKey: "history-paid",
+      };
       const paidRequest = await ExtraHoursRequest.findOneAndUpdate(
-        { studentUserId: user.id, seedTag: demoSeedTag, demoKey: "history-paid" },
+        historyPaidQuery,
         {
           $setOnInsert: {
-            studentUserId: user.id,
-            seedTag: demoSeedTag,
-            demoKey: "history-paid",
+            ...historyPaidQuery,
             academicTermId: demoTermId,
             status: "paid",
             courses: [
@@ -222,7 +281,9 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
                 subtotal: 750,
               },
             ],
+            requestedHours: 5,
             totalCost: 750,
+            eligibilitySnapshot: demoEligibilitySnapshot(5),
             approvedAt: new Date("2026-09-30T09:00:00.000Z"),
             activatedAt: new Date("2026-10-02T11:15:00.000Z"),
             activatedCreditHours: 5,
@@ -235,6 +296,7 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
         { upsert: true, returnDocument: "after", runValidators: true },
       );
       if (!paidRequest) throw new Error("REQ-97 paid demo request was not created.");
+      await ensureTaggedDemoEligibilitySnapshot(historyPaidQuery, 5);
       await WalletTransaction.updateOne(
         { _id: paidTransaction._id, userId: user.id, seedTag: demoSeedTag },
         {
@@ -252,13 +314,16 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
       if (!nextInstallment)
         throw new Error("REQ-97 deferred demo request requires an upcoming installment.");
 
+      const historyDeferredQuery = {
+        studentUserId: user.id,
+        seedTag: demoSeedTag,
+        demoKey: "history-deferred",
+      };
       const deferredRequest = await ExtraHoursRequest.findOneAndUpdate(
-        { studentUserId: user.id, seedTag: demoSeedTag, demoKey: "history-deferred" },
+        historyDeferredQuery,
         {
           $setOnInsert: {
-            studentUserId: user.id,
-            seedTag: demoSeedTag,
-            demoKey: "history-deferred",
+            ...historyDeferredQuery,
             academicTermId: demoTermId,
             status: "deferred",
             courses: [
@@ -270,7 +335,9 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
                 subtotal: 600,
               },
             ],
+            requestedHours: 6,
             totalCost: 600,
+            eligibilitySnapshot: demoEligibilitySnapshot(6),
             approvedAt: new Date("2026-10-04T09:00:00.000Z"),
             activatedAt: new Date("2026-10-05T09:00:00.000Z"),
             activatedCreditHours: 6,
@@ -281,6 +348,7 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
         { upsert: true, returnDocument: "after", runValidators: true },
       );
       if (!deferredRequest) throw new Error("REQ-97 deferred demo request was not created.");
+      await ensureTaggedDemoEligibilitySnapshot(historyDeferredQuery, 6);
       await DeferredCharge.updateOne(
         { studentUserId: user.id, seedTag: demoSeedTag, requestId: deferredRequest._id },
         {
@@ -322,13 +390,16 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
         },
         { upsert: true, runValidators: true },
       );
+      const gatewayChoiceQuery = {
+        studentUserId: user.id,
+        seedTag: demoSeedTag,
+        demoKey: "req91-gateway-choice",
+      };
       await ExtraHoursRequest.updateOne(
-        { studentUserId: user.id, seedTag: demoSeedTag, demoKey: "req91-gateway-choice" },
+        gatewayChoiceQuery,
         {
           $setOnInsert: {
-            studentUserId: user.id,
-            seedTag: demoSeedTag,
-            demoKey: "req91-gateway-choice",
+            ...gatewayChoiceQuery,
             academicTermId: demoTermId,
             status: "awaiting-payment-choice",
             courses: [
@@ -340,7 +411,9 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
                 subtotal: 600,
               },
             ],
+            requestedHours: 6,
             totalCost: 600,
+            eligibilitySnapshot: demoEligibilitySnapshot(6),
             approvedAt: new Date("2026-11-06T10:00:00.000Z"),
             gatewayPaymentStatus: "cancelled",
             gatewayPaymentAttempts: 1,
@@ -348,11 +421,10 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
         },
         { upsert: true, runValidators: true },
       );
+      await ensureTaggedDemoEligibilitySnapshot(gatewayChoiceQuery, 6);
       await ExtraHoursRequest.updateOne(
         {
-          studentUserId: user.id,
-          seedTag: demoSeedTag,
-          demoKey: "req91-gateway-choice",
+          ...gatewayChoiceQuery,
           gatewayPaymentAttempts: { $exists: false },
           gatewayPaymentStatus: null,
         },

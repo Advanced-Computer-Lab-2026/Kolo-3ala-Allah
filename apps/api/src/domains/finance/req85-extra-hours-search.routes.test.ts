@@ -39,6 +39,20 @@ async function start(role: string | null, active = true) {
       decidedAt: null,
       requestedHours: 3,
       courses: [],
+      eligibility: {
+        recorded: true as const,
+        academicStanding: "good-academic-standing" as const,
+        currentCreditHours: 28,
+        standardAllowance: 30,
+        graduatingWithinOneYear: false,
+        allowedExtraHours: 3,
+        requestedHours: 3,
+        resultingTotalHours: 31,
+        maximumTotalHours: 33,
+        absoluteMaximumHours: 34,
+        withinAbsoluteMaximum: true,
+        eligible: true,
+      },
       totalCost: 2400,
       submittedAt: "2026-11-06T08:00:00.000Z",
       requestHistory: {
@@ -100,16 +114,22 @@ describe("REQ-85 extra-hours search route", () => {
     expect(inactive.searchExtraHoursByStudentId).not.toHaveBeenCalled();
   });
 
-  it("rejects a missing, blank, malformed, or repeated student ID", async () => {
+  it("lists all requests when student ID is omitted or blank, and rejects malformed or repeated IDs", async () => {
     const { port, searchExtraHoursByStudentId } = await start("coordinator");
-    const cases = [
+    for (const path of [
       "/api/finance/extra-hours",
       "/api/finance/extra-hours?studentId=",
       "/api/finance/extra-hours?studentId=%20%20",
+    ]) {
+      const response = await fetch(`http://127.0.0.1:${port}${path}`);
+      expect(response.status).toBe(200);
+      expect(searchExtraHoursByStudentId).toHaveBeenCalledWith(undefined, {});
+    }
+    searchExtraHoursByStudentId.mockClear();
+    for (const path of [
       "/api/finance/extra-hours?studentId=64-123",
       "/api/finance/extra-hours?studentId=64-12345&studentId=64-99999",
-    ];
-    for (const path of cases) {
+    ]) {
       const response = await fetch(`http://127.0.0.1:${port}${path}`);
       expect(response.status).toBe(400);
     }

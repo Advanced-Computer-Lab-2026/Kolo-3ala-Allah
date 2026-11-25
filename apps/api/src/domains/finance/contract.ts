@@ -376,12 +376,15 @@ export const extraHoursFinancialRecordSearchQuerySchema = z
   });
 
 export const extraCreditHoursSearchQuerySchema = z.object({
-  studentId: z
-    .string({ error: "Enter a student ID." })
-    .trim()
-    .min(1, "Enter a student ID.")
-    .max(20, "Enter a student ID in the XX-XXXX format.")
-    .regex(/^\d{2}-\d{4,5}$/, "Enter a student ID in the XX-XXXX format."),
+  studentId: z.preprocess(
+    blankToUndefined,
+    z
+      .string()
+      .trim()
+      .max(20, "Enter a student ID in the XX-XXXX format.")
+      .regex(/^\d{2}-\d{4,5}$/, "Enter a student ID in the XX-XXXX format.")
+      .optional(),
+  ),
   advisorId: z.preprocess(
     blankToUndefined,
     z
@@ -394,6 +397,50 @@ export const extraCreditHoursSearchQuerySchema = z.object({
   settlementOption: z.preprocess(blankToUndefined, extraHoursSettlementOptionSchema.optional()),
   settlementStatus: z.preprocess(blankToUndefined, extraHoursSettlementStatusSchema.optional()),
 });
+
+export const extraHoursEligibilitySnapshotSchema = z.object({
+  academicStanding: z.enum(["good-academic-standing", "probation"]).nullable(),
+  currentCreditHours: z.number().int().nonnegative(),
+  standardAllowance: z.number().int().positive().nullable(),
+  graduatingWithinOneYear: z.boolean(),
+  allowedExtraHours: z.number().int().nonnegative().nullable(),
+  requestedHours: z.number().int().positive(),
+  resultingTotalHours: z.number().int().nonnegative(),
+  maximumTotalHours: z.number().int().positive(),
+  absoluteMaximumHours: z.number().int().positive(),
+  withinAbsoluteMaximum: z.boolean(),
+  eligible: z.boolean(),
+});
+
+/** Complete submission-time evidence for current-schema requests. */
+export const coordinatorExtraHoursEligibilityCompleteSchema =
+  extraHoursEligibilitySnapshotSchema.extend({
+    recorded: z.literal(true),
+  });
+
+/**
+ * Historical / incomplete evidence. Null fields mean the academic value was
+ * never persisted at submission time — not a computed current-state substitute.
+ */
+export const coordinatorExtraHoursEligibilityHistoricalSchema = z.object({
+  recorded: z.literal(false),
+  academicStanding: z.enum(["good-academic-standing", "probation"]).nullable(),
+  currentCreditHours: z.number().int().nonnegative().nullable(),
+  standardAllowance: z.number().int().positive().nullable(),
+  graduatingWithinOneYear: z.boolean().nullable(),
+  allowedExtraHours: z.number().int().nonnegative().nullable(),
+  requestedHours: z.number().int().positive().nullable(),
+  resultingTotalHours: z.number().int().nonnegative().nullable(),
+  maximumTotalHours: z.number().int().positive().nullable(),
+  absoluteMaximumHours: z.number().int().positive().nullable(),
+  withinAbsoluteMaximum: z.boolean().nullable(),
+  eligible: z.boolean().nullable(),
+});
+
+export const coordinatorExtraHoursEligibilitySchema = z.discriminatedUnion("recorded", [
+  coordinatorExtraHoursEligibilityCompleteSchema,
+  coordinatorExtraHoursEligibilityHistoricalSchema,
+]);
 
 export const coordinatorExtraHoursRequestSchema = z.object({
   id: z.string(),
@@ -429,6 +476,7 @@ export const coordinatorExtraHoursRequestSchema = z.object({
       classification: z.enum(["repeated", "new"]).optional(),
     }),
   ),
+  eligibility: coordinatorExtraHoursEligibilitySchema,
   totalCost: z.number().nonnegative(),
   submittedAt: z.iso.datetime(),
   requestHistory: extraHoursRequestHistorySchema,
@@ -673,15 +721,14 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "get",
     path: "/api/finance/extra-hours/advisors",
-    summary: "Requesting Advisors for a student's extra-hours requests",
+    summary: "Requesting Advisors for extra-hours requests, optionally limited to one student",
     request: { query: extraHoursRequestingAdvisorsQuerySchema },
     responses: {
       200: {
-        description:
-          "Advisors who requested extra hours for the student, including historical accounts",
+        description: "Advisors who requested extra hours, including historical accounts",
         content: json(extraHoursRequestingAdvisorsSchema),
       },
-      400: { description: "Missing or malformed student ID", content: message },
+      400: { description: "Malformed student ID", content: message },
       401: { description: "Unauthenticated or inactive account" },
       403: { description: "Only coordinators may view requesting Advisors", content: message },
     },
@@ -689,19 +736,20 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "get",
     path: "/api/finance/extra-hours",
-    summary: "Coordinator search of extra-hours requests by GUC student ID",
+    summary:
+      "Coordinator list of all extra-hours requests, optionally narrowed by student ID and filters",
     request: { query: extraCreditHoursSearchQuerySchema },
     responses: {
       200: {
-        description: "Matching extra-hours requests, or an empty list",
+        description: "Extra-hours requests matching the optional student ID and filters",
         content: json(coordinatorExtraHoursRequestsSchema),
       },
       400: {
-        description: "Missing student ID or an unsupported filter value",
+        description: "Malformed student ID or an unsupported filter value",
         content: message,
       },
       401: { description: "Unauthenticated or inactive account" },
-      403: { description: "Only coordinators may search extra-hours requests", content: message },
+      403: { description: "Only coordinators may view extra-hours requests", content: message },
     },
   });
   registry.registerPath({
