@@ -88,7 +88,8 @@ describe("role navigation", () => {
     for (const path of present) expect(paths).toContain(path);
     for (const path of absent) expect(paths).not.toContain(path);
     expect(paths).toContain("/");
-    expect(paths).toContain("/profile");
+    // The profile lives in the top-bar account menu, not the sidebar.
+    expect(paths).not.toContain("/profile");
     expect(new Set(paths).size).toBe(paths.length);
   });
   it.each(["normal-student", "advising-student", "advisor", "coordinator", "administrator"])(

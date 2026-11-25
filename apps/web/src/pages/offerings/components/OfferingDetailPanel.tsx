@@ -8,7 +8,9 @@ import {
   filterGrid,
   glassButton,
   glassPanel,
+  badge,
   primaryButton,
+  spinner,
 } from "../../../shared/ui/styles";
 import { offeringFormToBody, offeringToForm, type SlotForm } from "../offering-edit";
 import { dayNames, eligibleMajors, eligibleSemesters } from "../offering-form";
@@ -40,7 +42,7 @@ export function CapacityMeter({
       </div>
       <div className="h-2 overflow-hidden rounded-full bg-wash">
         <span
-          className="block h-full rounded-full bg-accent"
+          className="block h-full rounded-full bg-accent transition-[width] duration-250 ease-out"
           style={{ width: `${percent}%` }}
           aria-hidden="true"
         />
@@ -135,7 +137,7 @@ export function OfferingDetailView({
 
   return (
     <form
-      className={`${glassPanel} min-w-0 p-6`}
+      className={`${glassPanel} min-w-0 p-6 motion-safe:animate-rise`}
       aria-labelledby="offering-detail-heading"
       onSubmit={submit}
       noValidate
@@ -152,7 +154,7 @@ export function OfferingDetailView({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold">
+          <span className={offering.published ? badge.success : badge.neutral}>
             {publicationStatusLabel(offering.published)}
           </span>
           {!isEditing && (
@@ -165,6 +167,7 @@ export function OfferingDetailView({
                 aria-label={`${publication.label} ${offering.course.code}`}
                 onClick={() => onChangePublication(publication.nextPublished)}
               >
+                {publishing && <span aria-hidden="true" className={spinner} />}
                 {publishing ? publication.pendingLabel : publication.label}
               </button>
               <button
@@ -218,7 +221,7 @@ export function OfferingDetailView({
       </div>
       {feedback && (
         <div
-          className={`mb-6 rounded-xl border px-4 py-3 text-sm ${
+          className={`mb-6 rounded-lg border px-4 py-3 text-sm motion-safe:animate-rise ${
             feedback.kind === "error"
               ? "border-red-200 bg-red-50 text-red-900"
               : "border-line bg-white text-muted"
@@ -276,7 +279,7 @@ export function OfferingDetailView({
                       {eligibleSemesters.map((semester) => (
                         <label
                           key={semester}
-                          className="flex min-h-11 items-center gap-2 rounded-lg border border-line px-3 text-sm"
+                          className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-line px-3 text-sm transition-colors duration-150 hover:border-accent/45 hover:bg-wash has-[:checked]:border-accent/60 has-[:checked]:bg-wash"
                         >
                           <input
                             type="checkbox"
@@ -330,7 +333,7 @@ export function OfferingDetailView({
                   {offering.eligibleGroups.map((group) => (
                     <li
                       key={`${group.major}-${group.semester}`}
-                      className="rounded-lg bg-wash px-3 py-2 text-sm font-semibold"
+                      className="rounded-md bg-wash px-2.5 py-1.5 text-sm font-medium"
                     >
                       {group.major} · Semester {group.semester}
                     </li>
@@ -344,16 +347,16 @@ export function OfferingDetailView({
         )}
       </div>
 
-      <h3 className={eyebrow}>Slots</h3>
+      <h3 className={`${eyebrow} mt-2`}>Slots</h3>
       {values.slots.length === 0 ? (
         <p className="text-xs text-muted">No slots configured for this offering.</p>
       ) : (
-        <div className="grid gap-3">
+        <div className="divide-y divide-line border-y border-line">
           {values.slots.map((slot, index) => {
             const original = offering.slots.find((item) => item.id === slot.id);
             const assigned = original?.assignedStudentCount ?? 0;
             return (
-              <article key={slot.id} className="rounded-xl border border-line bg-white p-4">
+              <article key={slot.id} className="py-4">
                 <div className="mb-3 flex items-start justify-between gap-4 max-[650px]:flex-col">
                   <div>
                     <h4 className="text-sm font-semibold">
@@ -565,6 +568,7 @@ export function OfferingDetailView({
             Cancel
           </button>
           <button type="submit" className={primaryButton} disabled={saving} aria-busy={saving}>
+            {saving && <span aria-hidden="true" className={spinner} />}
             {saving ? "Saving changes..." : "Save offering"}
           </button>
         </div>

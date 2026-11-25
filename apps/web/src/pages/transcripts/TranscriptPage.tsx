@@ -8,7 +8,22 @@ import {
   useTranscript,
 } from "../../shared/api/transcripts";
 import { QueryState } from "../../shared/ui/QueryState";
-import { fieldInput, glassPanel, pageTitle, primaryButton } from "../../shared/ui/styles";
+import {
+  cellSecondary,
+  fieldInput,
+  glassPanel,
+  iconLift,
+  pageTitle,
+  primaryButton,
+  spinner,
+  table,
+  tableBody,
+  tableCell,
+  tableHead,
+  tableNumeric,
+  tableRow,
+  tableWrap,
+} from "../../shared/ui/styles";
 
 const seasons = ["winter", "spring", "summer"] as const;
 
@@ -97,7 +112,11 @@ export function TranscriptPage() {
               disabled={download.isPending}
               onClick={() => download.mutate({ studentId, own, academicYear: selectedYear })}
             >
-              <Icon name="download" />
+              {download.isPending ? (
+                <span aria-hidden="true" className={spinner} />
+              ) : (
+                <Icon name="download" className={iconLift} />
+              )}
               <span>
                 {download.isPending ? "Downloading PDF…" : "Download Official Transcript PDF"}
               </span>
@@ -106,7 +125,7 @@ export function TranscriptPage() {
         )}
       </div>
       {download.isError && (
-        <p role="alert" className="text-xs text-red-700">
+        <p role="alert" className="text-xs text-red-700 motion-safe:animate-rise">
           {download.error.message}
         </p>
       )}
@@ -150,43 +169,56 @@ export function TranscriptPage() {
               return (
                 <section key={season} aria-label={`${season} results`} className="space-y-3">
                   <h2 className="text-lg font-semibold capitalize">{season}</h2>
-                  <div className={`${glassPanel} divide-y divide-neutral-200`}>
-                    {courses.map((course) => (
-                      <article key={course.id} className="p-4 sm:p-5">
-                        <div className="flex flex-wrap items-baseline justify-between gap-2">
-                          <h3 className="text-sm font-semibold">
-                            {course.courseCode} · {course.courseName}
-                          </h3>
-                          <span className="text-sm text-muted">
-                            {course.term.name}
-                            {course.creditHours == null
-                              ? ""
-                              : ` · ${course.creditHours} credit hours`}
-                          </span>
-                        </div>
-                        <dl className="mt-3 grid gap-2 text-sm">
-                          <div className="flex flex-wrap justify-between gap-2 border-t border-neutral-200 pt-2">
-                            <dt>Original course-attempt result</dt>
-                            <dd>{course.result ?? "Not recorded"}</dd>
-                          </div>
+                  <div className={`${glassPanel} ${tableWrap}`}>
+                    <table className={table}>
+                      <thead className={tableHead}>
+                        <tr>
+                          <th scope="col">Course</th>
+                          <th scope="col">Attempt</th>
+                          <th scope="col" className="text-right">
+                            Result
+                          </th>
+                        </tr>
+                      </thead>
+                      {courses.map((course) => (
+                        <tbody key={course.id} className={`${tableBody} border-t border-line/70`}>
+                          <tr className={tableRow}>
+                            <td className={tableCell}>
+                              <span className="font-medium text-ink">
+                                {course.courseCode} · {course.courseName}
+                              </span>
+                              <span className={cellSecondary}>
+                                {course.term.name}
+                                {course.creditHours == null
+                                  ? ""
+                                  : ` · ${course.creditHours} credit hours`}
+                              </span>
+                            </td>
+                            <td className={`${tableCell} text-muted`}>
+                              Original course-attempt result
+                            </td>
+                            <td className={`${tableCell} ${tableNumeric} text-ink`}>
+                              {course.result ?? "—"}
+                            </td>
+                          </tr>
                           {course.makeups.map((makeup) => (
-                            <div
-                              key={makeup.attempt}
-                              className="flex flex-wrap justify-between gap-2 border-t border-neutral-200 pt-2"
-                            >
-                              <dt>
+                            <tr key={makeup.attempt} className={tableRow}>
+                              <td className={tableCell} />
+                              <td className={`${tableCell} text-muted`}>
                                 <span className="capitalize">{makeup.attempt} makeup result</span>
                                 {" · Exam "}
                                 {formatCairoDate(makeup.examinationDate, {
                                   dateStyle: "medium",
                                 })}
-                              </dt>
-                              <dd>{makeup.result}</dd>
-                            </div>
+                              </td>
+                              <td className={`${tableCell} ${tableNumeric} text-ink`}>
+                                {makeup.result}
+                              </td>
+                            </tr>
                           ))}
-                        </dl>
-                      </article>
-                    ))}
+                        </tbody>
+                      ))}
+                    </table>
                   </div>
                 </section>
               );

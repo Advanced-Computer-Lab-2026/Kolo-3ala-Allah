@@ -6,14 +6,14 @@ import {
 import { withdrawSlotChangeRequest } from "../../../shared/api/slot-change-requests";
 import type { CalendarSession } from "../../../shared/api/schedules";
 import { formatInstant } from "../../../shared/ui/labels";
-import { glassButton, glassPanel } from "../../../shared/ui/styles";
+import { badge, glassButton, glassPanel, pulseDot, spinner } from "../../../shared/ui/styles";
 import { calendarDays } from "../calendar";
 
-const requestStatusStyles: Record<MySlotChangeRequestView["status"], string> = {
-  Pending: "border-amber-200 bg-amber-50 text-amber-800",
-  Approved: "border-emerald-200 bg-emerald-50 text-emerald-800",
-  Rejected: "border-rose-200 bg-rose-50 text-rose-800",
-  Withdrawn: "border-slate-200 bg-slate-100 text-slate-700",
+const requestStatusBadges: Record<MySlotChangeRequestView["status"], string> = {
+  Pending: badge.warning,
+  Approved: badge.success,
+  Rejected: badge.danger,
+  Withdrawn: badge.neutral,
 };
 
 function SlotDetails({ title, slot }: { title: string; slot: CalendarSession }) {
@@ -55,9 +55,8 @@ function SlotChangeRequestRow({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span
-            className={`rounded-md border px-3 py-1 text-xs font-semibold ${requestStatusStyles[request.status]}`}
-          >
+          <span className={requestStatusBadges[request.status]}>
+            {request.status === "Pending" && <span aria-hidden="true" className={pulseDot} />}
             {request.status}
           </span>
           {request.status === "Pending" && (
@@ -67,6 +66,7 @@ function SlotChangeRequestRow({
               disabled={isWithdrawing}
               onClick={onWithdraw}
             >
+              {isWithdrawing && <span aria-hidden="true" className={spinner} />}
               {isWithdrawing ? "Withdrawing…" : "Withdraw"}
             </button>
           )}
@@ -74,7 +74,7 @@ function SlotChangeRequestRow({
       </header>
 
       {withdrawError && (
-        <p className="mt-3 text-sm text-rose-700" role="alert">
+        <p className="mt-3 text-sm text-rose-700 motion-safe:animate-rise" role="alert">
           {withdrawError}
         </p>
       )}

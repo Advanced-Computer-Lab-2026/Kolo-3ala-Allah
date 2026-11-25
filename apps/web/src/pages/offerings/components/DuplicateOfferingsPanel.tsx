@@ -8,6 +8,7 @@ import {
   filterGrid,
   glassPanel,
   primaryButton,
+  spinner,
 } from "../../../shared/ui/styles";
 import { useDuplicateOfferings, type DuplicateOfferingsResult } from "../queries";
 
@@ -158,19 +159,24 @@ export function DuplicateOfferingsPanel({
       )}
       <div>
         <button type="submit" className={primaryButton} disabled={!canSubmit}>
+          {pending && <span aria-hidden="true" className={spinner} />}
           {pending ? "Duplicating offerings" : "Duplicate offerings"}
         </button>
       </div>
       {error && (
         <p
           role="alert"
-          className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800"
+          className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 motion-safe:animate-rise"
         >
           {error}
         </p>
       )}
       {result && (
-        <div role="status" aria-live="polite" className="grid gap-3 text-sm">
+        <div
+          role="status"
+          aria-live="polite"
+          className="grid gap-3 text-sm motion-safe:animate-rise"
+        >
           <p>
             Copied {result.copied.length} unpublished{" "}
             {result.copied.length === 1 ? "offering" : "offerings"}. Review{" "}

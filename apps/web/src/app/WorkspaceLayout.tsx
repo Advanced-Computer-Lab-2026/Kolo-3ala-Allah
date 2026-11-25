@@ -6,6 +6,25 @@ import { humanize } from "../shared/ui/labels";
 import { Icon } from "../shared/ui/Icon";
 import { useUnreadNotificationCount } from "../shared/api/notifications";
 import { Dialog, DialogClose } from "../shared/ui/Dialog";
+import { useCairoClock } from "../shared/ui/useCairoClock";
+import { usePageEntrance } from "./usePageEntrance";
+
+/** The current Cairo time in the header; schedule times across the app are in Cairo. */
+function CairoTime() {
+  const seconds = useCairoClock();
+  const time = new Date(seconds * 1000);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return (
+    <p className="hidden items-center gap-2 text-xs text-muted sm:flex">
+      <span className="font-semibold tracking-[0.14em] uppercase">Cairo</span>
+      <span className="font-semibold text-ink tabular-nums">
+        {pad(time.getUTCHours())}
+        <span className={seconds % 2 === 0 ? "opacity-100" : "opacity-30"}>:</span>
+        {pad(time.getUTCMinutes())}
+      </span>
+    </p>
+  );
+}
 
 type NavigationItem = {
   to: string;
@@ -89,7 +108,8 @@ export function workspaceNavigation(role?: string): NavigationItem[] {
       icon: "wallet",
       group: "Academic work",
     });
-  return [...items, { to: "/profile", label: "My profile", icon: "person", group: "My account" }];
+  // The profile is reached from the account menu in the top bar, not the sidebar.
+  return items;
 }
 
 function Navigation({
@@ -131,7 +151,7 @@ function Navigation({
                     onClick={onNavigate}
                     title={collapsed ? item.label : undefined}
                     className={
-                      "flex h-11 w-full items-center rounded-lg px-3 text-sm font-medium text-muted transition-[gap,background-color] duration-250 motion-reduce:transition-none [&_svg]:shrink-0 hover:bg-wash hover:text-ink aria-[current=page]:bg-accent aria-[current=page]:text-white aria-[current=page]:hover:bg-secondary aria-[current=page]:hover:text-white " +
+                      "flex h-11 w-full items-center rounded-lg px-3 text-sm font-medium text-muted transition-[gap,background-color,color,transform] duration-200 ease-out active:scale-[0.98] motion-reduce:transition-none [&_svg]:shrink-0 hover:bg-wash hover:text-ink aria-[current=page]:bg-accent aria-[current=page]:text-white aria-[current=page]:hover:bg-secondary aria-[current=page]:hover:text-white " +
                       (collapsed ? "gap-0" : "gap-3")
                     }
                   >
@@ -154,10 +174,18 @@ function Navigation({
   );
 }
 
-function AccountMenu() {
+/** First letter of the account name, shown in the avatar. */
+function initialOf(name: string | undefined) {
+  return name?.trim().charAt(0).toUpperCase() || "?";
+}
+
+/** Profile circle in the top bar; opens the account menu (profile and sign out). */
+function AccountMenu({ name, role }: { name: string | undefined; role: string | undefined }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const location = useLocation();
+  useEffect(() => setOpen(false), [location.pathname]);
   useEffect(() => {
     if (!open) return;
     const dismiss = (event: PointerEvent) => {
@@ -184,13 +212,44 @@ function AccountMenu() {
         aria-label="Account options"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="grid size-11 place-items-center rounded-lg text-muted hover:bg-wash"
+        className="group grid size-11 place-items-center rounded-full transition-transform duration-150 ease-out active:scale-[0.92]"
       >
-        <Icon name="more" />
+        <span
+          aria-hidden="true"
+          className="grid size-10 place-items-center rounded-full bg-accent text-base font-semibold text-white shadow-[0_1px_2px_#11554f33] ring-0 ring-accent/25 transition-[background-color,box-shadow] duration-200 ease-out group-hover:bg-secondary group-hover:ring-4 group-aria-expanded:bg-secondary group-aria-expanded:ring-4"
+        >
+          {initialOf(name)}
+        </span>
       </button>
       {open && (
-        <div className="absolute bottom-full left-0 z-40 mb-2 min-w-36 rounded-lg border border-line bg-white p-1 shadow-lg">
-          <LogoutButton />
+        <div className="absolute top-full right-0 z-40 mt-2 w-64 origin-top-right rounded-xl border border-line bg-white p-1.5 shadow-[0_12px_32px_-12px_#202c3940] motion-safe:animate-pop-in">
+          <div className="flex items-center gap-3 border-b border-line px-2.5 pt-2 pb-3">
+            <span
+              aria-hidden="true"
+              className="grid size-9 shrink-0 place-items-center rounded-full bg-wash text-sm font-semibold text-secondary"
+            >
+              {initialOf(name)}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-ink">
+                {name ?? "University account"}
+              </p>
+              {role && <p className="mt-0.5 text-xs text-muted">{humanize(role)}</p>}
+            </div>
+          </div>
+          <div className="grid gap-0.5 pt-1.5">
+            <NavLink
+              to="/profile"
+              className="group/item flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-muted transition-[color,background-color] duration-150 hover:bg-wash hover:text-ink aria-[current=page]:text-secondary"
+            >
+              <Icon
+                name="person"
+                className="shrink-0 transition-transform duration-200 ease-out group-hover/item:scale-110"
+              />
+              My profile
+            </NavLink>
+            <LogoutButton />
+          </div>
         </div>
       )}
     </div>
@@ -204,6 +263,8 @@ export function WorkspaceLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const content = useRef<HTMLElement>(null);
+  const page = useRef<HTMLDivElement>(null);
+  usePageEntrance(page, location.pathname);
   const firstLoad = useRef(true);
   const items = workspaceNavigation(account.data?.role);
   const current = items.find((item) => item.to === location.pathname);
@@ -238,9 +299,15 @@ export function WorkspaceLayout() {
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           aria-expanded={!collapsed}
           onClick={() => setCollapsed((value) => !value)}
-          className="absolute top-5 -right-3 grid size-6 place-items-center rounded-full border border-line bg-white text-muted shadow-sm hover:text-secondary"
+          className="absolute top-5 -right-3 grid size-6 place-items-center rounded-full border border-line bg-white text-muted shadow-sm transition-[color,border-color,transform] duration-150 hover:border-accent hover:text-secondary active:scale-90"
         >
-          <Icon name={collapsed ? "chevronRight" : "chevronLeft"} />
+          <Icon
+            name="chevronLeft"
+            className={
+              "transition-transform duration-300 ease-[var(--ease-move)] " +
+              (collapsed ? "rotate-180" : "rotate-0")
+            }
+          />
         </button>
         <NavLink
           to="/"
@@ -251,7 +318,23 @@ export function WorkspaceLayout() {
           }
         >
           <span className="shrink-0 text-secondary">
-            <Icon name="clock" />
+            <svg
+              viewBox="0 0 24 24"
+              width="20"
+              height="20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.65"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <path
+                d="M12 6v6l4 2"
+                className="[transform-origin:12px_12px] motion-safe:animate-clock-sweep"
+              />
+            </svg>
           </span>
           <span
             className={
@@ -264,20 +347,6 @@ export function WorkspaceLayout() {
         </NavLink>
         <div className="min-h-0 flex-1 overflow-y-auto pb-5">
           <Navigation items={items} collapsed={collapsed} />
-        </div>
-        <div
-          className={
-            "flex items-center gap-2 border-t border-line pt-4 " +
-            (collapsed ? "justify-center" : "justify-between")
-          }
-        >
-          <div className={collapsed ? "sr-only" : "min-w-0 flex-1 pl-3"}>
-            <p className="truncate text-xs font-semibold text-ink">
-              {account.data?.name ?? "University account"}
-            </p>
-            <p className="mt-1 text-xs text-muted">{account.data && humanize(account.data.role)}</p>
-          </div>
-          <AccountMenu />
         </div>
       </aside>
       <div
@@ -299,7 +368,7 @@ export function WorkspaceLayout() {
               aria-expanded={menuOpen}
               aria-haspopup="dialog"
               onClick={() => setMenuOpen(true)}
-              className="grid size-11 shrink-0 place-items-center rounded-lg border border-line bg-white text-ink lg:hidden"
+              className="grid size-11 shrink-0 place-items-center rounded-lg border border-line bg-white text-ink transition-[background-color,transform] duration-150 hover:bg-wash active:scale-[0.94] lg:hidden"
             >
               <Icon name="menu" />
             </button>
@@ -308,22 +377,32 @@ export function WorkspaceLayout() {
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-2 sm:gap-4">
+            <CairoTime />
             <NavLink
               to="/notifications"
-              className="relative grid size-11 place-items-center rounded-lg border border-line bg-white text-muted transition-colors hover:bg-wash hover:text-secondary"
+              className="group relative grid size-11 place-items-center rounded-lg border border-line bg-white text-muted transition-[color,background-color,border-color,transform] duration-150 hover:border-accent/50 hover:bg-wash hover:text-secondary active:scale-[0.94] aria-[current=page]:border-accent aria-[current=page]:text-secondary"
               aria-label={
                 unread.data === undefined
                   ? "Notifications"
                   : "Notifications, " + unread.data + " unread"
               }
             >
-              <Icon name="bell" />
+              <span
+                key={unread.data ?? 0}
+                className="grid origin-top place-items-center transition-transform duration-200 ease-out group-hover:rotate-[14deg] motion-safe:animate-bell-ring"
+              >
+                <Icon name="bell" />
+              </span>
               {unread.data !== undefined && unread.data > 0 && (
-                <span className="absolute -top-1.5 -right-1 min-w-5 rounded-full border-2 border-surface bg-secondary px-1 text-center text-[10px] leading-4 font-semibold text-white">
+                <span
+                  key={unread.data}
+                  className="absolute -top-1.5 -right-1 min-w-5 rounded-full border-2 border-surface bg-secondary px-1 text-center text-[10px] leading-4 font-semibold text-white tabular-nums motion-safe:animate-badge-pop"
+                >
                   {unread.data > 99 ? "99+" : unread.data}
                 </span>
               )}
             </NavLink>
+            <AccountMenu name={account.data?.name} role={account.data?.role} />
           </div>
         </header>
         <main
@@ -333,7 +412,7 @@ export function WorkspaceLayout() {
           aria-label={current?.label ?? "Workspace content"}
           className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 px-4 pt-7 pb-12 focus-visible:outline-none sm:px-7 sm:pt-9 lg:px-10"
         >
-          <div key={location.pathname} className="motion-safe:animate-page-enter">
+          <div key={location.pathname} ref={page}>
             <Outlet />
           </div>
         </main>
@@ -354,7 +433,7 @@ export function WorkspaceLayout() {
             </h2>
             <DialogClose
               type="button"
-              className="grid size-11 place-items-center rounded-lg border border-line"
+              className="grid size-11 place-items-center rounded-lg border border-line transition-[background-color,transform] duration-150 hover:bg-wash active:scale-[0.94]"
               aria-label="Close navigation"
             >
               <Icon name="close" />

@@ -1,5 +1,6 @@
 import type { paths } from "../../shared/api/schema";
 import { formatInstant } from "../../shared/ui/labels";
+import { pulseDot } from "../../shared/ui/styles";
 
 export type ExtraHoursHistory =
   paths["/api/finance/extra-hours/history"]["get"]["responses"][200]["content"]["application/json"][number]["requestHistory"];
@@ -45,8 +46,11 @@ export function ExtraHoursStatus({ status }: { status: ExtraHoursHistory["status
           : "bg-wash text-secondary";
   return (
     <span
-      className={`inline-flex min-h-6 items-center rounded-md px-2 py-0.5 text-xs font-semibold ${tone}`}
+      className={`inline-flex min-h-6 items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-semibold ${tone}`}
     >
+      {status === "pending" || status === "awaiting-payment-choice" ? (
+        <span aria-hidden="true" className={pulseDot} />
+      ) : null}
       {statusLabels[status]}
     </span>
   );

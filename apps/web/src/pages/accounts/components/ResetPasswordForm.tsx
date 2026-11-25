@@ -1,7 +1,15 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { SymbolIcon as Icon } from "./SymbolIcon";
-import { inputClasses, returnClasses, submitClasses } from "./auth-styles";
+import {
+  inputClasses,
+  returnArrowClasses,
+  returnClasses,
+  submitArrowClasses,
+  submitClasses,
+  submitSpinnerClasses,
+} from "./auth-styles";
+import { useAuthTransition } from "./auth-transition";
 import { AuthLayout } from "./AuthLayout";
 import { GucEmailField } from "./GucEmailField";
 import { useRequestResetCode, useResetPassword } from "../auth-mutations";
@@ -25,6 +33,7 @@ export function ResetPasswordForm({
   const resetPassword = useResetPassword(returnTo);
   const busy = requestCode.isPending || resetPassword.isPending;
   const loginUrl = "/login?returnTo=" + encodeURIComponent(returnTo);
+  const toLogin = useAuthTransition(loginUrl, "back");
   function submit(event: FormEvent<HTMLFormElement>) {
     if (!validateAuthForm(event) || busy) return;
     if (!sent) requestCode.mutate(email, { onSuccess: () => setSent(true) });
@@ -41,7 +50,7 @@ export function ResetPasswordForm({
       <form onSubmit={submit} className="grid gap-6" noValidate>
         <GucEmailField email={email} setEmail={setEmail} disabled={busy || sent} reset />
         {sent && (
-          <>
+          <div className="grid gap-6 motion-safe:animate-rise">
             <p
               role="status"
               className="rounded-lg border border-line bg-wash p-3 text-sm leading-relaxed text-secondary"
@@ -124,19 +133,23 @@ export function ResetPasswordForm({
                 </p>
               )}
             </div>
-          </>
+          </div>
         )}
         {(requestCode.isError || resetPassword.isError) && (
           <p
             role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm leading-relaxed text-red-900"
+            className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm leading-relaxed text-red-900 motion-safe:animate-rise"
           >
             {resetPassword.error?.message ?? requestCode.error?.message}
           </p>
         )}
         <button type="submit" className={submitClasses} disabled={busy || sessionPending}>
           {busy ? "Please wait…" : sent ? "Save New Password" : "Send reset code"}
-          <Icon name={sent ? "check_circle" : "arrow_forward"} />
+          {busy ? (
+            <span aria-hidden="true" className={submitSpinnerClasses} />
+          ) : (
+            <Icon name={sent ? "check_circle" : "arrow_forward"} className={submitArrowClasses} />
+          )}
         </button>
       </form>
       <div className="mt-5 flex flex-col items-start gap-1.5">
@@ -158,8 +171,8 @@ export function ResetPasswordForm({
             Request a new code or change email
           </button>
         )}
-        <Link className={returnClasses} to={loginUrl}>
-          <Icon name="arrow_back" />
+        <Link className={returnClasses} to={loginUrl} onClick={toLogin}>
+          <Icon name="arrow_back" className={returnArrowClasses} />
           Return to Sign In
         </Link>
       </div>

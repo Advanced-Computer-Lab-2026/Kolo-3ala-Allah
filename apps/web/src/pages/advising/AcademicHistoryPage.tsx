@@ -1,14 +1,29 @@
 import { Link, Navigate, useSearchParams } from "react-router";
 import { useAccount } from "../accounts/session";
-import { glassButton, glassPanel, pageTitle } from "../../shared/ui/styles";
+import {
+  cellSecondary,
+  glassButton,
+  glassPanel,
+  iconLean,
+  pageTitle,
+  table,
+  tableBody,
+  tableCell,
+  tableHead,
+  tableNumeric,
+  tableRow,
+  tableWrap,
+} from "../../shared/ui/styles";
 import { humanize } from "../../shared/ui/labels";
+import { CountUp } from "../../shared/ui/CountUp";
+import { Icon } from "../../shared/ui/Icon";
 import { useAcademicHistory } from "./queries";
 
 function CourseTable({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className={`${glassPanel} overflow-hidden`}>
-      <h2 className="border-b border-line px-5 py-4 text-base font-bold text-ink">{title}</h2>
-      <div className="overflow-x-auto">{children}</div>
+      <h2 className="border-b border-line px-4 py-3.5 text-base font-semibold text-ink">{title}</h2>
+      <div className={tableWrap}>{children}</div>
     </section>
   );
 }
@@ -56,6 +71,7 @@ export function AcademicHistoryPage() {
             to={`/graduation-plan?student=${encodeURIComponent(student.id)}`}
           >
             Graduation plan
+            <Icon name="arrow" className={iconLean} />
           </Link>
         )}
       </div>
@@ -82,7 +98,9 @@ export function AcademicHistoryPage() {
         </div>
         <div>
           <p className="text-xs font-medium text-muted">Completed hours</p>
-          <p className="mt-1 font-semibold text-ink">{student.completedHours}</p>
+          <p className="mt-1 font-semibold text-ink tabular-nums">
+            <CountUp value={student.completedHours} />
+          </p>
         </div>
         <div>
           <p className="text-xs font-medium text-muted">Current semester</p>
@@ -91,30 +109,32 @@ export function AcademicHistoryPage() {
       </section>
 
       <CourseTable title="Completed courses">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-surface text-xs font-medium text-muted">
+        <table className={table}>
+          <thead className={tableHead}>
             <tr>
-              <th className="px-5 py-3">Course</th>
-              <th className="px-5 py-3">Credit hours</th>
-              <th className="px-5 py-3">Grade</th>
+              <th className={tableCell}>Course</th>
+              <th className={tableCell}>Credit hours</th>
+              <th className={tableCell}>Grade</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-line">
+          <tbody className={tableBody}>
             {completedCourses.length === 0 ? (
               <tr>
-                <td colSpan={3} className="px-5 py-7 text-muted">
+                <td colSpan={3} className="px-4 py-7 text-sm text-muted">
                   No completed courses have been recorded.
                 </td>
               </tr>
             ) : (
               completedCourses.map((course) => (
-                <tr key={course.code}>
-                  <td className="px-5 py-3">
-                    <strong className="text-ink">{course.code}</strong>
-                    <span className="block text-sm text-muted">{course.name}</span>
+                <tr key={course.code} className={tableRow}>
+                  <td className={tableCell}>
+                    <span className="font-medium text-ink">{course.name}</span>
+                    <span className={cellSecondary}>{course.code}</span>
                   </td>
-                  <td className="px-5 py-3">{course.creditHours ?? "—"}</td>
-                  <td className="px-5 py-3 font-bold text-ink">{course.grade}</td>
+                  <td className={tableCell}>{course.creditHours ?? "—"}</td>
+                  <td className={`${tableCell} ${tableNumeric} font-semibold text-ink`}>
+                    {course.grade}
+                  </td>
                 </tr>
               ))
             )}
@@ -123,28 +143,28 @@ export function AcademicHistoryPage() {
       </CourseTable>
 
       <CourseTable title="Current courses">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-surface text-xs font-medium text-muted">
+        <table className={table}>
+          <thead className={tableHead}>
             <tr>
-              <th className="px-5 py-3">Course</th>
-              <th className="px-5 py-3">Credit hours</th>
+              <th className={tableCell}>Course</th>
+              <th className={tableCell}>Credit hours</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-line">
+          <tbody className={tableBody}>
             {currentCourses.length === 0 ? (
               <tr>
-                <td colSpan={2} className="px-5 py-7 text-muted">
+                <td colSpan={2} className="px-4 py-7 text-sm text-muted">
                   No current courses are assigned.
                 </td>
               </tr>
             ) : (
               currentCourses.map((course) => (
-                <tr key={course.code}>
-                  <td className="px-5 py-3">
-                    <strong className="text-ink">{course.code}</strong>
-                    <span className="block text-sm text-muted">{course.name}</span>
+                <tr key={course.code} className={tableRow}>
+                  <td className={tableCell}>
+                    <span className="font-medium text-ink">{course.name}</span>
+                    <span className={cellSecondary}>{course.code}</span>
                   </td>
-                  <td className="px-5 py-3">{course.creditHours ?? "—"}</td>
+                  <td className={tableCell}>{course.creditHours ?? "—"}</td>
                 </tr>
               ))
             )}
@@ -153,34 +173,34 @@ export function AcademicHistoryPage() {
       </CourseTable>
 
       <CourseTable title="Remaining courses">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-surface text-xs font-medium text-muted">
+        <table className={table}>
+          <thead className={tableHead}>
             <tr>
-              <th className="px-5 py-3">Course</th>
-              <th className="px-5 py-3">Credit hours</th>
-              <th className="px-5 py-3">Prerequisites</th>
-              <th className="px-5 py-3">Offering season</th>
+              <th className={tableCell}>Course</th>
+              <th className={tableCell}>Credit hours</th>
+              <th className={tableCell}>Prerequisites</th>
+              <th className={tableCell}>Offering season</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-line">
+          <tbody className={tableBody}>
             {remainingCourses.length === 0 ? (
               <tr>
-                <td colSpan={4} className="px-5 py-7 text-muted">
+                <td colSpan={4} className="px-4 py-7 text-sm text-muted">
                   No remaining courses were found for this major.
                 </td>
               </tr>
             ) : (
               remainingCourses.map((course) => (
-                <tr key={course.code}>
-                  <td className="px-5 py-3">
-                    <strong className="text-ink">{course.code}</strong>
-                    <span className="block text-sm text-muted">{course.name}</span>
+                <tr key={course.code} className={tableRow}>
+                  <td className={tableCell}>
+                    <span className="font-medium text-ink">{course.name}</span>
+                    <span className={cellSecondary}>{course.code}</span>
                   </td>
-                  <td className="px-5 py-3">{course.creditHours ?? "—"}</td>
-                  <td className="px-5 py-3">
-                    {course.prerequisites.length ? course.prerequisites.join(", ") : "None"}
+                  <td className={tableCell}>{course.creditHours ?? "—"}</td>
+                  <td className={tableCell}>
+                    {course.prerequisites.length ? course.prerequisites.join(", ") : "—"}
                   </td>
-                  <td className="px-5 py-3">{course.offeringSeasons.map(humanize).join(", ")}</td>
+                  <td className={tableCell}>{course.offeringSeasons.map(humanize).join(", ")}</td>
                 </tr>
               ))
             )}

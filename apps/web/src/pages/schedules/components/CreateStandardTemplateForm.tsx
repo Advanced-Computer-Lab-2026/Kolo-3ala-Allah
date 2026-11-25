@@ -1,6 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { QueryState } from "../../../shared/ui/QueryState";
-import { glassPanel, glassButton, primaryButton, fieldInput } from "../../../shared/ui/styles";
+import {
+  glassPanel,
+  glassButton,
+  primaryButton,
+  fieldInput,
+  spinner,
+} from "../../../shared/ui/styles";
 import {
   useCreateStandardScheduleTemplate,
   useTemplateCreationOptions,
@@ -163,7 +169,7 @@ export function CreateStandardTemplateForm({
             />
           </label>
         </div>
-        <div className="rounded-xl border border-line bg-surface p-4 text-sm text-muted">
+        <div className="border-t border-line pt-4 text-sm text-muted">
           {selectedTerm
             ? `${selectedTerm.name} · ${selectedTerm.academicYear}`
             : "Select an academic term, major and semester to see published courses."}{" "}
@@ -189,7 +195,7 @@ export function CreateStandardTemplateForm({
           if (!offering) return null;
           return (
             <section
-              className="rounded-xl border border-line bg-surface p-4"
+              className="border-t border-line pt-4"
               key={assignment.courseCode}
               aria-label={`${assignment.courseCode} assignment`}
             >
@@ -261,7 +267,7 @@ export function CreateStandardTemplateForm({
             </section>
           );
         })}
-        <div className="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface p-4">
+        <div className="flex flex-wrap items-end gap-3 border-t border-line pt-4">
           <label className="min-w-0 grow text-xs font-semibold text-muted">
             Published course
             <select
@@ -308,12 +314,13 @@ export function CreateStandardTemplateForm({
             }
             type="submit"
           >
+            {create.isPending && <span aria-hidden="true" className={spinner} />}
             {create.isPending ? "Creating…" : "Create template"}
           </button>
         </div>
       </fieldset>
       {create.isError && (
-        <p className="mt-4 text-sm font-medium text-red-700" role="alert">
+        <p className="mt-4 text-sm font-medium text-red-700 motion-safe:animate-rise" role="alert">
           {create.error.message}
         </p>
       )}

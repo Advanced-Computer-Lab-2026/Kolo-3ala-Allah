@@ -75,11 +75,10 @@ describe("CoursesPage course form", () => {
       target: { value: "Unsubmitted draft" },
     });
 
-    const courseCards = screen.getAllByRole("article");
-    const secondCard = courseCards[1];
-    if (!secondCard) throw new Error("Expected a second course card.");
+    const secondRow = screen.getAllByRole("row")[2];
+    if (!secondRow) throw new Error("Expected a second course row.");
     fireEvent.click(
-      within(secondCard).getByRole("button", { name: "View course details CSEN 901" }),
+      within(secondRow).getByRole("button", { name: "View course details CSEN 901" }),
     );
 
     const details = screen.queryByRole("dialog");

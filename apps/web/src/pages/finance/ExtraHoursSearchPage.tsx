@@ -7,6 +7,7 @@ import {
   useExtraHoursSearch,
   type ExtraHoursSearchFilters,
 } from "../../shared/api/finance";
+import { Icon } from "../../shared/ui/Icon";
 import { formatInstant, humanize } from "../../shared/ui/labels";
 import { ExtraHoursRequestHistory, ExtraHoursStatus } from "./ExtraHoursRequestHistory";
 import {
@@ -15,9 +16,12 @@ import {
   filterGrid,
   glassButton,
   glassPanel,
+  iconLift,
+  inputIcon,
   pageIntro,
   pageTitle,
   primaryButton,
+  spinner,
 } from "../../shared/ui/styles";
 
 const money = new Intl.NumberFormat("en-EG", {
@@ -106,19 +110,29 @@ export function ExtraHoursSearchPage() {
           <label className={detailLabel} htmlFor="extra-hours-student-id">
             Student ID
           </label>
-          <input
-            id="extra-hours-student-id"
-            className={fieldInput}
-            value={studentId}
-            inputMode="text"
-            autoComplete="off"
-            aria-invalid={inputError ? true : undefined}
-            aria-describedby={inputError ? "extra-hours-student-id-error" : undefined}
-            onChange={(event) => setStudentId(event.target.value)}
-          />
+          <div className="group relative flex items-center">
+            <Icon name="search" className={`${inputIcon} size-4`} />
+            <input
+              id="extra-hours-student-id"
+              className={`${fieldInput} pl-9`}
+              value={studentId}
+              inputMode="text"
+              autoComplete="off"
+              aria-invalid={inputError ? true : undefined}
+              aria-describedby={inputError ? "extra-hours-student-id-error" : undefined}
+              onChange={(event) => setStudentId(event.target.value)}
+            />
+          </div>
         </div>
         <button className={primaryButton} type="submit" disabled={search.isFetching}>
-          {search.isFetching ? "Searching…" : "Search"}
+          {search.isFetching ? (
+            <>
+              <span aria-hidden="true" className={spinner} />
+              Searching…
+            </>
+          ) : (
+            "Search"
+          )}
         </button>
         <button
           className={glassButton}
@@ -134,7 +148,7 @@ export function ExtraHoursSearchPage() {
         {inputError ? (
           <p
             id="extra-hours-student-id-error"
-            className="text-sm text-red-800 sm:col-span-3"
+            className="text-sm text-red-800 motion-safe:animate-rise sm:col-span-3"
             role="alert"
           >
             {inputError}
@@ -467,6 +481,7 @@ export function ExtraHoursSearchPage() {
                         disabled={decisionMutation.isPending}
                         onClick={() => saveDecision(request.id, "approved")}
                       >
+                        <Icon name="check" className={iconLift} />
                         Approve
                       </button>
                       <button

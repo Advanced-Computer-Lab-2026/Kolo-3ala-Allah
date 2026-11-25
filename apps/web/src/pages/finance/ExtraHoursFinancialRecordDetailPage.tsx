@@ -5,7 +5,15 @@ import {
   useReverseExtraHoursRequest,
 } from "../../shared/api/finance";
 import { formatInstant, humanize } from "../../shared/ui/labels";
-import { glassButton, glassPanel, pageIntro, pageTitle } from "../../shared/ui/styles";
+import { Icon } from "../../shared/ui/Icon";
+import {
+  glassButton,
+  glassPanel,
+  iconLeanBack,
+  pageIntro,
+  pageTitle,
+  spinner,
+} from "../../shared/ui/styles";
 
 const money = new Intl.NumberFormat("en-EG", {
   style: "currency",
@@ -43,6 +51,7 @@ export function ExtraHoursFinancialRecordDetailPage() {
             state={backState}
             replace={false}
           >
+            <Icon name="chevronLeft" className={iconLeanBack} />
             Back to results
           </Link>
         </div>
@@ -75,7 +84,7 @@ export function ExtraHoursFinancialRecordDetailPage() {
 
       {validId && detail.isSuccess && detail.data && (
         <article
-          className={`${glassPanel} space-y-5 p-4`}
+          className={`${glassPanel} space-y-6 p-5`}
           aria-labelledby="financial-record-detail"
         >
           <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
@@ -290,7 +299,7 @@ export function ExtraHoursFinancialRecordDetailPage() {
                   : "Cancelling this request removes the outstanding amount from the next installment without a wallet credit."}
               </p>
               {reversal.isError && (
-                <p role="alert" className="text-sm text-red-800">
+                <p role="alert" className="text-sm text-red-800 motion-safe:animate-rise">
                   {reversal.error.message}
                 </p>
               )}
@@ -316,11 +325,16 @@ export function ExtraHoursFinancialRecordDetailPage() {
                   }
                 }}
               >
-                {reversal.isPending
-                  ? "Reversing…"
-                  : detail.data.status === "paid"
-                    ? "Refund and cancel request"
-                    : "Cancel deferred charge and request"}
+                {reversal.isPending ? (
+                  <>
+                    <span aria-hidden="true" className={spinner} />
+                    Reversing…
+                  </>
+                ) : detail.data.status === "paid" ? (
+                  "Refund and cancel request"
+                ) : (
+                  "Cancel deferred charge and request"
+                )}
               </button>
             </section>
           )}

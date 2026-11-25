@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { NotificationInbox } from "../../shared/ui/NotificationInbox";
-import { pageIntro, pageTitle, glassButton } from "../../shared/ui/styles";
+import { Icon } from "../../shared/ui/Icon";
+import { pageIntro, pageTitle, glassButton, iconLeanBack } from "../../shared/ui/styles";
 
 export function NotificationsPage() {
   return (
@@ -10,6 +11,7 @@ export function NotificationsPage() {
           <h1 className={pageTitle}>Notifications</h1>
         </div>
         <Link to="/" className={glassButton}>
+          <Icon name="chevronLeft" className={iconLeanBack} />
           Back to home
         </Link>
       </div>

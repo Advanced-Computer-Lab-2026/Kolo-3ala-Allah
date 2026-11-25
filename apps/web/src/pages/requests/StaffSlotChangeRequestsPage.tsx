@@ -4,8 +4,11 @@ import { useEffect, useState } from "react";
 import { Link, Navigate } from "react-router";
 import { useAccount } from "../accounts/session";
 import { QueryState } from "../../shared/ui/QueryState";
+import { Icon } from "../../shared/ui/Icon";
 import { Dialog, DialogClose } from "../../shared/ui/Dialog";
 import {
+  badge,
+  cellSecondary,
   detailLabel,
   fieldInput,
   filterGrid,
@@ -13,6 +16,9 @@ import {
   glassPanel,
   pageIntro,
   pageTitle,
+  iconLean,
+  inputIcon,
+  pulseDot,
 } from "../../shared/ui/styles";
 import { formatInstant, humanize } from "../../shared/ui/labels";
 import { calendarDays } from "../schedules/calendar";
@@ -25,11 +31,11 @@ import {
   type StaffSlotChangeRequestFilters,
 } from "./queries";
 
-const statusStyles: Record<StaffSlotChangeRequest["status"], string> = {
-  Pending: "border-amber-200 bg-amber-50 text-amber-800",
-  Approved: "border-emerald-200 bg-emerald-50 text-emerald-800",
-  Rejected: "border-rose-200 bg-rose-50 text-rose-800",
-  Withdrawn: "border-slate-200 bg-slate-100 text-slate-700",
+const statusBadge: Record<StaffSlotChangeRequest["status"], string> = {
+  Pending: badge.warning,
+  Approved: badge.success,
+  Rejected: badge.danger,
+  Withdrawn: badge.neutral,
 };
 
 function SlotChangeRequestRow({
@@ -45,80 +51,52 @@ function SlotChangeRequestRow({
     calendarDays.find((day) => day.day === request.currentSlot.day)?.name ?? "Day unavailable";
 
   return (
-    <article className="relative border-t border-line py-5 first:border-t-0 first:pt-0">
+    <article className="relative px-4 py-4 transition-colors duration-150 ease-out hover:bg-surface/70 sm:px-5">
       <button
         type="button"
-        className="absolute inset-0 z-10 cursor-pointer rounded-md bg-transparent transition-colors duration-150 hover:bg-wash/20 active:bg-wash/40 motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        className="absolute inset-0 z-10 cursor-pointer bg-transparent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
         aria-label={`Open request from ${request.student.fullName}, ${request.course.code}, ${request.status}`}
         onClick={() => onSelect(request.id)}
       />
-      <header className="flex min-w-0 flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="break-words text-sm font-bold text-ink">{request.student.fullName}</h2>
-          <p className="mt-1 text-xs text-muted">
-            Student ID: {request.student.studentId ?? "Not available"}
-          </p>
-        </div>
-        <span
-          className={`rounded-md border px-3 py-1 text-xs font-semibold ${statusStyles[request.status]}`}
-        >
-          {request.status}
-        </span>
-      </header>
-
-      <dl className="mt-4 grid min-w-0 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
-        <div className="min-w-0">
-          <dt className="text-xs font-medium text-muted">Course</dt>
-          <dd className="mt-1 break-words text-sm font-semibold text-ink">
-            {request.course.code} · {request.course.name}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs font-medium text-muted">Component</dt>
-          <dd className="mt-1 text-sm text-ink">{humanize(request.componentType)}</dd>
-        </div>
-        <div>
-          <dt className="text-xs font-medium text-muted">Submitted</dt>
-          <dd className="mt-1 text-sm text-ink">{formatInstant(request.submittedAt)}</dd>
-        </div>
-        <div className="sm:col-span-2 lg:col-span-3">
-          <dt className="text-xs font-medium text-muted">Requested slot</dt>
-          <dd className="mt-1 break-words text-sm text-ink">
-            {dayName}, {request.currentSlot.startTime}–{request.currentSlot.endTime} · Group{" "}
-            {request.currentSlot.groupNumber} · {request.currentSlot.room}
-          </dd>
-        </div>
-        {request.preferenceNote && (
-          <div className="sm:col-span-2 lg:col-span-3">
-            <dt className="text-xs font-medium text-muted">Student preference</dt>
-            <dd className="mt-1 break-words text-sm text-ink">{request.preferenceNote}</dd>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <div className="grid min-w-0 flex-1 gap-x-6 gap-y-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold break-words text-ink">
+              {request.student.fullName}
+            </h2>
+            <p className={cellSecondary}>
+              Student ID: {request.student.studentId ?? "Not available"}
+            </p>
           </div>
-        )}
-        {request.responseNote && (
-          <div className="sm:col-span-2 lg:col-span-3">
-            <dt className="text-xs font-medium text-muted">Staff response</dt>
-            <dd className="mt-1 break-words text-sm text-ink">{request.responseNote}</dd>
+          <div className="min-w-0">
+            <p className="text-sm break-words text-ink">
+              {request.course.code} · {request.course.name}
+            </p>
+            <p className={`${cellSecondary} break-words`}>
+              {dayName}, {request.currentSlot.startTime}–{request.currentSlot.endTime} · Group{" "}
+              {request.currentSlot.groupNumber} · {request.currentSlot.room}
+            </p>
           </div>
-        )}
-        {request.status === "Approved" && request.replacementSlot && (
-          <div className="sm:col-span-2 lg:col-span-3">
-            <dt className="text-xs font-medium text-muted">Approved replacement slot</dt>
-            <dd className="mt-1 break-words text-sm text-ink">
-              {calendarDays.find((day) => day.day === request.replacementSlot?.day)?.name ?? "Day"},{" "}
-              {request.replacementSlot.startTime}–{request.replacementSlot.endTime} · Group{" "}
-              {request.replacementSlot.groupNumber} · {request.replacementSlot.room}
-            </dd>
+        </div>
+        <div className="flex shrink-0 items-center gap-3">
+          <div className="text-right">
+            <span className={statusBadge[request.status]}>
+              {request.status === "Pending" && <span className={pulseDot} />}
+              {request.status}
+            </span>
+            <p className={cellSecondary}>{formatInstant(request.submittedAt)}</p>
           </div>
-        )}
-      </dl>
-      <button
-        type="button"
-        className={`${glassButton} relative z-20 mt-4`}
-        onClick={() => onReview(request.id)}
-        aria-label={`Review request from ${request.student.fullName}, ${request.course.code}`}
-      >
-        Review request
-      </button>
+          <button
+            type="button"
+            className={`${glassButton} relative z-20`}
+            onClick={() => onReview(request.id)}
+            aria-label={`Review request from ${request.student.fullName}, ${request.course.code}`}
+          >
+            Review
+            <Icon name="arrow" className={`size-4 ${iconLean}`} />
+          </button>
+        </div>
+      </div>
     </article>
   );
 }
@@ -214,14 +192,17 @@ export function StaffSlotChangeRequestsPage() {
             <label className={detailLabel} htmlFor="request-search">
               Search student ID, student name, or course code
             </label>
-            <input
-              id="request-search"
-              className={fieldInput}
-              type="search"
-              value={searchText}
-              onChange={(event) => setSearchText(event.target.value)}
-              placeholder="e.g. 64-12345, Omar, CSEN"
-            />
+            <div className="group relative flex items-center">
+              <Icon name="search" className={`size-4 ${inputIcon}`} />
+              <input
+                id="request-search"
+                className={`${fieldInput} pl-9`}
+                type="search"
+                value={searchText}
+                onChange={(event) => setSearchText(event.target.value)}
+                placeholder="e.g. 64-12345, Omar, CSEN"
+              />
+            </div>
           </div>
           <div>
             <label className={detailLabel} htmlFor="request-status">
@@ -369,14 +350,14 @@ export function StaffSlotChangeRequestsPage() {
       )}
 
       {requests.data && requests.data.length > 0 && (
-        <section className={`${glassPanel} p-5 sm:p-6`} aria-label="Slot-change request list">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+        <section className={`${glassPanel} overflow-hidden`} aria-label="Slot-change request list">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 sm:px-5">
             <h2 className="text-sm font-semibold text-ink">Requests</h2>
             <p className="text-xs text-muted" aria-live="polite">
               {requests.data.length} {requests.data.length === 1 ? "request" : "requests"}
             </p>
           </div>
-          <div aria-busy={requests.isFetching}>
+          <div aria-busy={requests.isFetching} className="divide-y divide-line/70">
             {requests.data.map((request) => (
               <SlotChangeRequestRow
                 key={request.id}
@@ -452,9 +433,7 @@ export function StaffSlotChangeRequestsPage() {
                       Submitted {formatInstant(requestDetails.data.submittedAt)}
                     </p>
                   </div>
-                  <span
-                    className={`rounded-md border px-3 py-1 text-xs font-semibold ${statusStyles[requestDetails.data.status]}`}
-                  >
+                  <span className={statusBadge[requestDetails.data.status]}>
                     {requestDetails.data.status}
                   </span>
                 </div>
@@ -534,10 +513,7 @@ export function StaffSlotChangeRequestsPage() {
 
               <SlotChangeComparison key={selectedRequestId} requestId={selectedRequestId} />
 
-              <section
-                className={`${glassPanel} border-dashed bg-surface p-4 sm:p-5`}
-                aria-label="Review actions"
-              >
+              <section className="border-t border-line pt-5" aria-label="Review actions">
                 <h3 className="text-sm font-semibold text-ink">Review actions</h3>
                 {requestDetails.data.alternatives ? (
                   <button

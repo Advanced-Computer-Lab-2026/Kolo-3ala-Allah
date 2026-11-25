@@ -7,7 +7,7 @@ import {
   type ButtonHTMLAttributes,
   type ReactNode,
 } from "react";
-import { glassButton, primaryButton } from "./styles";
+import { dangerButton, glassButton, primaryButton, spinner } from "./styles";
 
 const focusable =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]';
@@ -99,7 +99,7 @@ export function Dialog({
         aria-labelledby={labelledBy}
         inert={closing}
         data-closing={closing || undefined}
-        className={`m-auto max-h-[calc(100svh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-xl border border-line bg-white text-ink shadow-xl backdrop:bg-ink/45 ${closing ? "motion-safe:animate-dialog-exit" : "motion-safe:animate-dialog-enter"} ${padding === "compact" ? "p-3 sm:p-4" : "p-5 sm:p-7"} ${className}`}
+        className={`m-auto max-h-[calc(100svh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-xl border border-line bg-white text-ink shadow-xl backdrop:bg-ink/45 motion-safe:backdrop:animate-fade-in ${closing ? "motion-safe:animate-dialog-exit" : "motion-safe:animate-dialog-enter"} ${padding === "compact" ? "p-3 sm:p-4" : "p-5 sm:p-7"} ${className}`}
         onAnimationEnd={(event) => {
           if (
             event.target === event.currentTarget &&
@@ -203,14 +203,11 @@ export function ConfirmDialog({
         </DialogClose>
         <button
           type="button"
-          className={
-            danger
-              ? "inline-flex min-h-11 items-center justify-center rounded-lg bg-red-800 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-red-900 disabled:cursor-wait disabled:opacity-60"
-              : primaryButton
-          }
+          className={danger ? dangerButton : primaryButton}
           onClick={onConfirm}
           disabled={pending}
         >
+          {pending && <span aria-hidden="true" className={spinner} />}
           {pending ? "Please wait…" : confirmLabel}
         </button>
       </div>

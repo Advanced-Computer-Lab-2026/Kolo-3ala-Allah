@@ -13,6 +13,9 @@ import {
   pageIntro,
   pageSubtitle,
   pageTitle,
+  spinner,
+  tableRow,
+  tableRowSelected,
 } from "../../shared/ui/styles";
 import { useCreateTerm, useTerms, useUpdateTerm } from "./queries";
 import {
@@ -92,7 +95,10 @@ export function TermsPage() {
           <p className={pageSubtitle}>All times are in Africa/Cairo.</p>
         </div>
       </div>
-      <section className={`${glassPanel} mb-6 p-6`} aria-labelledby="existing-terms-heading">
+      <section
+        className={`${glassPanel} mb-6 p-6 motion-safe:animate-rise`}
+        aria-labelledby="existing-terms-heading"
+      >
         <h2 id="existing-terms-heading" className={eyebrow}>
           Existing terms
         </h2>
@@ -101,14 +107,14 @@ export function TermsPage() {
           <p className="text-xs text-muted">No academic terms yet. Create the first one below.</p>
         )}
         {terms.data && terms.data.length > 0 && (
-          <ul className="grid gap-2.5">
+          <ul className="divide-y divide-line/70 border-y border-line/70">
             {terms.data.map((term) => {
               const selected = editing?.id === term.id;
               return (
                 <li
                   key={term.id}
                   aria-current={selected ? "true" : undefined}
-                  className={`flex items-center justify-between gap-4 rounded-lg border px-4 py-3 max-[650px]:flex-col max-[650px]:items-start ${selected ? "border-accent bg-wash" : "border-line bg-white"}`}
+                  className={`flex items-center justify-between gap-4 px-3 py-3 max-[650px]:flex-col max-[650px]:items-start ${selected ? tableRowSelected : tableRow}`}
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-semibold">
@@ -136,7 +142,11 @@ export function TermsPage() {
           </ul>
         )}
       </section>
-      <form className={`${glassPanel} grid gap-8 p-6`} onSubmit={submit} noValidate>
+      <form
+        className={`${glassPanel} grid gap-8 p-6 motion-safe:animate-rise`}
+        onSubmit={submit}
+        noValidate
+      >
         <div className="flex items-start justify-between gap-4 max-[650px]:flex-col">
           <div>
             <h2
@@ -262,6 +272,7 @@ export function TermsPage() {
         </fieldset>
         <div className="flex justify-end">
           <button type="submit" className={primaryButton} disabled={pending} aria-busy={pending}>
+            {pending && <span aria-hidden="true" className={spinner} />}
             {editing
               ? update.isPending
                 ? "Saving changes…"

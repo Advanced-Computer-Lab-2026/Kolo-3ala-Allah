@@ -10,14 +10,21 @@ import {
 import { Icon } from "../../shared/ui/Icon";
 import { formatInstant, humanize } from "../../shared/ui/labels";
 import {
+  badge,
+  cellSecondary,
   detailLabel,
   fieldInput,
   filterGrid,
   glassButton,
   glassPanel,
+  iconLean,
+  iconLift,
+  inputIcon,
+  interactivePanel,
   pageIntro,
   pageTitle,
   primaryButton,
+  spinner,
 } from "../../shared/ui/styles";
 import { downloadFinancialRecordsCsv } from "./extraHoursFinancialRecordsExport";
 
@@ -212,26 +219,30 @@ export function ExtraHoursFinancialRecordsPage() {
             <label className={detailLabel} htmlFor="financial-record-value">
               {criterionMeta.label}
             </label>
-            <input
-              id="financial-record-value"
-              className={fieldInput}
-              value={value}
-              autoComplete="off"
-              spellCheck={false}
-              aria-invalid={inputError ? true : undefined}
-              aria-describedby={
-                inputError ? "financial-record-value-error" : "financial-record-value-help"
-              }
-              onChange={(event) => {
-                setValue(event.target.value);
-                clearSubmitted();
-              }}
-            />
+            <div className="group relative flex items-center">
+              <Icon name="search" className={`${inputIcon} size-4`} />
+              <input
+                id="financial-record-value"
+                className={`${fieldInput} pl-9`}
+                value={value}
+                autoComplete="off"
+                spellCheck={false}
+                aria-invalid={inputError ? true : undefined}
+                aria-describedby={
+                  inputError ? "financial-record-value-error" : "financial-record-value-help"
+                }
+                onChange={(event) => {
+                  setValue(event.target.value);
+                  clearSubmitted();
+                }}
+              />
+            </div>
             <p id="financial-record-value-help" className="mt-1.5 text-xs text-muted">
               {criterionMeta.help} Optional when filters are set.
             </p>
           </div>
           <button className={primaryButton} type="submit" disabled={search.isFetching}>
+            {search.isFetching ? <span aria-hidden="true" className={spinner} /> : null}
             Search
           </button>
           <button
@@ -352,7 +363,11 @@ export function ExtraHoursFinancialRecordsPage() {
         </section>
 
         {inputError && (
-          <p id="financial-record-value-error" className="text-sm text-red-800" role="alert">
+          <p
+            id="financial-record-value-error"
+            className="text-sm text-red-800 motion-safe:animate-rise"
+            role="alert"
+          >
             {inputError}
           </p>
         )}
@@ -406,60 +421,66 @@ export function ExtraHoursFinancialRecordsPage() {
                 disabled={!canExport}
                 onClick={exportSubmittedRecords}
               >
-                <Icon name="download" />
+                <Icon name="download" className={iconLift} />
                 Export records
               </button>
             </div>
             <ul className="space-y-3" aria-label="Extra-hours financial records">
               {search.data.map((record) => (
-                <li key={record.requestId} className={`${glassPanel} space-y-3 p-4`}>
+                <li key={record.requestId} className={`${interactivePanel} space-y-3 p-4`}>
                   <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
                     <div className="min-w-0">
                       <h3 className="break-words font-semibold text-ink">
-                        {record.student.fullName} · {record.student.studentId}
+                        <Link
+                          className="rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                          to={`/extra-hours/financial-records/${record.requestId}`}
+                          state={detailLinkState()}
+                          aria-label={`${record.student.fullName}, request ${record.requestId}`}
+                        >
+                          {record.student.fullName} · {record.student.studentId}
+                        </Link>
                       </h3>
-                      <p className="mt-1 text-sm text-muted">Request {record.requestId}</p>
+                      <p className={cellSecondary}>Request {record.requestId}</p>
                     </div>
-                    <p className="font-semibold tabular-nums text-ink">
-                      {money.format(record.amount)}
-                    </p>
+                    <div className="flex items-center gap-3">
+                      <span className={badge.neutral}>{humanize(record.status)}</span>
+                      <p className="font-semibold tabular-nums text-ink">
+                        {money.format(record.amount)}
+                      </p>
+                    </div>
                   </div>
                   <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
                     <div className="min-w-0">
-                      <dt className="text-xs font-medium text-muted">Status</dt>
-                      <dd className="mt-1 text-ink">{humanize(record.status)}</dd>
-                    </div>
-                    <div className="min-w-0">
                       <dt className="text-xs font-medium text-muted">Settlement option</dt>
-                      <dd className="mt-1 text-ink">{humanize(record.settlementOption)}</dd>
+                      <dd className="mt-0.5 text-ink">{humanize(record.settlementOption)}</dd>
                     </div>
                     <div className="min-w-0">
                       <dt className="text-xs font-medium text-muted">Payment method</dt>
-                      <dd className="mt-1 text-ink">
+                      <dd className="mt-0.5 text-ink">
                         {record.paymentMethod ? humanize(record.paymentMethod) : "—"}
                       </dd>
                     </div>
                     <div className="min-w-0">
                       <dt className="text-xs font-medium text-muted">Settlement status</dt>
-                      <dd className="mt-1 text-ink">
+                      <dd className="mt-0.5 text-ink">
                         {record.settlementStatus ? humanize(record.settlementStatus) : "—"}
                       </dd>
                     </div>
                     <div className="min-w-0">
                       <dt className="text-xs font-medium text-muted">Transaction reference</dt>
-                      <dd className="mt-1 break-all text-ink">
+                      <dd className="mt-0.5 break-all text-ink">
                         {record.transactionReference ?? "—"}
                       </dd>
                     </div>
                     <div className="min-w-0">
                       <dt className="text-xs font-medium text-muted">Deferred-charge reference</dt>
-                      <dd className="mt-1 break-all text-ink">
+                      <dd className="mt-0.5 break-all text-ink">
                         {record.deferredChargeReference ?? "—"}
                       </dd>
                     </div>
                     <div className="min-w-0">
                       <dt className="text-xs font-medium text-muted">Recorded</dt>
-                      <dd className="mt-1 text-ink">{formatInstant(record.recordedAt)}</dd>
+                      <dd className="mt-0.5 text-ink">{formatInstant(record.recordedAt)}</dd>
                     </div>
                   </dl>
                   <div>
@@ -469,6 +490,7 @@ export function ExtraHoursFinancialRecordsPage() {
                       state={detailLinkState()}
                     >
                       View details
+                      <Icon name="arrow" className={iconLean} />
                     </Link>
                   </div>
                 </li>

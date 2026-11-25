@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { useMarkNotificationRead, useNotificationInbox } from "../api/notifications";
 import { formatInstant } from "./labels";
 import { QueryState } from "./QueryState";
-import { glassPanel, textLink, glassButton } from "./styles";
+import { badge, glassPanel, glassButton, pressable, textLink } from "./styles";
 
 export function NotificationInbox({ compact = false }: { compact?: boolean }) {
   const [filter, setFilter] = useState<"all" | "unread">("all");
@@ -62,12 +62,19 @@ export function NotificationInbox({ compact = false }: { compact?: boolean }) {
         </p>
       )}
       {items.length > 0 && (
-        <ul className="mt-4 divide-y divide-line border-t border-line">
+        <ul className="mt-4 divide-y divide-line border-t border-line motion-safe:animate-fade-in">
           {items.map((item) => (
-            <li key={item.id} className="py-4">
+            <li
+              key={item.id}
+              className={`border-l-2 py-4 pl-3 transition-colors duration-200 ease-out ${item.readAt ? "border-transparent" : "border-accent"}`}
+            >
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <h3 className="min-w-0 break-words text-sm font-semibold">{item.title}</h3>
-                <span className="text-xs font-semibold text-muted">
+                <h3
+                  className={`min-w-0 break-words text-sm transition-colors duration-200 ease-out ${item.readAt ? "font-medium text-muted" : "font-semibold text-ink"}`}
+                >
+                  {item.title}
+                </h3>
+                <span className={item.readAt ? "text-xs text-muted" : badge.accent}>
                   {item.readAt ? "Read" : "Unread"}
                 </span>
               </div>
@@ -89,7 +96,7 @@ export function NotificationInbox({ compact = false }: { compact?: boolean }) {
                 )}
                 {!item.readAt && (
                   <button
-                    className="min-h-11 cursor-pointer text-sm font-semibold text-secondary underline decoration-accent/30 underline-offset-4 hover:decoration-accent disabled:cursor-wait disabled:opacity-55"
+                    className={`${pressable} min-h-11 cursor-pointer text-sm font-semibold text-secondary underline decoration-accent/30 underline-offset-4 hover:decoration-accent disabled:cursor-wait disabled:opacity-55`}
                     type="button"
                     disabled={markRead.isPending}
                     onClick={() => markRead.mutate(item.id)}
@@ -108,6 +115,7 @@ export function NotificationInbox({ compact = false }: { compact?: boolean }) {
       {!compact && inbox.hasNextPage && (
         <div className="mt-4">
           <button
+            type="button"
             className={glassButton}
             disabled={inbox.isFetchingNextPage}
             onClick={() => inbox.fetchNextPage()}

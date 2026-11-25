@@ -29,7 +29,7 @@ const paths = {
   location:
     "M12 21s-6-5.33-6-10a6 6 0 0 1 12 0c0 4.67-6 10-6 10z M12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
 } as const;
-export function Icon({ name }: { name: keyof typeof paths }) {
+export function Icon({ name, className }: { name: keyof typeof paths; className?: string }) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -41,6 +41,7 @@ export function Icon({ name }: { name: keyof typeof paths }) {
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
+      className={className}
     >
       <path d={paths[name]} />
     </svg>

@@ -7,7 +7,7 @@ import {
 } from "../../../shared/api/finance";
 import { Dialog, DialogClose } from "../../../shared/ui/Dialog";
 import { formatInstant } from "../../../shared/ui/labels";
-import { fieldInput, glassButton, primaryButton } from "../../../shared/ui/styles";
+import { fieldInput, glassButton, primaryButton, spinner } from "../../../shared/ui/styles";
 import { ExtraHoursRequestHistory, ExtraHoursStatus } from "../../finance/ExtraHoursRequestHistory";
 
 export function canRequestExtraCreditHours(
@@ -104,7 +104,7 @@ export function ExtraCreditHoursForm({ studentId }: { studentId: string }) {
       {context.isError ? (
         <p
           role="alert"
-          className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700"
+          className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 motion-safe:animate-rise"
         >
           {context.error.message}
         </p>
@@ -124,7 +124,7 @@ export function ExtraCreditHoursForm({ studentId }: { studentId: string }) {
           {context.data.blockedReason ? (
             <p
               role="alert"
-              className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700"
+              className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 motion-safe:animate-rise"
             >
               {context.data.blockedReason}
             </p>
@@ -135,11 +135,11 @@ export function ExtraCreditHoursForm({ studentId }: { studentId: string }) {
                 {courses.map((course) => (
                   <label
                     key={course.courseCode}
-                    className="flex min-h-11 items-start gap-2 text-sm text-ink"
+                    className="flex min-h-11 cursor-pointer items-start gap-2 rounded-lg px-2 py-1 text-sm text-ink transition-colors duration-150 hover:bg-surface/70 has-[:checked]:bg-wash"
                   >
                     <input
                       type="checkbox"
-                      className="mt-1 size-4"
+                      className="mt-1 size-4 accent-accent"
                       checked={selected.includes(course.courseCode)}
                       onChange={() => toggle(course.courseCode)}
                     />
@@ -175,7 +175,7 @@ export function ExtraCreditHoursForm({ studentId }: { studentId: string }) {
               {error ? (
                 <p
                   role="alert"
-                  className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700"
+                  className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 motion-safe:animate-rise"
                 >
                   {error}
                 </p>
@@ -183,7 +183,7 @@ export function ExtraCreditHoursForm({ studentId }: { studentId: string }) {
               {submitted ? (
                 <p
                   role="status"
-                  className="rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800"
+                  className="rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800 motion-safe:animate-rise"
                 >
                   Request submitted for {submitted.courseCodes.join(", ")} (
                   {submitted.requestedHours} hours, {money(submitted.totalCost)}). Status:{" "}
@@ -196,6 +196,7 @@ export function ExtraCreditHoursForm({ studentId }: { studentId: string }) {
                 disabled={request.isPending || Boolean(context.data.blockedReason)}
                 onClick={submit}
               >
+                {request.isPending && <span aria-hidden="true" className={spinner} />}
                 {request.isPending ? "Requesting..." : "Request extra credit hours"}
               </button>
             </>
@@ -264,7 +265,7 @@ export function ExtraCreditHoursForm({ studentId }: { studentId: string }) {
         ))}
       </section>
       {withdrawnMessage ? (
-        <p className="text-sm font-medium text-red-800" role="status">
+        <p className="text-sm font-medium text-red-800 motion-safe:animate-rise" role="status">
           {withdrawnMessage}
         </p>
       ) : null}
@@ -304,6 +305,7 @@ export function ExtraCreditHoursForm({ studentId }: { studentId: string }) {
                 })
               }
             >
+              {withdraw.isPending && <span aria-hidden="true" className={spinner} />}
               {withdraw.isPending ? "Withdrawing…" : "Withdraw request"}
             </button>
           </div>

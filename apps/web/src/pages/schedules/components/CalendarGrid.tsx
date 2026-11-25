@@ -60,7 +60,7 @@ export function CalendarGrid({
                 <div
                   key={day}
                   aria-label={name}
-                  className="relative row-[1/-1] grid grid-rows-subgrid gap-x-1 rounded-xl bg-surface grid-cols-[repeat(var(--calendar-lanes),minmax(0,1fr))]"
+                  className={`relative row-[1/-1] grid grid-rows-subgrid gap-x-1 rounded-xl bg-surface grid-cols-[repeat(var(--calendar-lanes),minmax(0,1fr))]`}
                   style={
                     {
                       "--calendar-lanes": lanes.laneCount,

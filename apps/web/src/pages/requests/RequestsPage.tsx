@@ -16,23 +16,32 @@ import { QueryState } from "../../shared/ui/QueryState";
 import { Icon } from "../../shared/ui/Icon";
 import { ConfirmDialog } from "../../shared/ui/Dialog";
 import {
+  badge,
+  cellSecondary,
   glassButton,
   fieldInput,
   primaryButton,
   glassPanel,
   pageIntro,
   pageTitle,
+  iconTurn,
+  pulseDot,
+  spinner,
 } from "../../shared/ui/styles";
 import { DestinationGroupCard } from "./components/DestinationGroupCard";
 import { humanize, formatInstant } from "../../shared/ui/labels";
 import { calendarDays } from "../schedules/calendar";
 
-const requestStatusStyles: Record<MySwapRequestView["status"], string> = {
-  Open: "border-amber-200 bg-amber-50 text-amber-800",
-  Completed: "border-emerald-200 bg-emerald-50 text-emerald-800",
-  Withdrawn: "border-slate-200 bg-slate-100 text-slate-700",
-  Expired: "border-rose-200 bg-rose-50 text-rose-800",
+const requestStatusBadge: Record<MySwapRequestView["status"], string> = {
+  Open: badge.warning,
+  Completed: badge.success,
+  Withdrawn: badge.neutral,
+  Expired: badge.danger,
 };
+
+function groupRoute(current: { groupNumber: string }, desired: { groupNumber: string }[]) {
+  return `Group ${current.groupNumber} → ${desired.map((group) => `Group ${group.groupNumber}`).join(", ")}`;
+}
 
 type DisplayGroupDetails = MySwapRequestView["currentGroup"] & {
   assignments?: EligibleSwapRequestView["currentGroup"]["assignments"];
@@ -40,11 +49,11 @@ type DisplayGroupDetails = MySwapRequestView["currentGroup"] & {
 
 function SwapRequestGroupDetails({ title, group }: { title: string; group: DisplayGroupDetails }) {
   return (
-    <div className="min-w-0 border-t border-line pt-4">
+    <div className="min-w-0">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <p className="text-xs font-semibold text-muted">{title}</p>
-          <h3 className="mt-1 text-sm font-bold text-ink">Group {group.groupNumber}</h3>
+          <h3 className="mt-1 text-sm font-semibold text-ink">Group {group.groupNumber}</h3>
           <p className="mt-0.5 text-xs text-muted">
             {group.major ?? "Major unavailable"} · Semester {group.semester ?? "—"} ·{" "}
             {group.sessions.length} weekly sessions
@@ -64,7 +73,7 @@ function SwapRequestGroupDetails({ title, group }: { title: string; group: Displ
       </div>
 
       {group.assignments && group.assignments.length > 0 && (
-        <div className="mt-3 border-t border-line pt-3">
+        <div className="mt-3">
           <p className="text-xs font-semibold text-ink">Assigned slots</p>
           <ul className="mt-1 space-y-1 text-xs text-muted">
             {group.assignments.map((assignment) => (
@@ -78,11 +87,12 @@ function SwapRequestGroupDetails({ title, group }: { title: string; group: Displ
       )}
 
       {group.sessions.length > 0 && (
-        <details className="mt-3 border-t border-line pt-3">
-          <summary className="cursor-pointer text-xs font-semibold text-secondary">
+        <details className="mt-3">
+          <summary className="group inline-flex cursor-pointer list-none items-center gap-1 text-xs font-semibold text-secondary transition-colors duration-150 hover:text-accent [&::-webkit-details-marker]:hidden">
             View weekly schedule
+            <Icon name="chevronRight" className={`size-3.5 ${iconTurn}`} />
           </summary>
-          <ul className="mt-2 space-y-1.5 text-xs text-muted">
+          <ul className="mt-2 space-y-1.5 text-xs text-muted motion-safe:animate-fade-in">
             {group.sessions.map((session) => (
               <li key={`${session.id}-${session.day}-${session.startTime}`}>
                 {calendarDays.find((day) => day.day === session.day)?.name ?? "Day"} ·{" "}
@@ -108,51 +118,61 @@ function EligibleSwapRequestCard({
   );
 
   return (
-    <article className="border-t border-line pt-4">
-      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-bold text-ink">Anonymous Student</h3>
-          <p className="mt-1 text-xs text-muted">
-            Available swap · submitted {formatInstant(request.submittedAt)}
+    <article className="py-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="text-sm font-semibold text-ink">Anonymous Student</h3>
+          <p className={cellSecondary}>
+            {groupRoute(request.currentGroup, request.desiredGroups)} · submitted{" "}
+            {formatInstant(request.submittedAt)}
           </p>
         </div>
-        <span
-          className={`rounded-md border px-3 py-1 text-xs font-semibold ${requestStatusStyles[request.status]}`}
-        >
-          {request.status}
-        </span>
-      </header>
-
-      <div className="grid gap-3 lg:grid-cols-2">
-        <SwapRequestGroupDetails title="Current group" group={request.currentGroup} />
-        {request.desiredGroups.map((group) => (
-          <SwapRequestGroupDetails
-            key={`${request.id}-${group.groupNumber}`}
-            title="Desired group option"
-            group={group}
-          />
-        ))}
+        <div className="flex flex-wrap items-center gap-3">
+          <span className={requestStatusBadge[request.status]}>
+            {request.status === "Open" && <span className={pulseDot} />}
+            {request.status}
+          </span>
+          <button
+            type="button"
+            className={primaryButton}
+            disabled={completeSwapRequest.isPending}
+            onClick={() => {
+              completeSwapRequest.reset();
+              completeSwapRequest.mutate(request.id);
+            }}
+          >
+            {completeSwapRequest.isPending && completeSwapRequest.variables === request.id ? (
+              <>
+                <span aria-hidden="true" className={spinner} />
+                Completing swap…
+              </>
+            ) : (
+              "Complete Swap"
+            )}
+          </button>
+        </div>
       </div>
       {completeSwapRequest.isError && completeSwapRequest.variables === request.id && (
-        <p className="mt-4 text-sm text-rose-700" role="alert">
+        <p className="mt-3 text-sm text-rose-700 motion-safe:animate-fade-in" role="alert">
           {completeSwapRequest.error.message}
         </p>
       )}
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          className={primaryButton}
-          disabled={completeSwapRequest.isPending}
-          onClick={() => {
-            completeSwapRequest.reset();
-            completeSwapRequest.mutate(request.id);
-          }}
-        >
-          {completeSwapRequest.isPending && completeSwapRequest.variables === request.id
-            ? "Completing swap…"
-            : "Complete Swap"}
-        </button>
-      </div>
+      <details className="mt-3">
+        <summary className="group inline-flex cursor-pointer list-none items-center gap-1 text-xs font-semibold text-secondary transition-colors duration-150 hover:text-accent [&::-webkit-details-marker]:hidden">
+          View group details
+          <Icon name="chevronRight" className={`size-3.5 ${iconTurn}`} />
+        </summary>
+        <div className="mt-3 grid gap-6 motion-safe:animate-fade-in lg:grid-cols-2">
+          <SwapRequestGroupDetails title="Current group" group={request.currentGroup} />
+          {request.desiredGroups.map((group) => (
+            <SwapRequestGroupDetails
+              key={`${request.id}-${group.groupNumber}`}
+              title="Desired group option"
+              group={group}
+            />
+          ))}
+        </div>
+      </details>
     </article>
   );
 }
@@ -239,7 +259,7 @@ export function RequestsPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1600px] space-y-6">
+    <div className={`mx-auto w-full max-w-[1600px] space-y-6`}>
       {/* Page Intro */}
       <div className={pageIntro}>
         <div>
@@ -310,14 +330,9 @@ export function RequestsPage() {
           <div className="flex items-center gap-4">
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-sm font-bold text-ink">Whole-Schedule Swap Window</span>
-                <span
-                  className={`rounded-md px-2.5 py-0.5 text-xs font-semibold ${
-                    isWindowOpen
-                      ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
-                      : "bg-rose-100 text-rose-800 border border-rose-300"
-                  }`}
-                >
+                <span className="text-sm font-semibold text-ink">Whole-Schedule Swap Window</span>
+                <span className={isWindowOpen ? badge.success : badge.danger}>
+                  {isWindowOpen && <span className={pulseDot} />}
                   {isWindowOpen ? "Window Active" : "Window Closed"}
                 </span>
               </div>
@@ -452,7 +467,10 @@ export function RequestsPage() {
                         Select one or more eligible destination groups. Your current group and
                         processed schedule are attached automatically.
                       </p>
-                      <p className="mt-2 text-xs font-semibold text-muted">
+                      <p
+                        key={selectedGroupNumbers.length}
+                        className="mt-2 text-xs font-semibold text-muted motion-safe:animate-badge-pop"
+                      >
                         {selectedGroupNumbers.length} destination group
                         {selectedGroupNumbers.length === 1 ? "" : "s"} selected
                       </p>
@@ -467,11 +485,16 @@ export function RequestsPage() {
                       }
                       type="submit"
                     >
-                      {submitSwapRequest.isPending
-                        ? "Submitting…"
-                        : requestSubmitted
-                          ? "Request submitted"
-                          : "Submit swap request"}
+                      {submitSwapRequest.isPending ? (
+                        <>
+                          <span aria-hidden="true" className={spinner} />
+                          Submitting…
+                        </>
+                      ) : requestSubmitted ? (
+                        "Request submitted"
+                      ) : (
+                        "Submit swap request"
+                      )}
                     </button>
                     {!isWindowOpen && (
                       <p className="w-full text-sm font-medium text-rose-700" role="status">
@@ -479,7 +502,10 @@ export function RequestsPage() {
                       </p>
                     )}
                     {requestNotice && (
-                      <p className="w-full text-sm font-medium text-emerald-700" role="status">
+                      <p
+                        className="w-full text-sm font-medium text-emerald-700 motion-safe:animate-fade-in"
+                        role="status"
+                      >
                         {requestNotice}
                       </p>
                     )}
@@ -536,7 +562,7 @@ export function RequestsPage() {
             </div>
           )}
           {eligibleSwapRequestsQuery.data?.length === 0 && (
-            <div className="border-t border-line py-5 text-sm text-muted">
+            <div className="py-5 text-sm text-muted">
               <h3 className="text-sm font-semibold text-ink">No available swap requests</h3>
               <p className="mt-1 text-xs text-muted">
                 Eligible open requests will appear here without the requester’s personal details.
@@ -544,7 +570,7 @@ export function RequestsPage() {
             </div>
           )}
           {eligibleSwapRequestsQuery.data && eligibleSwapRequestsQuery.data.length > 0 && (
-            <div className="space-y-4">
+            <div className="divide-y divide-line/70">
               {eligibleSwapRequestsQuery.data.map((request) => (
                 <EligibleSwapRequestCard
                   key={request.id}
@@ -559,7 +585,10 @@ export function RequestsPage() {
             </div>
           )}
           {swapCompletionNotice && (
-            <p role="status" className="border-t border-line pt-4 text-sm font-medium text-accent">
+            <p
+              role="status"
+              className="text-sm font-medium text-accent motion-safe:animate-fade-in"
+            >
               {swapCompletionNotice}
             </p>
           )}
@@ -599,7 +628,7 @@ export function RequestsPage() {
             </div>
           )}
           {mySwapRequestsQuery.data?.length === 0 && (
-            <div className="border-t border-line py-5 text-sm text-muted">
+            <div className="py-5 text-sm text-muted">
               <h3 className="text-sm font-semibold text-ink">No swap requests yet</h3>
               <p className="mt-1 text-xs text-muted">
                 Requests you submit will appear here with their group details and status.
@@ -607,19 +636,21 @@ export function RequestsPage() {
             </div>
           )}
           {mySwapRequestsQuery.data && mySwapRequestsQuery.data.length > 0 && (
-            <div className="space-y-4">
+            <div className="divide-y divide-line/70">
               {mySwapRequestsQuery.data.map((request) => (
-                <article key={request.id} className="border-t border-line pt-4">
-                  <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h3 className="text-sm font-bold text-ink">
-                        Swap request · {formatInstant(request.submittedAt)}
+                <article key={request.id} className="py-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-semibold text-ink">
+                        {groupRoute(request.currentGroup, request.desiredGroups)}
                       </h3>
+                      <p className={cellSecondary}>
+                        Swap request · {formatInstant(request.submittedAt)}
+                      </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`rounded-md border px-3 py-1 text-xs font-semibold ${requestStatusStyles[request.status]}`}
-                      >
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className={requestStatusBadge[request.status]}>
+                        {request.status === "Open" && <span className={pulseDot} />}
                         {request.status}
                       </span>
                       {request.status === "Open" && (
@@ -635,32 +666,46 @@ export function RequestsPage() {
                           }}
                         >
                           {withdrawSwapRequest.isPending &&
-                          withdrawSwapRequest.variables === request.id
-                            ? "Withdrawing…"
-                            : "Withdraw"}
+                          withdrawSwapRequest.variables === request.id ? (
+                            <>
+                              <span aria-hidden="true" className={spinner} />
+                              Withdrawing…
+                            </>
+                          ) : (
+                            "Withdraw"
+                          )}
                         </button>
                       )}
                     </div>
-                  </header>
+                  </div>
 
                   {request.status === "Open" &&
                     withdrawSwapRequest.isError &&
                     withdrawSwapRequest.variables === request.id && (
-                      <p className="mb-4 text-sm text-rose-700" role="alert">
+                      <p
+                        className="mt-3 text-sm text-rose-700 motion-safe:animate-fade-in"
+                        role="alert"
+                      >
                         {withdrawSwapRequest.error.message}
                       </p>
                     )}
 
-                  <div className="grid gap-3 lg:grid-cols-2">
-                    <SwapRequestGroupDetails title="Current group" group={request.currentGroup} />
-                    {request.desiredGroups.map((group) => (
-                      <SwapRequestGroupDetails
-                        key={`${request.id}-${group.groupNumber}`}
-                        title="Requested group"
-                        group={group}
-                      />
-                    ))}
-                  </div>
+                  <details className="mt-3">
+                    <summary className="group inline-flex cursor-pointer list-none items-center gap-1 text-xs font-semibold text-secondary transition-colors duration-150 hover:text-accent [&::-webkit-details-marker]:hidden">
+                      View group details
+                      <Icon name="chevronRight" className={`size-3.5 ${iconTurn}`} />
+                    </summary>
+                    <div className="mt-3 grid gap-6 motion-safe:animate-fade-in lg:grid-cols-2">
+                      <SwapRequestGroupDetails title="Current group" group={request.currentGroup} />
+                      {request.desiredGroups.map((group) => (
+                        <SwapRequestGroupDetails
+                          key={`${request.id}-${group.groupNumber}`}
+                          title="Requested group"
+                          group={group}
+                        />
+                      ))}
+                    </div>
+                  </details>
                 </article>
               ))}
             </div>

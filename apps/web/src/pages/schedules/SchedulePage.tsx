@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useMySchedule } from "./queries";
 import { useWeeklySchedule, type CalendarSession } from "../../shared/api/schedules";
 import { createSlotChangeRequest } from "../../shared/api/requests";
+import { CountUp } from "../../shared/ui/CountUp";
 import { glassPanel, pageIntro, pageTitle, glassButton } from "../../shared/ui/styles";
 import { SlotChangeRequestDialog } from "./components/SlotChangeRequestDialog";
 import { SlotChangeRequestsPanel } from "./components/SlotChangeRequestsPanel";
@@ -166,7 +167,10 @@ export function SchedulePage() {
       {schedule && (
         <div className="space-y-6">
           {slotChangeNotice && (
-            <p className={`${glassPanel} p-4 text-sm text-emerald-800`} role="status">
+            <p
+              className={`${glassPanel} p-4 text-sm text-emerald-800 motion-safe:animate-rise`}
+              role="status"
+            >
               {slotChangeNotice}
             </p>
           )}
@@ -175,7 +179,7 @@ export function SchedulePage() {
               <div>
                 <dt className="text-xs font-semibold text-muted">Registered load</dt>
                 <dd className="mt-1 text-sm font-semibold">
-                  {schedule.totalCreditHours} credit hours
+                  <CountUp value={schedule.totalCreditHours} /> credit hours
                 </dd>
               </div>
               <div>
@@ -240,7 +244,7 @@ export function SchedulePage() {
                         aria-pressed={selected}
                         aria-label={`Select ${course.courseCode} ${course.courseTitle}`}
                         onClick={() => setSelectedCourseCode(course.courseCode)}
-                        className={`relative block w-full cursor-pointer px-5 py-4 text-left transition-colors ${selected ? "bg-wash ring-2 ring-inset ring-accent" : "bg-white hover:bg-wash"}`}
+                        className={`relative block w-full cursor-pointer px-5 py-4 text-left transition-colors duration-150 ${selected ? "bg-wash ring-2 ring-inset ring-accent" : "bg-white hover:bg-wash"}`}
                       >
                         <span className="block text-sm font-semibold">
                           {course.courseCode} · {course.courseTitle}

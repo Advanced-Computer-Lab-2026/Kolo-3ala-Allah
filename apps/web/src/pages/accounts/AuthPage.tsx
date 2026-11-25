@@ -3,6 +3,8 @@ import { safeReturnTo, useAccount } from "./session";
 import { SignInForm } from "./components/SignInForm";
 import { ResetPasswordForm } from "./components/ResetPasswordForm";
 
+export { AuthShell } from "./components/AuthLayout";
+
 export function AuthPage({ reset = false }: { reset?: boolean }) {
   const account = useAccount();
   const [params] = useSearchParams();

@@ -6,12 +6,18 @@ import { QueryState } from "../../shared/ui/QueryState";
 import { ConfirmDialog, Dialog, DialogClose } from "../../shared/ui/Dialog";
 import { Icon } from "../../shared/ui/Icon";
 import {
+  badge,
+  pressable,
   glassPanel,
   pageIntro,
   pageTitle,
   glassButton,
   fieldInput,
   primaryButton,
+  spinner,
+  iconLean,
+  iconLeanBack,
+  iconLift,
 } from "../../shared/ui/styles";
 import { humanize, formatInstant } from "../../shared/ui/labels";
 import {
@@ -128,13 +134,13 @@ export function SchedulesPage() {
         </div>
         {account.data?.role === "normal-student" && (
           <Link className={glassButton} to="/requests">
-            <Icon name="swap" />
+            <Icon name="swap" className={iconLift} />
             Explore whole-schedule swaps
           </Link>
         )}
         {staff && (
           <Link className={glassButton} to={account.data?.role === "advisor" ? "/" : "/roster"}>
-            <Icon name="arrow" />
+            <Icon name="arrow" className={iconLeanBack} />
             {account.data?.role === "advisor" ? "Back to home" : "Back to students"}
           </Link>
         )}
@@ -197,7 +203,10 @@ export function SchedulesPage() {
             </div>
           )}
           {canCreateDraft && (
-            <section className={`${glassPanel} mt-4 p-5`} aria-label="Create draft schedule">
+            <section
+              className={`${glassPanel} mt-4 p-5 motion-safe:animate-fade-in`}
+              aria-label="Create draft schedule"
+            >
               <h2 className="text-sm font-semibold text-ink">Create open draft schedule</h2>
               <p className="mt-1 text-xs text-muted">
                 Create an initial open draft schedule for this advising student. Any submitted
@@ -211,6 +220,7 @@ export function SchedulesPage() {
                   disabled={createDraft.isPending}
                   onClick={() => createDraft.mutate()}
                 >
+                  {createDraft.isPending && <span aria-hidden="true" className={spinner} />}
                   {createDraft.isPending ? "Creating draft schedule…" : "Create draft schedule"}
                 </button>
                 {createDraft.isError && (
@@ -231,7 +241,10 @@ export function SchedulesPage() {
                 </p>
               )}
               {canEditDraft && (
-                <section className={`${glassPanel} mb-5 p-5`} aria-label="Draft schedule">
+                <section
+                  className={`${glassPanel} mb-5 p-5 motion-safe:animate-fade-in`}
+                  aria-label="Draft schedule"
+                >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h2 className="text-sm font-semibold">
@@ -260,11 +273,15 @@ export function SchedulesPage() {
                         );
                       }}
                     >
+                      {saveDraft.isPending && <span aria-hidden="true" className={spinner} />}
                       {saveDraft.isPending ? "Saving draft…" : "Save as draft"}
                     </button>
                   </div>
                   {saveSuccessMessage && (
-                    <p role="status" className="mt-3 text-xs text-emerald-800">
+                    <p
+                      role="status"
+                      className="mt-3 text-xs text-emerald-800 motion-safe:animate-rise"
+                    >
                       {saveSuccessMessage}
                     </p>
                   )}
@@ -276,7 +293,10 @@ export function SchedulesPage() {
                 </section>
               )}
               {canEditDraft && schedule.courses && (
-                <section className={`${glassPanel} mb-5 p-5`} aria-label="Draft courses">
+                <section
+                  className={`${glassPanel} mb-5 p-5 motion-safe:animate-fade-in`}
+                  aria-label="Draft courses"
+                >
                   <h2 className="text-sm font-semibold">Draft courses</h2>
                   <p className="mt-1 text-xs text-muted">
                     Mandatory courses stay on this draft. A non-mandatory course can be removed.
@@ -339,7 +359,7 @@ export function SchedulesPage() {
                             </p>
                           </div>
                           {course.mandatory ? (
-                            <span className="text-xs font-semibold text-muted">Protected</span>
+                            <span className={badge.neutral}>Protected</span>
                           ) : (
                             <button
                               type="button"
@@ -363,7 +383,10 @@ export function SchedulesPage() {
                 </section>
               )}
               {canEditDraft && schedule && (
-                <section className={`${glassPanel} mb-5 p-5`} aria-label="Add eligible course">
+                <section
+                  className={`${glassPanel} mb-5 p-5 motion-safe:animate-fade-in`}
+                  aria-label="Add eligible course"
+                >
                   <h2 className="text-sm font-semibold">Add an eligible course</h2>
                   <p className="mt-1 text-xs text-muted">
                     Add a published, prerequisite-eligible non-mandatory course to this draft.
@@ -402,6 +425,7 @@ export function SchedulesPage() {
                         )
                       }
                     >
+                      {addCourse.isPending && <span aria-hidden="true" className={spinner} />}
                       {addCourse.isPending ? "Adding course…" : "Add course"}
                     </button>
                   </div>
@@ -430,7 +454,10 @@ export function SchedulesPage() {
                 </section>
               )}
               {canEditDraft && schedule?.courses && (
-                <section className={`${glassPanel} mb-5 p-5`} aria-label="View course slots">
+                <section
+                  className={`${glassPanel} mb-5 p-5 motion-safe:animate-fade-in`}
+                  aria-label="View course slots"
+                >
                   <h2 className="text-sm font-semibold">View course slots</h2>
                   <p className="mt-1 text-xs text-muted">
                     Published lecture, tutorial and lab groups for courses on this draft. Viewing
@@ -486,7 +513,7 @@ export function SchedulesPage() {
                         </p>
                         <button
                           type="button"
-                          className="mb-2 min-h-11 text-sm font-medium text-accent underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                          className={`${pressable} mb-2 min-h-11 text-sm font-medium text-accent underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
                           disabled={courseSlots.isFetching}
                           onClick={() => void courseSlots.refetch()}
                         >
@@ -555,7 +582,7 @@ export function SchedulesPage() {
               )}
               {canValidateDraft && (
                 <section
-                  className={`mb-5 rounded-xl border p-5 ${
+                  className={`mb-5 rounded-xl border p-5 motion-safe:animate-fade-in ${
                     schedule.blockingIssues.length > 0
                       ? "border-amber-200 bg-amber-50"
                       : "border-emerald-200 bg-emerald-50"
@@ -573,11 +600,7 @@ export function SchedulesPage() {
                         : "Draft schedule valid"}
                     </h2>
                     <span
-                      className={`rounded px-2 py-0.5 text-xs font-semibold ${
-                        schedule.blockingIssues.length > 0
-                          ? "bg-amber-200/60 text-amber-900"
-                          : "bg-emerald-200/60 text-emerald-900"
-                      }`}
+                      className={schedule.blockingIssues.length > 0 ? badge.warning : badge.success}
                     >
                       {schedule.blockingIssues.length > 0
                         ? schedule.blockingIssues.length === 1
@@ -610,6 +633,7 @@ export function SchedulesPage() {
                         disabled={markReady.isPending}
                         onClick={() => markReady.mutate({ expectedRevision: schedule.revision })}
                       >
+                        {markReady.isPending && <span aria-hidden="true" className={spinner} />}
                         {markReady.isPending
                           ? "Marking ready for review…"
                           : "Mark Ready for Student Review"}
@@ -625,7 +649,7 @@ export function SchedulesPage() {
               )}
               {canProcessSchedule && (
                 <section
-                  className={`${glassPanel} mb-5 p-5`}
+                  className={`${glassPanel} mb-5 p-5 motion-safe:animate-fade-in`}
                   aria-label="Process advising schedule"
                 >
                   <h2 className="text-sm font-semibold">Process advising schedule</h2>
@@ -651,6 +675,7 @@ export function SchedulesPage() {
                       }}
                     >
                       Process schedule
+                      <Icon name="arrow" className={iconLean} />
                     </button>
                     {processSchedule.isError && !confirmProcess && (
                       <p role="alert" className="text-xs text-red-700">
@@ -661,7 +686,10 @@ export function SchedulesPage() {
                 </section>
               )}
               {canReopenSchedule && (
-                <section className={`${glassPanel} mb-5 p-5`} aria-label="Reopen advising schedule">
+                <section
+                  className={`${glassPanel} mb-5 p-5 motion-safe:animate-fade-in`}
+                  aria-label="Reopen advising schedule"
+                >
                   <h2 className="text-sm font-semibold">Reopen advising schedule</h2>
                   <p className="mt-1 text-xs text-muted">
                     Reopening returns the schedule to Draft and hides it from the student until it
@@ -831,6 +859,7 @@ export function SchedulesPage() {
                   reopenReason.trim().length > 500
                 }
               >
+                {reopenSchedule.isPending && <span aria-hidden="true" className={spinner} />}
                 {reopenSchedule.isPending ? "Reopening schedule…" : "Reopen schedule"}
               </button>
             </div>

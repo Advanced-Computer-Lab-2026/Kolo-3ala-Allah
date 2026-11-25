@@ -1,7 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { SymbolIcon as Icon } from "./SymbolIcon";
-import { inputClasses, submitClasses } from "./auth-styles";
+import {
+  inputClasses,
+  inputIconClasses,
+  submitArrowClasses,
+  submitClasses,
+  submitSpinnerClasses,
+} from "./auth-styles";
+import { useAuthTransition } from "./auth-transition";
 import { AuthLayout } from "./AuthLayout";
 import { GucEmailField } from "./GucEmailField";
 import { useSignIn } from "../auth-mutations";
@@ -20,6 +27,7 @@ export function SignInForm({
   const signIn = useSignIn(returnTo);
   const busy = signIn.isPending;
   const resetUrl = `/reset-password?returnTo=${encodeURIComponent(returnTo)}`;
+  const toReset = useAuthTransition(resetUrl, "forward");
   const fieldClasses = "grid min-w-0 gap-2";
   function submit(event: FormEvent<HTMLFormElement>) {
     if (validateAuthForm(event) && !busy) signIn.mutate({ email, password });
@@ -35,17 +43,15 @@ export function SignInForm({
               Password
             </label>
             <Link
-              className="inline-flex min-h-8 items-center text-xs font-semibold text-secondary underline decoration-accent/30 underline-offset-4 hover:decoration-accent"
+              className="inline-flex min-h-8 items-center text-xs font-semibold text-secondary underline decoration-accent/30 underline-offset-4 transition-[color,text-decoration-color] duration-150 hover:text-ink hover:decoration-accent"
               to={resetUrl}
+              onClick={toReset}
             >
               Forgot password?
             </Link>
           </div>
-          <div className="relative flex items-center">
-            <Icon
-              name="lock"
-              className="pointer-events-none absolute left-3.5 text-xl text-muted"
-            />
+          <div className="group relative flex items-center">
+            <Icon name="lock" className={inputIconClasses} />
             <input
               className={`${inputClasses} px-11`}
               id="auth-password"
@@ -60,7 +66,7 @@ export function SignInForm({
             />
             <button
               type="button"
-              className="absolute right-1 grid size-11 place-items-center rounded-md border-0 bg-transparent text-muted hover:bg-wash hover:text-secondary"
+              className="absolute right-1 grid size-11 place-items-center rounded-md border-0 bg-transparent text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-wash hover:text-secondary active:scale-[0.92] active:duration-75"
               onClick={() => setShowPassword(!showPassword)}
               aria-label={showPassword ? "Hide password" : "Show password"}
               aria-pressed={showPassword}
@@ -72,14 +78,18 @@ export function SignInForm({
         {signIn.isError && (
           <p
             role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm leading-relaxed text-red-900"
+            className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm leading-relaxed text-red-900 motion-safe:animate-rise"
           >
             {signIn.error.message}
           </p>
         )}
         <button type="submit" className={submitClasses} disabled={busy || sessionPending}>
           {busy ? "Please wait…" : "Sign In"}
-          <Icon name="arrow_forward" />
+          {busy ? (
+            <span aria-hidden="true" className={submitSpinnerClasses} />
+          ) : (
+            <Icon name="arrow_forward" className={submitArrowClasses} />
+          )}
         </button>
       </form>
     </AuthLayout>

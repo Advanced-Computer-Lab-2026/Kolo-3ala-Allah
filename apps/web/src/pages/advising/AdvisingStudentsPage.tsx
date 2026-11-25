@@ -9,7 +9,24 @@ import {
   type AdvisingStudentFilters,
 } from "./advising-student-filters";
 import { humanize, formatInstant } from "../../shared/ui/labels";
-import { glassPanel, glassButton, fieldInput, filterGrid, pageTitle } from "../../shared/ui/styles";
+import {
+  badge,
+  cellSecondary,
+  fieldInput,
+  filterGrid,
+  glassButton,
+  glassPanel,
+  inputIcon,
+  pageTitle,
+  pressable,
+  table,
+  tableBody,
+  tableCell,
+  tableHead,
+  tableRow,
+  tableWrap,
+} from "../../shared/ui/styles";
+import { Icon } from "../../shared/ui/Icon";
 import { Dialog } from "../../shared/ui/Dialog";
 
 const filterSelect = fieldInput;
@@ -69,35 +86,25 @@ export function AdvisingStudentsPage() {
           Search advising students
         </label>
 
-        <svg
-          aria-hidden="true"
-          className="size-5 shrink-0 text-muted"
-          fill="none"
-          viewBox="0 0 24 24"
-        >
-          <circle cx="10.8" cy="10.8" r="6.3" stroke="currentColor" strokeWidth="1.7" />
-          <path
-            d="m15.5 15.5 4.2 4.2"
-            stroke="currentColor"
-            strokeLinecap="round"
-            strokeWidth="1.7"
+        <div className="group relative flex min-w-0 flex-1 items-center">
+          <span className={`${inputIcon} left-3.5`}>
+            <Icon name="search" />
+          </span>
+          <input
+            autoComplete="off"
+            className={`${fieldInput} pl-11`}
+            id="advising-student-search"
+            onChange={(event) => setSearchTerm(event.target.value)}
+            placeholder="Search by student ID (e.g. 64-12345), full name, or GUC email"
+            type="search"
+            value={searchTerm}
           />
-        </svg>
-
-        <input
-          autoComplete="off"
-          className={`${fieldInput} flex-1`}
-          id="advising-student-search"
-          onChange={(event) => setSearchTerm(event.target.value)}
-          placeholder="Search by student ID (e.g. 64-12345), full name, or GUC email"
-          type="search"
-          value={searchTerm}
-        />
+        </div>
 
         {searchTerm && (
           <button
             aria-label="Clear student search"
-            className="rounded-lg px-3 py-2 text-sm font-semibold text-muted hover:bg-white hover:text-ink"
+            className={`${pressable} min-h-11 rounded-lg px-3 py-2 text-sm font-semibold text-muted hover:bg-wash hover:text-ink`}
             onClick={() => setSearchTerm("")}
             type="button"
           >
@@ -280,71 +287,59 @@ export function AdvisingStudentsPage() {
                     : "No advising students are available."}
             </p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-line bg-surface text-muted">
+            <div className={tableWrap}>
+              <table className={table}>
+                <thead className={tableHead}>
                   <tr>
-                    <th className="px-4 py-3 font-semibold">Student</th>
-                    <th className="px-4 py-3 font-semibold">Student ID</th>
-                    <th className="px-4 py-3 font-semibold">Advisor</th>
-                    <th className="px-4 py-3 font-semibold">Workflow Status</th>
-                    <th className="px-4 py-3 font-semibold">Blocking Step</th>
-                    <th className="px-4 py-3 font-semibold">Last Update</th>
+                    <th scope="col">Student</th>
+                    <th scope="col">Student ID</th>
+                    <th scope="col">Advisor</th>
+                    <th scope="col">Schedule status</th>
+                    <th scope="col">Last update</th>
                   </tr>
                 </thead>
 
-                <tbody className="divide-y divide-line">
+                <tbody className={tableBody}>
                   {students.data.map((student) => (
-                    <tr key={student.id} className="hover:bg-surface">
-                      <td className="px-4 py-4">
+                    <tr key={student.id} className={tableRow}>
+                      <td className={tableCell}>
                         {/* Select student to open advising details */}
                         <button
                           type="button"
                           onClick={() => setSelectedStudentId(student.id)}
-                          className="font-semibold text-ink hover:underline cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17675f]"
+                          className={`${pressable} cursor-pointer rounded font-semibold text-secondary underline decoration-transparent underline-offset-4 hover:text-ink hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
                           aria-label={`View advising details for ${student.fullName}`}
                         >
                           {student.fullName}
                         </button>
-
-                        <div className="text-xs text-muted">{student.email}</div>
+                        <span className={cellSecondary}>{student.email}</span>
                       </td>
 
-                      <td className="px-4 py-4">
-                        <span className="font-medium text-ink">
-                          {student.studentId ?? "Not assigned"}
-                        </span>
+                      <td className={`${tableCell} text-ink`}>
+                        {student.studentId ?? <span className="text-muted">—</span>}
                       </td>
 
-                      <td className="px-4 py-4">
+                      <td className={`${tableCell} text-ink`}>
                         {student.assignedAdvisor ? (
-                          <>
-                            <div className="text-ink">{student.assignedAdvisor.fullName}</div>
-                            <div className="text-xs text-muted">
-                              {student.assignedAdvisor.email}
-                            </div>
-                          </>
+                          student.assignedAdvisor.fullName
                         ) : (
-                          <span className="text-muted italic">Unassigned</span>
+                          <span className="text-muted">—</span>
                         )}
                       </td>
 
-                      <td className="px-4 py-4">
-                        <span className="inline-block rounded-full bg-neutral-200 px-2.5 py-1 text-xs font-bold text-neutral-800 capitalize">
-                          {humanize(student.schedule.status)}
-                        </span>
-                      </td>
-
-                      <td className="px-4 py-4 text-ink">
-                        {student.schedule.blockingStep || (
-                          <span className="text-muted italic">None</span>
+                      <td className={tableCell}>
+                        <span className={badge.accent}>{humanize(student.schedule.status)}</span>
+                        {student.schedule.blockingStep && (
+                          <span className={cellSecondary}>
+                            Blocked by: {student.schedule.blockingStep}
+                          </span>
                         )}
                       </td>
 
-                      <td className="px-4 py-4 text-xs text-muted">
+                      <td className={`${tableCell} text-muted`}>
                         {student.schedule.updatedAt
                           ? formatInstant(student.schedule.updatedAt)
-                          : "Never"}
+                          : "—"}
                       </td>
                     </tr>
                   ))}

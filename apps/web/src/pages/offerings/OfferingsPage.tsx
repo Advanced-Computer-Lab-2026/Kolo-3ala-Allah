@@ -5,7 +5,15 @@ import { canCreateTerms } from "../terms/term-form";
 import { useTerms } from "../terms/queries";
 import { humanize } from "../../shared/ui/labels";
 import { QueryState } from "../../shared/ui/QueryState";
-import { eyebrow, fieldInput, glassPanel, pageIntro, pageTitle } from "../../shared/ui/styles";
+import {
+  badge,
+  eyebrow,
+  fieldInput,
+  glassPanel,
+  pageIntro,
+  pageTitle,
+  pressable,
+} from "../../shared/ui/styles";
 import { CreateOfferingForm } from "./components/CreateOfferingForm";
 import { DuplicateOfferingsPanel } from "./components/DuplicateOfferingsPanel";
 import {
@@ -71,7 +79,10 @@ export function OfferingsPage() {
         </div>
       </div>
 
-      <section className={`${glassPanel} mb-6 p-5`} aria-labelledby="term-selection-heading">
+      <section
+        className={`${glassPanel} mb-6 p-5 motion-safe:animate-rise`}
+        aria-labelledby="term-selection-heading"
+      >
         <label id="term-selection-heading" className={eyebrow} htmlFor="offerings-term">
           Academic term
         </label>
@@ -110,7 +121,10 @@ export function OfferingsPage() {
       )}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(300px,0.85fr)_minmax(0,1.6fr)]">
-        <section className={`${glassPanel} h-fit p-5`} aria-labelledby="offerings-list-heading">
+        <section
+          className={`${glassPanel} h-fit p-5 motion-safe:animate-rise`}
+          aria-labelledby="offerings-list-heading"
+        >
           <h2 id="offerings-list-heading" className={eyebrow}>
             Offerings
           </h2>
@@ -123,7 +137,7 @@ export function OfferingsPage() {
             <p className="text-xs text-muted">No course offerings exist for this term yet.</p>
           )}
           {offerings.data && offerings.data.length > 0 && (
-            <ul className="grid gap-2.5">
+            <ul className="-mx-2 grid gap-1">
               {offerings.data.map((offering) => {
                 const selected = offering.id === selectedOfferingId;
                 return (
@@ -131,20 +145,28 @@ export function OfferingsPage() {
                     <button
                       type="button"
                       disabled={mutating}
-                      className={`w-full rounded-lg border px-4 py-3 text-left transition ${
-                        selected ? "border-accent bg-wash" : "border-line bg-white hover:bg-wash"
+                      className={`${pressable} w-full rounded-lg px-3 py-2.5 text-left ${
+                        selected
+                          ? "bg-wash ring-1 ring-accent/40 shadow-[inset_3px_0_0_0_var(--color-accent)]"
+                          : "bg-white shadow-[inset_0_0_0_0_var(--color-accent)] hover:bg-wash hover:shadow-[inset_3px_0_0_0_var(--color-accent)]"
                       }`}
                       aria-current={selected ? "true" : undefined}
                       onClick={() => setSelectedOfferingId(offering.id)}
                     >
-                      <span className="block text-sm font-semibold">{offering.course.code}</span>
-                      <span className="block text-xs text-muted">
-                        {offering.published ? "Published" : "Draft"} · {offering.slotCount} slots
+                      <span className="flex items-start justify-between gap-3">
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-semibold text-ink">
+                            {offering.course.name}
+                          </span>
+                          <span className="block text-xs text-muted">
+                            {offering.course.code} · {offering.slotCount} slots
+                          </span>
+                        </span>
+                        <span className={offering.published ? badge.success : badge.neutral}>
+                          {offering.published ? "Published" : "Draft"}
+                        </span>
                       </span>
-                      <span className="block truncate text-xs text-muted">
-                        {offering.course.name}
-                      </span>
-                      <span className="mt-3 block">
+                      <span className="mt-2 block">
                         <CapacityMeter
                           assignedStudentCount={offering.assignedStudentCount}
                           maximumCapacity={offering.maximumCapacity}
@@ -166,7 +188,7 @@ export function OfferingsPage() {
             retry={() => detail.refetch()}
           />
           {!selectedOfferingId && (
-            <section className={`${glassPanel} p-8 text-sm text-muted`}>
+            <section className={`${glassPanel} p-8 text-sm text-muted motion-safe:animate-fade-in`}>
               Select an offering to view its details.
             </section>
           )}

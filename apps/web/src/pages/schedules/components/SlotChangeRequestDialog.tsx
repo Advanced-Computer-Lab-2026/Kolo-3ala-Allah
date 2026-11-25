@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import type { CalendarSession } from "../../../shared/api/schedules";
 import { Dialog, DialogClose } from "../../../shared/ui/Dialog";
-import { fieldInput, glassButton, primaryButton } from "../../../shared/ui/styles";
+import { fieldInput, glassButton, primaryButton, spinner } from "../../../shared/ui/styles";
 
 export function SlotChangeRequestDialog({
   courseTitle,
@@ -86,6 +86,7 @@ export function SlotChangeRequestDialog({
             Cancel
           </DialogClose>
           <button className={primaryButton} type="submit" disabled={pending}>
+            {pending && <span aria-hidden="true" className={spinner} />}
             {pending ? "Submitting…" : "Submit request"}
           </button>
         </div>

@@ -1,8 +1,23 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Navigate } from "react-router";
 import { useAccount } from "../accounts/session";
+import { CountUp } from "../../shared/ui/CountUp";
 import { Icon } from "../../shared/ui/Icon";
-import { glassPanel, pageTitle, pageSubtitle, softIcon } from "../../shared/ui/styles";
+import {
+  badge,
+  emptyIcon,
+  glassPanel,
+  pageTitle,
+  pageSubtitle,
+  pulseDot,
+  softIcon,
+  table,
+  tableBody,
+  tableCell,
+  tableHead,
+  tableNumeric,
+  tableRow,
+} from "../../shared/ui/styles";
 import { formatInstant, humanize } from "../../shared/ui/labels";
 import { useGraduationPlan, useExitExamRequests } from "./queries";
 import type { GraduationPlanView, ExitExamRequestView } from "./queries";
@@ -68,7 +83,7 @@ export function MyGraduationPlanPage() {
       {!planQuery.isPending && !planQuery.isError && planQuery.data === null && (
         <section className={`${glassPanel} p-8`}>
           <div className="mx-auto flex max-w-md flex-col items-center gap-3 text-center">
-            <span className={softIcon} aria-hidden="true">
+            <span className={`${softIcon} ${emptyIcon}`} aria-hidden="true">
               <Icon name="file" />
             </span>
             <h2 className="text-base font-bold text-ink">No accepted plan yet</h2>
@@ -121,7 +136,7 @@ function ExitExamRequestsSection({
 
       {!query.isPending && !query.isError && (
         <section aria-label="Exit exam request" className={`${glassPanel} p-5`}>
-          <header className="border-b border-line pb-3">
+          <header>
             <h2 className="text-base font-bold text-ink">Exit exam request</h2>
             <p className="mt-1 text-xs text-muted">
               An approved exit exam can replace your single failed course in the graduation plan.
@@ -129,7 +144,7 @@ function ExitExamRequestsSection({
           </header>
 
           {query.data && query.data.length > 0 ? (
-            <ul className="mt-4 space-y-3">
+            <ul className="mt-2 divide-y divide-line/70">
               {query.data.map((request) => (
                 <ExitExamRequestCard key={request.id} request={request} />
               ))}
@@ -146,21 +161,22 @@ function ExitExamRequestsSection({
 }
 
 function ExitExamRequestCard({ request }: { request: ExitExamRequestView }) {
-  const statusClasses =
+  const statusBadge =
     request.status === "pending"
-      ? "bg-amber-100 text-amber-800"
+      ? badge.warning
       : request.status === "approved"
-        ? "bg-teal-100 text-teal-800"
-        : "bg-red-100 text-red-800";
+        ? badge.success
+        : badge.danger;
 
   return (
-    <li className="rounded-lg border border-line bg-white p-3 text-sm">
+    <li className="py-3 text-sm first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <strong className="text-ink">{request.courseCode}</strong>
           {request.course && <span className="ml-2 text-xs text-muted">{request.course.name}</span>}
         </div>
-        <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${statusClasses}`}>
+        <span className={statusBadge}>
+          {request.status === "pending" && <span className={pulseDot} />}
           {humanize(request.status)}
         </span>
       </div>
@@ -170,7 +186,7 @@ function ExitExamRequestCard({ request }: { request: ExitExamRequestView }) {
           Coordinator&rsquo;s response: {request.responseNote}
         </p>
       )}
-      <p className="mt-2 text-[11px] text-muted">
+      <p className="mt-1 text-xs text-muted">
         Requested {formatInstant(request.createdAt)}
         {request.decidedAt
           ? ` · Decided ${formatInstant(request.decidedAt)}`
@@ -184,34 +200,29 @@ function AcceptedPlanView({ plan }: { plan: GraduationPlanView }) {
   return (
     <div className="w-full min-w-0 space-y-4">
       {/* Acceptance notice (Requirement 113 response, Requirement 114 visibility) */}
-      <section
-        aria-label="Plan acceptance"
-        className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-5"
-      >
+      <section aria-label="Plan acceptance" className={`${glassPanel} p-5`}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-semibold tracking-[0.08em] text-emerald-800 uppercase">
-              Accepted by the Coordinator
-            </p>
-            <p className="mt-1 text-sm font-bold text-emerald-950">
+            <span className={badge.success}>Accepted by the Coordinator</span>
+            <p className="mt-2 text-sm font-semibold text-ink">
               You can complete the remaining graduation requirements within one year.
             </p>
             {plan.responseNote && (
-              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-emerald-900">
+              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
                 Coordinator&rsquo;s response: {plan.responseNote}
               </p>
             )}
           </div>
-          <dl className="shrink-0 space-y-1 text-xs text-emerald-900">
+          <dl className="shrink-0 space-y-1 text-xs text-muted">
             {plan.submittedAt && (
               <div className="flex gap-2">
-                <dt className="font-medium text-emerald-800">Submitted</dt>
+                <dt className="font-medium">Submitted</dt>
                 <dd>{formatInstant(plan.submittedAt)}</dd>
               </div>
             )}
             {plan.decidedAt && (
               <div className="flex gap-2">
-                <dt className="font-medium text-emerald-800">Accepted</dt>
+                <dt className="font-medium">Accepted</dt>
                 <dd>{formatInstant(plan.decidedAt)}</dd>
               </div>
             )}
@@ -223,7 +234,9 @@ function AcceptedPlanView({ plan }: { plan: GraduationPlanView }) {
       <section className={`${glassPanel} grid gap-5 p-6 sm:grid-cols-3`}>
         <div>
           <p className="text-xs font-medium text-muted">Total credit hours</p>
-          <p className="mt-1 text-lg font-semibold text-ink">{plan.totalCreditHours}</p>
+          <p className="mt-1 text-lg font-semibold text-ink">
+            <CountUp value={plan.totalCreditHours} />
+          </p>
         </div>
         <div>
           <p className="text-xs font-medium text-muted">Planned terms</p>
@@ -249,25 +262,27 @@ function AcceptedPlanView({ plan }: { plan: GraduationPlanView }) {
             <h2 className="text-base font-bold text-ink">
               {humanize(term.season)} {term.academicYear}
             </h2>
-            <span className="rounded-md border border-line bg-surface px-2.5 py-1 text-xs font-semibold text-ink">
+            <span className="text-xs text-muted tabular-nums">
               {term.totalCreditHours} / {term.maxCreditHours} credit hrs
             </span>
           </header>
-          <table className="w-full text-left text-sm">
-            <thead className="bg-surface text-xs font-medium text-muted">
+          <table className={table}>
+            <thead className={tableHead}>
               <tr>
-                <th className="px-5 py-3">Course</th>
-                <th className="px-5 py-3">Credit hours</th>
+                <th>Course</th>
+                <th className="text-right">Credit hours</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-line">
+            <tbody className={tableBody}>
               {term.courses.map((course) => (
-                <tr key={course.code}>
-                  <td className="px-5 py-3">
+                <tr key={course.code} className={tableRow}>
+                  <td className={tableCell}>
                     <strong className="text-ink">{course.code}</strong>
                     <span className="block text-sm text-muted">{course.name}</span>
                   </td>
-                  <td className="px-5 py-3 text-ink">{course.creditHours ?? "—"}</td>
+                  <td className={`${tableCell} ${tableNumeric} text-ink`}>
+                    {course.creditHours ?? "—"}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -282,13 +297,11 @@ function AcceptedPlanView({ plan }: { plan: GraduationPlanView }) {
           <p className="mt-1 text-xs text-muted">
             This failed course is represented by an approved exit exam instead of a term placement.
           </p>
-          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-white px-3 py-2 text-sm">
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
             <strong className="text-ink">{plan.exitExamCourse.code}</strong>
             <span className="text-muted text-xs">{plan.exitExamCourse.name}</span>
             {typeof plan.exitExamCourse.creditHours === "number" && (
-              <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] font-medium text-ink">
-                {plan.exitExamCourse.creditHours} hrs
-              </span>
+              <span className={badge.neutral}>{plan.exitExamCourse.creditHours} hrs</span>
             )}
           </div>
         </section>
