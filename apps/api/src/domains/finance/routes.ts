@@ -295,7 +295,7 @@ export function financeRouter(
     const parsed = extraHoursRequestingAdvisorsQuerySchema.safeParse(req.query);
     if (!parsed.success) {
       res.status(400).json({
-        message: parsed.error.issues[0]?.message ?? "Enter a student ID.",
+        message: parsed.error.issues[0]?.message ?? "Invalid student ID.",
       });
       return;
     }
@@ -323,7 +323,7 @@ export function financeRouter(
     const parsed = extraCreditHoursSearchQuerySchema.safeParse(req.query);
     if (!parsed.success) {
       res.status(400).json({
-        message: parsed.error.issues[0]?.message ?? "Enter a student ID.",
+        message: parsed.error.issues[0]?.message ?? "Invalid extra-hours search query.",
       });
       return;
     }

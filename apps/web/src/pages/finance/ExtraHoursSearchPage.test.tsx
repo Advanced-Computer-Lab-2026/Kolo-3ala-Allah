@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   decisionError: null as string | null,
   deciding: false,
   phase: "search" as "search" | "approved" | "rejected",
+  allListOverride: null as unknown[] | null,
 }));
 
 const pendingRequest = {
@@ -43,11 +44,46 @@ const pendingRequest = {
     },
   ],
   totalCost: 2400,
+  eligibility: {
+    recorded: true as const,
+    academicStanding: "good-academic-standing" as const,
+    currentCreditHours: 28,
+    standardAllowance: 30,
+    graduatingWithinOneYear: false,
+    allowedExtraHours: 3,
+    requestedHours: 3,
+    resultingTotalHours: 31,
+    maximumTotalHours: 33,
+    absoluteMaximumHours: 34,
+    withinAbsoluteMaximum: true,
+    eligible: true,
+  },
   submittedAt: "2026-11-06T08:00:00.000Z",
   requestHistory: {
     status: "pending",
     decision: { result: "pending", decidedAt: null, responseNote: null },
     events: [],
+  },
+};
+
+const historicalRequest = {
+  ...pendingRequest,
+  id: "request-historical",
+  student: { id: "student-c", fullName: "Historical Student", studentId: "64-00001" },
+  advisor: { id: "advisor-3", fullName: "Dr. Legacy" },
+  eligibility: {
+    recorded: false as const,
+    academicStanding: null,
+    currentCreditHours: null,
+    standardAllowance: null,
+    graduatingWithinOneYear: null,
+    allowedExtraHours: null,
+    requestedHours: null,
+    resultingTotalHours: null,
+    maximumTotalHours: null,
+    absoluteMaximumHours: null,
+    withinAbsoluteMaximum: null,
+    eligible: null,
   },
 };
 
@@ -70,6 +106,20 @@ const deferredRequest = {
   ],
   requestedHours: 4,
   totalCost: 4000,
+  eligibility: {
+    recorded: true as const,
+    academicStanding: "good-academic-standing" as const,
+    currentCreditHours: 30,
+    standardAllowance: 30,
+    graduatingWithinOneYear: true,
+    allowedExtraHours: 4,
+    requestedHours: 4,
+    resultingTotalHours: 34,
+    maximumTotalHours: 34,
+    absoluteMaximumHours: 34,
+    withinAbsoluteMaximum: true,
+    eligible: true,
+  },
   requestHistory: {
     status: "deferred",
     decision: { result: "approved", decidedAt: null, responseNote: null },
@@ -95,6 +145,20 @@ const paidRequest = {
       courseName: "Theory of Computation",
     },
   ],
+  eligibility: {
+    recorded: true as const,
+    academicStanding: "good-academic-standing" as const,
+    currentCreditHours: 27,
+    standardAllowance: 30,
+    graduatingWithinOneYear: false,
+    allowedExtraHours: 3,
+    requestedHours: 4,
+    resultingTotalHours: 31,
+    maximumTotalHours: 33,
+    absoluteMaximumHours: 34,
+    withinAbsoluteMaximum: true,
+    eligible: true,
+  },
 };
 
 vi.mock("../accounts/session", () => ({
@@ -122,17 +186,14 @@ vi.mock("../../shared/api/finance", () => ({
       },
     };
   },
-  useExtraHoursRequestingAdvisors: (studentId: string | null) =>
-    studentId
-      ? {
-          data: [
-            { id: "advisor-1", fullName: "Dr. Nour" },
-            { id: "advisor-2", fullName: "Former Advisor" },
-          ],
-          isPending: false,
-          isError: false,
-        }
-      : { data: undefined, isPending: false, isError: false },
+  useExtraHoursRequestingAdvisors: (_studentId: string | null) => ({
+    data: [
+      { id: "advisor-1", fullName: "Dr. Nour" },
+      { id: "advisor-2", fullName: "Former Advisor" },
+    ],
+    isPending: false,
+    isError: false,
+  }),
   useExtraHoursSearch: (
     studentId: string | null,
     filters: {
@@ -144,6 +205,19 @@ vi.mock("../../shared/api/finance", () => ({
   ) => {
     mocks.searched = studentId;
     mocks.filters = filters;
+    if (studentId === null && Object.keys(filters).length === 0) {
+      return {
+        isFetching: false,
+        isError: false,
+        error: null,
+        data: mocks.allListOverride ?? [
+          pendingRequest,
+          deferredRequest,
+          paidRequest,
+          historicalRequest,
+        ],
+      };
+    }
     if (studentId === "64-12345" && mocks.phase === "approved") {
       return {
         isFetching: false,
@@ -243,6 +317,7 @@ afterEach(() => {
   mocks.decisionError = null;
   mocks.deciding = false;
   mocks.phase = "search";
+  mocks.allListOverride = null;
 });
 
 describe("REQ-85 extra-hours search", () => {
@@ -257,8 +332,8 @@ describe("REQ-85 extra-hours search", () => {
     expect(screen.getAllByText("Pending").length).toBeGreaterThan(0);
     expect(screen.getByText("Deferred to next installment")).toBeTruthy();
     expect(screen.getByText("Paid")).toBeTruthy();
-    expect(screen.getByText(/CSEN 401/)).toBeTruthy();
-    expect(screen.getByText(/MATH 301/)).toBeTruthy();
+    expect(screen.getAllByText(/CSEN 401/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/MATH 301/).length).toBeGreaterThan(0);
   });
 
   it.each(["advisor", "administrator", "normal-student", "advising-student"])(
@@ -272,15 +347,16 @@ describe("REQ-85 extra-hours search", () => {
     },
   );
 
-  it("rejects an empty or malformed student ID before searching", () => {
+  it("treats an empty search as the all-request view and rejects malformed student IDs", () => {
     renderPage();
+    fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "64-12345" } });
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
-    expect(screen.getByRole("alert").textContent).toContain("Enter a student ID.");
-    expect(mocks.searched).toBeNull();
+    expect(mocks.searched).toBe("64-12345");
 
-    fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "   " } });
+    fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
-    expect(screen.getByRole("alert").textContent).toContain("Enter a student ID.");
+    expect(mocks.searched).toBeNull();
+    expect(screen.getAllByRole("heading", { name: "Mariam Example" }).length).toBeGreaterThan(0);
 
     fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "64-123" } });
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
@@ -319,14 +395,52 @@ describe("REQ-85 extra-hours search", () => {
     expect(screen.queryByText("Mariam Example")).toBeNull();
   });
 
-  it("clears the student ID and the previous result", () => {
+  it("clears the student ID and restores the all-request view", () => {
     renderPage();
     fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "64-12345" } });
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(screen.getByLabelText("Student ID").getAttribute("value")).toBe("");
-    expect(screen.queryByText("Mariam Example")).toBeNull();
     expect(mocks.searched).toBeNull();
+    expect(screen.getAllByRole("heading", { name: "Mariam Example" }).length).toBeGreaterThan(0);
+  });
+});
+
+describe("REQ-84 view all extra-hours requests", () => {
+  it("loads every request on open without requiring a Student ID", () => {
+    renderPage();
+    expect(mocks.searched).toBeNull();
+    expect(screen.getAllByRole("heading", { name: "Mariam Example" })).toHaveLength(3);
+    expect(screen.getByRole("heading", { name: "Historical Student" })).toBeTruthy();
+    expect(screen.getAllByText("Requesting Advisor").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Coordinator decision").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Eligibility checks").length).toBe(4);
+    expect(screen.getAllByText("Itemized cost").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Settlement status").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Submitted").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Academic standing").length).toBe(4);
+    expect(screen.getAllByText("Current registered load").length).toBe(4);
+    expect(screen.getAllByText("Graduating within one year").length).toBe(4);
+    expect(screen.getAllByText("Maximum permitted load").length).toBe(4);
+    expect(screen.getAllByText("34-hour absolute maximum").length).toBe(4);
+    expect(screen.getAllByText("Eligibility result").length).toBe(4);
+    expect(
+      screen.getByText(
+        /Submission-time academic eligibility evidence was not fully recorded for this historical request/,
+      ),
+    ).toBeTruthy();
+    expect(screen.getAllByText("Not recorded").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/EGP\s?800/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/New/).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Approve" }).length).toBeGreaterThan(0);
+  });
+
+  it("does not show an empty state when matching historical requests exist", () => {
+    mocks.allListOverride = [historicalRequest];
+    renderPage();
+    expect(screen.queryByText("No extra-hours requests.")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Historical Student" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy();
   });
 });
 
@@ -338,13 +452,12 @@ describe("REQ-86 extra-hours filters", () => {
     expect(screen.queryByRole("option", { name: "Awaiting payment choice" })).toBeNull();
     expect(screen.getByRole("option", { name: "Pay now with wallet" })).toBeTruthy();
     expect(screen.getByRole("option", { name: "Outstanding" })).toBeTruthy();
-    expect(screen.queryByRole("option", { name: "Dr. Nour" })).toBeNull();
-
-    fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "64-12345" } });
-    fireEvent.click(screen.getByRole("button", { name: "Search" }));
     expect(screen.getByRole("option", { name: "Dr. Nour" })).toBeTruthy();
     expect(screen.getByRole("option", { name: "Former Advisor" })).toBeTruthy();
     expect(screen.queryByRole("option", { name: "Unrelated Advisor" })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Student ID"), { target: { value: "64-12345" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
     expect(screen.getAllByText("Not selected").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Add to next installment").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Pay now with wallet").length).toBeGreaterThan(0);
@@ -369,7 +482,7 @@ describe("REQ-86 extra-hours filters", () => {
       settlementOption: "next-installment",
       settlementStatus: "outstanding",
     });
-    expect(screen.getByText(/MATH 301/)).toBeTruthy();
+    expect(screen.getAllByText(/MATH 301/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/CSEN 401/)).toBeNull();
   });
 
@@ -387,8 +500,8 @@ describe("REQ-86 extra-hours filters", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(screen.getByLabelText("Student ID").getAttribute("value")).toBe("64-12345");
-    expect(screen.getByText(/CSEN 401/)).toBeTruthy();
-    expect(screen.getByText(/MATH 301/)).toBeTruthy();
+    expect(screen.getAllByText(/CSEN 401/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/MATH 301/).length).toBeGreaterThan(0);
     expect(mocks.filters).toEqual({});
   });
 });
@@ -447,15 +560,17 @@ describe("REQ-87 extra-hours decision", () => {
     expect(mocks.decisions).toEqual([]);
 
     mocks.deciding = true;
+    cleanup();
     renderPage();
-    fireEvent.click(screen.getAllByRole("button", { name: "Approve" }).at(-1)!);
+    searchStudent();
+    fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[0]!);
     expect(mocks.decisions).toEqual([]);
     mocks.deciding = false;
 
-    fireEvent.change(screen.getAllByLabelText("Response note").at(-1)!, {
+    fireEvent.change(screen.getAllByLabelText("Response note")[0]!, {
       target: { value: "Not eligible." },
     });
-    fireEvent.click(screen.getAllByRole("button", { name: "Approve" }).at(-1)!);
+    fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[0]!);
     expect(screen.getByRole("alert").textContent).toContain("Probation");
   });
 });

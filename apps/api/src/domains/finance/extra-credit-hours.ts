@@ -1,6 +1,7 @@
 import { calculateCreditHourAllowance } from "../accounts/academic-policy.js";
 import {
   findAdvisingStudentsByStudentId,
+  findAdvisingStudentsByUserIds,
   getAccountIdentity,
   getScheduleStudent,
   getStudentProfile,
@@ -55,6 +56,49 @@ export type ExtraCreditHoursRequestView = {
   submittedAt: string;
 };
 
+/** Immutable academic eligibility evidence captured at REQ-83 submission. */
+export type ExtraHoursEligibilitySnapshot = {
+  academicStanding: "good-academic-standing" | "probation" | null;
+  currentCreditHours: number;
+  standardAllowance: number | null;
+  graduatingWithinOneYear: boolean;
+  allowedExtraHours: number | null;
+  requestedHours: number;
+  resultingTotalHours: number;
+  maximumTotalHours: number;
+  absoluteMaximumHours: number;
+  withinAbsoluteMaximum: boolean;
+  eligible: boolean;
+};
+
+/** Complete evidence returned for current-schema requests. */
+export type CoordinatorExtraHoursEligibilityComplete = ExtraHoursEligibilitySnapshot & {
+  recorded: true;
+};
+
+/**
+ * Historical evidence availability. Null means the academic value was never
+ * stored at submission — not a live recomputation from current student state.
+ */
+export type CoordinatorExtraHoursEligibilityHistorical = {
+  recorded: false;
+  academicStanding: "good-academic-standing" | "probation" | null;
+  currentCreditHours: number | null;
+  standardAllowance: number | null;
+  graduatingWithinOneYear: boolean | null;
+  allowedExtraHours: number | null;
+  requestedHours: number | null;
+  resultingTotalHours: number | null;
+  maximumTotalHours: number | null;
+  absoluteMaximumHours: number | null;
+  withinAbsoluteMaximum: boolean | null;
+  eligible: boolean | null;
+};
+
+export type CoordinatorExtraHoursEligibility =
+  | CoordinatorExtraHoursEligibilityComplete
+  | CoordinatorExtraHoursEligibilityHistorical;
+
 export type CoordinatorExtraHoursRequest = {
   id: string;
   student: { id: string; fullName: string; studentId: string };
@@ -79,10 +123,46 @@ export type CoordinatorExtraHoursRequest = {
       classification?: "repeated" | "new";
     }
   >;
+  eligibility: CoordinatorExtraHoursEligibility;
   totalCost: number;
   submittedAt: string;
   requestHistory: ExtraHoursRequestHistory;
 };
+
+/**
+ * Builds submission-time eligibility evidence from the canonical REQ-83 policy inputs.
+ * Call only after maximumTotalHours() has already accepted the student.
+ */
+export function eligibilitySnapshotFromEvaluation(input: {
+  academicStanding: "good-academic-standing" | "probation" | null;
+  currentCreditHours: number;
+  standardAllowance: number | null;
+  graduatingWithinOneYear: boolean;
+  maximumTotalHours: number;
+  requestedHours: number;
+}): ExtraHoursEligibilitySnapshot {
+  const resultingTotalHours = input.currentCreditHours + input.requestedHours;
+  const allowedExtraHours =
+    input.standardAllowance == null ? null : input.maximumTotalHours - input.standardAllowance;
+  const withinAbsoluteMaximum = resultingTotalHours <= ABSOLUTE_MAXIMUM_HOURS;
+  const eligible =
+    input.academicStanding !== "probation" &&
+    resultingTotalHours <= input.maximumTotalHours &&
+    withinAbsoluteMaximum;
+  return {
+    academicStanding: input.academicStanding,
+    currentCreditHours: input.currentCreditHours,
+    standardAllowance: input.standardAllowance,
+    graduatingWithinOneYear: input.graduatingWithinOneYear,
+    allowedExtraHours,
+    requestedHours: input.requestedHours,
+    resultingTotalHours,
+    maximumTotalHours: input.maximumTotalHours,
+    absoluteMaximumHours: ABSOLUTE_MAXIMUM_HOURS,
+    withinAbsoluteMaximum,
+    eligible,
+  };
+}
 
 export type ExtraCreditHoursContext = {
   studentId: string;
@@ -158,24 +238,21 @@ export function extraHoursSearchCriteria(filters: ExtraHoursSearchFilters = {}):
 }
 
 async function listExtraHoursRequests(
-  studentUserIds: readonly string[],
+  studentUserIds: readonly string[] | null,
   filters: ExtraHoursSearchFilters = {},
 ) {
   const criteria = extraHoursSearchCriteria(filters);
-  if (studentUserIds.length === 0 || !criteria.statuses) return [];
-  const studentIds = [...studentUserIds];
+  if (!criteria.statuses) return [];
+  if (studentUserIds && studentUserIds.length === 0) return [];
   const query: Record<string, unknown> = {
-    studentUserId: { $in: studentIds },
     status: { $in: criteria.statuses },
   };
+  if (studentUserIds) query.studentUserId = { $in: [...studentUserIds] };
   if (criteria.advisorId) query.advisorUserId = criteria.advisorId;
   if (criteria.settlementStatus) {
-    const charges = await DeferredCharge.find({
-      studentUserId: { $in: studentIds },
-      status: criteria.settlementStatus,
-    })
-      .select("_id")
-      .lean();
+    const chargeQuery: Record<string, unknown> = { status: criteria.settlementStatus };
+    if (studentUserIds) chargeQuery.studentUserId = { $in: [...studentUserIds] };
+    const charges = await DeferredCharge.find(chargeQuery).select("_id").lean();
     const alternatives: Record<string, unknown>[] = [];
     if (charges.length > 0)
       alternatives.push({ deferredChargeId: { $in: charges.map((charge) => charge._id) } });
@@ -229,6 +306,8 @@ async function listExtraHoursRequests(
         })),
         requestedHours: request.requestedHours ?? null,
         totalCost: request.totalCost,
+        // Preserve raw stored evidence (including missing/partial historical docs).
+        eligibilitySnapshot: (request.eligibilitySnapshot ?? null) as unknown,
         responseNote: request.responseNote ?? null,
         decidedAt: request.decidedAt ?? null,
         submittedAt: request.createdAt ?? new Date(0),
@@ -239,6 +318,110 @@ async function listExtraHoursRequests(
       },
     ];
   });
+}
+
+function readStanding(value: unknown): "good-academic-standing" | "probation" | null | undefined {
+  if (value === null) return null;
+  if (value === "good-academic-standing" || value === "probation") return value;
+  return undefined;
+}
+
+function readNonNegativeInt(value: unknown): number | null | undefined {
+  if (value === null || value === undefined) return value === null ? null : undefined;
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
+}
+
+function readPositiveInt(value: unknown): number | null | undefined {
+  if (value === null || value === undefined) return value === null ? null : undefined;
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
+function readBoolean(value: unknown): boolean | null | undefined {
+  if (value === null || value === undefined) return value === null ? null : undefined;
+  return typeof value === "boolean" ? value : undefined;
+}
+
+/**
+ * Maps stored snapshot evidence to the Coordinator eligibility DTO.
+ * Never invents academic values from mutable current student state.
+ * Missing or partial historical evidence stays visible as recorded:false.
+ */
+export function toCoordinatorEligibility(value: unknown): CoordinatorExtraHoursEligibility {
+  if (!value || typeof value !== "object") {
+    return {
+      recorded: false,
+      academicStanding: null,
+      currentCreditHours: null,
+      standardAllowance: null,
+      graduatingWithinOneYear: null,
+      allowedExtraHours: null,
+      requestedHours: null,
+      resultingTotalHours: null,
+      maximumTotalHours: null,
+      absoluteMaximumHours: null,
+      withinAbsoluteMaximum: null,
+      eligible: null,
+    };
+  }
+  const raw = value as Record<string, unknown>;
+  const academicStanding = readStanding(raw.academicStanding);
+  const currentCreditHours = readNonNegativeInt(raw.currentCreditHours);
+  const standardAllowance = readPositiveInt(raw.standardAllowance);
+  const graduatingWithinOneYear = readBoolean(raw.graduatingWithinOneYear);
+  const allowedExtraHours = readNonNegativeInt(raw.allowedExtraHours);
+  const requestedHours = readPositiveInt(raw.requestedHours);
+  const resultingTotalHours = readNonNegativeInt(raw.resultingTotalHours);
+  const maximumTotalHours = readPositiveInt(raw.maximumTotalHours);
+  const absoluteMaximumHours = readPositiveInt(raw.absoluteMaximumHours);
+  const withinAbsoluteMaximum = readBoolean(raw.withinAbsoluteMaximum);
+  const eligible = readBoolean(raw.eligible);
+
+  const complete =
+    academicStanding !== undefined &&
+    typeof currentCreditHours === "number" &&
+    (standardAllowance === null || typeof standardAllowance === "number") &&
+    typeof graduatingWithinOneYear === "boolean" &&
+    (allowedExtraHours === null || typeof allowedExtraHours === "number") &&
+    typeof requestedHours === "number" &&
+    typeof resultingTotalHours === "number" &&
+    typeof maximumTotalHours === "number" &&
+    typeof absoluteMaximumHours === "number" &&
+    typeof withinAbsoluteMaximum === "boolean" &&
+    typeof eligible === "boolean";
+
+  if (complete) {
+    return {
+      recorded: true,
+      academicStanding: academicStanding ?? null,
+      currentCreditHours,
+      standardAllowance: standardAllowance ?? null,
+      graduatingWithinOneYear,
+      allowedExtraHours: allowedExtraHours ?? null,
+      requestedHours,
+      resultingTotalHours,
+      maximumTotalHours,
+      absoluteMaximumHours,
+      withinAbsoluteMaximum,
+      eligible,
+    };
+  }
+
+  return {
+    recorded: false,
+    academicStanding: academicStanding === undefined ? null : academicStanding,
+    currentCreditHours: typeof currentCreditHours === "number" ? currentCreditHours : null,
+    standardAllowance: typeof standardAllowance === "number" ? standardAllowance : null,
+    graduatingWithinOneYear:
+      typeof graduatingWithinOneYear === "boolean" ? graduatingWithinOneYear : null,
+    allowedExtraHours: typeof allowedExtraHours === "number" ? allowedExtraHours : null,
+    requestedHours: typeof requestedHours === "number" ? requestedHours : null,
+    resultingTotalHours: typeof resultingTotalHours === "number" ? resultingTotalHours : null,
+    maximumTotalHours: typeof maximumTotalHours === "number" ? maximumTotalHours : null,
+    absoluteMaximumHours: typeof absoluteMaximumHours === "number" ? absoluteMaximumHours : null,
+    withinAbsoluteMaximum:
+      typeof withinAbsoluteMaximum === "boolean" ? withinAbsoluteMaximum : null,
+    eligible: typeof eligible === "boolean" ? eligible : null,
+  };
 }
 
 function defaultDeps() {
@@ -261,6 +444,7 @@ function defaultDeps() {
       courses: ExtraCreditCourseQuote[];
       requestedHours: number;
       totalCost: number;
+      eligibilitySnapshot: ExtraHoursEligibilitySnapshot;
     }) => {
       // REQ-120: the pending request and its Coordinator notifications commit together.
       return createExtraHoursRequestWithCoordinatorNotice(doc);
@@ -270,16 +454,16 @@ function defaultDeps() {
 
 export type ExtraCreditHoursDeps = ReturnType<typeof defaultDeps>;
 
-async function listRequestingAdvisorIds(studentUserIds: readonly string[]) {
-  if (studentUserIds.length === 0) return [];
-  const ids = await ExtraHoursRequest.distinct("advisorUserId", {
-    studentUserId: { $in: [...studentUserIds] },
-  });
+async function listRequestingAdvisorIds(studentUserIds?: readonly string[] | null) {
+  if (studentUserIds && studentUserIds.length === 0) return [];
+  const filter = studentUserIds == null ? {} : { studentUserId: { $in: [...studentUserIds] } };
+  const ids = await ExtraHoursRequest.distinct("advisorUserId", filter);
   return [...new Set(ids.filter((id): id is string => typeof id === "string" && id.length > 0))];
 }
 
 type ExtraHoursSearchDeps = {
   findStudentsByStudentId: typeof findAdvisingStudentsByStudentId;
+  findStudentsByUserIds: typeof findAdvisingStudentsByUserIds;
   getIdentity: typeof getAccountIdentity;
   listRequests: typeof listExtraHoursRequests;
   listAdvisorIds: typeof listRequestingAdvisorIds;
@@ -427,6 +611,7 @@ function defaultDecisionDeps(): ExtraHoursDecisionDeps {
 function defaultSearchDeps(): ExtraHoursSearchDeps {
   return {
     findStudentsByStudentId: findAdvisingStudentsByStudentId,
+    findStudentsByUserIds: findAdvisingStudentsByUserIds,
     getIdentity: getAccountIdentity,
     listRequests: listExtraHoursRequests,
     listAdvisorIds: listRequestingAdvisorIds,
@@ -753,6 +938,14 @@ export function createExtraCreditHoursService(
       }
       const courses = quoteCourses(selected, policy.priorCodes);
       const totalCost = courses.reduce((total, course) => total + course.subtotal, 0);
+      const eligibilitySnapshot = eligibilitySnapshotFromEvaluation({
+        academicStanding: policy.profile.academicStanding ?? null,
+        currentCreditHours: policy.load.totalCreditHours,
+        standardAllowance: policy.limit.standardAllowance,
+        graduatingWithinOneYear: policy.graduatingWithinOneYear,
+        maximumTotalHours: policy.limit.maximumTotalHours,
+        requestedHours: input.requestedHours,
+      });
       const created = await deps.createRequest({
         studentUserId: policy.student.id,
         advisorUserId: caller.id,
@@ -761,6 +954,7 @@ export function createExtraCreditHoursService(
         courses,
         requestedHours: input.requestedHours,
         totalCost,
+        eligibilitySnapshot,
       });
       return {
         id: created.id,
@@ -881,10 +1075,14 @@ export function createExtraCreditHoursService(
       };
     },
 
-    async listRequestingAdvisors(studentId: string) {
-      const students = await searchDeps.findStudentsByStudentId(studentId);
-      if (students.length === 0) return [];
-      const ids = await searchDeps.listAdvisorIds(students.map((student) => student.id));
+    async listRequestingAdvisors(studentId?: string) {
+      let studentUserIds: string[] | null = null;
+      if (studentId) {
+        const students = await searchDeps.findStudentsByStudentId(studentId);
+        if (students.length === 0) return [];
+        studentUserIds = students.map((student) => student.id);
+      }
+      const ids = await searchDeps.listAdvisorIds(studentUserIds);
       const advisors = [];
       for (const id of ids) {
         const identity = await searchDeps.getIdentity(id);
@@ -896,14 +1094,25 @@ export function createExtraCreditHoursService(
     },
 
     async searchByStudentId(
-      studentId: string,
+      studentId?: string,
       filters: ExtraHoursSearchFilters = {},
     ): Promise<CoordinatorExtraHoursRequest[]> {
       if (!extraHoursSearchCriteria(filters).statuses) return [];
-      const students = await searchDeps.findStudentsByStudentId(studentId);
-      if (students.length === 0) return [];
-      const studentsById = new Map(students.map((student) => [student.id, student]));
-      const records = await searchDeps.listRequests([...studentsById.keys()], filters);
+      let studentsById = new Map<string, { id: string; fullName: string; studentId: string }>();
+      let studentUserIds: string[] | null = null;
+      if (studentId) {
+        const students = await searchDeps.findStudentsByStudentId(studentId);
+        if (students.length === 0) return [];
+        studentsById = new Map(students.map((student) => [student.id, student]));
+        studentUserIds = [...studentsById.keys()];
+      }
+      const records = await searchDeps.listRequests(studentUserIds, filters);
+      if (!studentId) {
+        const students = await searchDeps.findStudentsByUserIds([
+          ...new Set(records.map((record) => record.studentUserId)),
+        ]);
+        studentsById = new Map(students.map((student) => [student.id, student]));
+      }
       const advisorNames = new Map<string, string | null>();
       for (const record of records) {
         if (!record.advisorUserId || advisorNames.has(record.advisorUserId)) continue;
@@ -917,6 +1126,16 @@ export function createExtraCreditHoursService(
           record.requestedHours ??
           record.courses.reduce((total, course) => total + course.creditHours, 0);
         if (!Number.isInteger(requestedHours) || requestedHours < 1) return [];
+        const courses = record.courses.map((course) => ({
+          courseCode: course.courseCode,
+          courseName: course.courseName,
+          creditHours: course.creditHours,
+          ...(course.classification === "repeated" || course.classification === "new"
+            ? { classification: course.classification }
+            : {}),
+          pricePerHour: course.pricePerHour,
+          subtotal: course.subtotal,
+        }));
         return [
           {
             id: record.id,
@@ -943,16 +1162,8 @@ export function createExtraCreditHoursService(
                   : null,
             settlementStatus: record.settlementStatus,
             requestedHours,
-            courses: record.courses.map((course) => ({
-              courseCode: course.courseCode,
-              courseName: course.courseName,
-              creditHours: course.creditHours,
-              ...(course.classification === "repeated" || course.classification === "new"
-                ? { classification: course.classification }
-                : {}),
-              pricePerHour: course.pricePerHour,
-              subtotal: course.subtotal,
-            })),
+            courses,
+            eligibility: toCoordinatorEligibility(record.eligibilitySnapshot),
             totalCost: record.totalCost,
             submittedAt: record.submittedAt.toISOString(),
             requestHistory: record.requestHistory,

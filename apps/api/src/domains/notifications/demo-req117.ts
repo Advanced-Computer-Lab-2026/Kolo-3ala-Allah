@@ -209,8 +209,17 @@ async function assignedAdvisorId(userId: string) {
 async function provisionPendingExtraHours(student: DemoEntry | undefined) {
   if (!student) return;
   const userId = student.user.id;
-  if (await ExtraHoursRequest.exists({ studentUserId: userId, demoKey: pendingExtraHoursKey }))
-    return;
+  const existing = await ExtraHoursRequest.findOne({
+    studentUserId: userId,
+    demoKey: pendingExtraHoursKey,
+  })
+    .select("_id eligibilitySnapshot")
+    .lean();
+  if (existing?.eligibilitySnapshot) return;
+  // Recreate through REQ-83 when a tagged demo row lacks the required snapshot.
+  if (existing) {
+    await ExtraHoursRequest.deleteOne({ _id: existing._id, studentUserId: userId });
+  }
   const advisorId = await assignedAdvisorId(userId);
   if (!advisorId) return;
   const advisor = { id: advisorId, role: "advisor" };

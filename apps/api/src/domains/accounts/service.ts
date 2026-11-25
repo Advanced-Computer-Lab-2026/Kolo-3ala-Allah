@@ -66,6 +66,7 @@ export {
   getStudentDetails,
   searchAdvisingStudents,
   findAdvisingStudentsByStudentId,
+  findAdvisingStudentsByUserIds,
   findAdvisingStudentProfileIdsBySearch,
   findStudentUserIdsByProfile,
   findAssignedAdvisingStudentProfileIds,
