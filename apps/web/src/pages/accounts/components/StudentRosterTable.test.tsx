@@ -25,8 +25,9 @@ it("keeps table semantics and exposes a named, selected student action", () => {
   );
   const mobile = container.querySelector(".md\\:hidden") as HTMLElement;
   expect(within(mobile).getByText("mariam@student.guc.edu.eg")).toBeTruthy();
-  expect(within(mobile).getByText(/Semester 6 · Good academic standing · Active/)).toBeTruthy();
-  expect(within(mobile).getByText("Last update: Never")).toBeTruthy();
+  expect(within(mobile).getByText(/CS · Semester 6/)).toBeTruthy();
+  expect(within(mobile).getByText("Draft")).toBeTruthy();
+  expect(within(mobile).queryByText("Inactive")).toBeNull();
   expect(screen.getAllByRole("row")).toHaveLength(2);
   const button = within(screen.getByRole("table")).getByRole("button", {
     name: "View details for Mariam Example",
@@ -39,5 +40,5 @@ it("keeps table semantics and exposes a named, selected student action", () => {
     <StudentRosterTable students={[student]} selectedStudentId="student-1" onSelect={select} />,
   );
   expect(button.getAttribute("aria-pressed")).toBe("true");
-  expect(screen.getByRole("columnheader", { name: "Blocking step" })).toBeTruthy();
+  expect(screen.getByRole("columnheader", { name: "Schedule status" })).toBeTruthy();
 });

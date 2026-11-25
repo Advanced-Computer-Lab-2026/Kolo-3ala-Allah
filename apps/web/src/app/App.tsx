@@ -18,6 +18,9 @@ const HomePage = lazy(() =>
 const AuthPage = lazy(() =>
   import("../pages/accounts/AuthPage").then((m) => ({ default: m.AuthPage })),
 );
+const AuthShell = lazy(() =>
+  import("../pages/accounts/AuthPage").then((m) => ({ default: m.AuthShell })),
+);
 const ProfilePage = lazy(() =>
   import("../pages/accounts/ProfilePage").then((m) => ({ default: m.ProfilePage })),
 );
@@ -149,8 +152,10 @@ export function App() {
         }
       >
         <Routes>
-          <Route path="/login" element={<AuthPage key="login" />} />
-          <Route path="/reset-password" element={<AuthPage key="reset" reset />} />
+          <Route element={<AuthShell />}>
+            <Route path="/login" element={<AuthPage key="login" />} />
+            <Route path="/reset-password" element={<AuthPage key="reset" reset />} />
+          </Route>
           <Route element={<RequireAccount />}>
             <Route path="/timetable/print" element={<PrintSchedulePage />} />
             <Route element={<WorkspaceLayout />}>

@@ -5,7 +5,15 @@ import { useState, useEffect } from "react";
 import { useAccount } from "./session";
 import { Link, Navigate } from "react-router";
 import { Icon } from "../../shared/ui/Icon";
-import { glassPanel, glassButton, fieldInput, filterGrid, pageTitle } from "../../shared/ui/styles";
+import {
+  glassPanel,
+  glassButton,
+  fieldInput,
+  filterGrid,
+  inputIcon,
+  pageTitle,
+  iconLean,
+} from "../../shared/ui/styles";
 import { Dialog } from "../../shared/ui/Dialog";
 
 export function RosterPage() {
@@ -125,6 +133,7 @@ export function RosterPage() {
         {(account.data?.role === "advisor" || account.data?.role === "coordinator") && (
           <Link to="/slot-change-requests" className={glassButton}>
             Slot-change requests
+            <Icon name="arrow" className={iconLean} />
           </Link>
         )}
       </header>
@@ -133,8 +142,8 @@ export function RosterPage() {
       <div className={`${glassPanel} p-4 space-y-3`}>
         {/* Search Toolbar */}
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="relative min-w-0 flex-1 flex items-center">
-            <span className="pointer-events-none absolute left-3.5 text-muted">
+          <div className="group relative flex min-w-0 flex-1 items-center">
+            <span className={`${inputIcon} left-3.5`}>
               <Icon name="search" />
             </span>
             <input
@@ -151,7 +160,7 @@ export function RosterPage() {
                 type="button"
                 onClick={() => setSearch("")}
                 aria-label="Clear search"
-                className="absolute right-0 grid size-11 place-items-center rounded-lg text-sm text-muted hover:text-ink"
+                className="absolute right-0 grid size-11 place-items-center rounded-lg text-sm text-muted transition-[color,transform] duration-150 hover:text-ink active:scale-[0.92]"
               >
                 ✕
               </button>

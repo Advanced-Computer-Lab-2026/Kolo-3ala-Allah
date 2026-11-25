@@ -1,5 +1,5 @@
 import { SymbolIcon as Icon } from "./SymbolIcon";
-import { inputClasses } from "./auth-styles";
+import { inputClasses, inputIconClasses } from "./auth-styles";
 
 export function GucEmailField({
   email,
@@ -16,8 +16,8 @@ export function GucEmailField({
       <label className="text-sm font-semibold text-ink" htmlFor="auth-email">
         GUC Email Address
       </label>
-      <div className="relative flex items-center">
-        <Icon name="mail" className="pointer-events-none absolute left-3.5 text-xl text-muted" />
+      <div className="group relative flex items-center">
+        <Icon name="mail" className={inputIconClasses} />
         <input
           className={`${inputClasses} pr-4 pl-11`}
           id="auth-email"

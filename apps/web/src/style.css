@@ -15,29 +15,59 @@
   --shadow-glass: 0 1px 2px #202c3905;
   --shadow-dock: 0 4px 12px #202c390a;
   --shadow-toast: 0 8px 24px #202c391a;
-  --animate-message-enter: message-enter 0.18s ease-out;
-  --animate-dialog-enter: dialog-enter 0.18s ease-out;
-  --animate-dialog-exit: dialog-exit 0.18s ease-in forwards;
-  --animate-page-enter: page-enter 0.16s ease-out;
+  /* Motion tokens. Enter decelerates, exit accelerates, moves ease both ways. */
+  --ease-enter: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-exit: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --ease-move: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --animate-message-enter: message-enter 0.3s var(--ease-enter);
+  --animate-message-exit: message-exit 0.16s var(--ease-exit) forwards;
+  --animate-dialog-enter: dialog-enter 0.24s var(--ease-enter);
+  --animate-dialog-exit: dialog-exit 0.16s var(--ease-exit) forwards;
+  --animate-page-enter: page-enter 0.2s var(--ease-enter);
+  --animate-rise: rise 0.32s var(--ease-enter) both;
+  --animate-fade-in: fade-in 0.2s var(--ease-enter) both;
+  --animate-pop-in: pop-in 0.16s var(--ease-enter) both;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-badge-pop: badge-pop 0.28s var(--ease-enter) both;
+  --animate-draw-x: draw-x 0.6s var(--ease-enter) both;
+  --animate-clock-sweep: clock-sweep 1.4s var(--ease-move) both;
+  --animate-orbit: orbit 60s linear infinite;
+  --animate-soft-ping: soft-ping 2.4s var(--ease-enter) infinite;
+  --animate-float: float 4.5s ease-in-out infinite;
+  --animate-bell-ring: bell-ring 0.9s var(--ease-move);
+  --animate-inchworm: inchworm 2.8s var(--ease-move) infinite alternate;
 
   @keyframes message-enter {
     from {
       opacity: 0;
-      transform: translateY(-4px);
+      transform: translateY(8px) scale(0.98);
     }
     to {
       opacity: 1;
-      transform: translateY(0);
+      transform: none;
+    }
+  }
+  @keyframes message-exit {
+    to {
+      opacity: 0;
+      transform: translateX(12px);
     }
   }
   @keyframes dialog-enter {
     from {
       opacity: 0;
-      transform: translateY(6px);
+      transform: translateY(8px) scale(0.98);
     }
     to {
       opacity: 1;
-      transform: translateY(0);
+      transform: none;
+    }
+  }
+  @keyframes dialog-exit {
+    to {
+      opacity: 0;
+      transform: translateY(4px) scale(0.98);
     }
   }
   @keyframes page-enter {
@@ -48,12 +78,179 @@
       opacity: 1;
     }
   }
-  @keyframes dialog-exit {
-    to {
+  @keyframes rise {
+    from {
       opacity: 0;
       transform: translateY(6px);
     }
+    to {
+      opacity: 1;
+      transform: none;
+    }
   }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes shimmer {
+    from {
+      background-position: 200% 0;
+    }
+    to {
+      background-position: -200% 0;
+    }
+  }
+  @keyframes draw-x {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: none;
+    }
+  }
+  @keyframes clock-sweep {
+    from {
+      transform: rotate(-360deg);
+    }
+    to {
+      transform: none;
+    }
+  }
+  /* The head reaches forward, then the tail catches up; alternate walks it back. */
+  @keyframes inchworm {
+    0% {
+      clip-path: inset(0 68% 0 0 round 9999px);
+    }
+    25% {
+      clip-path: inset(0 34% 0 0 round 9999px);
+    }
+    50% {
+      clip-path: inset(0 34% 0 34% round 9999px);
+    }
+    75% {
+      clip-path: inset(0 0 0 34% round 9999px);
+    }
+    100% {
+      clip-path: inset(0 0 0 68% round 9999px);
+    }
+  }
+  @keyframes soft-ping {
+    0% {
+      transform: scale(1);
+      opacity: 0.55;
+    }
+    70%,
+    100% {
+      transform: scale(2.6);
+      opacity: 0;
+    }
+  }
+  @keyframes float {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-4px);
+    }
+  }
+  @keyframes bell-ring {
+    0%,
+    100% {
+      transform: rotate(0);
+    }
+    15% {
+      transform: rotate(14deg);
+    }
+    35% {
+      transform: rotate(-11deg);
+    }
+    55% {
+      transform: rotate(7deg);
+    }
+    75% {
+      transform: rotate(-3deg);
+    }
+  }
+  @keyframes orbit {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes badge-pop {
+    from {
+      transform: scale(0.6);
+      opacity: 0;
+    }
+    to {
+      transform: none;
+      opacity: 1;
+    }
+  }
+}
+
+/*
+ * Sign-in <-> password reset: the form slides out and the next slides in from the
+ * direction of travel, while the panel around it stays put. View-transition
+ * pseudo-elements cannot be targeted by utilities.
+ */
+@keyframes auth-out-left {
+  to {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+}
+@keyframes auth-out-right {
+  to {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+@keyframes auth-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+@keyframes auth-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+}
+html[data-auth-transition]::view-transition-old(root),
+html[data-auth-transition]::view-transition-new(root) {
+  animation: none;
+}
+::view-transition-group(auth-panel) {
+  animation-duration: 0.36s;
+  animation-timing-function: var(--ease-enter);
+}
+::view-transition-old(auth-panel) {
+  animation: auth-out-left 0.18s var(--ease-exit) both;
+}
+::view-transition-new(auth-panel) {
+  animation: auth-in-right 0.34s var(--ease-enter) 0.08s both;
+}
+html[data-auth-transition="back"]::view-transition-old(auth-panel) {
+  animation-name: auth-out-right;
+}
+html[data-auth-transition="back"]::view-transition-new(auth-panel) {
+  animation-name: auth-in-left;
 }
 
 @layer base {
@@ -88,6 +285,15 @@
   select,
   textarea {
     @apply motion-reduce:transition-none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
   }
   input,
   select,

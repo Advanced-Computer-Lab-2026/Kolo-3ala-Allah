@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { calendarAction, calendarStatus } from "../../../shared/api/calendar";
-import { glassButton, glassPanel } from "../../../shared/ui/styles";
+import { glassButton, glassPanel, spinner } from "../../../shared/ui/styles";
 
 import type { components } from "../../../shared/api/schema";
 const authorizationMessages: Record<
@@ -95,7 +95,7 @@ export function GoogleCalendarPanel({ canSync }: { canSync: boolean }) {
   const buttonClassName = `${glassButton} ${pending ? "disabled:cursor-wait!" : "disabled:cursor-not-allowed!"}`;
   return (
     <section
-      className={`${glassPanel} mb-6 p-5 sm:p-6`}
+      className={`${glassPanel} mb-6 p-5 motion-safe:animate-fade-in sm:p-6`}
       aria-labelledby="google-calendar-title"
       aria-busy={Boolean(pending)}
     >
@@ -156,6 +156,7 @@ export function GoogleCalendarPanel({ canSync }: { canSync: boolean }) {
               disabled={Boolean(pending) || !status.configured || !canSync}
               onClick={() => void act("sync")}
             >
+              {pending === "sync" && <span aria-hidden="true" className={spinner} />}
               {pending === "sync" ? "Synchronizing…" : "Sync schedule"}
             </button>
             <button
@@ -163,6 +164,7 @@ export function GoogleCalendarPanel({ canSync }: { canSync: boolean }) {
               disabled={Boolean(pending) || !status.configured}
               onClick={() => void act("disconnect")}
             >
+              {pending === "disconnect" && <span aria-hidden="true" className={spinner} />}
               {pending === "disconnect" ? "Disconnecting…" : "Disconnect Google Calendar"}
             </button>
           </>
@@ -172,17 +174,18 @@ export function GoogleCalendarPanel({ canSync }: { canSync: boolean }) {
             disabled={Boolean(pending) || !status.configured}
             onClick={() => void act("connect")}
           >
+            {pending === "connect" && <span aria-hidden="true" className={spinner} />}
             {pending === "connect" ? "Connecting…" : "Connect Google Calendar"}
           </button>
         )}
       </div>
       {notice && (
-        <p role="status" className="mt-3 text-sm">
+        <p role="status" className="mt-3 text-sm motion-safe:animate-rise">
           {notice}
         </p>
       )}
       {error && (
-        <p role="alert" className="mt-3 text-sm text-red-800">
+        <p role="alert" className="mt-3 text-sm text-red-800 motion-safe:animate-rise">
           {error}
         </p>
       )}

@@ -2,12 +2,15 @@ import { useState, type FormEvent } from "react";
 import { Navigate } from "react-router";
 import { QueryState } from "../../shared/ui/QueryState";
 import {
+  badge,
+  pressable,
   glassPanel,
   glassButton,
   primaryButton,
   fieldInput,
   pageIntro,
   pageTitle,
+  spinner,
 } from "../../shared/ui/styles";
 import { useAccount } from "../accounts/session";
 import {
@@ -250,6 +253,7 @@ export function StandardScheduleTemplatesPage() {
               disabled={assignGroup.isPending || !assignmentStudentId}
               type="submit"
             >
+              {assignGroup.isPending && <span aria-hidden="true" className={spinner} />}
               {assignGroup.isPending ? "Assigning…" : "Assign group"}
             </button>
           </form>
@@ -257,7 +261,7 @@ export function StandardScheduleTemplatesPage() {
             <p className="mt-3 text-sm text-muted">No students are available for assignment.</p>
           )}
           {assignGroup.isError && (
-            <p className="mt-3 text-sm text-red-700" role="alert">
+            <p className="mt-3 text-sm text-red-700 motion-safe:animate-rise" role="alert">
               {assignGroup.error.message}
             </p>
           )}
@@ -276,7 +280,7 @@ export function StandardScheduleTemplatesPage() {
                   ?.name ?? "Academic term"}
               </p>
             </div>
-            <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-muted">
+            <span className={selectedTemplate.published ? badge.success : badge.neutral}>
               {selectedTemplate.published ? "Published" : "Unpublished"}
             </span>
           </div>
@@ -298,7 +302,7 @@ export function StandardScheduleTemplatesPage() {
               const needsReview = assignmentNeedsReview(assignment, offering);
               return (
                 <fieldset
-                  className="rounded-xl border border-line p-4"
+                  className="border-t border-line pt-4 first:border-t-0 first:pt-0"
                   key={`${assignment.courseCode}-${index}`}
                 >
                   <legend className="font-semibold text-ink">{assignment.courseCode}</legend>
@@ -316,7 +320,7 @@ export function StandardScheduleTemplatesPage() {
                           saving.
                           <button
                             type="button"
-                            className="ml-2 font-semibold underline"
+                            className={`${pressable} ml-2 font-semibold underline`}
                             onClick={() =>
                               updateAssignment(index, {
                                 offeringRevision: offering.revision,
@@ -456,20 +460,24 @@ export function StandardScheduleTemplatesPage() {
               }
               type="submit"
             >
+              {updateTemplate.isPending && <span aria-hidden="true" className={spinner} />}
               {updateTemplate.isPending ? "Saving…" : "Save template"}
             </button>
           </div>
           {notice && (
             <p
               aria-live="polite"
-              className="mt-4 text-sm font-medium text-emerald-700"
+              className="mt-4 text-sm font-medium text-emerald-700 motion-safe:animate-rise"
               role="status"
             >
               {notice}
             </p>
           )}
           {updateTemplate.isError && (
-            <p className="mt-4 text-sm font-medium text-red-700" role="alert">
+            <p
+              className="mt-4 text-sm font-medium text-red-700 motion-safe:animate-rise"
+              role="alert"
+            >
               {updateTemplate.error.message}
             </p>
           )}

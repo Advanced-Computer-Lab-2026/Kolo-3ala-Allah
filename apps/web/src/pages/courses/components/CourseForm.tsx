@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { fieldInput, glassButton, glassPanel, primaryButton } from "../../../shared/ui/styles";
+import { Icon } from "../../../shared/ui/Icon";
+import {
+  fieldInput,
+  glassButton,
+  glassPanel,
+  inputIcon,
+  pressable,
+  primaryButton,
+  spinner,
+} from "../../../shared/ui/styles";
 import {
   availableCourseTypes,
   availableSeasons,
@@ -92,7 +101,10 @@ export function CourseForm({
   }
 
   return (
-    <section className={`${glassPanel} mb-8 p-6 `} aria-labelledby="create-course-heading">
+    <section
+      className={`${glassPanel} mb-8 p-6 motion-safe:animate-rise`}
+      aria-labelledby="create-course-heading"
+    >
       <div className="mb-5 flex items-center justify-between border-b border-line pb-4">
         <div>
           <h2
@@ -172,7 +184,7 @@ export function CourseForm({
                   type="button"
                   aria-pressed={values.courseType === type}
                   onClick={() => setValues({ ...values, courseType: type as CourseTypeOption })}
-                  className={`min-h-11 cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold capitalize transition-colors ${
+                  className={`min-h-11 cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold capitalize ${pressable} ${
                     values.courseType === type
                       ? "bg-accent text-white"
                       : "border border-line bg-white text-ink hover:bg-wash"
@@ -214,13 +226,18 @@ export function CourseForm({
                     type="button"
                     aria-pressed={isSelected}
                     onClick={() => toggleMajor(major)}
-                    className={`min-h-11 cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${
+                    className={`min-h-11 cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold ${pressable} ${
                       isSelected
                         ? "bg-accent text-white"
                         : "border border-line bg-white text-ink hover:bg-wash"
                     }`}
                   >
-                    {isSelected ? "✓ " : ""}
+                    {isSelected && (
+                      <Icon
+                        name="check"
+                        className="mr-1 -ml-0.5 inline size-4 align-[-3px] motion-safe:animate-pop-in"
+                      />
+                    )}
                     {major}
                   </button>
                 );
@@ -241,13 +258,18 @@ export function CourseForm({
                     type="button"
                     aria-pressed={isSelected}
                     onClick={() => toggleSeason(season)}
-                    className={`min-h-11 cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold capitalize transition-colors ${
+                    className={`min-h-11 cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold capitalize ${pressable} ${
                       isSelected
                         ? "bg-accent text-white"
                         : "border border-line bg-white text-ink hover:bg-wash"
                     }`}
                   >
-                    {isSelected ? "✓ " : ""}
+                    {isSelected && (
+                      <Icon
+                        name="check"
+                        className="mr-1 -ml-0.5 inline size-4 align-[-3px] motion-safe:animate-pop-in"
+                      />
+                    )}
                     {season}
                   </button>
                 );
@@ -273,12 +295,18 @@ export function CourseForm({
                   type="button"
                   aria-pressed={isSelected}
                   onClick={() => toggleSemester(sem)}
-                  className={`min-h-11 cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${
+                  className={`min-h-11 cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold ${pressable} ${
                     isSelected
                       ? "bg-accent text-white"
                       : "border border-line bg-white text-ink hover:bg-wash"
                   }`}
                 >
+                  {isSelected && (
+                    <Icon
+                      name="check"
+                      className="mr-1 -ml-0.5 inline size-4 align-[-3px] motion-safe:animate-pop-in"
+                    />
+                  )}
                   Sem {sem}
                 </button>
               );
@@ -291,13 +319,16 @@ export function CourseForm({
           <label htmlFor="prerequisite-search" className="block text-xs text-muted">
             Search by course code or name
           </label>
-          <input
-            id="prerequisite-search"
-            type="search"
-            value={prerequisiteSearch}
-            onChange={(event) => setPrerequisiteSearch(event.target.value)}
-            className={`${courseInputClass} mt-1`}
-          />
+          <div className="group relative mt-1 flex items-center">
+            <Icon name="search" className={inputIcon} />
+            <input
+              id="prerequisite-search"
+              type="search"
+              value={prerequisiteSearch}
+              onChange={(event) => setPrerequisiteSearch(event.target.value)}
+              className={`${courseInputClass} pl-10`}
+            />
+          </div>
           {values.prerequisites.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-2" aria-label="Selected prerequisites">
               {values.prerequisites.map((code) => {
@@ -337,7 +368,7 @@ export function CourseForm({
                   type="button"
                   aria-pressed={values.prerequisites.includes(course.code)}
                   onClick={() => togglePrerequisite(course.code)}
-                  className="block min-h-11 w-full rounded-lg px-3 py-2 text-left text-sm text-ink hover:bg-wash focus-visible:outline-2 focus-visible:outline-secondary"
+                  className={`${pressable} block min-h-11 w-full rounded-lg px-3 py-2 text-left text-sm text-ink hover:bg-wash focus-visible:outline-2 focus-visible:outline-secondary`}
                 >
                   <span className="font-semibold">{course.code}</span> · {course.name}
                   {values.prerequisites.includes(course.code) ? " · Selected" : ""}
@@ -347,8 +378,8 @@ export function CourseForm({
         </fieldset>
 
         {/* Required Weekly Sessions */}
-        <fieldset className="border-t border-line pt-4">
-          <legend className="text-xs font-bold text-muted uppercase tracking-wider px-1">
+        <fieldset className="min-w-0 border-0 p-0">
+          <legend className="px-1 text-xs font-semibold text-muted">
             Weekly Session Requirements
           </legend>
           <div className="mt-1 grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-3">
@@ -408,6 +439,7 @@ export function CourseForm({
             Cancel
           </button>
           <button type="submit" disabled={creating || updating} className={primaryButton}>
+            {(creating || updating) && <span aria-hidden="true" className={spinner} />}
             {editingCourse
               ? updating
                 ? "Saving changes..."

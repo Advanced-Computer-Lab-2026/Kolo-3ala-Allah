@@ -1,15 +1,28 @@
 import { useEffect, useState } from "react";
-import { Navigate, useNavigate } from "react-router";
+import { Link, Navigate } from "react-router";
 import { Icon } from "../../shared/ui/Icon";
 import { useAccount } from "../accounts/session";
 import {
+  badge,
+  cellSecondary,
   detailLabel,
   fieldInput,
   filterGrid,
   glassButton,
   glassPanel,
+  iconButton,
+  iconLean,
+  inputIcon,
   pageTitle,
   pageSubtitle,
+  pulseDot,
+  table,
+  tableBody,
+  tableCell,
+  tableHead,
+  tableNumeric,
+  tableRow,
+  tableWrap,
 } from "../../shared/ui/styles";
 import { humanize, formatInstant } from "../../shared/ui/labels";
 import {
@@ -21,16 +34,15 @@ import {
 
 type PlanStatus = GraduationPlanListItem["status"];
 
-const statusStyles: Record<PlanStatus, string> = {
-  draft: "border-slate-200 bg-slate-100 text-slate-700",
-  submitted: "border-amber-200 bg-amber-50 text-amber-800",
-  accepted: "border-emerald-200 bg-emerald-50 text-emerald-800",
-  rejected: "border-rose-200 bg-rose-50 text-rose-800",
+const statusBadge: Record<PlanStatus, string> = {
+  draft: badge.neutral,
+  submitted: badge.warning,
+  accepted: badge.success,
+  rejected: badge.danger,
 };
 
 export function GraduationPlansPage() {
   const account = useAccount();
-  const navigate = useNavigate();
   const role = account.data?.role;
   const isAdvisor = role === "advisor";
   const isCoordinator = role === "coordinator";
@@ -89,7 +101,7 @@ export function GraduationPlansPage() {
 
   return (
     <div className="w-full min-w-0 space-y-4">
-      <header className="w-full">
+      <header className={`w-full`}>
         <h1 className={pageTitle}>Graduation plans</h1>
         <p className={pageSubtitle}>
           {isAdvisor
@@ -103,8 +115,8 @@ export function GraduationPlansPage() {
         aria-label="Filter graduation plans"
       >
         {isCoordinator && (
-          <div className="relative min-w-0 flex items-center">
-            <span className="pointer-events-none absolute left-3.5 text-muted">
+          <div className="group relative min-w-0 flex items-center">
+            <span className={`${inputIcon} left-3.5`}>
               <Icon name="search" />
             </span>
             <input
@@ -124,7 +136,7 @@ export function GraduationPlansPage() {
                   setDebouncedSearch("");
                 }}
                 aria-label="Clear search"
-                className="absolute right-0 grid size-11 place-items-center rounded-lg text-sm text-muted hover:text-ink"
+                className={`${iconButton} absolute right-0`}
               >
                 ✕
               </button>
@@ -239,7 +251,7 @@ export function GraduationPlansPage() {
       )}
 
       {plans.data && (
-        <section className={`${glassPanel} overflow-hidden`}>
+        <section className={`${glassPanel} overflow-hidden motion-safe:animate-fade-in`}>
           {visiblePlans.length === 0 ? (
             <p className="px-5 py-12 text-center text-sm text-muted">
               {hasActiveFilters
@@ -247,61 +259,56 @@ export function GraduationPlansPage() {
                 : "No graduation plans are available yet."}
             </p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-line bg-surface text-muted">
+            <div className={tableWrap}>
+              <table className={table}>
+                <thead className={tableHead}>
                   <tr>
-                    <th className="px-4 py-3 font-semibold">Student</th>
-                    {isCoordinator && <th className="px-4 py-3 font-semibold">Advisor</th>}
-                    <th className="px-4 py-3 font-semibold">Status</th>
-                    <th className="px-4 py-3 font-semibold">Credit hours</th>
-                    <th className="px-4 py-3 font-semibold">Terms</th>
-                    <th className="px-4 py-3 font-semibold">Submitted</th>
+                    <th>Student</th>
+                    {isCoordinator && <th>Advisor</th>}
+                    <th>Status</th>
+                    <th className="text-right">Credit hours</th>
+                    <th>Submitted</th>
                   </tr>
                 </thead>
 
-                <tbody className="divide-y divide-line">
+                <tbody className={tableBody}>
                   {visiblePlans.map((plan) => (
-                    <tr key={plan.id} className="hover:bg-surface">
-                      <td className="px-4 py-4">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            navigate(
-                              `/graduation-plan?student=${encodeURIComponent(plan.studentUserId)}`,
-                            )
-                          }
-                          className="rounded font-semibold text-ink hover:underline cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17675f]"
+                    <tr key={plan.id} className={tableRow}>
+                      <td className={tableCell}>
+                        <Link
+                          to={`/graduation-plan?student=${encodeURIComponent(plan.studentUserId)}`}
+                          className="group inline-flex items-center gap-1 rounded font-semibold text-ink transition-colors duration-150 hover:text-secondary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17675f]"
                           aria-label={`Open graduation plan for ${plan.student.fullName}`}
                         >
                           {plan.student.fullName}
-                        </button>
-                        <div className="text-xs text-muted">
+                          <Icon name="chevronRight" className={iconLean} />
+                        </Link>
+                        <span className={cellSecondary}>
                           {plan.student.studentId ?? "Student ID not assigned"}
-                        </div>
+                        </span>
                       </td>
 
                       {isCoordinator && (
-                        <td className="px-4 py-4">
-                          {plan.advisorName ?? <span className="text-muted italic">Unknown</span>}
+                        <td className={tableCell}>
+                          {plan.advisorName ?? <span className="text-muted">—</span>}
                         </td>
                       )}
 
-                      <td className="px-4 py-4">
-                        <span
-                          className={`inline-block rounded-md border px-3 py-1 text-xs font-semibold ${statusStyles[plan.status]}`}
-                        >
+                      <td className={tableCell}>
+                        <span className={statusBadge[plan.status]}>
+                          {plan.status === "submitted" && <span className={pulseDot} />}
                           {humanize(plan.status)}
                         </span>
                       </td>
 
-                      <td className="px-4 py-4 text-ink">{plan.totalCreditHours}</td>
-
-                      <td className="px-4 py-4 text-ink">
-                        {plan.termCount === 1 ? "1 term" : `${plan.termCount} terms`}
+                      <td className={`${tableCell} ${tableNumeric}`}>
+                        <span className="text-ink">{plan.totalCreditHours}</span>
+                        <span className={cellSecondary}>
+                          {plan.termCount === 1 ? "1 term" : `${plan.termCount} terms`}
+                        </span>
                       </td>
 
-                      <td className="px-4 py-4 text-xs text-muted">
+                      <td className={`${tableCell} text-muted`}>
                         {plan.submittedAt ? formatInstant(plan.submittedAt) : "Not submitted"}
                       </td>
                     </tr>
@@ -311,12 +318,6 @@ export function GraduationPlansPage() {
             </div>
           )}
         </section>
-      )}
-
-      {plans.data && visiblePlans.length > 0 && (
-        <p className="text-xs text-muted">
-          Select a student to open the plan and its term-by-term course assignments.
-        </p>
       )}
     </div>
   );

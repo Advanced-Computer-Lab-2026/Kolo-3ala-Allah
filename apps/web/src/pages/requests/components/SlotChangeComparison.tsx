@@ -1,5 +1,5 @@
 import { QueryState } from "../../../shared/ui/QueryState";
-import { glassButton } from "../../../shared/ui/styles";
+import { badge, glassButton, spinner } from "../../../shared/ui/styles";
 import { humanize, formatInstant } from "../../../shared/ui/labels";
 import { useSlotChangeComparison, type SlotChangeComparison as Comparison } from "../queries";
 
@@ -10,16 +10,14 @@ function meetingTime(meeting: { day: number; startTime: string; endTime: string 
 
 function Meetings({ group }: { group: Comparison["current"] }) {
   return (
-    <ul className="mt-3 space-y-3">
+    <ul className="mt-3 space-y-2.5">
       {group.meetings.map((meeting) => (
         <li key={meeting.slotId} className="min-w-0 text-sm">
           <p className="font-semibold text-ink">
             Session {meeting.sessionNumber} · {meetingTime(meeting)}
           </p>
-          <p className="mt-1 break-words text-muted">
-            {meeting.room} · {meeting.instructor ?? "Instructor not assigned"}
-          </p>
-          <p className="mt-1 text-muted">
+          <p className="mt-0.5 break-words text-xs text-muted">
+            {meeting.room} · {meeting.instructor ?? "Instructor not assigned"} ·{" "}
             {meeting.capacity.remainingCapacity} remaining · {meeting.capacity.assignedStudentCount}{" "}
             assigned · {meeting.capacity.maximumCapacity} capacity
           </p>
@@ -47,7 +45,14 @@ export function SlotChangeComparison({ requestId }: { requestId: string }) {
           onClick={() => void query.refetch()}
           disabled={query.isFetching}
         >
-          {query.isFetching ? "Refreshing…" : "Refresh comparison"}
+          {query.isFetching ? (
+            <>
+              <span aria-hidden="true" className={spinner} />
+              Refreshing…
+            </>
+          ) : (
+            "Refresh comparison"
+          )}
         </button>
       </div>
       <QueryState
@@ -59,7 +64,7 @@ export function SlotChangeComparison({ requestId }: { requestId: string }) {
         errorMessage={query.error?.message ?? "Could not compare slots."}
       />
       {comparison && (
-        <div className="mt-4 space-y-5">
+        <div className="mt-4 space-y-6 motion-safe:animate-fade-in">
           <p className="text-xs text-muted">
             Read-only comparison · Seats are not reserved. Observed{" "}
             {formatInstant(comparison.observedAt)}.
@@ -82,7 +87,7 @@ export function SlotChangeComparison({ requestId }: { requestId: string }) {
                 No complete alternative groups are available for this component.
               </p>
             )}
-            <div className="mt-3 divide-y divide-line">
+            <div className="mt-3 divide-y divide-line/70">
               {comparison.alternatives.map((group) => (
                 <article
                   key={group.groupNumber}
@@ -93,15 +98,13 @@ export function SlotChangeComparison({ requestId }: { requestId: string }) {
                     <h5 className="text-sm font-semibold text-ink">
                       {humanize(comparison.componentType)} group {group.groupNumber}
                     </h5>
-                    <p
-                      className={`text-sm font-semibold ${group.usable ? "text-emerald-800" : "text-amber-800"}`}
-                    >
+                    <p className={group.usable ? badge.success : badge.warning}>
                       {group.usable
                         ? "Available"
                         : `Unavailable — ${group.unavailableReasons.map((reason) => (reason === "full" ? "Full" : "Timetable clash")).join("; ")}`}
                     </p>
                   </div>
-                  <p className="mt-2 text-sm text-ink">
+                  <p className="mt-1 text-sm text-muted">
                     Remaining group seats: {group.remainingSeats}
                   </p>
                   <Meetings group={group} />
@@ -124,7 +127,7 @@ export function SlotChangeComparison({ requestId }: { requestId: string }) {
                       </ul>
                     </div>
                   ) : (
-                    <p className="mt-3 text-sm text-muted">Timetable clashes: None</p>
+                    <p className="mt-3 text-xs text-muted">Timetable clashes: None</p>
                   )}
                 </article>
               ))}

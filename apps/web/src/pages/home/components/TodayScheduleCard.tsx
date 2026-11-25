@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import { scheduleUnavailableMessages, useWeeklySchedule } from "../../../shared/api/schedules";
+import { Icon } from "../../../shared/ui/Icon";
 import { QueryState } from "../../../shared/ui/QueryState";
 import { glassPanel, textLink } from "../../../shared/ui/styles";
 import { sessionsForToday } from "../today";
@@ -24,7 +25,7 @@ export function TodayScheduleCard({ now }: { now: Date }) {
           <p className="mt-1 text-xs text-muted">{weekday} · Africa/Cairo</p>
         </div>
         <Link className={textLink} to="/timetable">
-          Full timetable
+          Full timetable <Icon name="arrow" />
         </Link>
       </header>
       <QueryState

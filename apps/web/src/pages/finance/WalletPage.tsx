@@ -10,15 +10,28 @@ import {
   useExtraHoursReceipt,
   useWallet,
 } from "../../shared/api/finance";
+import { CountUp } from "../../shared/ui/CountUp";
+import { Icon } from "../../shared/ui/Icon";
 import { QueryState } from "../../shared/ui/QueryState";
 import { formatCairoDate } from "../../shared/ui/labels";
 import { ExtraHoursRequestHistory, ExtraHoursStatus } from "./ExtraHoursRequestHistory";
 import {
+  cellSecondary,
   glassButton,
   glassPanel,
   pageIntro,
+  iconLean,
+  iconLift,
   pageTitle,
   primaryButton,
+  spinner,
+  table,
+  tableBody,
+  tableCell,
+  tableHead,
+  tableNumeric,
+  tableRow,
+  tableWrap,
 } from "../../shared/ui/styles";
 
 const money = new Intl.NumberFormat("en-EG", {
@@ -100,7 +113,7 @@ export function WalletPage() {
         {checkoutState === "success" && (
           <p
             role="status"
-            className="rounded-md border border-line bg-surface p-3 text-sm text-ink"
+            className="rounded-md border border-line bg-surface p-3 text-sm text-ink motion-safe:animate-rise"
           >
             Stripe returned from checkout. Payment status updates after Stripe confirms the test
             payment.
@@ -109,7 +122,7 @@ export function WalletPage() {
         {checkoutState === "cancelled" && (
           <p
             role="status"
-            className="rounded-md border border-line bg-surface p-3 text-sm text-muted"
+            className="rounded-md border border-line bg-surface p-3 text-sm text-muted motion-safe:animate-rise"
           >
             Stripe checkout was cancelled. The approved request is still available for another
             payment choice.
@@ -186,9 +199,17 @@ export function WalletPage() {
                     }
                     onClick={() => confirmPaid.mutate({ id: request.id, method: "wallet" })}
                   >
-                    {confirmPaid.isPending && confirmPaid.variables?.id === request.id
-                      ? "Paying…"
-                      : "Pay now from wallet"}
+                    {confirmPaid.isPending && confirmPaid.variables?.id === request.id ? (
+                      <>
+                        <span aria-hidden="true" className={spinner} />
+                        Paying…
+                      </>
+                    ) : (
+                      <>
+                        Pay now from wallet
+                        <Icon name="arrow" className={iconLean} />
+                      </>
+                    )}
                   </button>
                   <button
                     type="button"
@@ -200,11 +221,19 @@ export function WalletPage() {
                     }
                     onClick={() => void startStripeCheckout(request.id)}
                   >
-                    {confirmPaid.isPending && confirmPaid.variables?.id === request.id
-                      ? "Paying…"
-                      : request.gatewayPaymentStatus
-                        ? "Retry Stripe test payment"
-                        : "Pay with Stripe test mode"}
+                    {confirmPaid.isPending && confirmPaid.variables?.id === request.id ? (
+                      <>
+                        <span aria-hidden="true" className={spinner} />
+                        Paying…
+                      </>
+                    ) : (
+                      <>
+                        {request.gatewayPaymentStatus
+                          ? "Retry Stripe test payment"
+                          : "Pay with Stripe test mode"}
+                        <Icon name="arrow" className={iconLean} />
+                      </>
+                    )}
                   </button>
                   <button
                     type="button"
@@ -214,9 +243,14 @@ export function WalletPage() {
                     }
                     onClick={() => confirmDeferred.mutate(request.id)}
                   >
-                    {confirmDeferred.isPending && confirmDeferred.variables === request.id
-                      ? "Confirming…"
-                      : "Add to next installment"}
+                    {confirmDeferred.isPending && confirmDeferred.variables === request.id ? (
+                      <>
+                        <span aria-hidden="true" className={spinner} />
+                        Confirming…
+                      </>
+                    ) : (
+                      "Add to next installment"
+                    )}
                   </button>
                 </div>
                 {wallet.data && wallet.data.balance < request.totalCost && (
@@ -254,7 +288,7 @@ export function WalletPage() {
             ))}
           </ul>
           {confirmPaid.data && (
-            <p role="status" className="mt-3 text-sm text-teal">
+            <p role="status" className="mt-3 text-sm text-teal motion-safe:animate-rise">
               {"paymentMethod" in confirmPaid.data &&
               confirmPaid.data.paymentMethod === "wallet" ? (
                 <>
@@ -274,7 +308,7 @@ export function WalletPage() {
             </p>
           )}
           {confirmDeferred.data && (
-            <p role="status" className="mt-3 text-sm text-teal">
+            <p role="status" className="mt-3 text-sm text-teal motion-safe:animate-rise">
               {money.format(confirmDeferred.data.amount)} was added as an outstanding charge to the
               installment due{" "}
               {formatCairoDate(
@@ -392,13 +426,14 @@ export function WalletPage() {
                         href={`/api/finance/extra-hours/${record.id}/receipt.pdf`}
                         download
                       >
+                        <Icon name="download" className={iconLift} />
                         {record.status === "paid" ? "Download receipt" : "Download confirmation"}
                       </a>
                     </div>
                   )}
                   {receiptRequestId === record.id && (
                     <section
-                      className="rounded-lg border border-line bg-wash p-4"
+                      className="rounded-lg border border-line bg-wash p-4 motion-safe:animate-fade-in"
                       aria-live="polite"
                     >
                       <QueryState
@@ -499,7 +534,7 @@ export function WalletPage() {
             <section className={`${glassPanel} p-6`}>
               <p className="text-xs font-semibold text-muted">Current balance</p>
               <p className="mt-1 text-2xl font-semibold text-ink">
-                {money.format(wallet.data.balance)}
+                <CountUp value={wallet.data.balance} format={(n) => money.format(n)} />
               </p>
               <p className="mt-4 border-t border-line pt-4 text-sm text-muted">
                 Refunds increase this wallet balance. Approved extra-hours payments made by wallet
@@ -525,93 +560,90 @@ export function WalletPage() {
                 </p>
               ) : (
                 <>
-                  <ul className="divide-y divide-line md:hidden" aria-label="Transactions">
+                  <ul className="divide-y divide-line/70 md:hidden" aria-label="Transactions">
                     {wallet.data.transactions.map((transaction) => (
-                      <li key={transaction.id} className="space-y-3 p-4 text-sm">
+                      <li key={transaction.id} className="px-4 py-3 text-sm">
                         <div className="flex items-baseline justify-between gap-3">
-                          <span className="font-semibold">{formatKind(transaction.type)}</span>
-                          <span className="font-semibold tabular-nums">
+                          <span className="font-medium text-ink">
+                            {formatKind(transaction.type)}
+                          </span>
+                          <span
+                            className={`font-semibold tabular-nums ${
+                              transaction.type === "refund-credit" ? "text-teal" : "text-ink"
+                            }`}
+                          >
                             {transaction.type === "refund-credit" ? "+" : "-"}
                             {money.format(transaction.amount)}
                           </span>
                         </div>
-                        <p className="text-muted">
-                          {formatCairoDate(
-                            transaction.occurredAt,
-                            { dateStyle: "medium", timeStyle: "short" },
-                            "en-EG",
-                          )}
+                        <p className={`${cellSecondary} break-words`}>
+                          {transaction.related.label} ·{" "}
+                          {transaction.related.type === "request" ? "Request" : "Payment"}{" "}
+                          {transaction.related.id}
                         </p>
-                        <dl className="space-y-2">
-                          <div>
-                            <dt className="text-xs text-muted">Related record</dt>
-                            <dd className="break-words">
-                              {transaction.related.label} ·{" "}
-                              {transaction.related.type === "request" ? "Request" : "Payment"}{" "}
-                              {transaction.related.id}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-xs text-muted">Resulting balance</dt>
-                            <dd className="font-semibold">
-                              {money.format(transaction.resultingBalance)}
-                            </dd>
-                          </div>
-                        </dl>
+                        <div className="mt-1 flex items-baseline justify-between gap-3 text-xs text-muted">
+                          <span>
+                            {formatCairoDate(
+                              transaction.occurredAt,
+                              { dateStyle: "medium", timeStyle: "short" },
+                              "en-EG",
+                            )}
+                          </span>
+                          <span className="tabular-nums">
+                            Balance {money.format(transaction.resultingBalance)}
+                          </span>
+                        </div>
                       </li>
                     ))}
                   </ul>
                   <div
-                    className="hidden overflow-x-auto md:block"
+                    className={`hidden md:block ${tableWrap}`}
                     role="region"
                     aria-label="Transaction history table, scroll horizontally for all columns"
                     tabIndex={0}
                   >
-                    <table className="w-full min-w-[760px] text-left text-sm">
-                      <thead className="border-b border-line bg-neutral-50 text-muted">
+                    <table className={table}>
+                      <thead className={tableHead}>
                         <tr>
-                          <th className="px-4 py-3 font-semibold">Type</th>
-                          <th className="px-4 py-3 font-semibold">Amount</th>
-                          <th className="px-4 py-3 font-semibold">Date</th>
-                          <th className="px-4 py-3 font-semibold">Related record</th>
-                          <th className="px-4 py-3 text-right font-semibold">Resulting balance</th>
+                          <th scope="col">Type and related record</th>
+                          <th scope="col">Date</th>
+                          <th scope="col" className="text-right">
+                            Amount
+                          </th>
+                          <th scope="col" className="text-right">
+                            Resulting balance
+                          </th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-line">
+                      <tbody className={tableBody}>
                         {wallet.data.transactions.map((transaction) => (
-                          <tr key={transaction.id} className="hover:bg-white">
-                            <td className="px-4 py-4">
-                              <span
-                                className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
-                                  transaction.type === "refund-credit"
-                                    ? "bg-emerald-500/15 text-emerald-900"
-                                    : "bg-slate-500/15 text-slate-900"
-                                }`}
-                              >
+                          <tr key={transaction.id} className={tableRow}>
+                            <td className={tableCell}>
+                              <span className="font-medium text-ink">
                                 {formatKind(transaction.type)}
                               </span>
+                              <span className={`${cellSecondary} break-words`}>
+                                {transaction.related.label} ·{" "}
+                                {transaction.related.type === "request" ? "Request" : "Payment"}{" "}
+                                {transaction.related.id}
+                              </span>
                             </td>
-                            <td className="px-4 py-4 font-semibold text-ink">
-                              {transaction.type === "refund-credit" ? "+" : "-"}
-                              {money.format(transaction.amount)}
-                            </td>
-                            <td className="px-4 py-4 text-muted">
+                            <td className={`${tableCell} whitespace-nowrap text-muted`}>
                               {formatCairoDate(
                                 transaction.occurredAt,
                                 { dateStyle: "medium", timeStyle: "short" },
                                 "en-EG",
                               )}
                             </td>
-                            <td className="px-4 py-4">
-                              <div className="font-semibold text-ink">
-                                {transaction.related.label}
-                              </div>
-                              <div className="text-xs text-muted">
-                                {transaction.related.type === "request" ? "Request" : "Payment"}{" "}
-                                {transaction.related.id}
-                              </div>
+                            <td
+                              className={`${tableCell} ${tableNumeric} font-semibold ${
+                                transaction.type === "refund-credit" ? "text-teal" : "text-ink"
+                              }`}
+                            >
+                              {transaction.type === "refund-credit" ? "+" : "-"}
+                              {money.format(transaction.amount)}
                             </td>
-                            <td className="px-4 py-4 text-right font-semibold text-ink">
+                            <td className={`${tableCell} ${tableNumeric} text-ink`}>
                               {money.format(transaction.resultingBalance)}
                             </td>
                           </tr>

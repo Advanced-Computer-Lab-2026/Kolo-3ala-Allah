@@ -2,7 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogClose } from "../../../shared/ui/Dialog";
 import { QueryState } from "../../../shared/ui/QueryState";
 import { formatInstant, humanize } from "../../../shared/ui/labels";
-import { detailLabel, fieldInput, glassButton, primaryButton } from "../../../shared/ui/styles";
+import {
+  detailLabel,
+  fieldInput,
+  glassButton,
+  primaryButton,
+  spinner,
+} from "../../../shared/ui/styles";
 import { calendarDays } from "../../schedules/calendar";
 import {
   useReviewSlotChangeRequest,
@@ -161,7 +167,7 @@ export function StaffSlotChangeReviewDialog({
                   {request.alternatives.map((alternative) => (
                     <label
                       key={alternative.slotId}
-                      className={`flex min-h-11 gap-3 rounded-lg border p-3 text-sm transition-colors duration-150 ${replacementSlotId === alternative.slotId ? "border-accent bg-wash" : "border-line bg-white"}`}
+                      className={`flex min-h-11 gap-3 rounded-lg border p-3 text-sm cursor-pointer transition-colors duration-150 ease-out ${replacementSlotId === alternative.slotId ? "border-accent bg-wash" : "border-line bg-white hover:border-accent/50"}`}
                     >
                       <input
                         type="radio"
@@ -222,18 +228,28 @@ export function StaffSlotChangeReviewDialog({
                     disabled={review.isPending}
                     onClick={() => review.mutate({ decision: "Rejected", responseNote })}
                   >
-                    {review.isPending && review.variables?.decision === "Rejected"
-                      ? "Rejecting…"
-                      : "Reject request"}
+                    {review.isPending && review.variables?.decision === "Rejected" ? (
+                      <>
+                        <span aria-hidden="true" className={spinner} />
+                        Rejecting…
+                      </>
+                    ) : (
+                      "Reject request"
+                    )}
                   </button>
                   <button
                     type="submit"
                     className={primaryButton}
                     disabled={!canApprove || review.isPending}
                   >
-                    {review.isPending && review.variables?.decision === "Approved"
-                      ? "Approving…"
-                      : "Approve replacement"}
+                    {review.isPending && review.variables?.decision === "Approved" ? (
+                      <>
+                        <span aria-hidden="true" className={spinner} />
+                        Approving…
+                      </>
+                    ) : (
+                      "Approve replacement"
+                    )}
                   </button>
                 </div>
               </form>

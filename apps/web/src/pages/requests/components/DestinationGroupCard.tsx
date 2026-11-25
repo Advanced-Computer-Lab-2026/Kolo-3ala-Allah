@@ -3,7 +3,8 @@ import type { DestinationGroupSchedule } from "../../../shared/api/requests";
 import { calendarDays } from "../../schedules/calendar";
 import { CalendarGrid } from "../../schedules/components/CalendarGrid";
 import { DayList } from "../../schedules/components/DayList";
-import { glassPanel, glassButton } from "../../../shared/ui/styles";
+import { Icon } from "../../../shared/ui/Icon";
+import { interactivePanel, pressable } from "../../../shared/ui/styles";
 
 export function DestinationGroupCard({
   group,
@@ -21,13 +22,13 @@ export function DestinationGroupCard({
     group.daysOff
       .map((day) => calendarDays.find((entry) => entry.day === day)?.name)
       .filter(Boolean)
-      .join(", ") || "None";
+      .join(", ") || "—";
   return (
     <article
       aria-labelledby={`destination-group-heading-${group.groupNumber}`}
-      className={`${glassPanel} p-5 sm:p-6`}
+      className={`${interactivePanel} p-5 sm:p-6 ${selected ? "border-accent bg-wash/40 hover:border-accent" : ""}`}
     >
-      <header className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-4">
+      <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2
             id={`destination-group-heading-${group.groupNumber}`}
@@ -38,24 +39,33 @@ export function DestinationGroupCard({
           <p className="mt-1 text-sm text-muted">
             {group.major} · Semester {group.semester} · {group.sessions.length} weekly sessions
           </p>
-          <p className="mt-2 text-sm text-muted">Days off: {daysOff}</p>
           <p className="mt-1 text-sm text-muted">
-            Matching courses: {group.courseCodes.join(", ") || "None"}
+            Days off: {daysOff} · Matching courses: {group.courseCodes.join(", ") || "—"}
           </p>
         </div>
         {onSelectionChange && (
-          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-line px-4 py-2 text-sm font-semibold">
+          <label
+            className={`${pressable} inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold ${selected ? "border-accent bg-wash text-secondary" : "border-line bg-white hover:border-accent hover:bg-wash"}`}
+          >
             <input
               checked={selected}
               disabled={selectionDisabled}
               onChange={(event) => onSelectionChange(event.target.checked)}
               type="checkbox"
+              className="size-4 accent-accent"
             />{" "}
             Request this group
+            {selected && (
+              <Icon name="check" className="size-4 text-accent motion-safe:animate-pop-in" />
+            )}
           </label>
         )}
       </header>
-      <div role="group" aria-label="Display mode" className="my-4 flex flex-wrap gap-2">
+      <div
+        role="group"
+        aria-label="Display mode"
+        className="my-4 inline-flex flex-wrap gap-1 rounded-lg bg-surface p-1"
+      >
         {(
           [
             ["components", "By component"],
@@ -68,7 +78,7 @@ export function DestinationGroupCard({
             type="button"
             aria-pressed={viewMode === mode}
             onClick={() => setViewMode(mode)}
-            className={`${glassButton} ${viewMode === mode ? "border-accent bg-wash" : ""}`}
+            className={`${pressable} inline-flex min-h-11 cursor-pointer items-center rounded-md px-4 py-2 text-sm font-semibold transition-colors duration-150 ${viewMode === mode ? "bg-white text-ink shadow-glass" : "text-muted hover:text-ink"}`}
           >
             {label}
           </button>
@@ -86,7 +96,7 @@ export function DestinationGroupCard({
                 {sessions.length === 0 ? (
                   <p className="mt-2 text-sm text-muted">No {component} sessions scheduled.</p>
                 ) : (
-                  <ul className="mt-2 divide-y divide-line border-t border-line">
+                  <ul className="mt-2 divide-y divide-line/70">
                     {sessions.map((session) => (
                       <li key={session.id} className="py-3 text-sm">
                         <p className="font-semibold">

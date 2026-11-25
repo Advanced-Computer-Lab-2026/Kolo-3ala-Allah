@@ -38,9 +38,11 @@ export function HomePage() {
         <div className="grid items-start gap-7 xl:grid-cols-[minmax(0,1.55fr)_minmax(300px,1fr)]">
           <div className="min-w-0 space-y-7">
             {student ? (
-              <TodayScheduleCard now={now} />
+              <div>
+                <TodayScheduleCard now={now} />
+              </div>
             ) : (
-              <div className="border-b border-line pb-6">
+              <div className={`border-b border-line pb-6`}>
                 <h2 className="font-editorial text-2xl">Academic work</h2>
                 <p className="mt-2 text-sm leading-relaxed text-muted">
                   Open the student roster to review academic records and scheduling progress.
@@ -50,9 +52,13 @@ export function HomePage() {
                 </Link>
               </div>
             )}
-            <ProfileCard profile={profile.data} summary />
+            <div>
+              <ProfileCard profile={profile.data} summary />
+            </div>
             {student && (
-              <div className="flex flex-wrap items-start justify-between gap-4 border-y border-line py-5">
+              <div
+                className={`flex flex-wrap items-start justify-between gap-4 border-y border-line py-5`}
+              >
                 <div>
                   <h2 className="text-base font-semibold">Registered courses & slots</h2>
                   <p className="mt-1 max-w-md text-sm leading-relaxed text-muted">
@@ -65,7 +71,9 @@ export function HomePage() {
               </div>
             )}
           </div>
-          <NotificationInbox compact />
+          <div>
+            <NotificationInbox compact />
+          </div>
         </div>
       )}
     </div>

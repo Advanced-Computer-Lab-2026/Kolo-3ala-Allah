@@ -1,9 +1,6 @@
 import { Dialog, DialogClose } from "../../../shared/ui/Dialog";
 import type { CourseCatalogueEntry } from "../course-form";
-import { eyebrow, glassButton, primaryButton } from "../../../shared/ui/styles";
-
-const pillBadge =
-  "inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold tracking-wide capitalize";
+import { badge, eyebrow, glassButton, primaryButton } from "../../../shared/ui/styles";
 
 export function CourseDetailsDialog({
   course,
@@ -31,9 +28,7 @@ export function CourseDetailsDialog({
             >
               {course.code}
             </h2>
-            <span className={`${pillBadge} border border-line bg-wash text-secondary`}>
-              {course.courseType}
-            </span>
+            <span className={`${badge.accent} capitalize`}>{course.courseType}</span>
           </div>
           <p className="mt-1 text-base font-semibold text-ink">{course.name}</p>
         </div>
@@ -72,7 +67,7 @@ export function CourseDetailsDialog({
         </Detail>
       </dl>
 
-      <div className="mt-6 border-t border-line pt-4">
+      <div className="mt-6">
         <h3 className="text-xs font-semibold text-muted">Prerequisites</h3>
         {course.prerequisites.length > 0 ? (
           <div className="mt-2 flex flex-wrap gap-1.5">

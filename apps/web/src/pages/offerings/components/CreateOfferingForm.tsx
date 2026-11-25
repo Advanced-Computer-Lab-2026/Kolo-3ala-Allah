@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useCourses } from "../../courses/queries";
 import type { AcademicTerm } from "../../terms/term-form";
 import { humanize } from "../../../shared/ui/labels";
+import { Icon } from "../../../shared/ui/Icon";
 import { QueryState } from "../../../shared/ui/QueryState";
 import {
   detailLabel,
@@ -10,7 +11,9 @@ import {
   filterGrid,
   glassButton,
   glassPanel,
+  pressable,
   primaryButton,
+  spinner,
 } from "../../../shared/ui/styles";
 import {
   dayNames,
@@ -109,13 +112,13 @@ export function CreateOfferingForm({
 
   return (
     <form
-      className={`${glassPanel} mt-6 grid gap-8 p-6`}
+      className={`${glassPanel} mt-6 grid gap-8 p-6 motion-safe:animate-rise`}
       onSubmit={submit}
       noValidate
       aria-labelledby="create-offering-heading"
     >
       <div>
-        <h2 id="create-offering-heading" className="text-lg font-semibold tracking-[-0.02em]">
+        <h2 id="create-offering-heading" className="text-lg font-semibold tracking-tight">
           Create course offering
         </h2>
         <p className="text-xs text-muted">
@@ -128,7 +131,7 @@ export function CreateOfferingForm({
         <p
           id="offering-validation-error"
           role="alert"
-          className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800"
+          className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 motion-safe:animate-rise"
         >
           {validation.message}
         </p>
@@ -212,7 +215,7 @@ export function CreateOfferingForm({
           </div>
           <div>
             <span className={labelClass}>Publication status</span>
-            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-white px-4 py-3 text-sm">
+            <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
               <input
                 type="checkbox"
                 className="mt-0.5 size-4 accent-ink"
@@ -260,12 +263,18 @@ export function CreateOfferingForm({
                       onClick={() =>
                         set("eligibleGroups", toggleEligibleGroup(values.eligibleGroups, key))
                       }
-                      className={`min-h-11 cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-wait disabled:opacity-55 ${
+                      className={`min-h-11 cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold ${pressable} disabled:cursor-wait disabled:opacity-55 ${
                         selected
                           ? "bg-accent text-white"
                           : "border border-line bg-white text-ink hover:bg-wash"
                       }`}
                     >
+                      {selected && (
+                        <Icon
+                          name="check"
+                          className="mr-1 -ml-0.5 inline size-4 align-[-3px] motion-safe:animate-pop-in"
+                        />
+                      )}
                       Sem {semester}
                     </button>
                   );
@@ -283,16 +292,12 @@ export function CreateOfferingForm({
             Add at least one lecture, tutorial or lab group.
           </p>
         )}
-        <div className="grid gap-3">
+        <div className="divide-y divide-line border-y border-line">
           {values.slots.map((slot, index) => {
             const id = (field: string) => `offering-slot-${slot.key}-${field}`;
             const preview = slotCapacityPreview(slot);
             return (
-              <article
-                key={slot.key}
-                className="rounded-xl border border-line bg-white p-4"
-                aria-label={`Group row ${index + 1}`}
-              >
+              <article key={slot.key} className="py-5" aria-label={`Group row ${index + 1}`}>
                 <div className="mb-3 flex items-center justify-between gap-4">
                   <h3 className="text-sm font-semibold">
                     Group row {index + 1} · {humanize(slot.component)}
@@ -448,7 +453,7 @@ export function CreateOfferingForm({
                       }
                     />
                   </div>
-                  <div className="grid grid-cols-2 gap-3 rounded-xl bg-wash px-3 py-2">
+                  <div className="grid grid-cols-2 gap-3 rounded-lg bg-wash px-3 py-2">
                     <div>
                       <span className={detailLabel}>Assigned</span>
                       <output className="text-sm font-semibold" aria-label="Assigned students">
@@ -489,6 +494,7 @@ export function CreateOfferingForm({
 
       <div className="flex justify-end">
         <button type="submit" className={primaryButton} disabled={pending} aria-busy={pending}>
+          {pending && <span aria-hidden="true" className={spinner} />}
           {pending ? "Creating offering…" : "Create offering"}
         </button>
       </div>

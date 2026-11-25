@@ -1,3 +1,4 @@
+import { Icon } from "../../shared/ui/Icon";
 import { QueryState } from "../../shared/ui/QueryState";
 import { useState } from "react";
 import { Link, Navigate } from "react-router";
@@ -7,6 +8,7 @@ import { SchedulingPreferencesForm } from "./components/SchedulingPreferencesFor
 import {
   glassButton,
   glassPanel,
+  iconLeanBack,
   pageIntro,
   pageSubtitle,
   pageTitle,
@@ -33,6 +35,7 @@ export function SchedulingPreferencesPage() {
           <p className={pageSubtitle}>Tell your advisor what works for you this term.</p>
         </div>
         <Link className={glassButton} to="/schedule">
+          <Icon name="chevronLeft" className={iconLeanBack} />
           Back to schedule
         </Link>
       </header>
@@ -80,7 +83,7 @@ export function SchedulingPreferencesPage() {
           {save.isSuccess && (
             <p
               role="status"
-              className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900"
+              className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 motion-safe:animate-rise"
             >
               Your preferences have been saved.
             </p>

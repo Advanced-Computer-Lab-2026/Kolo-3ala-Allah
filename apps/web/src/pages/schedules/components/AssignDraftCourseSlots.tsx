@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { paths } from "../../../shared/api/schema";
-import { fieldInput, glassButton } from "../../../shared/ui/styles";
+import { fieldInput, glassButton, spinner } from "../../../shared/ui/styles";
 import {
   useAssignAdvisingDraftCourseSlots,
   useChangeAdvisingDraftCourseSlots,
@@ -40,7 +40,7 @@ export function AssignDraftCourseSlots({
   if (!components.length) return null;
   return (
     <form
-      className="mt-4 border-t border-line pt-4"
+      className="mt-4 border-t border-line pt-4 motion-safe:animate-fade-in"
       aria-label={assigned ? "Change course slots" : "Assign course slots"}
       onSubmit={(event) => {
         event.preventDefault();
@@ -148,6 +148,7 @@ export function AssignDraftCourseSlots({
         }
         type="submit"
       >
+        {mutation.isPending && <span aria-hidden="true" className={spinner} />}
         {mutation.isPending
           ? assigned
             ? "Changing slots…"

@@ -5,7 +5,7 @@ import {
   useStudentDetails,
 } from "../queries";
 import { useAdvisingStudentDetails, useMandatoryCourseCandidates } from "../../advising/queries";
-import { glassPanel, glassButton, fieldInput } from "../../../shared/ui/styles";
+import { glassPanel, glassButton, fieldInput, iconLean, spinner } from "../../../shared/ui/styles";
 import { humanize, formatInstant } from "../../../shared/ui/labels";
 import { CreditHourAllowance } from "./CreditHourAllowance";
 import { Link } from "react-router";
@@ -150,6 +150,7 @@ export function StudentDetailsDrawer({
               to={`/timetable?student=${encodeURIComponent(student.id)}`}
             >
               View weekly timetable
+              <Icon name="arrow" className={iconLean} />
             </Link>
             {student.studentType === "advising-student" &&
               (account.data?.role === "advisor" || account.data?.role === "coordinator") && (
@@ -158,6 +159,7 @@ export function StudentDetailsDrawer({
                   to={`/transcript?student=${encodeURIComponent(student.id)}`}
                 >
                   View transcript
+                  <Icon name="arrow" className={iconLean} />
                 </Link>
               )}
             {student.studentType === "advising-student" &&
@@ -167,6 +169,7 @@ export function StudentDetailsDrawer({
                   to={`/academic-history?student=${encodeURIComponent(student.id)}`}
                 >
                   View academic history
+                  <Icon name="arrow" className={iconLean} />
                 </Link>
               )}
             {student.studentType === "advising-student" &&
@@ -176,6 +179,7 @@ export function StudentDetailsDrawer({
                   to={`/graduation-plan?student=${encodeURIComponent(student.id)}`}
                 >
                   Graduation plan
+                  <Icon name="arrow" className={iconLean} />
                 </Link>
               )}
           </div>
@@ -196,13 +200,14 @@ export function StudentDetailsDrawer({
                   disabled={statusMutation.isPending}
                   className={`${glassButton} shrink-0`}
                 >
+                  {statusMutation.isPending && <span aria-hidden="true" className={spinner} />}
                   {statusMutation.isPending ? "Saving..." : isActive ? "Deactivate" : "Activate"}
                 </button>
               </div>
               {statusMutation.isError && (
                 <div
                   role="alert"
-                  className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700"
+                  className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 motion-safe:animate-rise"
                 >
                   {statusMutation.error.message}
                 </div>
@@ -232,7 +237,7 @@ export function StudentDetailsDrawer({
               ) : mandatoryCandidates.isError ? (
                 <p
                   role="alert"
-                  className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700"
+                  className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 motion-safe:animate-rise"
                 >
                   {mandatoryCandidates.error.message}
                 </p>
@@ -283,6 +288,7 @@ export function StudentDetailsDrawer({
                 className={`${glassButton} w-full flex items-center justify-center gap-2`}
               >
                 Inspect Draft Timetable
+                <Icon name="arrow" className={iconLean} />
               </Link>
             </div>
           )}
@@ -290,6 +296,14 @@ export function StudentDetailsDrawer({
           <section aria-label="Student record">
             <h4 className="mb-2 text-sm font-semibold text-ink">Student record</h4>
             <dl className="divide-y divide-line border-y border-line text-sm [&>div]:flex-col [&>div]:gap-1 [&_dd]:min-w-0 [&_dd]:text-left sm:[&>div]:flex-row sm:[&>div]:gap-4 sm:[&_dd]:text-right">
+              <div className="flex justify-between gap-4 py-2">
+                <dt className="text-muted">Email</dt>
+                <dd className="text-right font-medium">{student.email}</dd>
+              </div>
+              <div className="flex justify-between gap-4 py-2">
+                <dt className="text-muted">Student type</dt>
+                <dd className="text-right font-medium">{humanize(student.studentType)}</dd>
+              </div>
               <div className="flex justify-between gap-4 py-2">
                 <dt className="text-muted">Academic standing</dt>
                 <dd id="drawerTriggerReason" className="text-right font-medium text-ink">
@@ -369,7 +383,7 @@ export function StudentDetailsDrawer({
                 <p className="text-sm text-muted">Loading advisors…</p>
               ) : advisors.isError ? (
                 <p
-                  className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700"
+                  className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 motion-safe:animate-rise"
                   role="alert"
                 >
                   {advisors.error.message}
@@ -406,6 +420,7 @@ export function StudentDetailsDrawer({
                       advisors.data.length === 0
                     }
                   >
+                    {assignMutation.isPending && <span aria-hidden="true" className={spinner} />}
                     {assignMutation.isPending
                       ? "Saving..."
                       : student.assignedAdvisor
@@ -416,7 +431,7 @@ export function StudentDetailsDrawer({
               )}
               {assignMutation.isError && (
                 <p
-                  className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700"
+                  className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 motion-safe:animate-rise"
                   role="alert"
                 >
                   {assignMutation.error.message}

@@ -6,7 +6,13 @@ import {
   preferencePayload,
   weekdayNames,
 } from "../preferences-form";
-import { fieldInput, glassButton, glassPanel, primaryButton } from "../../../shared/ui/styles";
+import {
+  fieldInput,
+  glassButton,
+  glassPanel,
+  primaryButton,
+  spinner,
+} from "../../../shared/ui/styles";
 
 const inputStyle = fieldInput;
 type Props = {
@@ -277,7 +283,10 @@ export function SchedulingPreferencesForm({ view, onSave, onReload, saving, erro
           </p>
         </section>
         {(validationError || error) && (
-          <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-800">
+          <p
+            role="alert"
+            className="rounded-xl bg-red-50 p-4 text-sm text-red-800 motion-safe:animate-rise"
+          >
             {validationError ?? error}
           </p>
         )}
@@ -286,6 +295,7 @@ export function SchedulingPreferencesForm({ view, onSave, onReload, saving, erro
           disabled={!view.canEdit || saving}
           className={`${primaryButton} w-full`}
         >
+          {saving && <span aria-hidden="true" className={spinner} />}
           {saving ? "Saving…" : view.revision ? "Update preferences" : "Submit preferences"}
         </button>
         <button

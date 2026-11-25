@@ -2,12 +2,14 @@ import { useState } from "react";
 import { ConfirmDialog } from "../../shared/ui/Dialog";
 import { Navigate } from "react-router";
 import {
+  eyebrow,
   fieldInput,
   glassButton,
   glassPanel,
   pageSubtitle,
   pageTitle,
   primaryButton,
+  spinner,
 } from "../../shared/ui/styles";
 import { useAccount } from "./session";
 import { useAddAdvisor, useAdvisorCandidate, useAdvisorOptions, useRemoveAdvisor } from "./queries";
@@ -59,9 +61,7 @@ export function AdvisorManagementPage() {
   return (
     <div className="mx-auto w-full max-w-[1120px] space-y-7">
       <header>
-        <p className="mb-2 text-xs font-bold uppercase tracking-[0.18em] text-secondary">
-          Coordinator workspace
-        </p>
+        <p className={eyebrow}>Coordinator workspace</p>
         <h1 className={pageTitle}>Advisor management</h1>
         <p className={pageSubtitle}>Add advisors by their GUC email or remove an active advisor.</p>
       </header>
@@ -69,7 +69,7 @@ export function AdvisorManagementPage() {
       {message && (
         <p
           role="status"
-          className="rounded-xl border border-line bg-white px-4 py-3 text-sm text-ink"
+          className="rounded-xl border border-line bg-white px-4 py-3 text-sm text-ink motion-safe:animate-rise"
         >
           {message}
         </p>
@@ -102,16 +102,17 @@ export function AdvisorManagementPage() {
               disabled={candidate.isFetching || !email.trim()}
               className={primaryButton}
             >
+              {candidate.isFetching && <span aria-hidden="true" className={spinner} />}
               {candidate.isFetching ? "Looking up…" : "Look up account"}
             </button>
           </form>
           {lookupRequested && candidate.isError && (
-            <p role="alert" className="mt-4 text-sm text-red-700">
+            <p role="alert" className="mt-4 text-sm text-red-700 motion-safe:animate-rise">
               {candidate.error.message}
             </p>
           )}
           {lookupRequested && candidate.data && (
-            <div className="mt-5 border-t border-line pt-4">
+            <div className="mt-5 border-t border-line pt-4 motion-safe:animate-rise">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted">
                 Account found
               </p>
@@ -123,6 +124,7 @@ export function AdvisorManagementPage() {
                 disabled={addAdvisor.isPending}
                 className={`${primaryButton} mt-4`}
               >
+                {addAdvisor.isPending && <span aria-hidden="true" className={spinner} />}
                 {addAdvisor.isPending ? "Adding…" : "Add advisor"}
               </button>
             </div>

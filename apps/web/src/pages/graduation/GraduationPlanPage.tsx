@@ -4,10 +4,17 @@ import { useAccount } from "../accounts/session";
 import {
   glassPanel,
   pageTitle,
+  dangerButton,
   glassButton,
+  pressable,
   primaryButton,
   fieldInput,
+  iconLean,
+  iconLeanBack,
+  pulseDot,
+  spinner,
 } from "../../shared/ui/styles";
+import { Icon } from "../../shared/ui/Icon";
 import { humanize } from "../../shared/ui/labels";
 import { notify } from "../../shared/ui/messages";
 import { Dialog, DialogClose } from "../../shared/ui/Dialog";
@@ -304,7 +311,7 @@ export function GraduationPlanPage() {
           {contextQuery.error?.message ?? "Could not load graduation plan context."}
           <button
             type="button"
-            className="ml-3 font-semibold underline cursor-pointer"
+            className={`${pressable} ml-3 font-semibold underline cursor-pointer`}
             onClick={() => contextQuery.refetch()}
           >
             Retry
@@ -766,8 +773,10 @@ export function GraduationPlanPage() {
             to={`/academic-history?student=${encodeURIComponent(student.id)}`}
           >
             Academic history
+            <Icon name="arrow" className={iconLean} />
           </Link>
           <Link className={glassButton} to="/advising">
+            <Icon name="arrow" className={`${iconLeanBack} rotate-180`} />
             Back to advising
           </Link>
         </div>
@@ -853,7 +862,7 @@ export function GraduationPlanPage() {
       {approvedExitExam && (
         <section
           aria-label="Approved exit exam notice"
-          className="rounded-xl border border-teal-200 bg-teal-50/80 p-4 text-sm text-teal-950"
+          className="rounded-xl border border-teal-200 bg-teal-50/80 p-4 text-sm text-teal-950 motion-safe:animate-fade-in"
         >
           <div className="flex items-start justify-between gap-4">
             <div>
@@ -884,13 +893,17 @@ export function GraduationPlanPage() {
       {/* Existing Plan Status Notice */}
       {existingPlan && (
         <section
-          className={`${glassPanel} flex flex-col gap-4 p-4 bg-surface/50 md:flex-row md:items-center md:justify-between`}
+          className={`${glassPanel} flex flex-col gap-4 bg-surface/50 p-4 motion-safe:animate-fade-in md:flex-row md:items-center md:justify-between`}
         >
           <div className="min-w-0">
             <p className="text-xs font-medium text-muted">Current Plan Status</p>
             <p className="text-sm font-semibold text-ink">
-              Status: <span className="capitalize font-bold">{existingPlan.status}</span> ·{" "}
-              {existingPlan.totalCreditHours} total credit hours
+              Status:{" "}
+              <span className="capitalize font-bold">
+                {isSubmitted && <span className={`${pulseDot} mr-1.5 align-middle`} />}
+                {existingPlan.status}
+              </span>{" "}
+              · {existingPlan.totalCreditHours} total credit hours
             </p>
             {isSubmitted && (
               <p className="mt-1 text-xs text-amber-800 font-semibold">
@@ -900,7 +913,7 @@ export function GraduationPlanPage() {
               </p>
             )}
             {existingPlan.status === "rejected" && (
-              <div className="mt-2 rounded-lg border border-red-200 bg-red-50/60 p-3 text-xs text-red-900">
+              <div className="mt-2 rounded-lg bg-red-50 p-3 text-xs text-red-900">
                 <p className="font-semibold">
                   Rejected by the Coordinator
                   {existingPlan.decidedAt
@@ -914,7 +927,7 @@ export function GraduationPlanPage() {
               </div>
             )}
             {existingPlan.status === "accepted" && (
-              <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50/60 p-3 text-xs text-emerald-900">
+              <div className="mt-2 rounded-lg bg-emerald-50 p-3 text-xs text-emerald-900">
                 <p className="font-semibold">
                   Accepted by the Coordinator
                   {existingPlan.decidedAt
@@ -948,7 +961,7 @@ export function GraduationPlanPage() {
                   type="button"
                   onClick={() => openPlanDecisionDialog("rejected")}
                   disabled={decidePlanMutation.isPending}
-                  className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-red-800 bg-red-800 px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:border-red-900 hover:bg-red-900 disabled:cursor-wait disabled:opacity-55"
+                  className={dangerButton}
                 >
                   Reject plan
                 </button>
@@ -963,7 +976,10 @@ export function GraduationPlanPage() {
 
       {/* Exit Exam Request (Requirement 108) */}
       {showExitExamPanel && (
-        <section aria-label="Exit exam" className={`${glassPanel} flex flex-col gap-4 p-5`}>
+        <section
+          aria-label="Exit exam"
+          className={`${glassPanel} flex flex-col gap-4 p-5 motion-safe:animate-fade-in`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
             <div>
               <h2 className="text-base font-bold text-ink">Exit exam</h2>
@@ -1005,7 +1021,7 @@ export function GraduationPlanPage() {
                 <p className="mt-1 text-sm text-muted">None recorded.</p>
               )}
               {exitExamEligibility.eligible ? (
-                <div className="mt-2 rounded-lg border border-teal-200 bg-teal-50/60 p-3">
+                <div className="mt-2 rounded-lg bg-teal-50 p-3">
                   <p className="text-xs font-semibold text-teal-900">Why it cannot be placed:</p>
                   <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-teal-900">
                     {exitExamEligibility.unplaceableReasons.map((reason) => (
@@ -1082,7 +1098,7 @@ export function GraduationPlanPage() {
       {/* Main Planning Area */}
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Remaining Courses Pool */}
-        <section className={`${glassPanel} p-5 flex flex-col gap-4 lg:col-span-1`}>
+        <section className={`${glassPanel} flex flex-col gap-4 p-5 lg:col-span-1`}>
           <div className="flex items-center justify-between border-b border-line pb-3">
             <div>
               <h2 className="text-base font-bold text-ink">Remaining courses</h2>
@@ -1099,6 +1115,9 @@ export function GraduationPlanPage() {
                   : "bg-amber-100 text-amber-800"
               }`}
             >
+              {unassignedCourses.length > 0 && (
+                <span className={`${pulseDot} mr-1.5 align-middle`} />
+              )}
               {unassignedCourses.length === 0 ? "Complete" : "Pending assignment"}
             </span>
           </div>
@@ -1115,12 +1134,12 @@ export function GraduationPlanPage() {
                 return (
                   <div
                     key={course.code}
-                    className={`rounded-lg border p-3 text-sm transition-colors ${
+                    className={`rounded-lg border p-3 text-sm transition-colors duration-150 ${
                       isCoveredByExitExam
                         ? "border-teal-300 bg-teal-50/50"
                         : isAssigned
                           ? "border-line bg-surface/60 opacity-75"
-                          : "border-line bg-white shadow-sm"
+                          : "border-line bg-white"
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -1156,7 +1175,7 @@ export function GraduationPlanPage() {
         </section>
 
         {/* Planned Terms Columns */}
-        <section className="lg:col-span-2 flex flex-col gap-4">
+        <section className={`flex flex-col gap-4 lg:col-span-2`}>
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold text-ink">Planned terms</h2>
             {isAdvisor && canEdit && terms.length < 3 && (
@@ -1189,7 +1208,10 @@ export function GraduationPlanPage() {
               });
 
               return (
-                <div key={term.tempId} className={`${glassPanel} p-5 flex flex-col gap-4`}>
+                <div
+                  key={term.tempId}
+                  className={`${glassPanel} flex flex-col gap-4 p-5 motion-safe:animate-rise`}
+                >
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
                     <div className="flex items-center gap-3">
                       <select
@@ -1203,7 +1225,7 @@ export function GraduationPlanPage() {
                             ),
                           )
                         }
-                        className="rounded-lg border border-line bg-white px-2.5 py-1 text-sm font-semibold capitalize text-ink"
+                        className="rounded-lg border border-line bg-white px-2.5 py-1 text-sm font-semibold capitalize text-ink transition-[border-color,box-shadow] duration-200 hover:border-accent/45 focus:border-accent focus:shadow-[0_0_0_4px_#17675f1f] focus-visible:outline-none disabled:opacity-60"
                         disabled={!canEdit}
                       >
                         <option value="winter">Winter</option>
@@ -1221,7 +1243,7 @@ export function GraduationPlanPage() {
                             ),
                           )
                         }
-                        className="w-28 rounded-lg border border-line bg-white px-2.5 py-1 text-sm font-semibold text-ink"
+                        className="w-28 rounded-lg border border-line bg-white px-2.5 py-1 text-sm font-semibold text-ink transition-[border-color,box-shadow] duration-200 hover:border-accent/45 focus:border-accent focus:shadow-[0_0_0_4px_#17675f1f] focus-visible:outline-none disabled:opacity-60"
                         placeholder="2026/2027"
                         disabled={!canEdit}
                       />
@@ -1242,7 +1264,7 @@ export function GraduationPlanPage() {
                         <button
                           type="button"
                           onClick={() => removeTerm(termIdx)}
-                          className="text-xs text-red-600 hover:underline cursor-pointer"
+                          className={`${pressable} min-h-8 rounded px-1 text-xs text-red-700 hover:underline cursor-pointer`}
                         >
                           Remove term
                         </button>
@@ -1314,7 +1336,7 @@ export function GraduationPlanPage() {
                               <button
                                 type="button"
                                 onClick={() => removeCourseFromTerm(termIdx, code)}
-                                className="text-xs text-red-600 hover:underline cursor-pointer shrink-0 ml-2"
+                                className={`${pressable} ml-2 min-h-8 shrink-0 rounded px-1 text-xs text-red-700 hover:underline cursor-pointer`}
                               >
                                 Remove
                               </button>
@@ -1335,7 +1357,7 @@ export function GraduationPlanPage() {
       {validationIssues.length > 0 && (
         <section
           aria-label="Validation issues"
-          className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
+          className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 motion-safe:animate-fade-in"
         >
           <h3 className="font-bold mb-1">Academic plan requirements</h3>
           <ul className="list-disc pl-5 space-y-1 text-xs">
@@ -1355,8 +1377,9 @@ export function GraduationPlanPage() {
                 type="button"
                 onClick={handleDeletePlan}
                 disabled={isDeleting || isBusy}
-                className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-50 cursor-pointer"
+                className={`${pressable} min-h-11 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50 cursor-pointer`}
               >
+                {isDeleting && <span aria-hidden="true" className={spinner} />}
                 {isDeleting ? "Deleting plan…" : "Delete draft plan"}
               </button>
             )}
@@ -1372,8 +1395,9 @@ export function GraduationPlanPage() {
                 disabled={
                   isBusy || isDeleting || hardIssues.length > 0 || Boolean(creditLimitError)
                 }
-                className="rounded-lg border border-line bg-surface px-3.5 py-2 text-xs font-semibold text-ink transition hover:bg-wash disabled:opacity-50 cursor-pointer"
+                className={glassButton}
               >
+                {isSaving && <span aria-hidden="true" className={spinner} />}
                 {isSaving
                   ? existingPlan
                     ? "Updating draft…"
@@ -1395,6 +1419,7 @@ export function GraduationPlanPage() {
               }
               className={primaryButton}
             >
+              {isBusy && <span aria-hidden="true" className={spinner} />}
               {isSubmitting
                 ? "Submitting plan…"
                 : isSaving
@@ -1498,6 +1523,9 @@ export function GraduationPlanPage() {
                 disabled={requestExitExamMutation.isPending || exitExamReason.trim().length < 10}
                 className={primaryButton}
               >
+                {requestExitExamMutation.isPending && (
+                  <span aria-hidden="true" className={spinner} />
+                )}
                 {requestExitExamMutation.isPending
                   ? "Submitting request…"
                   : "Submit exit-exam request"}
@@ -1616,6 +1644,9 @@ export function GraduationPlanPage() {
                     : "inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-red-800 bg-red-800 px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:border-red-900 hover:bg-red-900 disabled:cursor-wait disabled:opacity-55"
                 }
               >
+                {decideExitExamMutation.isPending && (
+                  <span aria-hidden="true" className={spinner} />
+                )}
                 {decideExitExamMutation.isPending
                   ? "Saving decision…"
                   : exitExamDecision === "approved"
@@ -1734,6 +1765,7 @@ export function GraduationPlanPage() {
                     : "inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-red-800 bg-red-800 px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:border-red-900 hover:bg-red-900 disabled:cursor-wait disabled:opacity-55"
                 }
               >
+                {decidePlanMutation.isPending && <span aria-hidden="true" className={spinner} />}
                 {decidePlanMutation.isPending
                   ? "Saving decision…"
                   : planDecision === "accepted"

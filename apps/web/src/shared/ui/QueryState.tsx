@@ -1,4 +1,4 @@
-import { glassPanel, glassButton } from "./styles";
+import { glassPanel, glassButton, skeleton } from "./styles";
 
 export function QueryState({
   pending,
@@ -25,9 +25,16 @@ export function QueryState({
     );
   if (pending)
     return (
-      <div className={`${glassPanel} p-9 text-[13px] text-muted`} role="status">
-        <span className="mr-3 inline-block size-2 rounded-full bg-accent" />
-        {pendingMessage}
+      <div
+        className={`${glassPanel} p-6 text-[13px] text-muted motion-safe:animate-fade-in sm:p-7`}
+        role="status"
+      >
+        <div aria-hidden="true" className="space-y-3">
+          <div className={`${skeleton} h-4 w-1/3`} />
+          <div className={`${skeleton} h-3 w-2/3`} />
+          <div className={`${skeleton} h-3 w-1/2`} />
+        </div>
+        <p className="mt-5 text-xs">{pendingMessage}</p>
       </div>
     );
   if (error && variant === "compact")
@@ -41,7 +48,10 @@ export function QueryState({
     );
   if (error)
     return (
-      <div className={`${glassPanel} p-9 text-[13px] text-muted`} role="alert">
+      <div
+        className={`${glassPanel} p-9 text-[13px] text-muted motion-safe:animate-rise`}
+        role="alert"
+      >
         <p className="mb-4">{errorMessage}</p>
         <button className={glassButton} onClick={retry}>
           {retryLabel}

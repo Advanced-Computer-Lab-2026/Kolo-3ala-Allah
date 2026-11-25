@@ -20,10 +20,10 @@ export function WeeklyCalendar({ sessions }: { sessions: CalendarSession[] }) {
               key={mode}
               type="button"
               aria-pressed={view === mode}
-              className={`${glassButton} ${view === mode ? "border-accent bg-wash" : ""}`}
+              className={`${glassButton} transition-colors duration-150 ${view === mode ? "border-accent bg-wash" : ""}`}
               onClick={() => setView(mode)}
             >
-              <Icon name={mode === "calendar" ? "calendar" : "list"} />
+              <Icon name={mode === "calendar" ? "calendar" : "list"} className="shrink-0" />
               {mode === "calendar" ? "Weekly calendar" : "Day list"}
             </button>
           ))}
