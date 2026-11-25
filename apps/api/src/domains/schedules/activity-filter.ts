@@ -27,10 +27,32 @@ export async function filteredHistory(query: z.infer<typeof historyQuerySchema>)
     );
   });
 }
+
+/** Guard spreadsheet formula injection without embedding control chars in a regex literal. */
+export function csvCellNeedsFormulaGuard(text: string): boolean {
+  let index = 0;
+  while (index < text.length) {
+    const code = text.charCodeAt(index);
+    // Skip ASCII C0 controls and space (U+0000–U+0020).
+    if (code <= 0x20) {
+      index += 1;
+      continue;
+    }
+    // Preserve prior /\s/ behavior for other Unicode whitespace.
+    if (/\s/u.test(text[index]!)) {
+      index += 1;
+      continue;
+    }
+    break;
+  }
+  const leading = text[index];
+  return leading === "=" || leading === "+" || leading === "-" || leading === "@";
+}
+
 export function historyCsv(entries: Awaited<ReturnType<typeof filteredHistory>>) {
   const cell = (value: string | number | null) => {
     let text = String(value ?? "");
-    if (/^[\s\u0000-\u001f]*[=+\-@]/.test(text)) text = `'${text}`;
+    if (csvCellNeedsFormulaGuard(text)) text = `'${text}`;
     return `"${text.replaceAll('"', '""')}"`;
   };
   const rows = entries.map((entry) =>

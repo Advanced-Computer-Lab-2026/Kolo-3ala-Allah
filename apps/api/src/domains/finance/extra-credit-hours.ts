@@ -211,9 +211,31 @@ export type ExtraHoursSearchFilters = {
   settlementStatus?: (typeof settlementStatuses)[number];
 };
 
+/**
+ * Canonical settlement option for Coordinator list/filter DTOs (REQ-86 / REQ-102).
+ * Cancelled requests distinguish refund (pay-now) from deferred-charge cancellation
+ * (next-installment). Unknown/missing reversal types remain unmatched by option filters.
+ */
+export function mappedSettlementOption(
+  status: string,
+  reversalType?: "refund" | "deferred-charge-cancellation" | null,
+): "pay-now" | "next-installment" | null {
+  if (
+    status === "deferred" ||
+    (status === "cancelled" && reversalType === "deferred-charge-cancellation")
+  ) {
+    return "next-installment";
+  }
+  if (status === "paid" || (status === "cancelled" && reversalType === "refund")) {
+    return "pay-now";
+  }
+  return null;
+}
+
 export function extraHoursSearchCriteria(filters: ExtraHoursSearchFilters = {}): {
   statuses: (typeof extraHoursStatuses)[number][] | null;
   advisorId?: string;
+  settlementOption?: ExtraHoursSearchFilters["settlementOption"];
   settlementStatus?: ExtraHoursSearchFilters["settlementStatus"];
 } {
   let statuses = new Set<(typeof extraHoursStatuses)[number]>(extraHoursStatuses);
@@ -233,7 +255,24 @@ export function extraHoursSearchCriteria(filters: ExtraHoursSearchFilters = {}):
   return {
     statuses: statuses.size === 0 ? null : [...statuses],
     ...(filters.advisorId ? { advisorId: filters.advisorId } : {}),
+    ...(filters.settlementOption ? { settlementOption: filters.settlementOption } : {}),
     ...(filters.settlementStatus ? { settlementStatus: filters.settlementStatus } : {}),
+  };
+}
+
+function settlementOptionMatchClause(
+  option: "pay-now" | "next-installment",
+): Record<string, unknown> {
+  if (option === "pay-now") {
+    return {
+      $or: [{ status: "paid" }, { status: "cancelled", reversalType: "refund" }],
+    };
+  }
+  return {
+    $or: [
+      { status: "deferred" },
+      { status: "cancelled", reversalType: "deferred-charge-cancellation" },
+    ],
   };
 }
 
@@ -244,11 +283,13 @@ async function listExtraHoursRequests(
   const criteria = extraHoursSearchCriteria(filters);
   if (!criteria.statuses) return [];
   if (studentUserIds && studentUserIds.length === 0) return [];
-  const query: Record<string, unknown> = {
-    status: { $in: criteria.statuses },
-  };
-  if (studentUserIds) query.studentUserId = { $in: [...studentUserIds] };
-  if (criteria.advisorId) query.advisorUserId = criteria.advisorId;
+  const clauses: Record<string, unknown>[] = [{ status: { $in: criteria.statuses } }];
+  if (studentUserIds) clauses.push({ studentUserId: { $in: [...studentUserIds] } });
+  if (criteria.advisorId) clauses.push({ advisorUserId: criteria.advisorId });
+  if (criteria.settlementOption) {
+    // Preserve cancellation-origin distinction from mappedSettlementOption / DTO mapping.
+    clauses.push(settlementOptionMatchClause(criteria.settlementOption));
+  }
   if (criteria.settlementStatus) {
     const chargeQuery: Record<string, unknown> = { status: criteria.settlementStatus };
     if (studentUserIds) chargeQuery.studentUserId = { $in: [...studentUserIds] };
@@ -259,8 +300,9 @@ async function listExtraHoursRequests(
     if (criteria.settlementStatus === "settled") alternatives.push({ status: "paid" });
     if (criteria.settlementStatus === "cancelled") alternatives.push({ status: "cancelled" });
     if (alternatives.length === 0) return [];
-    query.$or = alternatives;
+    clauses.push({ $or: alternatives });
   }
+  const query: Record<string, unknown> = clauses.length === 1 ? clauses[0]! : { $and: clauses };
   const requests = await ExtraHoursRequest.find(query).sort({ createdAt: 1, _id: 1 }).lean();
   const chargeIds = requests.flatMap((request) =>
     request.deferredChargeId ? [request.deferredChargeId] : [],
@@ -1151,15 +1193,7 @@ export function createExtraCreditHoursService(
             decision: record.requestHistory.decision.result,
             responseNote: record.responseNote,
             decidedAt: record.decidedAt ? record.decidedAt.toISOString() : null,
-            settlementOption:
-              record.status === "deferred" ||
-              (record.status === "cancelled" &&
-                record.reversalType === "deferred-charge-cancellation")
-                ? "next-installment"
-                : record.status === "paid" ||
-                    (record.status === "cancelled" && record.reversalType === "refund")
-                  ? "pay-now"
-                  : null,
+            settlementOption: mappedSettlementOption(record.status, record.reversalType),
             settlementStatus: record.settlementStatus,
             requestedHours,
             courses,

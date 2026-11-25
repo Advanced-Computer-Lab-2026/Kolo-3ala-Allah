@@ -1,9 +1,16 @@
 import { randomUUID } from "node:crypto";
 import mongoose from "mongoose";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { AccountIdentity, StudentProfile } from "../accounts/model.js";
 import { getStudentDetails } from "../accounts/service.js";
 import { createAdvisorFixture, createStudentFixture } from "../accounts/test-support.js";
 import { demoSeedTag } from "../../infrastructure/demo-fixtures.js";
+import { CourseOffering } from "../offerings/model.js";
+import {
+  createExistingStudentScheduleFixture,
+  initScheduleFixtureModels,
+  readTermScheduleReferences,
+} from "../schedules/test-support.js";
 import {
   ABSOLUTE_MAXIMUM_HOURS,
   eligibilitySnapshotFromEvaluation,
@@ -23,7 +30,7 @@ import {
 
 describe.skipIf(!process.env.MONGODB_TEST_URI)(
   "REQ-84 view-all extra-hours persistence",
-  { timeout: 30000 },
+  { timeout: 60000 },
   () => {
     const databaseName = `chronos_req84_validation_${randomUUID().replaceAll("-", "")}`;
     let advisorA = "";
@@ -39,6 +46,8 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
     let paidId = "";
     let rejectedId = "";
     let cancelledId = "";
+    const scheduleTermId = "term-84-schedule";
+    let offeringId = "";
 
     const snapshotPending = eligibilitySnapshotFromEvaluation({
       academicStanding: "good-academic-standing",
@@ -76,19 +85,58 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         WalletTransaction.init(),
         UniversityInstallment.init(),
         DeferredCharge.init(),
+        CourseOffering.init(),
+        initScheduleFixtureModels(),
       ]);
       advisorA = await createAdvisorFixture("REQ-84 Advisor A");
       advisorB = await createAdvisorFixture("REQ-84 Advisor B");
       studentAUserId = await createStudentFixture({
         name: "REQ-84 Student A",
         assignedAdvisorId: advisorA,
+        currentAcademicTermId: scheduleTermId,
       });
       studentBUserId = await createStudentFixture({
         name: "REQ-84 Student B",
         assignedAdvisorId: advisorB,
+        currentAcademicTermId: scheduleTermId,
       });
       studentAId = (await getStudentDetails(studentAUserId))?.studentId ?? "";
       studentBId = (await getStudentDetails(studentBUserId))?.studentId ?? "";
+      await createExistingStudentScheduleFixture({
+        studentUserId: studentAUserId,
+        academicTermId: scheduleTermId,
+        courses: [{ courseCode: "CSEN 401", slotIds: ["lecture-1-1"] }],
+      });
+      await createExistingStudentScheduleFixture({
+        studentUserId: studentBUserId,
+        academicTermId: scheduleTermId,
+        courses: [{ courseCode: "MATH 301", slotIds: ["lecture-1-1"] }],
+      });
+      const [offering] = await CourseOffering.create([
+        {
+          academicTermId: scheduleTermId,
+          courseCode: "CSEN 401",
+          revision: 1,
+          published: true,
+          instructors: ["Dr. Read-Only"],
+          eligibleGroups: [{ major: "CS", semester: 5 }],
+          slots: [
+            {
+              id: "lecture-1-1",
+              component: "lecture",
+              groupNumber: "1",
+              sessionNumber: 1,
+              day: 1,
+              startTime: "09:00",
+              endTime: "10:30",
+              room: "C401",
+              maximumCapacity: 30,
+              assignedStudentCount: 2,
+            },
+          ],
+        },
+      ]);
+      offeringId = offering!._id.toString();
 
       const [pending, awaiting, deferredOutstanding, deferredSettled, paid, rejected, cancelled] =
         await ExtraHoursRequest.create([
@@ -317,23 +365,58 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
     });
 
     async function snapshot() {
-      const [requests, charges, wallets, walletTx, installments] = await Promise.all([
+      const [
+        requests,
+        charges,
+        wallets,
+        walletTx,
+        installments,
+        identities,
+        profiles,
+        schedules,
+        offerings,
+      ] = await Promise.all([
         ExtraHoursRequest.find().sort({ _id: 1 }).lean(),
         DeferredCharge.find().sort({ _id: 1 }).lean(),
         WalletAccount.find().sort({ _id: 1 }).lean(),
         WalletTransaction.find().sort({ _id: 1 }).lean(),
         UniversityInstallment.find().sort({ _id: 1 }).lean(),
+        AccountIdentity.find().sort({ _id: 1 }).lean(),
+        StudentProfile.find().sort({ _id: 1 }).lean(),
+        readTermScheduleReferences(scheduleTermId),
+        CourseOffering.find().sort({ _id: 1 }).lean(),
       ]);
-      return { requests, charges, wallets, walletTx, installments };
+      return {
+        requests,
+        charges,
+        wallets,
+        walletTx,
+        installments,
+        identities,
+        profiles,
+        schedules,
+        offerings,
+      };
     }
 
-    it("returns every lifecycle request with eligibility evidence without mutating finance state", async () => {
+    it("returns every lifecycle request with eligibility evidence without mutating finance, accounts, schedules, or offerings", async () => {
       expect(mongoose.connection.name).toBe(databaseName);
       expect(mongoose.connection.name).not.toBe("chronos");
       expect(await findRequestsMissingEligibilitySnapshot()).toEqual([]);
+      expect(offeringId.length).toBeGreaterThan(0);
 
       const before = await snapshot();
+      expect(before.identities.length).toBeGreaterThanOrEqual(4);
+      expect(before.profiles).toHaveLength(2);
+      expect(before.schedules.students).toHaveLength(2);
+      expect(before.offerings).toHaveLength(1);
+      expect(before.offerings[0]?.slots[0]?.assignedStudentCount).toBe(2);
+
       const results = await extraCreditHoursService.searchByStudentId();
+      const byStudent = await extraCreditHoursService.searchByStudentId(studentAId);
+      const filtered = await extraCreditHoursService.searchByStudentId(studentAId, {
+        decision: "pending",
+      });
 
       expect(results.map((result) => result.id)).toEqual([
         pendingId,
@@ -356,6 +439,8 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       ]);
       expect(results[0]?.student.studentId).toBe(studentAId);
       expect(results[2]?.student.studentId).toBe(studentBId);
+      expect(byStudent.every((result) => result.student.studentId === studentAId)).toBe(true);
+      expect(filtered.map((result) => result.id)).toEqual([pendingId]);
       expect(await snapshot()).toEqual(before);
     });
 
