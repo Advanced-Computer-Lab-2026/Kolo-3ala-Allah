@@ -9,8 +9,8 @@ import type { Icon } from "../../shared/ui/Icon";
  *
  * Add a requirement only after its page and tests exist. Not listed on purpose:
  * 1–3 (sign-in, reset and sign-out happen outside the workspace pages), 13 and 118
- * (email only), 59 and 60 (bachelor-project eligibility is not shown), 63–69
- * (mandatory-course selection and removal requests have no page yet).
+ * (email only), 59 and 60 (bachelor-project eligibility is not shown), 63 and 64
+ * (mandatory-course selection and Advisor removal requests have no page yet).
  */
 
 export type Role =
@@ -123,6 +123,11 @@ const pageDetails: Record<string, PageDetails> = {
     description: "Advising students' slot-change requests awaiting review.",
     keywords: ["slot change", "requests", "review", "approve", "reject"],
   },
+  "/mandatory-course-removal-requests": {
+    description:
+      "Advisors' requests to remove mandatory courses, with approve and reject decisions.",
+    keywords: ["mandatory", "removal", "requests", "approve", "reject", "response note"],
+  },
 };
 
 /** Destinations outside the sidebar: the account menu, the bell and page links. */
@@ -134,6 +139,12 @@ function extraPages(role: string | undefined): PageLink[] {
   // Linked from Students and Home for the two roles the page serves.
   if (role === "advisor" || role === "coordinator")
     pages.push({ to: "/slot-change-requests", label: "Slot-change requests", icon: "swap" });
+  if (role === "coordinator")
+    pages.push({
+      to: "/mandatory-course-removal-requests",
+      label: "Mandatory-course removal requests",
+      icon: "list",
+    });
   return pages;
 }
 
@@ -528,6 +539,36 @@ export const requirementFeatures: RequirementFeature[] = [
     title: "View mandatory-course candidates",
     keywords: ["mandatory", "failed courses", "unattended courses"],
     routes: { advisor: advisingDrawer, coordinator: rosterDrawer },
+  },
+  {
+    id: 65,
+    title: "View mandatory-course removal requests",
+    keywords: ["mandatory", "removal", "requests", "list", "pending"],
+    routes: { coordinator: "/mandatory-course-removal-requests" },
+  },
+  {
+    id: 66,
+    title: "Search mandatory-course removal requests",
+    keywords: ["removal", "search", "student id", "course code", "advisor name", "guc email"],
+    routes: { coordinator: "/mandatory-course-removal-requests" },
+  },
+  {
+    id: 67,
+    title: "Filter mandatory-course removal requests",
+    keywords: ["removal", "filter", "advisor", "request status", "submission date"],
+    routes: { coordinator: "/mandatory-course-removal-requests" },
+  },
+  {
+    id: 68,
+    title: "Open a mandatory-course removal request",
+    keywords: ["removal", "select", "request details"],
+    routes: { coordinator: "/mandatory-course-removal-requests" },
+  },
+  {
+    id: 69,
+    title: "Approve or reject a mandatory-course removal",
+    keywords: ["removal", "approve", "reject", "response note", "decision"],
+    routes: { coordinator: "/mandatory-course-removal-requests" },
   },
 
   // Advising schedule building, at /timetable after choosing a student

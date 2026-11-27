@@ -9,7 +9,10 @@ import { createReq120AudienceFixture } from "../accounts/req120-test-support.js"
 import { Notification } from "../notifications/model.js";
 import { notifications } from "../notifications/service.js";
 import { AcademicCourseRecord, MandatoryCourseRemovalRequest } from "./model.js";
-import { mandatoryRemovalRequestedEventId } from "./req120-notifications.js";
+import {
+  mandatoryRemovalActionUrl,
+  mandatoryRemovalRequestedEventId,
+} from "./req120-notifications.js";
 import { submitMandatoryCourseRemovalRequest } from "./service.js";
 import { createAcademicCourseRecordFixture } from "./test-support.js";
 
@@ -100,7 +103,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         expect(item).toMatchObject({
           eventId: mandatoryRemovalRequestedEventId(request._id.toString()),
           type: "advising.mandatory-removal-requested",
-          actionUrl: "/pending-work",
+          actionUrl: mandatoryRemovalActionUrl(request._id.toString()),
           source: { area: "advising", entityId: request._id.toString() },
         });
         expect(item.body).toContain("REQ-120 Advising Advisor requested removing CSEN 401");

@@ -72,6 +72,24 @@ async function expireStripeSession(requestId: string, studentUserId: string, ses
   }
 }
 
+/** Signs and delivers a Stripe test-mode Checkout event to the real webhook handler. */
+async function deliverStripeCheckoutEvent(body: Record<string, unknown>) {
+  const oldSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  process.env.STRIPE_WEBHOOK_SECRET = "whsec_req117_test";
+  const payload = Buffer.from(JSON.stringify(body));
+  const timestamp = Math.floor(Date.now() / 1000);
+  const digest = createHmac("sha256", process.env.STRIPE_WEBHOOK_SECRET)
+    .update(`${timestamp}.`)
+    .update(payload)
+    .digest("hex");
+  try {
+    return await handleStripeCheckoutWebhook(payload, `t=${timestamp},v1=${digest}`);
+  } finally {
+    if (oldSecret === undefined) delete process.env.STRIPE_WEBHOOK_SECRET;
+    else process.env.STRIPE_WEBHOOK_SECRET = oldSecret;
+  }
+}
+
 describe.skipIf(!process.env.MONGODB_TEST_URI)(
   "REQ-117 student notifications on real workflows",
   { timeout: 60000 },
@@ -438,6 +456,71 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
           eventId: `finance:extra-hours:${request._id.toString()}:payment-cancelled:${attempts + 1}`,
           title: "Gateway payment cancelled",
         });
+      });
+
+      it("notifies the paying student once when the gateway webhook confirms payment", async () => {
+        const studentUserId = account("advising-student").id;
+        const request = (await ExtraHoursRequest.findOne({
+          studentUserId,
+          demoKey: "approved-stripe-retry",
+        }).lean())!;
+        expect(request.status).toBe("awaiting-payment-choice");
+        const requestId = request._id.toString();
+        const sessionId = "cs_test_req117_paid";
+        const created = await confirmPaidExtraHours(
+          studentUserId,
+          requestId,
+          "gateway",
+          new Date(),
+          async () => ({ id: sessionId, url: "https://checkout.stripe.test/req117-paid" }),
+        );
+        if (!("checkoutSessionId" in created))
+          throw new Error("Stripe Checkout session was not created.");
+
+        const paymentIntent = "pi_test_req117_paid";
+        const completed = {
+          id: "evt_req117_checkout_completed",
+          type: "checkout.session.completed",
+          data: {
+            object: {
+              id: sessionId,
+              client_reference_id: requestId,
+              amount_total: Math.round(request.totalCost * 100),
+              currency: "egp",
+              payment_status: "paid",
+              payment_intent: paymentIntent,
+              metadata: { requestId, studentUserId },
+            },
+          },
+        };
+        await expect(deliverStripeCheckoutEvent(completed)).resolves.toEqual({ received: true });
+
+        const stored = await ExtraHoursRequest.findById(request._id).lean();
+        expect(stored).toMatchObject({
+          status: "paid",
+          paymentMethod: "gateway",
+          gatewayPaymentReference: paymentIntent,
+        });
+        const succeeded = await events({
+          type: "finance.payment-succeeded",
+          recipientUserId: studentUserId,
+        });
+        expect(succeeded).toHaveLength(1);
+        expect(succeeded[0]).toMatchObject({
+          recipientUserId: studentUserId,
+          eventId: `finance:extra-hours:${requestId}:paid:${paymentIntent}`,
+          actionUrl: "/wallet",
+          source: { area: "finance", entityId: requestId },
+        });
+        expect(succeeded[0]!.body).toContain("through the payment gateway");
+        expect(succeeded[0]!.body).toContain(`Reference: ${paymentIntent}`);
+        expect(succeeded[0]!.body).toContain(`EGP ${request.totalCost.toLocaleString("en-US")}`);
+
+        // Stripe redelivers the same event: the request is already paid, so nothing is sent.
+        await expect(deliverStripeCheckoutEvent(completed)).resolves.toEqual({ received: true });
+        expect(
+          await events({ type: "finance.payment-succeeded", recipientUserId: studentUserId }),
+        ).toHaveLength(1);
       });
 
       it("rolls back a deferral when its notification fails, then notifies once", async () => {

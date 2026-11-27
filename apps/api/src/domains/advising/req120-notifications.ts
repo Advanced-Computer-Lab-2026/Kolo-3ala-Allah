@@ -19,6 +19,13 @@ export function mandatoryRemovalRequestedEventId(requestId: string) {
   return `advising:mandatory-removal:${requestId}:submitted`;
 }
 
+/** The Coordinator's REQ-69 decision page; `?request=` opens one removal request. */
+export const mandatoryRemovalRequestsPagePath = "/mandatory-course-removal-requests";
+
+export function mandatoryRemovalActionUrl(requestId: string) {
+  return `${mandatoryRemovalRequestsPagePath}?${new URLSearchParams({ request: requestId }).toString()}`;
+}
+
 const reasonLabels: Record<string, string> = {
   "first-makeup": "first-makeup eligibility",
   "second-makeup": "second-makeup eligibility",
@@ -45,8 +52,8 @@ export function buildMandatoryRemovalRequestedNotifications(
     title: "Mandatory-course removal needs a decision",
     body: `${advisor} requested removing ${input.courseCode} from the mandatory courses of ${describeNoticeStudent(input.parties.student)}. Reason: ${reason}. Approve or reject the request.`,
     occurredAt: input.requestedAt.toISOString(),
-    // Pending work lists each student's pending mandatory-course removals.
-    actionUrl: "/pending-work",
+    // Opens the Coordinator decision page with this request selected.
+    actionUrl: mandatoryRemovalActionUrl(input.requestId),
     source: { area: "advising", entityId: input.requestId },
   }));
 }

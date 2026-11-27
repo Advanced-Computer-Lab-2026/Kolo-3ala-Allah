@@ -131,6 +131,11 @@ export function useStaffSlotChangeRequestDetails(requestId: string | null, enabl
   return useQuery({
     queryKey: ["staff-slot-change-request-details", requestId],
     enabled: enabled && requestId !== null,
+    // A deep link to an unknown or unavailable request (4xx) fails at once instead of retrying.
+    retry: (failureCount, error) => {
+      const status = (error as Error & { status?: number }).status;
+      return (status === undefined || status >= 500) && failureCount < 2;
+    },
     queryFn: async () => {
       if (!requestId) throw new Error("Select a slot-change request to view its details.");
       const result = await apiClient.GET("/api/requests/slot-change-requests/{id}", {
@@ -142,7 +147,7 @@ export function useStaffSlotChangeRequestDetails(requestId: string | null, enabl
           responseError && typeof responseError === "object" && "message" in responseError
             ? String(responseError.message)
             : "Could not load slot-change request details. Please try again.";
-        throw new Error(message);
+        throw Object.assign(new Error(message), { status: result.response.status });
       }
       return result.data;
     },

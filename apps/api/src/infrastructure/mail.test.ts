@@ -1,6 +1,11 @@
 import { createServer } from "node:net";
+import type { Transporter } from "nodemailer";
 import { afterEach, expect, it, vi } from "vitest";
-import { createAdvisorSystemChangeMailer, createMailer } from "./mail.js";
+import {
+  createAdvisorSystemChangeMailer,
+  createMailer,
+  createProbationWarningMailer,
+} from "./mail.js";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -100,4 +105,23 @@ it("rejects a server without STARTTLS when TLS is required", async () => {
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+it("sends the probation warning to the GUC address with the required text", async () => {
+  const sendMail = vi.fn().mockResolvedValue({});
+  const sendEmail = createProbationWarningMailer({ sendMail } as unknown as Pick<
+    Transporter,
+    "sendMail"
+  >);
+
+  await sendEmail("chronos.test-student@student.guc.edu.eg", "Test Student");
+
+  expect(sendMail).toHaveBeenCalledTimes(1);
+  const message = sendMail.mock.calls[0]![0] as { to: string; subject: string; text: string };
+  expect(message.to).toBe("chronos.test-student@student.guc.edu.eg");
+  expect(message.subject).toMatch(/probation/i);
+  expect(message.text).toContain("Dear Test Student");
+  expect(message.text).toMatch(/academic probation for two consecutive semesters/);
+  expect(message.text).toMatch(/probation during the following semester/);
+  expect(message.text).toMatch(/termination from the university/);
 });

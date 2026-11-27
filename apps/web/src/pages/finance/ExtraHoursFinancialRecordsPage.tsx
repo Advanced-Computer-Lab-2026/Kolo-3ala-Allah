@@ -565,8 +565,14 @@ export function ExtraHoursFinancialRecordsPage() {
                     </div>
                   </dl>
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/70 pt-3 lg:flex-col lg:items-end lg:gap-2 lg:border-t-0 lg:pt-0">
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
                       <span className={badge.neutral}>{humanize(record.status)}</span>
+                      {record.reversalRequestedAt && record.status !== "cancelled" ? (
+                        <span className={badge.warning}>
+                          <Icon name="clock" className="size-3.5" />
+                          Cancellation requested
+                        </span>
+                      ) : null}
                       <p className="font-semibold tabular-nums text-ink">
                         {money.format(record.amount)}
                       </p>

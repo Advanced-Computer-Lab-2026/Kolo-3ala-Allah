@@ -1,7 +1,7 @@
 import { StaffSlotChangeReviewDialog } from "./components/StaffSlotChangeReviewDialog";
 import { SlotChangeComparison } from "./components/SlotChangeComparison";
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, Navigate } from "react-router";
+import { Link, Navigate, useSearchParams } from "react-router";
 import { useAccount } from "../accounts/session";
 import { QueryState } from "../../shared/ui/QueryState";
 import { Icon } from "../../shared/ui/Icon";
@@ -414,8 +414,22 @@ export function StaffSlotChangeRequestsPage() {
   const [course, setCourse] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
-  const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
+  // The open request lives in the `request` query parameter so notification links can open it.
+  // Only the request ID is stored there; filters stay in component state, as before.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedRequestId = searchParams.get("request") || null;
   const [reviewRequestId, setReviewRequestId] = useState<string | null>(null);
+  function setSelectedRequestId(requestId: string | null) {
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (requestId) next.set("request", requestId);
+        else next.delete("request");
+        return next;
+      },
+      { replace: true },
+    );
+  }
   const courses = useStaffCourseOptions(canViewRequests);
   const advisors = useStaffAdvisorOptions(isCoordinator);
 

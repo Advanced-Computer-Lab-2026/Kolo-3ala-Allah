@@ -26,6 +26,8 @@ import {
 import { CalendarConnection } from "../domains/calendar/model.js";
 import { calendarService } from "../domains/schedules/calendar-service.js";
 import { AcademicTerm } from "../domains/terms/model.js";
+import { demoReminderTermId } from "../domains/terms/demo-terms.js";
+import { sendAdvisingDeadlineReminders } from "../domains/notifications/deadline-reminders.js";
 import { Course } from "../domains/courses/model.js";
 import { CourseOffering } from "../domains/offerings/model.js";
 import { weeklyScheduleSchema } from "../domains/schedules/calendar-contract.js";
@@ -123,8 +125,8 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       ).toBe(5);
       expect(await Course.countDocuments({ courseType: "elective" })).toBe(10);
       expect(await Course.countDocuments()).toBe(75);
-      expect(await AcademicTerm.countDocuments()).toBe(5);
-      expect(await StudentSchedule.countDocuments()).toBe(14);
+      expect(await AcademicTerm.countDocuments()).toBe(6);
+      expect(await StudentSchedule.countDocuments()).toBe(15);
       expect(await StudentTermAttendance.countDocuments({ seedTag: demoSeedTag })).toBe(36);
       expect(await CourseAttemptResult.countDocuments({ seedTag: demoSeedTag })).toBe(32);
       const emptyYear = await AcademicTerm.findOne({ academicYear: "2024/2025", season: "winter" });
@@ -380,6 +382,37 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       } finally {
         await new Promise<void>((resolve) => server.close(() => resolve()));
       }
+    });
+
+    it("seeds an advising deadline reminder inside the window for the demo Advisor and Coordinator", async () => {
+      await provisionDemoSystem(auth, "create", "DemoPassword123!");
+      const student = (await findTaggedDemoUser(auth, "advising-student-18"))!;
+      const advisor = (await findTaggedDemoUser(auth, "advisor"))!;
+      const coordinator = (await findTaggedDemoUser(auth, "coordinator"))!;
+      const profile = await StudentProfile.findOne({ userId: student.id }).lean();
+      const term = await AcademicTerm.findById(demoReminderTermId).lean();
+      expect(profile!.assignedAdvisorId).toBe(advisor.id);
+      expect(profile!.currentAcademicTermId).toBe(demoReminderTermId);
+      const untilDeadline = term!.advisingDeadline.getTime() - Date.now();
+      expect(untilDeadline).toBeGreaterThan(0);
+      expect(untilDeadline).toBeLessThanOrEqual(24 * 60 * 60 * 1000);
+      expect(
+        await StudentSchedule.countDocuments({
+          studentUserId: student.id,
+          academicTermId: demoReminderTermId,
+          kind: "advising",
+        }),
+      ).toBe(1);
+
+      await sendAdvisingDeadlineReminders();
+      const reminders = await Notification.find({ type: "advising.deadline-reminder" }).lean();
+      expect(reminders.map((n) => n.recipientUserId).sort()).toEqual(
+        [advisor.id, coordinator.id].sort(),
+      );
+
+      await provisionDemoSystem(auth, "delete");
+      expect(await Notification.countDocuments({ type: "advising.deadline-reminder" })).toBe(0);
+      expect(await AcademicTerm.findById(demoReminderTermId)).toBeNull();
     });
 
     it("preserves existing transcript records on rerun and removes only tagged records on cleanup", async () => {

@@ -272,6 +272,8 @@ export const extraHoursFinancialRecordSchema = z.object({
   transactionReference: z.string().nullable(),
   deferredChargeReference: z.string().nullable(),
   recordedAt: z.iso.datetime(),
+  // Present only when an Advisor has asked the Coordinator to reverse the request (REQ-96/REQ-102).
+  reversalRequestedAt: z.iso.datetime().optional(),
 });
 export const extraHoursFinancialRecordsSchema = z.array(extraHoursFinancialRecordSchema);
 
@@ -511,6 +513,7 @@ export const advisorExtraHoursRequestSchema = z.object({
   decidedAt: z.iso.datetime().nullable(),
   responseNote: z.string().nullable(),
   withdrawnAt: z.iso.datetime().nullable(),
+  reversalRequestedAt: z.iso.datetime().nullable(),
   requestHistory: extraHoursRequestHistorySchema,
 });
 export const advisorExtraHoursRequestsSchema = z.array(advisorExtraHoursRequestSchema);
@@ -519,6 +522,13 @@ export const withdrawExtraHoursResultSchema = z.object({
   id: z.string(),
   status: z.literal("withdrawn"),
   withdrawnAt: z.iso.datetime(),
+});
+export const requestExtraHoursReversalParamsSchema = deferExtraHoursParamsSchema;
+export const requestExtraHoursReversalResultSchema = z.object({
+  id: z.string(),
+  reversalType: z.enum(["refund", "deferred-charge-cancellation"]),
+  amount: z.number().nonnegative(),
+  reversalRequestedAt: z.iso.datetime(),
 });
 
 export const extraHoursDecisionResultSchema = z.object({
@@ -611,6 +621,32 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
         content: message,
       },
       409: { description: "Request is no longer pending", content: message },
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/finance/extra-hours/{id}/request-reversal",
+    summary:
+      "Advisor asks the Coordinator to reverse an approved paid or unpaid deferred extra-hours request",
+    request: { params: requestExtraHoursReversalParamsSchema },
+    responses: {
+      200: {
+        description:
+          "Reversal requested; the request stays approved until a Coordinator reverses it, and every active Coordinator is notified",
+        content: json(requestExtraHoursReversalResultSchema),
+      },
+      400: { description: "Invalid request identifier", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Only Advisors may request a reversal", content: message },
+      404: {
+        description: "Request not found or outside current Advisor assignment",
+        content: message,
+      },
+      409: {
+        description:
+          "Request is not an approved paid or unpaid deferred request, is already cancelled, or already awaits reversal",
+        content: message,
+      },
     },
   });
   registry.registerPath({

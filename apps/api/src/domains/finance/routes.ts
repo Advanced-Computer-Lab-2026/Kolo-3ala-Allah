@@ -30,9 +30,11 @@ import {
   advisorExtraHoursRequestsQuerySchema,
   withdrawExtraHoursParamsSchema,
   reverseExtraHoursParamsSchema,
+  requestExtraHoursReversalParamsSchema,
 } from "./contract.js";
 import { generateExtraHoursReceiptPdf } from "./receipt-pdf.js";
 import { extraCreditHoursService, ExtraCreditHoursRequestError } from "./extra-credit-hours.js";
+import { requestExtraHoursReversal } from "./extra-hours-reversal-request.js";
 
 export function financeRouter(
   auth: Auth,
@@ -54,6 +56,7 @@ export function financeRouter(
     decideExtraHoursRequest?: typeof extraCreditHoursService.decideRequest;
     listOwnExtraHoursRequests?: typeof extraCreditHoursService.listOwnRequests;
     withdrawExtraHoursRequest?: typeof extraCreditHoursService.withdrawRequest;
+    requestExtraHoursReversal?: typeof requestExtraHoursReversal;
   } = {},
 ) {
   const resolvedService = {
@@ -83,6 +86,7 @@ export function financeRouter(
       service.listOwnExtraHoursRequests ?? extraCreditHoursService.listOwnRequests,
     withdrawExtraHoursRequest:
       service.withdrawExtraHoursRequest ?? extraCreditHoursService.withdrawRequest,
+    requestExtraHoursReversal: service.requestExtraHoursReversal ?? requestExtraHoursReversal,
   };
   const router = Router();
 
@@ -281,6 +285,19 @@ export function financeRouter(
       return;
     }
     res.json(await resolvedService.withdrawExtraHoursRequest(res.locals.user, parsed.data.id));
+  });
+
+  router.post("/finance/extra-hours/:id/request-reversal", async (req, res) => {
+    if (res.locals.user.role !== "advisor") {
+      res.status(403).json({ message: "Advisor access required." });
+      return;
+    }
+    const parsed = requestExtraHoursReversalParamsSchema.safeParse(req.params);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid extra-hours request identifier." });
+      return;
+    }
+    res.json(await resolvedService.requestExtraHoursReversal(res.locals.user, parsed.data.id));
   });
 
   router.get("/finance/extra-hours/advisors", async (req, res) => {

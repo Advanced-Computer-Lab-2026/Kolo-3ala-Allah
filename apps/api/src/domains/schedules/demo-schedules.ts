@@ -3,11 +3,13 @@ import type { Auth } from "../../infrastructure/auth.js";
 import { getTaggedDemoUsers } from "../../infrastructure/demo-users.js";
 import { demoSeedTag, demoUsers, type DemoUser } from "../../infrastructure/demo-fixtures.js";
 import { attachDemoTerm } from "../accounts/demo-profiles.js";
+import { StudentProfile } from "../accounts/model.js";
 import { getStudentDetails, getScheduleStudent } from "../accounts/service.js";
 import { getCoursesByCodes } from "../courses/service.js";
 import { getTermOfferings } from "../offerings/service.js";
 import { acquireOfferingTermMutation, prepareOfferingTermMutation } from "../offerings/mutation.js";
 import { synchronizeDemoSlotCounts } from "../offerings/demo-offerings.js";
+import { demoReminderTermId } from "../terms/demo-terms.js";
 import { StudentSchedule, ScheduleWorkflow, StandardScheduleTemplate } from "./model.js";
 import { inspectAssignments } from "./validation.js";
 import { scheduleStage } from "./visibility.js";
@@ -405,6 +407,53 @@ export async function provisionDemoSchedules(
   } finally {
     await session.endSession();
   }
+}
+
+/**
+ * REQ-121 demo: one fictional advising student in the reminder term with an open advising
+ * schedule, assigned to the demo Advisor. The reminder worker notifies that Advisor and the
+ * Coordinator once the server runs inside the term's 24-hour window. It runs before the
+ * timetable loop, which skips students whose current term is not the main demo term. Cleanup
+ * of the tagged schedule and workflow happens in provisionDemoSchedules, and the profile and
+ * term are removed by their own provisioners.
+ */
+export async function provisionDemoDeadlineReminder(auth: Auth, mode: "create" | "delete") {
+  if (mode === "delete") return;
+  const entries = await getTaggedDemoUsers(auth);
+  const student = entries.find(
+    ({ fixture }) => fixture.scheduleScenario === "deadline-reminder",
+  )?.user;
+  const advisor = entries.find(({ fixture }) => fixture.key === "advisor")?.user;
+  const coordinator = entries.find(({ fixture }) => fixture.role === "coordinator")?.user;
+  if (!student || !advisor || !coordinator) return;
+  await StudentProfile.updateOne(
+    { userId: student.id, seedTag: demoSeedTag },
+    { $set: { currentAcademicTermId: demoReminderTermId, assignedAdvisorId: advisor.id } },
+  );
+  // Reruns keep the existing schedule and its workflow history.
+  const schedule = await StudentSchedule.findOneAndUpdate(
+    { studentUserId: student.id, academicTermId: demoReminderTermId },
+    { $setOnInsert: { kind: "advising", revision: 1, seedTag: demoSeedTag } },
+    { upsert: true, returnDocument: "after", runValidators: true },
+  ).lean();
+  await ScheduleWorkflow.updateOne(
+    { studentUserId: student.id, academicTermId: demoReminderTermId },
+    {
+      $setOnInsert: {
+        seedTag: demoSeedTag,
+        actions: [
+          {
+            action: "draft",
+            occurredAt: new Date(),
+            actorUserId: coordinator.id,
+            actorRole: "coordinator",
+            sourceId: schedule!._id.toString(),
+          },
+        ],
+      },
+    },
+    { upsert: true, runValidators: true },
+  );
 }
 
 export async function getProtectedDemoReferences() {

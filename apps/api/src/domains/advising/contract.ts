@@ -85,6 +85,48 @@ export const mandatoryCourseCandidatesSchema = z.object({
   candidates: z.array(mandatoryCourseCandidateSchema),
 });
 
+// REQ-66 to REQ-69: Coordinator views, searches and decides mandatory-course removal requests.
+export const mandatoryCourseRemovalStatuses = ["pending", "approved", "rejected"] as const;
+const isoDatePattern = /^\d{4}-\d{2}-\d{2}$/;
+export const mandatoryCourseRemovalRequestsQuerySchema = z.object({
+  q: z.string().trim().max(100).optional(),
+  advisorUserId: z.string().optional(),
+  status: z.enum(mandatoryCourseRemovalStatuses).optional(),
+  submittedFrom: z.string().regex(isoDatePattern).optional(),
+  submittedTo: z.string().regex(isoDatePattern).optional(),
+});
+export const mandatoryCourseRemovalRequestSchema = z.object({
+  id: z.string(),
+  studentUserId: z.string(),
+  student: z.object({
+    fullName: z.string(),
+    studentId: z.string().nullable(),
+  }),
+  advisorUserId: z.string().nullable(),
+  advisorName: z.string().nullable(),
+  advisorEmail: z.string().nullable(),
+  courseCode: z.string(),
+  reason: z.string(),
+  status: z.enum(mandatoryCourseRemovalStatuses),
+  submittedAt: z.iso.datetime(),
+  responseNote: z.string().nullish(),
+  decidedAt: z.iso.datetime().nullish(),
+  decidedBy: z.string().nullish(),
+});
+export const mandatoryCourseRemovalDecisionInputSchema = z.object({
+  decision: z.enum(["approved", "rejected"]),
+  responseNote: z.string().trim().min(1, "A response note is required."),
+});
+export const mandatoryCourseRemovalDecisionResultSchema = z.object({
+  id: z.string(),
+  studentUserId: z.string(),
+  courseCode: z.string(),
+  status: z.enum(mandatoryCourseRemovalStatuses),
+  responseNote: z.string().nullish(),
+  decidedAt: z.iso.datetime().nullish(),
+  decidedBy: z.string().nullish(),
+});
+
 export function registerAdvisingOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "get",
@@ -164,6 +206,58 @@ export function registerAdvisingOpenApi(registry: OpenAPIRegistry) {
           "Advisors, majors, advising reasons, schedule statuses and pending-request types",
         content: json(advisingStudentFilterOptionsSchema),
       },
+      ...errors,
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/advising/mandatory-course-removal-requests",
+    tags: ["Advising"],
+    summary: "Search and filter mandatory-course removal requests as the Coordinator",
+    description:
+      "Search matches a student ID, student name, course code or Advisor name or email. Selected filters are combined.",
+    request: { query: mandatoryCourseRemovalRequestsQuerySchema },
+    responses: {
+      200: {
+        description: "Matching mandatory-course removal requests, newest first",
+        content: json(z.array(mandatoryCourseRemovalRequestSchema)),
+      },
+      ...errors,
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/advising/mandatory-course-removal-requests/{requestId}",
+    tags: ["Advising"],
+    summary: "View a mandatory-course removal request as the Coordinator",
+    request: { params: z.object({ requestId: z.string() }) },
+    responses: {
+      200: {
+        description: "Details of the selected removal request",
+        content: json(mandatoryCourseRemovalRequestSchema),
+      },
+      404: { description: "Removal request not found" },
+      ...errors,
+    },
+  });
+  registry.registerPath({
+    method: "patch",
+    path: "/api/advising/mandatory-course-removal-requests/{requestId}/decision",
+    tags: ["Advising"],
+    summary: "Approve or reject a mandatory-course removal request",
+    description:
+      "An approval removes the course from the mandatory list and any unprocessed draft schedule. A rejection leaves it mandatory. A response note is required for both decisions.",
+    request: {
+      params: z.object({ requestId: z.string() }),
+      body: { required: true, content: json(mandatoryCourseRemovalDecisionInputSchema) },
+    },
+    responses: {
+      200: {
+        description: "The recorded decision",
+        content: json(mandatoryCourseRemovalDecisionResultSchema),
+      },
+      404: { description: "Removal request not found" },
+      409: { description: "The request was already decided or the draft schedule changed" },
       ...errors,
     },
   });

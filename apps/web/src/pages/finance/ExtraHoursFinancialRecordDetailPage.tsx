@@ -276,6 +276,14 @@ export function ExtraHoursFinancialRecordDetailPage() {
                     {formatInstant(detail.data.reversal.cancelledAt)}
                   </dd>
                 </div>
+                {detail.data.reversalRequestedAt && (
+                  <div>
+                    <dt className="text-xs font-medium text-muted">Advisor requested</dt>
+                    <dd className="mt-1 text-ink">
+                      {formatInstant(detail.data.reversalRequestedAt)}
+                    </dd>
+                  </div>
+                )}
                 {detail.data.reversal.refundTransactionReference && (
                   <div className="min-w-0 sm:col-span-2">
                     <dt className="text-xs font-medium text-muted">Refund transaction</dt>
@@ -293,6 +301,16 @@ export function ExtraHoursFinancialRecordDetailPage() {
               className="space-y-3 border-t border-line pt-4"
               aria-label="Reverse financial record"
             >
+              {detail.data.reversalRequestedAt && (
+                <p className="flex items-start gap-2 text-sm font-medium text-ink">
+                  <Icon name="clock" className="mt-0.5 size-4 shrink-0 text-secondary" />
+                  <span>
+                    The Advisor requested this cancellation on{" "}
+                    {formatInstant(detail.data.reversalRequestedAt)}. Reverse it below to complete
+                    the cancellation.
+                  </span>
+                </p>
+              )}
               <p className="text-sm text-muted">
                 {detail.data.status === "paid"
                   ? "Cancelling this request refunds the full amount to the student's wallet and removes its active extra hours."

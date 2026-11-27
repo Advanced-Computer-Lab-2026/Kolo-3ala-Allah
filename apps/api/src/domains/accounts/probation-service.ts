@@ -1,6 +1,6 @@
 import { AcademicStandingHistory } from "./probation-model.js";
 import { AcademicTerm } from "../terms/model.js";
-import { hasConsecutiveTermProbation } from "./probation-policy.js";
+import { probationWarningTermIds } from "./probation-policy.js";
 import { AccountIdentity } from "./model.js";
 import { ProbationWarningOutbox } from "./probation-notification-model.js";
 
@@ -27,14 +27,18 @@ export async function getStudentProbationHistory(studentUserId: string) {
     .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
 }
 
-export async function studentNeedsProbationWarning(studentUserId: string): Promise<boolean> {
+// Derives every warning term from the student's full recorded history, so the result does
+// not depend on the order in which semesters were recorded. Pending warnings for terms that
+// are no longer the second consecutive probation term are removed before the rest are queued.
+// Each term has one outbox row (unique index), so repeated recordings never duplicate a warning.
+async function queueProbationWarnings(studentUserId: string): Promise<boolean> {
   const history = await AcademicStandingHistory.find({
     studentUserId,
   }).lean();
 
   const terms = await AcademicTerm.find().lean();
 
-  return hasConsecutiveTermProbation(
+  const warningTermIds = probationWarningTermIds(
     history.map((record) => ({
       academicTermId: record.academicTermId,
       standing: record.academicStanding,
@@ -45,51 +49,6 @@ export async function studentNeedsProbationWarning(studentUserId: string): Promi
       season: term.season,
     })),
   );
-}
-
-export async function queueProbationWarning(
-  studentUserId: string,
-  academicTermId: string,
-): Promise<boolean> {
-  const history = await AcademicStandingHistory.find({
-    studentUserId,
-  }).lean();
-
-  const terms = await AcademicTerm.find().lean();
-
-  const targetTerm = terms.find((term) => term._id.toString() === academicTermId);
-
-  if (!targetTerm || targetTerm.season === "summer") {
-    return false;
-  }
-
-  const eligibleTerms = terms
-    .filter(
-      (term) =>
-        term.season !== "summer" && term.startsAt.getTime() <= targetTerm.startsAt.getTime(),
-    )
-    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
-
-  const targetIndex = eligibleTerms.findIndex((term) => term._id.toString() === academicTermId);
-
-  if (targetIndex < 1) return false;
-
-  const previousTerm = eligibleTerms[targetIndex - 1];
-
-  if (!previousTerm) return false;
-
-  const targetStanding = history.find((record) => record.academicTermId === academicTermId);
-
-  const previousStanding = history.find(
-    (record) => record.academicTermId === previousTerm._id.toString(),
-  );
-
-  if (
-    targetStanding?.academicStanding !== "probation" ||
-    previousStanding?.academicStanding !== "probation"
-  ) {
-    return false;
-  }
 
   const student = await AccountIdentity.findById(studentUserId).select("email name role").lean();
 
@@ -102,24 +61,41 @@ export async function queueProbationWarning(
     return false;
   }
 
-  const result = await ProbationWarningOutbox.updateOne(
-    {
-      studentUserId,
-      academicTermId,
-    },
-    {
-      $setOnInsert: {
-        studentUserId,
-        academicTermId,
-        recipientEmail: student.email,
-        fullName: student.name ?? "",
-        status: "pending",
-      },
-    },
-    { upsert: true },
-  );
+  await ProbationWarningOutbox.deleteMany({
+    studentUserId,
+    status: "pending",
+    academicTermId: { $nin: warningTermIds },
+  });
 
-  return result.upsertedCount === 1;
+  let queued = false;
+
+  for (const academicTermId of warningTermIds) {
+    try {
+      const result = await ProbationWarningOutbox.updateOne(
+        {
+          studentUserId,
+          academicTermId,
+        },
+        {
+          $setOnInsert: {
+            studentUserId,
+            academicTermId,
+            recipientEmail: student.email,
+            fullName: student.name ?? "",
+            status: "pending",
+          },
+        },
+        { upsert: true },
+      );
+
+      if (result.upsertedCount === 1) queued = true;
+    } catch (error) {
+      // A concurrent recording inserted the same warning first; the unique index keeps one row.
+      if ((error as { code?: number }).code !== 11000) throw error;
+    }
+  }
+
+  return queued;
 }
 
 export async function recordSemesterAcademicStanding(
@@ -171,5 +147,5 @@ export async function recordSemesterAcademicStanding(
     { upsert: true },
   );
 
-  return queueProbationWarning(studentUserId, academicTermId);
+  return queueProbationWarnings(studentUserId);
 }

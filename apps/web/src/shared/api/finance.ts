@@ -144,6 +144,29 @@ export function useWithdrawExtraHoursRequest(studentId: string) {
   });
 }
 
+export function useRequestExtraHoursReversal(studentId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { data, error, response } = await apiClient.POST(
+        "/api/finance/extra-hours/{id}/request-reversal",
+        { params: { path: { id } } },
+      );
+      if (!data || !response.ok)
+        throw new Error(apiErrorMessage(error, "Could not request this cancellation."));
+      return data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["finance", "extra-hours", "mine", studentId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["finance", "extra-hours", "financial-records"],
+      });
+    },
+  });
+}
+
 export type ExtraHoursSearchFilters = {
   advisorId?: string;
   decision?: "pending" | "approved" | "rejected";
