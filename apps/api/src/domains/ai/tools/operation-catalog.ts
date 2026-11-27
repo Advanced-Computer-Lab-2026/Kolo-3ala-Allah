@@ -1,4 +1,5 @@
-import { generateOpenApiDocument } from "../../../openapi.js";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import type { AiRole } from "../../../infrastructure/ai/types.js";
 
 export type { AiRole };
@@ -653,13 +654,31 @@ function buildParametersSchema(
 
 let cachedCatalog: ChronosOperation[] | null = null;
 
+function loadOpenApiDocument(): {
+  paths?: Record<string, Record<string, Record<string, unknown>>>;
+  components?: { schemas?: Record<string, unknown> };
+} {
+  const candidates = [
+    path.resolve(import.meta.dirname, "../../../../openapi.json"),
+    path.resolve(import.meta.dirname, "../../../../../openapi.json"),
+    path.resolve(process.cwd(), "openapi.json"),
+    path.resolve(process.cwd(), "apps/api/openapi.json"),
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) {
+      return JSON.parse(readFileSync(candidate, "utf8")) as {
+        paths?: Record<string, Record<string, Record<string, unknown>>>;
+        components?: { schemas?: Record<string, unknown> };
+      };
+    }
+  }
+  return {};
+}
+
 export function getChronosOperationCatalog(): ChronosOperation[] {
   if (cachedCatalog) return cachedCatalog;
 
-  const doc = generateOpenApiDocument() as unknown as {
-    paths?: Record<string, Record<string, Record<string, unknown>>>;
-    components?: { schemas?: Record<string, unknown> };
-  };
+  const doc = loadOpenApiDocument();
   const componentsSchemas = doc.components?.schemas;
   const operations: ChronosOperation[] = [];
   const supportedMethods: readonly HttpMethod[] = ["GET", "POST", "PUT", "PATCH", "DELETE"];
