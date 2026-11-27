@@ -312,11 +312,9 @@ export function financeRouter(
     "/finance/extra-hours/financial-records/:requestId/reversal-request/decline",
     async (req, res) => {
       if (res.locals.user.role !== "coordinator" && res.locals.user.role !== "administrator") {
-        res
-          .status(403)
-          .json({
-            message: "Only coordinators and administrators may decline cancellation requests.",
-          });
+        res.status(403).json({
+          message: "Only coordinators and administrators may decline cancellation requests.",
+        });
         return;
       }
       const parsed = declineExtraHoursReversalParamsSchema.safeParse(req.params);
