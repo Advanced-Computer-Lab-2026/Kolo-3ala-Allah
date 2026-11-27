@@ -38,6 +38,7 @@ type FinancialRecordsLocationState = {
   dateTo?: string;
   settlementOption?: "" | NonNullable<ExtraHoursFinancialRecordFilters["settlementOption"]>;
   status?: "" | NonNullable<ExtraHoursFinancialRecordFilters["status"]>;
+  awaitingReversal?: "" | NonNullable<ExtraHoursFinancialRecordFilters["awaitingReversal"]>;
 };
 
 const money = new Intl.NumberFormat("en-EG", {
@@ -75,12 +76,14 @@ function compactFilters(filters: {
   dateTo: string;
   settlementOption: "" | NonNullable<ExtraHoursFinancialRecordFilters["settlementOption"]>;
   status: "" | NonNullable<ExtraHoursFinancialRecordFilters["status"]>;
+  awaitingReversal: "" | NonNullable<ExtraHoursFinancialRecordFilters["awaitingReversal"]>;
 }): ExtraHoursFinancialRecordFilters {
   return {
     ...(filters.dateFrom ? { dateFrom: filters.dateFrom } : {}),
     ...(filters.dateTo ? { dateTo: filters.dateTo } : {}),
     ...(filters.settlementOption ? { settlementOption: filters.settlementOption } : {}),
     ...(filters.status ? { status: filters.status } : {}),
+    ...(filters.awaitingReversal ? { awaitingReversal: filters.awaitingReversal } : {}),
   };
 }
 
@@ -111,6 +114,7 @@ function describeSearch(search: ExtraHoursFinancialRecordSearch) {
   else if (filters.dateTo) parts.push(`until ${filters.dateTo}`);
   if (filters.settlementOption) parts.push(settlementOptionLabels[filters.settlementOption]);
   if (filters.status) parts.push(humanize(filters.status));
+  if (filters.awaitingReversal) parts.push("Awaiting reversal");
   return parts;
 }
 
@@ -154,6 +158,9 @@ export function ExtraHoursFinancialRecordsPage() {
   const [status, setStatus] = useState<
     "" | NonNullable<ExtraHoursFinancialRecordFilters["status"]>
   >(restored?.status ?? "");
+  const [awaitingReversal, setAwaitingReversal] = useState<
+    "" | NonNullable<ExtraHoursFinancialRecordFilters["awaitingReversal"]>
+  >(restored?.awaitingReversal ?? "");
   const [submitted, setSubmitted] = useState<ExtraHoursFinancialRecordSearch | null>(
     restored?.submitted ?? {},
   );
@@ -174,6 +181,7 @@ export function ExtraHoursFinancialRecordsPage() {
       dateTo,
       settlementOption,
       status,
+      awaitingReversal,
     };
   }
 
@@ -210,6 +218,7 @@ export function ExtraHoursFinancialRecordsPage() {
             dateTo,
             settlementOption,
             status,
+            awaitingReversal,
           });
           const hasFilters = Object.keys(filters).length > 0;
           const valueError = validateValue(criterion, trimmed);
@@ -287,6 +296,7 @@ export function ExtraHoursFinancialRecordsPage() {
               setDateTo("");
               setSettlementOption("");
               setStatus("");
+              setAwaitingReversal("");
               setSubmitted({});
               setInputError(null);
               setCriterion("studentId");
@@ -300,7 +310,7 @@ export function ExtraHoursFinancialRecordsPage() {
           className="grid gap-3 border-t border-line pt-4"
           aria-label="Filter extra-hours financial records"
         >
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto] xl:items-end">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(5,minmax(0,1fr))_auto] xl:items-end">
             <div className="min-w-0">
               <label className={detailLabel} htmlFor="financial-record-date-from">
                 From date
@@ -376,6 +386,23 @@ export function ExtraHoursFinancialRecordsPage() {
                 <option value="cancelled">Cancelled</option>
               </select>
             </div>
+            <div className="min-w-0">
+              <label className={detailLabel} htmlFor="financial-record-awaiting-reversal">
+                Cancellation requests
+              </label>
+              <select
+                id="financial-record-awaiting-reversal"
+                className={fieldInput}
+                value={awaitingReversal}
+                onChange={(event) => {
+                  setAwaitingReversal(event.target.value as "" | "true");
+                  clearSubmitted();
+                }}
+              >
+                <option value="">All records</option>
+                <option value="true">Awaiting reversal</option>
+              </select>
+            </div>
             <button
               className={`${glassButton} sm:justify-self-start xl:justify-self-auto`}
               type="button"
@@ -384,6 +411,7 @@ export function ExtraHoursFinancialRecordsPage() {
                 setDateTo("");
                 setSettlementOption("");
                 setStatus("");
+                setAwaitingReversal("");
                 clearSubmitted();
               }}
             >

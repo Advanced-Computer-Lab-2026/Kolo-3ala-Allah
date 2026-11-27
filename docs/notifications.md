@@ -347,6 +347,7 @@ callback with the same occurrence ID.
 | REQ-64 removal, `POST /api/advising/students/{id}/mandatory-course-removal-requests` | `advising.mandatory-removal-requested`                 | `advising:mandatory-removal:<requestId>:submitted`    | `/mandatory-course-removal-requests?request=<requestId>` |
 | REQ-83 extra hours, `POST /api/finance/extra-hours`                                  | `finance.extra-hours-requested`                        | `finance:extra-hours:<requestId>:submitted`           | `/extra-hours`                  |
 | Financial reversal requested (`finance.reversal-requested`), REQ-96 Advisor cancellation request | `requestExtraHoursReversal` in `finance/extra-hours-reversal-request.ts`, same transaction as the conditional claim (`reversalRequestedAt`) | `finance:reversal:<requestId>:requested` | `/extra-hours/financial-records/<requestId>` |
+| REQ-96 decline, `POST /api/finance/extra-hours/financial-records/{requestId}/reversal-request/decline` | `finance.reversal-declined` (requesting Advisor only) | `finance:reversal:<requestId>:declined:<declinedAt ms>` | `/extra-hours` |
 
 The Advisor cancellation request is a design decision, not a workbook row: REQ-96 says approved
 requests "use the cancellation or refund flow", and no workbook row defines who creates that
@@ -355,7 +356,11 @@ the Coordinator's REQ-102 reversal sets `cancelled`. Every active Coordinator is
 The Coordinator's reversal sends no notice. A Coordinator or Administrator can decline a pending
 request with `POST /api/finance/extra-hours/financial-records/{requestId}/reversal-request/decline`.
 That clears the pending request, records the decline, and lets the Advisor ask again. It reverses
-nothing and sends no notice.
+nothing. The requesting Advisor gets one `finance.reversal-declined` notice in the same transaction
+(event ID `finance:reversal:<requestId>:declined:<declinedAt ms>`, link `/extra-hours`).
+
+`awaitingReversal=true` on `GET /api/finance/extra-hours/financial-records` limits results to
+records whose cancellation request still awaits Coordinator reversal.
 
 Producers: [graduation](../apps/api/src/domains/graduation/req120-notifications.ts),
 [advising](../apps/api/src/domains/advising/req120-notifications.ts) and

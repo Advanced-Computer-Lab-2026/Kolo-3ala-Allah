@@ -172,6 +172,7 @@ export function financeRouter(
       "dateTo",
       "settlementOption",
       "status",
+      "awaitingReversal",
     ] as const;
     for (const key of keys) {
       if (Array.isArray(req.query[key])) {

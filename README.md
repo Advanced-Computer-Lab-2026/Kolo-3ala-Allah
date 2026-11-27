@@ -682,9 +682,6 @@ guide.
 
 **README template** — Great Learning, [README File: Everything You Need to Know](https://www.mygreatlearning.com/blog/readme-file/).
 
-No YouTube videos have been recorded as sources. Add any video, article or
-copied code you use to this list in the same pull request.
-
 ## License
 
 **Project code:** the team has not chosen a license yet, so no license is

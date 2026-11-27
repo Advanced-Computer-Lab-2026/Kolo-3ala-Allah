@@ -128,6 +128,14 @@ export const mandatoryCourseRemovalDecisionResultSchema = z.object({
 });
 
 export function registerAdvisingOpenApi(registry: OpenAPIRegistry) {
+  // The submit and pending-list routes return this shorter record, not the full request schema.
+  const removalRequestSummarySchema = z.object({
+    id: z.string(),
+    studentUserId: z.string(),
+    courseCode: z.string(),
+    reason: z.string(),
+    status: z.enum(mandatoryCourseRemovalStatuses),
+  });
   registry.registerPath({
     method: "get",
     path: "/api/advising/academic-history/{id}",
@@ -156,6 +164,27 @@ export function registerAdvisingOpenApi(registry: OpenAPIRegistry) {
         description:
           "Failed and unattended courses that remain mandatory unless an approved removal applies",
         content: json(mandatoryCourseCandidatesSchema),
+      },
+      404: { description: "Advising student not found" },
+      ...errors,
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/advising/students/{id}/mandatory-course-removal-requests",
+    tags: ["Advising"],
+    summary: "Submit a mandatory-course removal request for an assigned advising student",
+    request: {
+      params: z.object({ id: z.string() }),
+      body: {
+        required: true,
+        content: json(z.object({ courseCode: z.string(), reason: z.string() })),
+      },
+    },
+    responses: {
+      201: {
+        description: "The submitted removal request, pending Coordinator review",
+        content: json(removalRequestSummarySchema),
       },
       404: { description: "Advising student not found" },
       ...errors,
@@ -205,6 +234,19 @@ export function registerAdvisingOpenApi(registry: OpenAPIRegistry) {
         description:
           "Advisors, majors, advising reasons, schedule statuses and pending-request types",
         content: json(advisingStudentFilterOptionsSchema),
+      },
+      ...errors,
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/advising/mandatory-course-removal-requests/pending",
+    tags: ["Advising"],
+    summary: "List pending mandatory-course removal requests as the Coordinator",
+    responses: {
+      200: {
+        description: "Pending mandatory-course removal requests",
+        content: json(z.array(removalRequestSummarySchema)),
       },
       ...errors,
     },

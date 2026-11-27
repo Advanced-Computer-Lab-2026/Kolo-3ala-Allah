@@ -223,6 +223,7 @@ export type ExtraHoursFinancialRecordFilters = {
   dateTo?: string;
   settlementOption?: "pay-now" | "next-installment";
   status?: "outstanding" | "settled" | "cancelled";
+  awaitingReversal?: "true";
 };
 
 export type ExtraHoursFinancialRecordSearch = {
@@ -245,6 +246,7 @@ export function useExtraHoursFinancialRecordSearch(search: ExtraHoursFinancialRe
       filters.dateTo ?? null,
       filters.settlementOption ?? null,
       filters.status ?? null,
+      filters.awaitingReversal ?? null,
     ],
     enabled: Boolean(search),
     queryFn: async () => {

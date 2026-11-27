@@ -7,7 +7,10 @@ import { isAdvisorAssignedToAdvisingStudent } from "../accounts/service.js";
 import { notifications } from "../notifications/service.js";
 import { ExtraCreditHoursRequestError } from "./extra-credit-hours.js";
 import { DeferredCharge, ExtraHoursRequest, WalletTransaction } from "./model.js";
-import { buildFinancialReversalRequestedNotifications } from "./req120-notifications.js";
+import {
+  buildFinancialReversalDeclinedNotifications,
+  buildFinancialReversalRequestedNotifications,
+} from "./req120-notifications.js";
 import {
   isExactExtraHoursDeferredChargeLineage,
   isExactExtraHoursPaymentLineage,
@@ -179,7 +182,7 @@ export async function requestExtraHoursReversal(
 /**
  * A Coordinator or Administrator declines a pending Advisor cancellation request. The pending
  * request is cleared (the Advisor may ask again) and the decline is recorded. Nothing is
- * reversed and no notice is sent.
+ * reversed. The requesting Advisor gets one notice, in the same transaction as the write.
  */
 export async function declineExtraHoursReversalRequest(
   caller: Caller,
@@ -195,27 +198,56 @@ export async function declineExtraHoursReversalRequest(
   if (!Types.ObjectId.isValid(requestId)) {
     throw new ExtraCreditHoursRequestError(400, "Invalid financial record identifier.");
   }
-  // Conditional write: only a pending, not-yet-reversed request can be declined.
-  const declined = await ExtraHoursRequest.updateOne(
-    {
+  const noPending = () =>
+    new ExtraCreditHoursRequestError(409, "There is no pending cancellation request to decline.");
+
+  return ExtraHoursRequest.db.transaction(async (session) => {
+    const pending = await ExtraHoursRequest.findOne({
       _id: requestId,
       reversalRequestedAt: { $ne: null },
       status: { $ne: "cancelled" },
-    },
-    {
-      $set: {
-        reversalRequestedAt: null,
-        reversalRequestedByUserId: null,
-        reversalDeclinedAt: now,
-        reversalDeclinedByUserId: caller.id,
+    })
+      .session(session)
+      .lean();
+    if (!pending?.reversalRequestedByUserId || !pending.reversalRequestedAt) throw noPending();
+
+    // Conditional write: only the same pending request (same claim instant) can be declined.
+    const declined = await ExtraHoursRequest.updateOne(
+      {
+        _id: requestId,
+        reversalRequestedAt: pending.reversalRequestedAt,
+        status: { $ne: "cancelled" },
       },
-    },
-  );
-  if (declined.modifiedCount !== 1) {
-    throw new ExtraCreditHoursRequestError(
-      409,
-      "There is no pending cancellation request to decline.",
+      {
+        $set: {
+          reversalRequestedAt: null,
+          reversalRequestedByUserId: null,
+          reversalDeclinedAt: now,
+          reversalDeclinedByUserId: caller.id,
+        },
+      },
+      { session },
     );
-  }
-  return { id: requestId, reversalDeclinedAt: now.toISOString() };
+    if (declined.modifiedCount !== 1) throw noPending();
+
+    // Only the Advisor who asked for the cancellation is told it was declined.
+    const parties = await findCoordinatorNoticeParties(
+      { studentUserId: pending.studentUserId, advisorUserId: pending.reversalRequestedByUserId },
+      session,
+    );
+    const events = buildFinancialReversalDeclinedNotifications(
+      {
+        requestId,
+        courseCodes: pending.courses.map((course) => course.courseCode),
+        amount: pending.totalCost,
+        declinedAt: now,
+        parties,
+      },
+      [pending.reversalRequestedByUserId],
+    );
+    // Sequential: operations in one transaction session must not run concurrently.
+    for (const event of events) await notifications.publish(event, { session });
+
+    return { id: requestId, reversalDeclinedAt: now.toISOString() };
+  });
 }

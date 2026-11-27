@@ -353,6 +353,8 @@ export const extraHoursFinancialRecordSearchQuerySchema = z
     dateTo: z.preprocess(blankToUndefined, financialRecordDateSchema.optional()),
     settlementOption: z.preprocess(blankToUndefined, extraHoursSettlementOptionSchema.optional()),
     status: z.preprocess(blankToUndefined, extraHoursSettlementStatusSchema.optional()),
+    // Only requests with a Cancellation request the Coordinator has not yet reversed or declined.
+    awaitingReversal: z.preprocess(blankToUndefined, z.enum(["true", "false"]).optional()),
   })
   .strict()
   .superRefine((query, context) => {

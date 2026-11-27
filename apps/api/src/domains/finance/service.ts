@@ -1216,6 +1216,7 @@ export async function searchExtraHoursFinancialRecords(input: {
   dateTo?: string | undefined;
   settlementOption?: "pay-now" | "next-installment" | undefined;
   status?: "outstanding" | "settled" | "cancelled" | undefined;
+  awaitingReversal?: "true" | "false" | undefined;
 }): Promise<ExtraHoursFinancialRecord[]> {
   const statuses = requestStatusesForSettlementOption(input.settlementOption);
   let requests: SettledExtraHoursRequest[] = [];
@@ -1308,6 +1309,13 @@ export async function searchExtraHoursFinancialRecords(input: {
     requests = (await ExtraHoursRequest.find(query)
       .sort({ createdAt: -1, _id: -1 })
       .lean()) as SettledExtraHoursRequest[];
+  }
+
+  if (input.awaitingReversal === "true") {
+    // A cancellation request awaits the Coordinator until it is reversed (status cancelled) or declined.
+    requests = requests.filter(
+      (request) => Boolean(request.reversalRequestedAt) && request.status !== "cancelled",
+    );
   }
 
   const records = await mapExtraHoursFinancialRecords(requests);

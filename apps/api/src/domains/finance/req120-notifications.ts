@@ -17,11 +17,18 @@ type NotificationInput = Parameters<typeof notifications.publish>[0];
 
 export const extraHoursRequestedType = "finance.extra-hours-requested";
 export const financialReversalRequestedType = "finance.reversal-requested";
+export const financialReversalDeclinedType = "finance.reversal-declined";
 
 export function financialReversalRequestedEventId(requestId: string) {
   // One Advisor request per ExtraHoursRequest: the status leaves paid/deferred once the
   // Coordinator reverses it, and nothing else can re-open the request, so no revision.
   return `finance:reversal:${requestId}:requested`;
+}
+
+export function financialReversalDeclinedEventId(requestId: string, declinedAt: Date) {
+  // A declined request is cleared and may be requested again, so each decline is keyed by
+  // its own instant. The conditional write in the producer ensures one decline per pending request.
+  return `finance:reversal:${requestId}:declined:${declinedAt.getTime()}`;
 }
 
 export function buildFinancialReversalRequestedNotifications(
@@ -50,6 +57,30 @@ export function buildFinancialReversalRequestedNotifications(
     occurredAt: input.requestedAt.toISOString(),
     // The Coordinator reviews and reverses the request on the REQ-102 detail page.
     actionUrl: `/extra-hours/financial-records/${input.requestId}`,
+    source: { area: "finance", entityId: input.requestId },
+  }));
+}
+
+/** Sent to the requesting Advisor only when a Coordinator declines their cancellation request. */
+export function buildFinancialReversalDeclinedNotifications(
+  input: {
+    requestId: string;
+    courseCodes: readonly string[];
+    amount: number;
+    declinedAt: Date;
+    parties: CoordinatorNoticeParties;
+  },
+  recipientUserIds: readonly string[],
+): NotificationInput[] {
+  const cost = `EGP ${input.amount.toLocaleString("en-US")}`;
+  return recipientUserIds.map((recipientUserId) => ({
+    eventId: financialReversalDeclinedEventId(input.requestId, input.declinedAt),
+    recipientUserId,
+    type: financialReversalDeclinedType,
+    title: "Cancellation request declined",
+    body: `The Coordinator declined your cancellation request for the extra-hours request for ${describeNoticeStudent(input.parties.student)}: ${input.courseCodes.join(", ")} (${cost}). The request stays approved.`,
+    occurredAt: input.declinedAt.toISOString(),
+    actionUrl: "/extra-hours",
     source: { area: "finance", entityId: input.requestId },
   }));
 }
