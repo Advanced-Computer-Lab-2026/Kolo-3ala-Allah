@@ -235,6 +235,13 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-92 seeded demo workflow", ()
     );
     expect(forbiddenDownload.status).toBe(403);
 
+    // Recreate a legacy record beside current fixtures before installing the old index.
+    await DeferredCharge.collection.updateOne(
+      { requestId: deferredDemo._id },
+      { $unset: { reference: "" } },
+    );
+    await DeferredCharge.collection.createIndex({ reference: 1 }, { unique: true });
+    expect(await DeferredCharge.countDocuments({ reference: null })).toBe(1);
     const confirmation = await request(`/api/finance/extra-hours/${approved!.id}/defer`, {
       method: "POST",
     });
@@ -258,6 +265,8 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-92 seeded demo workflow", ()
       amount: 1000,
     }).lean();
     expect(charge?.installmentId.toString()).toBe(approved!.nextInstallment.id);
+    expect(charge?.reference).toBe(`extra-hours-${approved!.id}`);
+    expect(await DeferredCharge.countDocuments({ reference: null })).toBe(1);
     expect(await UniversityInstallment.countDocuments({ studentUserId, status: "upcoming" })).toBe(
       2,
     );

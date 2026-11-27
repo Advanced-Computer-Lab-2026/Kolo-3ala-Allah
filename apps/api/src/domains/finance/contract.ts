@@ -39,6 +39,7 @@ export const approvedExtraHoursRequestSchema = z.object({
   approvedAt: z.iso.datetime(),
   nextInstallment: z.object({ id: z.string(), dueAt: z.iso.datetime() }).nullable(),
   gatewayPaymentStatus: z.enum(["failed", "cancelled"]).nullable(),
+  gatewayCheckoutPending: z.boolean().optional(),
 });
 export const approvedExtraHoursRequestsSchema = z.array(approvedExtraHoursRequestSchema);
 export const deferredExtraHoursSchema = z.object({
@@ -65,8 +66,19 @@ export const stripeCheckoutSchema = z.object({
   checkoutUrl: z.url(),
   checkoutSessionId: z.string().startsWith("cs_test_"),
 });
-export const stripeCheckoutCancelSchema = z.object({ cancelled: z.boolean() });
-export const payExtraHoursResultSchema = z.union([paidExtraHoursSchema, stripeCheckoutSchema]);
+export const stripeCheckoutStatusSchema = z.object({
+  requestId: z.string(),
+  checkoutStatus: z.enum(["open", "processing", "paid", "cancelled", "inactive", "unavailable"]),
+});
+const stripeCheckoutStatusesSchema = z.array(stripeCheckoutStatusSchema);
+export const stripeCheckoutCancelSchema = stripeCheckoutStatusSchema.extend({
+  cancelled: z.boolean(),
+});
+export const payExtraHoursResultSchema = z.union([
+  paidExtraHoursSchema,
+  stripeCheckoutSchema,
+  stripeCheckoutStatusSchema,
+]);
 export const extraHoursPaymentReceiptSchema = z.object({
   type: z.literal("payment-receipt"),
   requestId: z.string(),
@@ -929,7 +941,7 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
     responses: {
       200: {
         description:
-          "Wallet payment activates approved courses immediately; Stripe returns a hosted test Checkout URL and activates only after a signed webhook confirms payment",
+          "Wallet settlement, hosted Stripe test Checkout URL, or verified Checkout status",
         content: json(payExtraHoursResultSchema),
       },
       400: { description: "Invalid extra-hours request identifier", content: message },
@@ -953,6 +965,22 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
   });
   registry.registerPath({
     method: "post",
+    path: "/api/finance/extra-hours/sync-checkout",
+    summary: "Verify and reconcile the signed-in student's active Stripe test Checkout Sessions",
+    responses: {
+      200: {
+        description: "Status of owned Checkout Sessions",
+        content: json(stripeCheckoutStatusesSchema),
+      },
+      401: { description: "Unauthenticated or inactive account" },
+      403: {
+        description: "Only advising students may synchronize their Stripe Checkout",
+        content: message,
+      },
+    },
+  });
+  registry.registerPath({
+    method: "post",
     path: "/api/finance/extra-hours/{id}/cancel-checkout",
     summary: "Cancel the signed-in student's active Stripe test Checkout Session",
     request: { params: payExtraHoursParamsSchema },
@@ -970,6 +998,10 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
       404: { description: "Approved extra-hours request not found", content: message },
       409: {
         description: "Checkout cannot be cancelled or request is no longer awaiting choice",
+        content: message,
+      },
+      503: {
+        description: "Stripe test-mode configuration or provider is unavailable",
         content: message,
       },
     },

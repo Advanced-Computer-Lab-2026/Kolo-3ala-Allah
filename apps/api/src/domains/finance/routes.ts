@@ -5,6 +5,7 @@ import {
   confirmDeferredExtraHours,
   confirmPaidExtraHours,
   cancelStripeCheckout,
+  syncStripeCheckouts,
   ExtraHoursSettlementError,
   getApprovedExtraHours,
   getExtraHoursFinancialRecordDetail,
@@ -50,6 +51,7 @@ export function financeRouter(
     confirmDeferredExtraHours?: typeof confirmDeferredExtraHours;
     confirmPaidExtraHours?: typeof confirmPaidExtraHours;
     cancelStripeCheckout?: typeof cancelStripeCheckout;
+    syncStripeCheckouts?: typeof syncStripeCheckouts;
     searchExtraHoursFinancialRecords?: typeof searchExtraHoursFinancialRecords;
     getExtraHoursFinancialRecordDetail?: typeof getExtraHoursFinancialRecordDetail;
     reverseExtraHoursRequest?: typeof reverseExtraHoursRequest;
@@ -72,6 +74,7 @@ export function financeRouter(
     confirmDeferredExtraHours: service.confirmDeferredExtraHours ?? confirmDeferredExtraHours,
     confirmPaidExtraHours: service.confirmPaidExtraHours ?? confirmPaidExtraHours,
     cancelStripeCheckout: service.cancelStripeCheckout ?? cancelStripeCheckout,
+    syncStripeCheckouts: service.syncStripeCheckouts ?? syncStripeCheckouts,
     searchExtraHoursFinancialRecords:
       service.searchExtraHoursFinancialRecords ?? searchExtraHoursFinancialRecords,
     getExtraHoursFinancialRecordDetail:
@@ -449,6 +452,16 @@ export function financeRouter(
         body.data.method,
       ),
     );
+  });
+
+  router.post("/finance/extra-hours/sync-checkout", async (_req, res) => {
+    if (res.locals.user.role !== "advising-student") {
+      res
+        .status(403)
+        .json({ message: "Only advising students may synchronize their Stripe Checkout." });
+      return;
+    }
+    res.json(await resolvedService.syncStripeCheckouts(res.locals.user.id));
   });
 
   router.post("/finance/extra-hours/:id/cancel-checkout", async (req, res) => {

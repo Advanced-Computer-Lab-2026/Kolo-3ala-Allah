@@ -2,14 +2,23 @@ import { createHmac, randomUUID } from "node:crypto";
 import mongoose from "mongoose";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  cancelStripeCheckout,
   confirmDeferredExtraHours,
   confirmPaidExtraHours,
+  getApprovedExtraHours,
   getOwnExtraHoursHistory,
   getOwnWallet,
   handleStripeCheckoutWebhook,
   reverseExtraHoursRequest,
+  syncStripeCheckouts,
 } from "./service.js";
-import { DeferredCharge, ExtraHoursRequest, WalletAccount, WalletTransaction } from "./model.js";
+import {
+  DeferredCharge,
+  ExtraHoursRequest,
+  UniversityInstallment,
+  WalletAccount,
+  WalletTransaction,
+} from "./model.js";
 
 describe.skipIf(!process.env.MONGODB_TEST_URI)(
   "REQ-90 wallet and REQ-91 gateway payment transactions",
@@ -231,6 +240,133 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       expect(await WalletTransaction.countDocuments({ userId: studentUserId })).toBe(0);
     });
 
+    it("reuses an open checkout and allows deferral only after the checkout is cancelled", async () => {
+      const studentUserId = "student-req90-open-checkout";
+      await seedWallet(studentUserId, 1000);
+      await UniversityInstallment.create({
+        studentUserId,
+        dueAt: new Date("2026-12-15T00:00:00.000Z"),
+      });
+      const requestId = (await createApproved(studentUserId))._id.toString();
+      const checkout = { id: "cs_test_open", url: "https://checkout.stripe.com/c/pay/test" };
+      const createCheckout = vi.fn().mockResolvedValue(checkout);
+      await confirmPaidExtraHours(studentUserId, requestId, "gateway", now, createCheckout);
+
+      expect(await getApprovedExtraHours(studentUserId, now)).toEqual([
+        expect.objectContaining({ id: requestId, gatewayCheckoutPending: true }),
+      ]);
+      for (const settle of [
+        () => confirmPaidExtraHours(studentUserId, requestId, "wallet", now),
+        () => confirmDeferredExtraHours(studentUserId, requestId, now),
+      ]) {
+        await expect(settle()).rejects.toMatchObject({
+          status: 409,
+          message: expect.stringContaining("open Stripe checkout"),
+        });
+      }
+      expect(await DeferredCharge.countDocuments({ requestId })).toBe(0);
+
+      vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_example");
+      const stripeSession = {
+        ...checkout,
+        amount_total: 60000,
+        currency: "egp",
+        payment_status: "unpaid",
+        metadata: { requestId, studentUserId },
+      };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (_url: string, init?: RequestInit) =>
+          Response.json({ ...stripeSession, status: init?.method === "POST" ? "expired" : "open" }),
+        ),
+      );
+      try {
+        await expect(
+          confirmPaidExtraHours(studentUserId, requestId, "gateway", now, createCheckout),
+        ).resolves.toMatchObject({ checkoutSessionId: checkout.id, checkoutUrl: checkout.url });
+        await expect(cancelStripeCheckout(studentUserId, requestId)).resolves.toMatchObject({
+          checkoutStatus: "cancelled",
+          cancelled: true,
+        });
+      } finally {
+        vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
+      }
+      expect(createCheckout).toHaveBeenCalledTimes(1);
+
+      await expect(confirmDeferredExtraHours(studentUserId, requestId, now)).resolves.toMatchObject(
+        {
+          amount: 600,
+          activatedCourses: ["CSEN 502"],
+        },
+      );
+      expect(await DeferredCharge.countDocuments({ requestId, status: "outstanding" })).toBe(1);
+      expect(await getOwnWallet(studentUserId)).toMatchObject({ balance: 1000 });
+    });
+
+    it.each(["sync", "continue", "cancel", "cancel-race"] as const)(
+      "reconciles a paid session through %s before the webhook arrives",
+      async (action) => {
+        const studentUserId = `student-stripe-${action}`;
+        const requestId = (await createApproved(studentUserId))._id.toString();
+        const checkout = { id: `cs_test_${action}`, url: "https://checkout.stripe.com/test" };
+        const createCheckout = vi.fn().mockResolvedValue(checkout);
+        await confirmPaidExtraHours(studentUserId, requestId, "gateway", now, createCheckout);
+        const paidSession = {
+          ...checkout,
+          status: "complete",
+          payment_status: "paid",
+          amount_total: 60000,
+          currency: "egp",
+          payment_intent: `pi_test_${action}`,
+          metadata: { requestId, studentUserId },
+        };
+        let expiryAttempted = false;
+        const stripe = vi.fn(async (_url: string, init?: RequestInit) => {
+          if (action === "cancel-race" && !expiryAttempted && init?.method !== "POST")
+            return Response.json({ ...paidSession, status: "open", payment_status: "unpaid" });
+          if (init?.method === "POST") {
+            expiryAttempted = true;
+            return Response.json({}, { status: 400 });
+          }
+          return Response.json(paidSession);
+        });
+        vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_example");
+        vi.stubGlobal("fetch", stripe);
+        try {
+          if (action === "sync") {
+            const result = await Promise.all([
+              syncStripeCheckouts(studentUserId),
+              syncStripeCheckouts(studentUserId),
+            ]);
+            expect(result.flat()).toContainEqual({ requestId, checkoutStatus: "paid" });
+          } else if (action === "continue") {
+            await expect(
+              confirmPaidExtraHours(studentUserId, requestId, "gateway", now, createCheckout),
+            ).resolves.toEqual({ requestId, checkoutStatus: "paid" });
+          } else {
+            await expect(cancelStripeCheckout(studentUserId, requestId)).resolves.toEqual({
+              requestId,
+              checkoutStatus: "paid",
+              cancelled: false,
+            });
+          }
+        } finally {
+          vi.unstubAllGlobals();
+          vi.unstubAllEnvs();
+        }
+        expect(expiryAttempted).toBe(action === "cancel-race");
+        expect(createCheckout).toHaveBeenCalledTimes(1);
+        expect(await ExtraHoursRequest.findById(requestId).lean()).toMatchObject({
+          status: "paid",
+          gatewayPaymentReference: paidSession.payment_intent,
+          activeCourseCodes: ["CSEN 502"],
+        });
+        expect(await getApprovedExtraHours(studentUserId, now)).toEqual([]);
+        expect(await WalletTransaction.countDocuments({ userId: studentUserId })).toBe(0);
+      },
+    );
+
     it("keeps both gateway outcomes after a retry, wallet payment and refund", async () => {
       const studentUserId = "student-req93-gateway-cancelled";
       const request = await createApproved(studentUserId);
@@ -300,6 +436,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         const [awaiting] = await getOwnExtraHoursHistory(studentUserId);
         expect(awaiting?.requestHistory.status).toBe("awaiting-payment-choice");
         expect(awaiting?.requestHistory.events).toEqual(cancelled?.requestHistory.events);
+        await expect(deliverStripeEvent(event)).resolves.toEqual({ received: true });
         await deliverStripeEvent({
           ...event,
           id: "evt_test_checkout_failed",

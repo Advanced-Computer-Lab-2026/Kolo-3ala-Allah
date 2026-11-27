@@ -63,40 +63,66 @@ export async function createStripeCheckoutSession(
   return { id: result.id, url: result.url };
 }
 
-export async function expireStripeCheckoutSession(sessionId: string): Promise<void> {
+export async function retrieveStripeCheckoutSession(sessionId: string) {
+  const response = await fetch(
+    `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`,
+    {
+      headers: { Authorization: `Bearer ${stripeSecretKey()}` },
+      signal: AbortSignal.timeout(8000),
+    },
+  );
+  const result = (await response.json()) as StripeCheckoutDetails;
+  if (
+    !response.ok ||
+    result?.id !== sessionId ||
+    !sessionId.startsWith("cs_test_") ||
+    !["open", "complete", "expired"].includes(result.status)
+  )
+    throw new Error("Stripe could not retrieve the test Checkout Session.");
+  return result;
+}
+
+export async function expireStripeCheckoutSession(sessionId: string) {
   const response = await fetch(
     `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}/expire`,
     {
       method: "POST",
       headers: { Authorization: `Bearer ${stripeSecretKey()}` },
+      signal: AbortSignal.timeout(8000),
     },
   );
-  const result: unknown = await response.json();
-  if (
-    !response.ok ||
-    typeof result !== "object" ||
-    result === null ||
-    !("status" in result) ||
-    result.status !== "expired"
-  )
+  // Checkout may finish or expire between our lookup and the expiry request.
+  const result = response.ok
+    ? ((await response.json()) as StripeCheckoutDetails)
+    : await retrieveStripeCheckoutSession(sessionId);
+  if (result?.id !== sessionId || !["expired", "complete"].includes(result.status))
     throw new Error("Stripe could not cancel the active test Checkout Session.");
+  return result;
 }
+
+type StripeCheckoutFields = {
+  id: string;
+  client_reference_id: string | null;
+  amount_total: number | null;
+  currency: string | null;
+  payment_status: string;
+  payment_intent: string | { id: string } | null;
+  metadata: { requestId?: string; studentUserId?: string } | null;
+};
+
+export type StripeCheckoutDetails = StripeCheckoutFields & {
+  status: "open" | "complete" | "expired";
+  url: string | null;
+};
 
 export type StripeCheckoutEvent = {
   id: string;
   type:
     | "checkout.session.completed"
+    | "checkout.session.async_payment_succeeded"
     | "checkout.session.async_payment_failed"
     | "checkout.session.expired";
-  session: {
-    id: string;
-    client_reference_id: string | null;
-    amount_total: number | null;
-    currency: string | null;
-    payment_status: string;
-    payment_intent: string | { id: string } | null;
-    metadata: { requestId?: string; studentUserId?: string };
-  };
+  session: StripeCheckoutFields;
 };
 
 export function parseStripeCheckoutEvent(
@@ -131,6 +157,7 @@ export function parseStripeCheckoutEvent(
     typeof event.id !== "string" ||
     ![
       "checkout.session.completed",
+      "checkout.session.async_payment_succeeded",
       "checkout.session.async_payment_failed",
       "checkout.session.expired",
     ].includes(String(event.type))

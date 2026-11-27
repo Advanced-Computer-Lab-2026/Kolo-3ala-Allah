@@ -20,13 +20,17 @@ import type {
   extraHoursFinancialRecordSchema,
   extraHoursReceiptSchema,
   myExtraHoursHistorySchema,
-  paidExtraHoursSchema,
+  payExtraHoursResultSchema,
+  stripeCheckoutStatusSchema,
 } from "./contract.js";
 import type { z } from "zod";
 import {
   createStripeCheckoutSession,
   expireStripeCheckoutSession,
   parseStripeCheckoutEvent,
+  retrieveStripeCheckoutSession,
+  type StripeCheckoutDetails,
+  type StripeCheckoutEvent,
   type StripeCheckoutRequest,
 } from "./stripe-checkout.js";
 import {
@@ -61,6 +65,14 @@ export class ExtraHoursSettlementError extends Error {
   ) {
     super(message);
   }
+}
+
+function requireNoPendingStripeCheckout(request: { gatewayCheckoutSessionId?: string | null }) {
+  if (request.gatewayCheckoutSessionId)
+    throw new ExtraHoursSettlementError(
+      409,
+      "Finish or cancel the open Stripe checkout before choosing another payment option.",
+    );
 }
 
 /** Cancel a paid or unpaid deferred extra-hours request and reverse its settlement atomically. */
@@ -462,10 +474,7 @@ export async function confirmPaidExtraHours(
   checkoutSession: (
     input: StripeCheckoutRequest,
   ) => Promise<{ id: string; url: string }> = createStripeCheckoutSession,
-): Promise<
-  | z.infer<typeof paidExtraHoursSchema>
-  | { requestId: string; checkoutSessionId: string; checkoutUrl: string }
-> {
+): Promise<z.infer<typeof payExtraHoursResultSchema>> {
   const paidAt = now;
   if (!Types.ObjectId.isValid(requestId))
     throw new ExtraHoursSettlementError(404, "Approved extra-hours request not found.");
@@ -475,7 +484,11 @@ export async function confirmPaidExtraHours(
     status: "awaiting-payment-choice",
   });
   if (!eligible) {
-    const exists = await ExtraHoursRequest.exists({ _id: requestId, studentUserId: userId });
+    const exists = await ExtraHoursRequest.findOne({ _id: requestId, studentUserId: userId })
+      .select("status paymentMethod")
+      .lean();
+    if (method === "gateway" && exists?.status === "paid" && exists.paymentMethod === "gateway")
+      return { requestId, checkoutStatus: "paid" };
     throw new ExtraHoursSettlementError(
       exists ? 409 : 404,
       exists
@@ -488,10 +501,25 @@ export async function confirmPaidExtraHours(
     const request = await ExtraHoursRequest.findOne({
       _id: requestId,
       studentUserId: userId,
-      status: "awaiting-payment-choice",
     }).lean();
-    if (!request)
+    if (request?.status === "paid" && request.paymentMethod === "gateway")
+      return { requestId, checkoutStatus: "paid" };
+    if (request?.status !== "awaiting-payment-choice")
       throw new ExtraHoursSettlementError(409, "This request is no longer awaiting settlement.");
+    if (request.gatewayCheckoutSessionId) {
+      const { checkoutStatus, checkout } = await resolveStripeCheckout(
+        { requestId, studentUserId: userId, amount: request.totalCost },
+        request.gatewayCheckoutSessionId,
+      );
+      if (checkoutStatus === "open" && typeof checkout.url === "string") {
+        return {
+          requestId,
+          checkoutSessionId: request.gatewayCheckoutSessionId,
+          checkoutUrl: checkout.url,
+        };
+      }
+      return { requestId, checkoutStatus };
+    }
     const attempt = (request.gatewayPaymentAttempts ?? 0) + 1;
     let session: { id: string; url: string };
     try {
@@ -516,7 +544,7 @@ export async function confirmPaidExtraHours(
         studentUserId: userId,
         status: "awaiting-payment-choice",
         gatewayPaymentAttempts: request.gatewayPaymentAttempts ?? null,
-        gatewayCheckoutSessionId: request.gatewayCheckoutSessionId ?? null,
+        gatewayCheckoutSessionId: null,
         gatewayPaymentStatus: request.gatewayPaymentStatus ?? null,
       },
       {
@@ -545,6 +573,7 @@ export async function confirmPaidExtraHours(
       }).session(session);
       if (!request)
         throw new ExtraHoursSettlementError(409, "This request is no longer awaiting settlement.");
+      requireNoPendingStripeCheckout(request);
 
       let resultingBalance: number | null = null;
       let paymentTransactionId: Types.ObjectId | null = null;
@@ -642,9 +671,10 @@ export async function confirmPaidExtraHours(
   }
 }
 
-export async function handleStripeCheckoutWebhook(payload: Buffer, signature: string | undefined) {
-  const event = parseStripeCheckoutEvent(payload, signature);
-  const checkout = event.session;
+async function recordStripeCheckoutOutcome(
+  checkout: StripeCheckoutEvent["session"],
+  outcome: "paid" | "cancelled" | "failed",
+) {
   const requestId = checkout.metadata?.requestId ?? checkout.client_reference_id;
   const studentUserId = checkout.metadata?.studentUserId;
   if (!requestId || !studentUserId) throw new Error("Stripe Checkout metadata is incomplete.");
@@ -658,17 +688,18 @@ export async function handleStripeCheckoutWebhook(payload: Buffer, signature: st
       gatewayCheckoutSessionId: checkout.id,
     }).session(session);
     if (!request) {
+      if (outcome !== "paid") return;
       const alreadyPaid = await ExtraHoursRequest.exists({
         _id: requestId,
         studentUserId,
-        status: "paid",
+        paymentMethod: "gateway",
         gatewayCheckoutSessionId: checkout.id,
       }).session(session);
       if (alreadyPaid) return;
       throw new Error("Stripe Checkout Session does not match an awaiting request.");
     }
 
-    if (event.type === "checkout.session.completed") {
+    if (outcome === "paid") {
       if (
         checkout.payment_status !== "paid" ||
         checkout.amount_total !== Math.round(request.totalCost * 100) ||
@@ -712,7 +743,7 @@ export async function handleStripeCheckoutWebhook(payload: Buffer, signature: st
       return;
     }
 
-    const status = event.type === "checkout.session.expired" ? "cancelled" : "failed";
+    const status = outcome;
     const update = await ExtraHoursRequest.updateOne(
       {
         _id: request._id,
@@ -737,67 +768,119 @@ export async function handleStripeCheckoutWebhook(payload: Buffer, signature: st
       session,
     );
   });
+}
+
+export async function handleStripeCheckoutWebhook(payload: Buffer, signature: string | undefined) {
+  const event = parseStripeCheckoutEvent(payload, signature);
+  // Deferred payment methods send a later success or failure event.
+  if (event.type !== "checkout.session.completed" || event.session.payment_status !== "unpaid") {
+    const outcome =
+      event.type === "checkout.session.expired"
+        ? "cancelled"
+        : event.type === "checkout.session.async_payment_failed"
+          ? "failed"
+          : "paid";
+    await recordStripeCheckoutOutcome(event.session, outcome);
+  }
   return { received: true };
 }
 
-export async function cancelStripeCheckout(
-  userId: string,
-  requestId: string,
-  expire: typeof expireStripeCheckoutSession = expireStripeCheckoutSession,
+function assertCheckoutMatchesRequest(
+  checkout: StripeCheckoutDetails,
+  request: { requestId: string; studentUserId: string; amount: number },
 ) {
+  if (
+    (checkout.metadata?.requestId ?? checkout.client_reference_id) !== request.requestId ||
+    checkout.metadata?.studentUserId !== request.studentUserId ||
+    checkout.amount_total !== Math.round(request.amount * 100) ||
+    checkout.currency?.toLowerCase() !== "egp"
+  )
+    throw new Error("Stripe Checkout Session does not match the approved extra-hours request.");
+}
+
+async function resolveStripeCheckout(
+  request: Parameters<typeof assertCheckoutMatchesRequest>[1],
+  sessionId: string,
+  cancel = false,
+): Promise<{
+  checkoutStatus: "paid" | "cancelled" | "open" | "processing";
+  checkout: StripeCheckoutDetails;
+}> {
+  let checkout: StripeCheckoutDetails;
+  try {
+    checkout = await retrieveStripeCheckoutSession(sessionId);
+    assertCheckoutMatchesRequest(checkout, request);
+    if (cancel && checkout.status === "open") {
+      checkout = await expireStripeCheckoutSession(sessionId);
+      assertCheckoutMatchesRequest(checkout, request);
+    }
+  } catch {
+    throw new ExtraHoursSettlementError(
+      503,
+      "Could not verify this Stripe checkout. Check its status again before retrying payment.",
+    );
+  }
+  if (checkout.status === "complete" && checkout.payment_status === "paid") {
+    await recordStripeCheckoutOutcome(checkout, "paid");
+    return { checkoutStatus: "paid", checkout };
+  }
+  if (checkout.status === "expired") {
+    await recordStripeCheckoutOutcome(checkout, "cancelled");
+    return { checkoutStatus: "cancelled", checkout };
+  }
+  return {
+    checkoutStatus: checkout.status === "open" && checkout.url ? "open" : "processing",
+    checkout,
+  };
+}
+
+export async function syncStripeCheckouts(
+  userId: string,
+): Promise<z.infer<typeof stripeCheckoutStatusSchema>[]> {
+  const requests = await ExtraHoursRequest.find({
+    studentUserId: userId,
+    status: "awaiting-payment-choice",
+    gatewayCheckoutSessionId: { $type: "string" },
+  }).lean();
+  return Promise.all(
+    requests.map(async (request) => {
+      const requestId = request._id.toString();
+      try {
+        const { checkoutStatus } = await resolveStripeCheckout(
+          { requestId, studentUserId: userId, amount: request.totalCost },
+          request.gatewayCheckoutSessionId!,
+        );
+        return { requestId, checkoutStatus };
+      } catch (error) {
+        if (!(error instanceof ExtraHoursSettlementError)) throw error;
+        return { requestId, checkoutStatus: "unavailable" };
+      }
+    }),
+  );
+}
+
+export async function cancelStripeCheckout(userId: string, requestId: string) {
   if (!Types.ObjectId.isValid(requestId))
     throw new ExtraHoursSettlementError(404, "Approved extra-hours request not found.");
   const request = await ExtraHoursRequest.findOne({
     _id: requestId,
     studentUserId: userId,
-    status: "awaiting-payment-choice",
   }).lean();
-  if (!request)
-    throw new ExtraHoursSettlementError(409, "This request is no longer awaiting settlement.");
-  const checkoutSessionId = request.gatewayCheckoutSessionId;
-  if (!checkoutSessionId) return { cancelled: false };
-  try {
-    await expire(checkoutSessionId);
-  } catch {
-    throw new ExtraHoursSettlementError(
-      409,
-      "Stripe could not cancel this Checkout Session. Its payment status will update when Stripe confirms it.",
-    );
-  }
-  return mongoose.connection.transaction(async (session) => {
-    const current = await ExtraHoursRequest.findOne({
-      _id: request._id,
+  if (!request) throw new ExtraHoursSettlementError(404, "Approved extra-hours request not found.");
+  if (request.status === "paid" && request.paymentMethod === "gateway")
+    return { requestId, checkoutStatus: "paid" as const, cancelled: false };
+  if (request.status !== "awaiting-payment-choice" || !request.gatewayCheckoutSessionId)
+    return { requestId, checkoutStatus: "inactive" as const, cancelled: false };
+  const { checkoutStatus } = await resolveStripeCheckout(
+    {
+      requestId,
       studentUserId: userId,
-      status: "awaiting-payment-choice",
-      gatewayCheckoutSessionId: checkoutSessionId,
-    }).session(session);
-    if (!current) return { cancelled: false };
-    const occurredAt = new Date();
-    const update = await ExtraHoursRequest.updateOne(
-      {
-        _id: current._id,
-        studentUserId: userId,
-        status: "awaiting-payment-choice",
-        gatewayCheckoutSessionId: checkoutSessionId,
-      },
-      {
-        $set: { gatewayPaymentStatus: "cancelled", gatewayCheckoutSessionId: null },
-        $push: { gatewayPaymentHistory: { status: "cancelled", occurredAt } },
-      },
-      { session },
-    );
-    if (update.modifiedCount !== 1) return { cancelled: false };
-    await notifyGatewayPaymentFailed(
-      {
-        request: req117Record(current),
-        status: "cancelled",
-        attempt: current.gatewayPaymentAttempts ?? 1,
-        occurredAt,
-      },
-      session,
-    );
-    return { cancelled: true };
-  });
+      amount: request.totalCost,
+    },
+    request.gatewayCheckoutSessionId,
+    true,
+  );
+  return { requestId, checkoutStatus, cancelled: checkoutStatus === "cancelled" };
 }
 
 export async function getApprovedExtraHours(
@@ -829,6 +912,7 @@ export async function getApprovedExtraHours(
     totalCost: request.totalCost,
     approvedAt: (request.approvedAt as Date).toISOString(),
     gatewayPaymentStatus: request.gatewayPaymentStatus ?? null,
+    ...(request.gatewayCheckoutSessionId ? { gatewayCheckoutPending: true } : {}),
     nextInstallment: installment
       ? { id: installment._id.toString(), dueAt: installment.dueAt.toISOString() }
       : null,
@@ -861,6 +945,7 @@ export async function confirmDeferredExtraHours(
             : "Approved extra-hours request not found.",
         );
       }
+      requireNoPendingStripeCheckout(request);
       const installment = await UniversityInstallment.findOne({
         studentUserId: userId,
         status: "upcoming",
@@ -875,6 +960,8 @@ export async function confirmDeferredExtraHours(
         [
           {
             studentUserId: userId,
+            // Legacy databases still enforce uniqueness on this field.
+            reference: `extra-hours-${request._id.toString()}`,
             seedTag: request.seedTag ?? null,
             requestId: request._id,
             installmentId: installment._id,
