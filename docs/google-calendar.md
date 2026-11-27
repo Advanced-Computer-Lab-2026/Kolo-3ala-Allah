@@ -2,6 +2,21 @@
 
 Normal Students and Advising Students can connect Google Calendar from **Registered schedule** (`/schedule`), then choose **Sync schedule**. Sync reads their own current schedule through the existing processed-export service, including release and blocking-validation checks. Drafts and review-ready schedules cannot be synchronized. The Sync button is disabled until the weekly schedule API reports a processed schedule without blocking issues. Disabled idle calendar actions use an unavailable cursor; the wait cursor is reserved for a pending operation. A connected student sees an explanation that ready for student review is not final. The backend independently rechecks this condition and returns a Google Calendar sync message, even if a stale browser enables the button. Schedule processing is unchanged.
 
+## Demo account
+
+Run `pnpm demo:init` in your demo environment, then sign in as **Omar Ahmed**
+(`chronos.normal-student@student.guc.edu.eg`) with your configured
+`SEED_USER_PASSWORD`. Open **Registered schedule** and connect your own Google
+test account after configuring OAuth below. The fresh seed includes a processed
+timetable with 14 sessions.
+
+On an existing demo database, rerunning initialization can refresh stale
+offering revisions for Omar's own seeded schedule if the same slots still
+validate and the template is exclusive to Omar. If initialization reports that
+it skipped the repair, use the Coordinator's standard-group assignment workflow
+to assign Omar to a compatible published template. An existing Google
+connection stays associated with Omar.
+
 ## Google Cloud setup
 
 1. Create/select a Google Cloud project and enable **Google Calendar API**.
