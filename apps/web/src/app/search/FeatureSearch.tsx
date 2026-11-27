@@ -51,17 +51,27 @@ function SearchDialog({
   const listbox = useRef<HTMLDivElement>(null);
   const results = useMemo(() => searchFeatures(entries, query), [entries, query]);
   const ask = query.trim();
-  const askEntry: SearchEntry = {
-    key: aiKey,
-    kind: "page",
-    title: `Ask Chronos AI “${ask}”`,
-    description: "Get an answer with links to the right pages",
-    keywords: [],
-    to: "",
-    icon: "sparkles",
-  };
+  const askEntry: SearchEntry = ask
+    ? {
+        key: aiKey,
+        kind: "page",
+        title: `Ask Chronos AI “${ask}”`,
+        description: "Get an answer with links to the right pages",
+        keywords: [],
+        to: "",
+        icon: "sparkles",
+      }
+    : {
+        key: aiKey,
+        kind: "page",
+        title: "Open Chronos AI assistant",
+        description: "Ask questions or execute any requirement for your role",
+        keywords: [],
+        to: "",
+        icon: "sparkles",
+      };
   const groups = [
-    { label: "Chronos AI", items: ask ? [{ entry: askEntry, score: 0 }] : [] },
+    { label: "Chronos AI", items: [{ entry: askEntry, score: 0 }] },
     { label: "Pages", items: results.pages },
     {
       label: "Requirements",
@@ -115,13 +125,17 @@ function SearchDialog({
   }
 
   let index = -1;
-  const count = options.length - (ask ? 1 : 0);
+  const count = results.pages.length + results.requirements.length;
   return (
     <Dialog
       labelledBy={`${id}-title`}
       onClose={onClose}
       padding="none"
-      className="mt-3 max-w-2xl overflow-hidden sm:mt-[10svh]"
+      className={
+        question !== null
+          ? "mt-3 max-w-2xl overflow-hidden sm:mt-[6svh] sm:max-w-3xl"
+          : "mt-3 max-w-2xl overflow-hidden sm:mt-[10svh]"
+      }
     >
       <h2 id={`${id}-title`} className="sr-only">
         Search pages and requirements
@@ -145,10 +159,10 @@ function SearchDialog({
               data-dialog-initial-focus
               type="text"
               role="combobox"
-              aria-expanded={count > 0}
+              aria-expanded={options.length > 0}
               aria-controls={`${id}-listbox`}
               aria-autocomplete="list"
-              aria-activedescendant={count > 0 ? optionId(current) : undefined}
+              aria-activedescendant={options.length > 0 ? optionId(current) : undefined}
               aria-describedby={`${id}-status`}
               autoComplete="off"
               autoCorrect="off"

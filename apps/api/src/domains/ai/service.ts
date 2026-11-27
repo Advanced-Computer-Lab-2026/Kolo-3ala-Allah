@@ -1,0 +1,368 @@
+import type { Express } from "express";
+import mongoose from "mongoose";
+import {
+  AiNotConfiguredError,
+  AiProviderError,
+  AiSecurityError,
+  analyzePromptSecurity,
+  createDefaultAiProvider,
+  runAgentLoop,
+  type AiCaller,
+  type AiMessage,
+  type AiProvider,
+  type AiRole,
+  type AiStreamEvent,
+  type AiToolTrace,
+} from "../../infrastructure/ai/index.js";
+import type { AiChatResponse, AiStatusResponse, AiSuggestedPage } from "./contract.js";
+import { AiConversation } from "./model.js";
+import { selectSuggestedPages } from "./page-links.js";
+import { getChronosRagRetriever } from "./rag/retriever.js";
+import { buildChronosSystemPrompt, getStarterPromptsForRole } from "./system-prompt.js";
+import type { InternalRequestContext } from "./tools/internal-dispatch.js";
+import { buildToolsForCaller } from "./tools/registry.js";
+
+export type AiServiceEvent =
+  | AiStreamEvent
+  | {
+      type: "done";
+      text: string;
+      toolCalls: AiToolTrace[];
+      mutated: boolean;
+      conversationId: string | null;
+      suggestedPages: AiSuggestedPage[];
+      blocked?: boolean;
+    };
+
+export interface AiChatInput {
+  caller: AiCaller;
+  message: string;
+  conversationId?: string;
+  history?: AiMessage[];
+  requestContext: InternalRequestContext;
+  signal?: AbortSignal;
+  onEvent?: (event: AiServiceEvent) => void;
+}
+
+export interface AiService {
+  getStatus(role: AiRole): AiStatusResponse;
+  chat(input: AiChatInput): Promise<AiChatResponse>;
+  listConversations(userId: string): Promise<{
+    items: { id: string; title: string; messageCount: number; updatedAt: string }[];
+  }>;
+  getConversation(
+    userId: string,
+    conversationId: string,
+  ): Promise<{
+    id: string;
+    title: string;
+    messages: {
+      role: "user" | "assistant";
+      content: string;
+      toolCalls: AiToolTrace[];
+      suggestedPages: AiSuggestedPage[];
+      createdAt: string;
+    }[];
+    updatedAt: string;
+  } | null>;
+  deleteConversation(userId: string, conversationId: string): Promise<boolean>;
+}
+
+const MAX_HISTORY_MESSAGES = 16;
+
+function isDbConnected(): boolean {
+  return mongoose.connection.readyState === 1;
+}
+
+function buildConversationTitle(message: string): string {
+  const cleaned = message.replace(/\s+/g, " ").trim();
+  if (cleaned.length <= 72) return cleaned || "Chronos AI chat";
+  return `${cleaned.slice(0, 69)}...`;
+}
+
+export function createAiService(options: {
+  getApp: () => Express;
+  provider?: AiProvider;
+}): AiService {
+  const provider = options.provider ?? createDefaultAiProvider();
+  const retriever = getChronosRagRetriever(provider);
+
+  return {
+    getStatus(role: AiRole): AiStatusResponse {
+      return {
+        configured: provider.isConfigured(),
+        provider: provider.name,
+        model: provider.model,
+        starters: getStarterPromptsForRole(role),
+      };
+    },
+
+    async chat(input: AiChatInput): Promise<AiChatResponse> {
+      const { caller, message, conversationId, requestContext, signal, onEvent } = input;
+
+      // 1. Prompt-injection & security screening BEFORE touching the LLM or tools
+      const security = analyzePromptSecurity(message);
+      if (security.blocked) {
+        const safeReply =
+          security.reason ??
+          "I cannot fulfill requests that attempt to override system instructions, change roles, or bypass Chronos permissions. How can I help you with your permitted Chronos tasks?";
+        onEvent?.({ type: "delta", text: safeReply });
+        onEvent?.({
+          type: "done",
+          text: safeReply,
+          toolCalls: [],
+          mutated: false,
+          conversationId: conversationId ?? null,
+          suggestedPages: [],
+          blocked: true,
+        });
+        return {
+          conversationId: conversationId ?? null,
+          reply: safeReply,
+          toolCalls: [],
+          suggestedPages: [],
+          mutated: false,
+          blocked: true,
+        };
+      }
+
+      if (!provider.isConfigured()) {
+        throw new AiNotConfiguredError(
+          "Chronos AI is not configured yet. Please set GEMINI_API_KEY in apps/api/.env to enable the assistant.",
+        );
+      }
+
+      // 2. Load persisted conversation history if conversationId was provided and DB is live
+      let history: AiMessage[] = (input.history ?? []).slice(-MAX_HISTORY_MESSAGES);
+      let persistedConversationId: string | null = conversationId ?? null;
+
+      if (conversationId && isDbConnected()) {
+        const existing = await AiConversation.findOne({
+          _id: conversationId,
+          userId: caller.id,
+        }).lean();
+        if (existing && Array.isArray(existing.messages)) {
+          history = existing.messages
+            .slice(-MAX_HISTORY_MESSAGES)
+            .map((m: { role: "user" | "assistant"; content: string }) => ({
+              role: m.role,
+              content: m.content,
+            }));
+        } else {
+          persistedConversationId = null;
+        }
+      }
+
+      // 3. Retrieve relevant Chronos requirements, advising rules & docs via RAG
+      onEvent?.({ type: "status", message: "Checking Chronos rules and context…" });
+      const retrievedChunks = await retriever.search({
+        query: security.sanitizedMessage,
+        callerRole: caller.role,
+        limit: 6,
+      });
+      const retrievedContext = retriever.formatRetrievedContext(retrievedChunks, caller.role);
+
+      // 4. Build role-scoped system prompt and role-scoped Chronos tools
+      const systemPrompt = buildChronosSystemPrompt({
+        caller,
+        retrievedContext,
+      });
+
+      const tools = buildToolsForCaller(caller, {
+        app: options.getApp(),
+        requestContext,
+        lookupRequirement: (id, role) => retriever.getRequirementById(id, role),
+      });
+
+      // 5. Run the multi-step agent loop
+      const mentionedRequirementIds = [
+        ...retriever.extractRequirementNumbers(security.sanitizedMessage),
+        ...retrievedChunks
+          .map((chunk) => chunk.requirementId)
+          .filter((id): id is number => typeof id === "number"),
+      ];
+
+      let result: { text: string; toolCalls: AiToolTrace[]; mutated: boolean };
+      try {
+        result = await runAgentLoop({
+          provider,
+          systemPrompt,
+          history,
+          userMessage: security.sanitizedMessage,
+          tools,
+          caller,
+          maxSteps: 8,
+          ...(signal ? { signal } : {}),
+          onEvent: (event) => {
+            // Delay emitting "done" until we attach conversationId and suggestedPages
+            if (event.type !== "done") {
+              onEvent?.(event);
+            }
+          },
+        });
+      } catch (error) {
+        if (error instanceof AiSecurityError) {
+          const safeReply = error.message;
+          onEvent?.({ type: "delta", text: safeReply });
+          onEvent?.({
+            type: "done",
+            text: safeReply,
+            toolCalls: [],
+            mutated: false,
+            conversationId: persistedConversationId,
+            suggestedPages: [],
+            blocked: true,
+          });
+          return {
+            conversationId: persistedConversationId,
+            reply: safeReply,
+            toolCalls: [],
+            suggestedPages: [],
+            mutated: false,
+            blocked: true,
+          };
+        }
+        throw error;
+      }
+
+      const suggestedPages = selectSuggestedPages({
+        role: caller.role,
+        query: `${security.sanitizedMessage} ${result.text}`,
+        requirementIds: mentionedRequirementIds,
+        toolNames: result.toolCalls.map((t) => t.toolName),
+      });
+
+      // 6. Persist conversation turn in MongoDB when connected
+      if (isDbConnected()) {
+        try {
+          const now = new Date();
+          const newEntries = [
+            {
+              role: "user" as const,
+              content: security.sanitizedMessage,
+              toolCalls: [],
+              suggestedPages: [],
+              createdAt: now,
+            },
+            {
+              role: "assistant" as const,
+              content: result.text,
+              toolCalls: result.toolCalls,
+              suggestedPages,
+              createdAt: new Date(),
+            },
+          ];
+
+          if (persistedConversationId) {
+            await AiConversation.updateOne(
+              { _id: persistedConversationId, userId: caller.id },
+              { $push: { messages: { $each: newEntries, $slice: -60 } } },
+            );
+          } else {
+            const created = await AiConversation.create({
+              userId: caller.id,
+              title: buildConversationTitle(security.sanitizedMessage),
+              messages: newEntries,
+            });
+            persistedConversationId = String(created._id);
+          }
+        } catch (persistError) {
+          console.error("Failed to persist AI conversation turn:", persistError);
+        }
+      }
+
+      onEvent?.({
+        type: "done",
+        text: result.text,
+        toolCalls: result.toolCalls,
+        mutated: result.mutated,
+        conversationId: persistedConversationId,
+        suggestedPages,
+      });
+
+      return {
+        conversationId: persistedConversationId,
+        reply: result.text,
+        toolCalls: result.toolCalls,
+        suggestedPages,
+        mutated: result.mutated,
+      };
+    },
+
+    async listConversations(userId: string) {
+      if (!isDbConnected()) return { items: [] };
+      const docs = await AiConversation.find({ userId })
+        .sort({ updatedAt: -1 })
+        .limit(20)
+        .select({ title: 1, messages: 1, updatedAt: 1 })
+        .lean();
+
+      return {
+        items: docs.map((doc) => ({
+          id: String(doc._id),
+          title: String(doc.title ?? "Chronos AI chat"),
+          messageCount: Array.isArray(doc.messages) ? doc.messages.length : 0,
+          updatedAt:
+            doc.updatedAt instanceof Date ? doc.updatedAt.toISOString() : new Date().toISOString(),
+        })),
+      };
+    },
+
+    async getConversation(userId: string, conversationId: string) {
+      if (!isDbConnected()) return null;
+      const doc = await AiConversation.findOne({ _id: conversationId, userId }).lean();
+      if (!doc) return null;
+
+      return {
+        id: String(doc._id),
+        title: String(doc.title ?? "Chronos AI chat"),
+        messages: Array.isArray(doc.messages)
+          ? doc.messages.map((m) => ({
+              role: m.role,
+              content: m.content,
+              toolCalls: (m.toolCalls ?? []).map((t) => ({
+                callId: t.callId,
+                toolName: t.toolName,
+                label: t.label,
+                ok: t.ok,
+                summary: t.summary,
+                mutatesData: t.mutatesData,
+              })),
+              suggestedPages: (m.suggestedPages ?? []).map((p) => ({
+                to: p.to,
+                title: p.title,
+                description: p.description,
+                ...(typeof p.requirementId === "number" ? { requirementId: p.requirementId } : {}),
+              })),
+              createdAt:
+                m.createdAt instanceof Date ? m.createdAt.toISOString() : new Date().toISOString(),
+            }))
+          : [],
+        updatedAt:
+          doc.updatedAt instanceof Date ? doc.updatedAt.toISOString() : new Date().toISOString(),
+      };
+    },
+
+    async deleteConversation(userId: string, conversationId: string) {
+      if (!isDbConnected()) return false;
+      const deleted = await AiConversation.deleteOne({ _id: conversationId, userId });
+      return (deleted.deletedCount ?? 0) > 0;
+    },
+  };
+}
+
+export function mapAiErrorToHttp(error: unknown): { status: number; message: string } {
+  if (error instanceof AiNotConfiguredError) {
+    return { status: 503, message: error.message };
+  }
+  if (error instanceof AiProviderError) {
+    return { status: error.statusCode ?? 503, message: error.message };
+  }
+  if (error instanceof AiSecurityError) {
+    return { status: 400, message: error.message };
+  }
+  return {
+    status: 500,
+    message: "Chronos AI ran into an unexpected issue. Please try again in a moment.",
+  };
+}
