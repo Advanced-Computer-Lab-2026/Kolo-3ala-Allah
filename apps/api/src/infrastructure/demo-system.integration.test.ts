@@ -126,9 +126,11 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       expect(await Course.countDocuments({ courseType: "elective" })).toBe(10);
       expect(await Course.countDocuments()).toBe(75);
       expect(await AcademicTerm.countDocuments()).toBe(6);
-      expect(await StudentSchedule.countDocuments()).toBe(15);
-      expect(await StudentTermAttendance.countDocuments({ seedTag: demoSeedTag })).toBe(36);
-      expect(await CourseAttemptResult.countDocuments({ seedTag: demoSeedTag })).toBe(32);
+      // Includes the REQ-118 probation students (3 schedules, 6 transcript rows) and the
+      // REQ-121 reminder student (1 schedule).
+      expect(await StudentSchedule.countDocuments()).toBe(19);
+      expect(await StudentTermAttendance.countDocuments({ seedTag: demoSeedTag })).toBe(45);
+      expect(await CourseAttemptResult.countDocuments({ seedTag: demoSeedTag })).toBe(38);
       const emptyYear = await AcademicTerm.findOne({ academicYear: "2024/2025", season: "winter" });
       const summer = await AcademicTerm.findOne({ academicYear: "2025/2026", season: "summer" });
       expect(emptyYear).not.toBeNull();
@@ -191,7 +193,8 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
           .sort()
           .join("|"),
       );
-      expect(new Set(signatures).size).toBe(12);
+      // Twelve original varied transcripts plus the three REQ-118 probation students' own.
+      expect(new Set(signatures).size).toBe(15);
     });
 
     it("seeds Rana's editable REQ-76 draft and preserves its assignments on rerun", async () => {
@@ -633,7 +636,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
           academicTermId: summer.id,
         }),
       ).not.toBeNull();
-      expect(await CourseAttemptResult.countDocuments({ seedTag: demoSeedTag })).toBe(32);
+      expect(await CourseAttemptResult.countDocuments({ seedTag: demoSeedTag })).toBe(38);
     });
 
     it("searches GUC students in the provisioned roster by ID, name, or email", async () => {
@@ -983,7 +986,10 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
 
     it("cleans up its schedule fixtures while preserving unrelated records and referenced demo offerings", async () => {
       await provisionDemoSystem(auth, "create", "DemoPassword123!");
-      const demo = (await StudentSchedule.findOne({ seedTag: demoSeedTag }))!;
+      const demo = (await StudentSchedule.findOne({
+        seedTag: demoSeedTag,
+        "assignments.0": { $exists: true },
+      }))!;
       const unrelated = await StudentSchedule.create({
         studentUserId: "unrelated-student",
         academicTermId: demo.academicTermId,

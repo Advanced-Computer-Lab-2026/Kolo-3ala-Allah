@@ -24,7 +24,6 @@ import {
   getRetainedOfferingTermIds,
 } from "../domains/offerings/demo-offerings.js";
 import {
-  provisionDemoDeadlineReminder,
   provisionDemoSchedules,
   getProtectedDemoReferences,
 } from "../domains/schedules/demo-schedules.js";
@@ -70,7 +69,6 @@ export async function provisionDemoSystem(
     const term = await provisionDemoTerm(mode);
     // The REQ-121 reminder student's current term must be set before the timetable loop.
     await provisionDemoReminderTerm(mode);
-    await provisionDemoDeadlineReminder(auth, mode);
     await provisionDemoCourses(mode);
     const offerings = await provisionDemoOfferings(mode, term?._id.toString());
     await provisionDemoTranscripts(auth);

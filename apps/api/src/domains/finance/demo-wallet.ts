@@ -567,8 +567,9 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
       );
     }
 
-    if (fixture.key === reversalDemoStudentKey) {
-      if (!demoAdvisorId) throw new Error("REQ-96 demo requires the demo Advisor.");
+    // Without a tagged demo Advisor (for example, an occupied untagged email), the reversal
+    // example is skipped, as the other demo helpers do, instead of failing the whole seed.
+    if (fixture.key === reversalDemoStudentKey && demoAdvisorId) {
       await provisionReversalDemoRequests(user.id, demoAdvisorId);
     }
   }

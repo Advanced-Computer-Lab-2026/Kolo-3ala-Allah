@@ -504,6 +504,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         const succeeded = await events({
           type: "finance.payment-succeeded",
           recipientUserId: studentUserId,
+          eventId: `finance:extra-hours:${requestId}:paid:${paymentIntent}`,
         });
         expect(succeeded).toHaveLength(1);
         expect(succeeded[0]).toMatchObject({
@@ -519,7 +520,11 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         // Stripe redelivers the same event: the request is already paid, so nothing is sent.
         await expect(deliverStripeCheckoutEvent(completed)).resolves.toEqual({ received: true });
         expect(
-          await events({ type: "finance.payment-succeeded", recipientUserId: studentUserId }),
+          await events({
+            type: "finance.payment-succeeded",
+            recipientUserId: studentUserId,
+            eventId: `finance:extra-hours:${requestId}:paid:${paymentIntent}`,
+          }),
         ).toHaveLength(1);
       });
 

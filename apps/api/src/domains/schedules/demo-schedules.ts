@@ -182,6 +182,8 @@ export async function provisionDemoSchedules(
         );
       } else if (termId && coordinator) {
         await acquireOfferingTermMutation(termId, session);
+        // REQ-121 reminder setup: its profile term must be set before the timetable loop.
+        await provisionDemoDeadlineReminderInSession(entries, session);
         // Read revisions under the same lock/transaction as assignments and seat accounting.
         const currentOfferings = await getTermOfferings(
           termId,
@@ -413,13 +415,13 @@ export async function provisionDemoSchedules(
  * REQ-121 demo: one fictional advising student in the reminder term with an open advising
  * schedule, assigned to the demo Advisor. The reminder worker notifies that Advisor and the
  * Coordinator once the server runs inside the term's 24-hour window. It runs before the
- * timetable loop, which skips students whose current term is not the main demo term. Cleanup
- * of the tagged schedule and workflow happens in provisionDemoSchedules, and the profile and
- * term are removed by their own provisioners.
+ * timetable loop, which skips students whose current term is not the main demo term. It runs
+ * inside provisionDemoSchedules' transaction, so a failed seed leaves no reminder data behind.
  */
-export async function provisionDemoDeadlineReminder(auth: Auth, mode: "create" | "delete") {
-  if (mode === "delete") return;
-  const entries = await getTaggedDemoUsers(auth);
+async function provisionDemoDeadlineReminderInSession(
+  entries: Awaited<ReturnType<typeof getTaggedDemoUsers>>,
+  session: mongoose.ClientSession,
+) {
   const student = entries.find(
     ({ fixture }) => fixture.scheduleScenario === "deadline-reminder",
   )?.user;
@@ -429,17 +431,34 @@ export async function provisionDemoDeadlineReminder(auth: Auth, mode: "create" |
   await StudentProfile.updateOne(
     { userId: student.id, seedTag: demoSeedTag },
     { $set: { currentAcademicTermId: demoReminderTermId, assignedAdvisorId: advisor.id } },
+    { session },
   );
-  // Reruns keep the existing schedule and its workflow history.
-  const schedule = await StudentSchedule.findOneAndUpdate(
-    { studentUserId: student.id, academicTermId: demoReminderTermId },
-    { $setOnInsert: { kind: "advising", revision: 1, seedTag: demoSeedTag } },
-    { upsert: true, returnDocument: "after", runValidators: true },
-  ).lean();
-  await ScheduleWorkflow.updateOne(
-    { studentUserId: student.id, academicTermId: demoReminderTermId },
-    {
-      $setOnInsert: {
+  // Reruns keep the existing schedule and its workflow history untouched: create only when
+  // missing, so no timestamp changes on a rerun.
+  const existing = await StudentSchedule.findOne({
+    studentUserId: student.id,
+    academicTermId: demoReminderTermId,
+  })
+    .session(session)
+    .lean();
+  if (existing) return;
+  const [schedule] = await StudentSchedule.create(
+    [
+      {
+        studentUserId: student.id,
+        academicTermId: demoReminderTermId,
+        kind: "advising",
+        revision: 1,
+        seedTag: demoSeedTag,
+      },
+    ],
+    { session },
+  );
+  await ScheduleWorkflow.create(
+    [
+      {
+        studentUserId: student.id,
+        academicTermId: demoReminderTermId,
         seedTag: demoSeedTag,
         actions: [
           {
@@ -451,8 +470,8 @@ export async function provisionDemoDeadlineReminder(auth: Auth, mode: "create" |
           },
         ],
       },
-    },
-    { upsert: true, runValidators: true },
+    ],
+    { session },
   );
 }
 
