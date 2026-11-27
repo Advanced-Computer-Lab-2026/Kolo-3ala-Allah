@@ -23,6 +23,7 @@ import {
   ScheduleWorkflow,
   StandardScheduleTemplate,
 } from "../domains/schedules/model.js";
+import { CalendarConnection } from "../domains/calendar/model.js";
 import { calendarService } from "../domains/schedules/calendar-service.js";
 import { AcademicTerm } from "../domains/terms/model.js";
 import { Course } from "../domains/courses/model.js";
@@ -827,6 +828,101 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         }
       }
     });
+
+    it.each(["repair", "shared", "invalid", "untagged", "write failure"] as const)(
+      "handles Omar's stale Calendar demo schedule: %s",
+      async (scenario) => {
+        await provisionDemoSystem(auth, "create", "DemoPassword123!");
+        const omar = (await findTaggedDemoUser(auth, "normal-student"))!;
+        const actor = { ...omar, role: "normal-student" as const };
+        const filter = { studentUserId: omar.id };
+        const schedule = (await StudentSchedule.findOne(filter).lean())!;
+        const templateFilter = { _id: schedule.standardTemplateId! };
+        await CalendarConnection.create({
+          _id: omar.id,
+          subject: "demo-test",
+          calendarId: "test-calendar",
+        });
+        if (scenario === "shared") {
+          await StudentSchedule.updateOne(
+            { studentUserId: { $ne: omar.id } },
+            { $set: { standardTemplateId: schedule.standardTemplateId } },
+          );
+        }
+        if (scenario === "untagged")
+          await StudentSchedule.updateOne(filter, { $unset: { seedTag: 1 } });
+        const offeringFilter = {
+          academicTermId: schedule.academicTermId,
+          courseCode: { $in: ["CSEN 501", "CSEN 502"] },
+        };
+        await CourseOffering.updateMany(offeringFilter, { $inc: { revision: 1 } });
+        if (scenario === "invalid") {
+          await CourseOffering.updateOne(
+            { ...offeringFilter, courseCode: "CSEN 501" },
+            { $set: { published: false } },
+          );
+        }
+        expect((await calendarService.getWeeklySchedule(actor, omar.id)).availability).toBe(
+          "not-released",
+        );
+
+        const snapshot = async () => ({
+          schedules: await StudentSchedule.find().sort({ _id: 1 }).lean(),
+          workflows: await ScheduleWorkflow.find().sort({ _id: 1 }).lean(),
+          templates: await StandardScheduleTemplate.find().sort({ _id: 1 }).lean(),
+          connections: await CalendarConnection.find().sort({ _id: 1 }).lean(),
+        });
+        const before = await snapshot();
+        const counts = async () =>
+          (await CourseOffering.find().sort({ _id: 1 }).lean()).map((offering) =>
+            offering.slots.map((slot) => slot.assignedStudentCount),
+          );
+        const beforeCounts = await counts();
+        if (scenario === "write failure") {
+          const failure = vi.spyOn(ScheduleWorkflow, "updateOne").mockImplementationOnce(() => {
+            throw new Error("Simulated calendar repair failure");
+          });
+          try {
+            await expect(provisionDemoSystem(auth, "create", "DemoPassword123!")).rejects.toThrow(
+              "Simulated calendar repair failure",
+            );
+          } finally {
+            failure.mockRestore();
+          }
+        } else {
+          await provisionDemoSystem(auth, "create", "DemoPassword123!");
+        }
+
+        const after = await snapshot();
+        expect(await counts()).toEqual(beforeCounts);
+        if (scenario !== "repair") {
+          expect(after).toEqual(before);
+          return;
+        }
+
+        const weekly = await calendarService.getWeeklySchedule(actor, omar.id);
+        expect(weekly.schedule).toMatchObject({ stage: "processed", blockingIssues: [] });
+        expect(weekly.schedule?.sessions).toHaveLength(14);
+        expect(after.connections).toEqual(before.connections);
+        expect(after.schedules.filter((record) => record.studentUserId !== omar.id)).toEqual(
+          before.schedules.filter((record) => record.studentUserId !== omar.id),
+        );
+        expect(after.workflows.filter((record) => record.studentUserId !== omar.id)).toEqual(
+          before.workflows.filter((record) => record.studentUserId !== omar.id),
+        );
+        const repaired = await StudentSchedule.findOne(filter).lean();
+        expect(repaired?.revision).toBe(schedule.revision + 1);
+        expect(repaired?.groupNumber).toBe(schedule.groupNumber);
+        expect(
+          (await StandardScheduleTemplate.findOne(templateFilter).lean())?.assignments,
+        ).toEqual(repaired?.assignments);
+        expect((await ScheduleWorkflow.findOne(filter).lean())?.actions.slice(0, -1)).toEqual(
+          before.workflows.find((record) => record.studentUserId === omar.id)?.actions,
+        );
+        await provisionDemoSystem(auth, "create", "DemoPassword123!");
+        expect(await snapshot()).toEqual(after);
+      },
+    );
 
     it("rolls back schedule, workflow, template, term assignment and capacity changes together", async () => {
       const failure = vi.spyOn(ScheduleWorkflow, "create").mockImplementationOnce(async () => {

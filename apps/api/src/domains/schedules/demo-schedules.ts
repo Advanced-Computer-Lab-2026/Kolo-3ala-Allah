@@ -1,4 +1,4 @@
-import mongoose from "mongoose";
+import mongoose, { type ClientSession } from "mongoose";
 import type { Auth } from "../../infrastructure/auth.js";
 import { getTaggedDemoUsers } from "../../infrastructure/demo-users.js";
 import { demoSeedTag, demoUsers, type DemoUser } from "../../infrastructure/demo-fixtures.js";
@@ -10,6 +10,7 @@ import { acquireOfferingTermMutation, prepareOfferingTermMutation } from "../off
 import { synchronizeDemoSlotCounts } from "../offerings/demo-offerings.js";
 import { StudentSchedule, ScheduleWorkflow, StandardScheduleTemplate } from "./model.js";
 import { inspectAssignments } from "./validation.js";
+import { scheduleStage } from "./visibility.js";
 import type { ScheduleAction } from "./contract.js";
 
 const scenarios = [
@@ -24,6 +25,124 @@ const scenarios = [
   "review-ready",
   "processed",
 ] as const;
+
+async function repairCalendarDemoSchedule(
+  student: NonNullable<Awaited<ReturnType<typeof getScheduleStudent>>>,
+  termId: string,
+  coordinatorId: string,
+  offerings: Awaited<ReturnType<typeof getTermOfferings>>,
+  courses: Awaited<ReturnType<typeof getCoursesByCodes>>,
+  session: ClientSession,
+): Promise<string | undefined> {
+  const key = { studentUserId: student.id, academicTermId: termId };
+  const schedule = await StudentSchedule.findOne(key).session(session).lean();
+  if (student.studentType !== "normal-student" || schedule?.kind !== "standard") return;
+  const assignments = schedule.assignments.map(({ courseCode, offeringRevision, slotIds }) => ({
+    courseCode,
+    offeringRevision:
+      offerings.find((offering) => offering.courseCode === courseCode)?.revision ??
+      offeringRevision,
+    slotIds,
+  }));
+  if (
+    assignments.every(
+      (assignment, index) =>
+        assignment.offeringRevision === schedule.assignments[index]!.offeringRevision,
+    )
+  )
+    return;
+
+  const workflow = await ScheduleWorkflow.findOne(key).session(session).lean();
+  const template =
+    schedule.standardTemplateId && mongoose.Types.ObjectId.isValid(schedule.standardTemplateId)
+      ? await StandardScheduleTemplate.findById(schedule.standardTemplateId).session(session).lean()
+      : null;
+  const assignmentKey = (items: typeof assignments) =>
+    JSON.stringify(
+      items
+        .map(({ courseCode, offeringRevision, slotIds }) => [
+          courseCode,
+          offeringRevision,
+          [...slotIds].sort(),
+        ])
+        .sort(([left], [right]) => String(left).localeCompare(String(right))),
+    );
+  if (
+    schedule.seedTag !== demoSeedTag ||
+    workflow?.seedTag !== demoSeedTag ||
+    scheduleStage(schedule.kind, schedule._id.toString(), schedule.revision, workflow.actions) !==
+      "processed" ||
+    template?.seedTag !== demoSeedTag ||
+    !template.published ||
+    template.academicTermId !== termId ||
+    template.major !== student.major ||
+    template.semester !== student.currentSemester ||
+    template.groupNumber !== schedule.groupNumber ||
+    assignmentKey(template.assignments) !== assignmentKey(schedule.assignments)
+  )
+    return "schedule, release, or template does not match the seeded demo records";
+  if (
+    await StudentSchedule.exists({
+      standardTemplateId: template._id.toString(),
+      _id: { $ne: schedule._id },
+    }).session(session)
+  )
+    return "the standard template is shared with another schedule";
+
+  const { issues } = inspectAssignments(
+    termId,
+    schedule.requiredCourseCodes,
+    assignments,
+    courses,
+    offerings,
+  );
+  for (const { courseCode } of assignments) {
+    const offering = offerings.find((entry) => entry.courseCode === courseCode);
+    if (
+      offering?.seedTag !== demoSeedTag ||
+      !offering.eligibleGroups.some(
+        (group) => group.major === student.major && group.semester === student.currentSemester,
+      )
+    )
+      issues.push(`${courseCode}: offering is outside the seeded group.`);
+  }
+  if (issues.length) return issues.join(" ");
+
+  const revision = schedule.revision + 1;
+  const now = new Date();
+  await StandardScheduleTemplate.updateOne(
+    { _id: template._id },
+    { $set: { assignments } },
+    { session, runValidators: true },
+  );
+  await StudentSchedule.updateOne(
+    { _id: schedule._id },
+    {
+      $set: {
+        assignments,
+        revision,
+        validation: { revision, checkedAt: now, checkedBy: coordinatorId, blockingIssues: [] },
+      },
+    },
+    { session, runValidators: true },
+  );
+  await ScheduleWorkflow.updateOne(
+    { _id: workflow._id },
+    {
+      $push: {
+        actions: {
+          action: "schedule-assigned",
+          occurredAt: now,
+          actorUserId: coordinatorId,
+          actorRole: "coordinator",
+          sourceId: schedule._id.toString(),
+          revision,
+        },
+      },
+    },
+    { session, runValidators: true },
+  );
+}
 
 export async function provisionDemoSchedules(
   auth: Auth,
@@ -42,7 +161,8 @@ export async function provisionDemoSchedules(
   if (mode === "create" && termId) await prepareOfferingTermMutation(termId);
   const session = await mongoose.startSession();
   try {
-    await session.withTransaction(async () => {
+    const repairIssue = await session.withTransaction(async () => {
+      let repairIssue: string | undefined;
       if (mode === "delete") {
         const protectedTemplates = await StudentSchedule.distinct("standardTemplateId", {
           seedTag: { $ne: demoSeedTag },
@@ -76,7 +196,17 @@ export async function provisionDemoSchedules(
           const context = await getScheduleStudent(user.id);
           if (context?.currentAcademicTermId && context.currentAcademicTermId !== termId) continue;
           await attachDemoTerm(user.id, termId, session);
-          // Existing schedules and workflow actions are never rewritten on reruns.
+          if (fixture.key === "normal-student" && context?.currentAcademicTermId === termId) {
+            repairIssue = await repairCalendarDemoSchedule(
+              context,
+              termId,
+              coordinator.id,
+              currentOfferings,
+              courses,
+              session,
+            );
+          }
+          // Preserve existing schedules outside the targeted calendar demo repair.
           if (
             (await StudentSchedule.exists({
               studentUserId: user.id,
@@ -265,7 +395,13 @@ export async function provisionDemoSchedules(
       // transaction as schedule creation/removal and workflow events.
       const schedules = await StudentSchedule.find({}).session(session).lean();
       await synchronizeDemoSlotCounts(schedules, session);
+      return repairIssue;
     });
+    if (repairIssue) {
+      console.warn(
+        `Omar Ahmed's demo schedule repair was skipped (${repairIssue}). Use the Coordinator's standard-group assignment workflow.`,
+      );
+    }
   } finally {
     await session.endSession();
   }
