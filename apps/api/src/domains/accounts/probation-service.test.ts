@@ -11,7 +11,7 @@ type HistoryRecord = {
 
 const mocks = vi.hoisted(() => ({
   history: [] as HistoryRecord[],
-  warnings: [] as string[],
+  warnings: [] as { academicTermId: string; status: "pending" | "sent" }[],
   terms: [
     {
       _id: "winter-2025",
@@ -30,6 +30,12 @@ const mocks = vi.hoisted(() => ({
       season: "summer",
       startsAt: new Date("2025-08-01"),
       endsAt: new Date("2025-09-01"),
+    },
+    {
+      _id: "winter-2026",
+      season: "winter",
+      startsAt: new Date("2026-01-01"),
+      endsAt: new Date("2026-03-01"),
     },
   ],
 }));
@@ -94,14 +100,25 @@ vi.mock("./model.js", () => ({
 vi.mock("./probation-notification-model.js", () => ({
   ProbationWarningOutbox: {
     updateOne: vi.fn(async (filter: { academicTermId: string }) => {
-      if (mocks.warnings.includes(filter.academicTermId)) {
+      if (mocks.warnings.some((warning) => warning.academicTermId === filter.academicTermId)) {
         return { upsertedCount: 0 };
       }
-      mocks.warnings.push(filter.academicTermId);
+      mocks.warnings.push({ academicTermId: filter.academicTermId, status: "pending" });
       return { upsertedCount: 1 };
+    }),
+    deleteMany: vi.fn(async (filter: { academicTermId: { $nin: string[] } }) => {
+      mocks.warnings = mocks.warnings.filter(
+        (warning) =>
+          warning.status !== "pending" ||
+          filter.academicTermId.$nin.includes(warning.academicTermId),
+      );
     }),
   },
 }));
+
+function warningTermIds() {
+  return mocks.warnings.map((warning) => warning.academicTermId);
+}
 
 beforeEach(() => {
   mocks.history = [];
@@ -124,7 +141,7 @@ describe("REQ-118: Semester academic-standing recording", () => {
 
     expect(queued).toBe(true);
     expect(mocks.history).toHaveLength(2);
-    expect(mocks.warnings).toEqual(["spring-2025"]);
+    expect(warningTermIds()).toEqual(["spring-2025"]);
   });
 
   it("rejects summer semester records", async () => {
@@ -158,5 +175,57 @@ describe("REQ-118: Semester academic-standing recording", () => {
     ).rejects.toThrow("Academic standing has already been recorded differently");
 
     expect(mocks.history[0]?.academicStanding).toBe("probation");
+  });
+
+  it("queues the warning once when the later semester is recorded first", async () => {
+    const firstQueued = await recordSemesterAcademicStanding(
+      "student-1",
+      "spring-2025",
+      "probation",
+    );
+    expect(firstQueued).toBe(false);
+    expect(warningTermIds()).toHaveLength(0);
+
+    const secondQueued = await recordSemesterAcademicStanding(
+      "student-1",
+      "winter-2025",
+      "probation",
+    );
+    expect(secondQueued).toBe(true);
+    expect(warningTermIds()).toEqual(["spring-2025"]);
+  });
+
+  it("does not queue a second warning for a third consecutive probation semester", async () => {
+    await recordSemesterAcademicStanding("student-1", "winter-2025", "probation");
+    await recordSemesterAcademicStanding("student-1", "spring-2025", "probation");
+
+    const thirdQueued = await recordSemesterAcademicStanding(
+      "student-1",
+      "winter-2026",
+      "probation",
+    );
+
+    expect(thirdQueued).toBe(false);
+    expect(warningTermIds()).toEqual(["spring-2025"]);
+  });
+
+  it("replaces a pending warning when an earlier semester completes the run", async () => {
+    await recordSemesterAcademicStanding("student-1", "winter-2026", "probation");
+
+    const provisionalQueued = await recordSemesterAcademicStanding(
+      "student-1",
+      "spring-2025",
+      "probation",
+    );
+    expect(provisionalQueued).toBe(true);
+    expect(warningTermIds()).toEqual(["winter-2026"]);
+
+    const correctedQueued = await recordSemesterAcademicStanding(
+      "student-1",
+      "winter-2025",
+      "probation",
+    );
+    expect(correctedQueued).toBe(true);
+    expect(warningTermIds()).toEqual(["spring-2025"]);
   });
 });

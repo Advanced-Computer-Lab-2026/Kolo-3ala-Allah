@@ -142,6 +142,21 @@ const studentVariants: Record<string, StudentVariant> = {
     spring: { result: "B" },
     extras: [],
   },
+  "advising-student-15": {
+    winter: { result: "D" },
+    spring: { result: "F" },
+    extras: [],
+  },
+  "advising-student-16": {
+    winter: { result: "F" },
+    spring: { result: "D" },
+    extras: [],
+  },
+  "advising-student-17": {
+    winter: { result: "F" },
+    spring: { result: "F" },
+    extras: [],
+  },
 };
 
 const legacyResults = new Map<string, ResultFixture>([

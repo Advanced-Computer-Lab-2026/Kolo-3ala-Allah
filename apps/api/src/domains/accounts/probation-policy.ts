@@ -31,31 +31,34 @@ export type ProbationAcademicTerm = {
   season: "winter" | "spring" | "summer";
 };
 
-export function hasConsecutiveTermProbation(
+// Returns the regular terms that complete a warning: the second term of each run of
+// consecutive probation semesters. Runs are built from regular terms only (summer is
+// skipped), and an unrecorded regular term breaks a run. The result depends only on the
+// recorded standings, not on the order in which they were recorded. A third or later
+// consecutive probation term is never returned.
+export function probationWarningTermIds(
   history: AcademicTermStanding[],
   allTerms: ProbationAcademicTerm[],
-): boolean {
+): string[] {
   const regularTerms = allTerms
     .filter((term) => term.season !== "summer")
     .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
 
   const standings = new Map(history.map((record) => [record.academicTermId, record.standing]));
 
-  const recordedTerms = regularTerms.filter((term) => standings.has(term.id));
+  const warningTermIds: string[] = [];
+  let runLength = 0;
 
-  if (recordedTerms.length < 2) return false;
+  for (const term of regularTerms) {
+    if (standings.get(term.id) !== "probation") {
+      runLength = 0;
+      continue;
+    }
 
-  const latest = recordedTerms[recordedTerms.length - 1];
-  const previous = recordedTerms[recordedTerms.length - 2];
+    runLength += 1;
 
-  if (!latest || !previous) return false;
+    if (runLength === 2) warningTermIds.push(term.id);
+  }
 
-  const latestIndex = regularTerms.findIndex((term) => term.id === latest.id);
-  const previousIndex = regularTerms.findIndex((term) => term.id === previous.id);
-
-  return (
-    latestIndex === previousIndex + 1 &&
-    standings.get(latest.id) === "probation" &&
-    standings.get(previous.id) === "probation"
-  );
+  return warningTermIds;
 }

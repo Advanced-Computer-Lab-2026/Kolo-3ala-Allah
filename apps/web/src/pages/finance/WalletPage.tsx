@@ -228,9 +228,7 @@ export function WalletPage() {
                       </>
                     ) : (
                       <>
-                        {request.gatewayPaymentStatus
-                          ? "Retry Stripe payment"
-                          : "Pay with Stripe"}
+                        {request.gatewayPaymentStatus ? "Retry Stripe payment" : "Pay with Stripe"}
                         <Icon name="arrow" className={iconLean} />
                       </>
                     )}

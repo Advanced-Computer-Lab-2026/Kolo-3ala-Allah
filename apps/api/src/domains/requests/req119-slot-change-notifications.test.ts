@@ -5,6 +5,7 @@ import {
   buildSlotChangeAdvisorNotification,
   notifyAssignedAdvisorOfSlotChange,
   slotChangeEventId,
+  slotChangeNotificationActionUrl,
 } from "./req119-notifications.js";
 
 const mocks = vi.hoisted(() => ({ findAdvisor: vi.fn(), publish: vi.fn() }));
@@ -56,7 +57,7 @@ describe("REQ-119 slot-change advisor notifications", () => {
       title: "Slot-change request submitted for CSEN 501",
       body: "Mohamed Salah (64-10002) requested a change to their CSEN 501 lab, group 1, Sunday 08:30–10:00 slot.",
       occurredAt: occurredAt.toISOString(),
-      actionUrl: "/slot-change-requests",
+      actionUrl: `/slot-change-requests?request=${requestId}`,
       source: { area: "requests", entityId: requestId },
     });
     expect(withdrawn).toMatchObject({
@@ -67,6 +68,17 @@ describe("REQ-119 slot-change advisor notifications", () => {
     });
     expect(() => notificationEventSchema.parse(submitted)).not.toThrow();
     expect(() => notificationEventSchema.parse(withdrawn)).not.toThrow();
+  });
+
+  it("builds a deep link to the staff request page that carries only the request ID", () => {
+    const url = new URL(slotChangeNotificationActionUrl(requestId), "https://chronos.test");
+
+    expect(slotChangeNotificationActionUrl(requestId)).toBe(
+      `/slot-change-requests?request=${requestId}`,
+    );
+    expect(url.pathname).toBe("/slot-change-requests");
+    expect([...url.searchParams.keys()]).toEqual(["request"]);
+    expect(url.searchParams.get("request")).toBe(requestId);
   });
 
   it("omits slot details that are unavailable and names an unnamed student generically", () => {

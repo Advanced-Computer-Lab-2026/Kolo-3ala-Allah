@@ -134,7 +134,9 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         byType.get("advising.mandatory-removal-requested")!.source!.entityId,
       ).lean();
       expect(removal).toMatchObject({ studentUserId: id("advising-student"), status: "pending" });
-      expect(byType.get("advising.mandatory-removal-requested")!.actionUrl).toBe("/pending-work");
+      expect(byType.get("advising.mandatory-removal-requested")!.actionUrl).toBe(
+        `/mandatory-course-removal-requests?request=${removal!._id}`,
+      );
 
       const extraHours = await ExtraHoursRequest.findById(
         byType.get("finance.extra-hours-requested")!.source!.entityId,

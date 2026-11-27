@@ -19,6 +19,7 @@ import {
 import {
   buildExtraHoursRequestedNotifications,
   extraHoursRequestedType,
+  financialReversalRequestedType,
 } from "../finance/req120-notifications.js";
 import {
   deleteReq120DemoGraduationRecords,
@@ -58,11 +59,14 @@ export const req120DemoStudentKeys = {
   pendingRequests: req120DemoExitExamStudentKey,
 } as const;
 
+// Includes the REQ-96/REQ-102 reversal request, which is produced live (no seeded example),
+// so demo cleanup removes any such notice the demo Coordinator received.
 export const req120NotificationTypes = [
   graduationPlanSubmittedType,
   exitExamRequestedType,
   mandatoryRemovalRequestedType,
   extraHoursRequestedType,
+  financialReversalRequestedType,
 ];
 
 async function assignedStudent(userId: string | undefined) {

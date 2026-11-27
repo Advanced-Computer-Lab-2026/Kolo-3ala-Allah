@@ -180,4 +180,103 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("deadline reminder integration", 
     await sendAdvisingDeadlineReminders(now);
     expect(await Notification.countDocuments()).toBe(2);
   });
+  it("reminds only the assigned advisor and every active coordinator", async () => {
+    const { student, advisor, coordinator } = await fixture();
+    const unassignedAdvisor = new mongoose.Types.ObjectId();
+    const secondCoordinator = new mongoose.Types.ObjectId();
+    await AccountIdentity.collection.insertMany([
+      { _id: unassignedAdvisor, role: "advisor", active: true, advisorMembershipActive: true },
+      { _id: secondCoordinator, role: "coordinator", active: true },
+    ]);
+    await sendAdvisingDeadlineReminders(now);
+    const recipients = (await Notification.find().lean()).map((n) => n.recipientUserId).sort();
+    expect(recipients).toEqual(
+      [advisor.toString(), coordinator.toString(), secondCoordinator.toString()].sort(),
+    );
+    expect(recipients).not.toContain(unassignedAdvisor.toString());
+    expect(recipients).not.toContain(student.toString());
+  });
+  it("reminds a reopened schedule once per deadline value", async () => {
+    const { student, coordinator, term, schedule } = await fixture();
+    await sendAdvisingDeadlineReminders(now);
+    expect(await Notification.countDocuments()).toBe(2);
+    const workflow = await ScheduleWorkflow.create({
+      studentUserId: student.toString(),
+      academicTermId: term.id,
+      actions: [
+        {
+          action: "processed",
+          occurredAt: now,
+          actorUserId: coordinator.toString(),
+          sourceId: "test",
+        },
+      ],
+    });
+    await ScheduleWorkflow.updateOne(
+      { _id: workflow._id },
+      {
+        $push: {
+          actions: {
+            action: "reopened",
+            occurredAt: now,
+            actorUserId: coordinator.toString(),
+            sourceId: "test2",
+          },
+        },
+      },
+    );
+    await sendAdvisingDeadlineReminders(now);
+    await sendAdvisingDeadlineReminders(new Date(now.getTime() + 60_000));
+    expect(await Notification.countDocuments()).toBe(2);
+    expect(new Set((await Notification.find().lean()).map((n) => n.eventId))).toEqual(
+      new Set([`advising-deadline:${schedule.id}:2026-10-29T12:00:00.000Z`]),
+    );
+  });
+  it("sends again with a new event ID only when the advising deadline changes", async () => {
+    const { term, schedule } = await fixture();
+    await sendAdvisingDeadlineReminders(now);
+    await sendAdvisingDeadlineReminders(now);
+    expect(await Notification.countDocuments()).toBe(2);
+    await AcademicTerm.updateOne(
+      { _id: term._id },
+      { $set: { advisingDeadline: new Date("2026-10-29T13:00:00Z") } },
+    );
+    await sendAdvisingDeadlineReminders(new Date("2026-10-28T13:00:00Z"));
+    expect(await Notification.countDocuments()).toBe(4);
+    expect(new Set((await Notification.find().lean()).map((n) => n.eventId))).toEqual(
+      new Set([
+        `advising-deadline:${schedule.id}:2026-10-29T12:00:00.000Z`,
+        `advising-deadline:${schedule.id}:2026-10-29T13:00:00.000Z`,
+      ]),
+    );
+  });
+  it("stops reminding once the schedule is processed", async () => {
+    const { student, coordinator, term } = await fixture();
+    await sendAdvisingDeadlineReminders(now);
+    expect(await Notification.countDocuments()).toBe(2);
+    await ScheduleWorkflow.create({
+      studentUserId: student.toString(),
+      academicTermId: term.id,
+      actions: [
+        {
+          action: "processed",
+          occurredAt: now,
+          actorUserId: coordinator.toString(),
+          sourceId: "test",
+        },
+      ],
+    });
+    await AcademicTerm.updateOne(
+      { _id: term._id },
+      { $set: { advisingDeadline: new Date("2026-10-29T13:00:00Z") } },
+    );
+    await sendAdvisingDeadlineReminders(new Date("2026-10-28T13:00:00Z"));
+    expect(await Notification.countDocuments()).toBe(2);
+  });
+  it("does not remind once the advising deadline has passed", async () => {
+    await fixture();
+    await sendAdvisingDeadlineReminders(new Date("2026-10-29T12:00:00Z"));
+    await sendAdvisingDeadlineReminders(new Date("2026-10-29T12:00:01Z"));
+    expect(await Notification.countDocuments()).toBe(0);
+  });
 });

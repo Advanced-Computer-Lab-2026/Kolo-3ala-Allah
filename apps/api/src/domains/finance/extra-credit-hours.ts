@@ -552,6 +552,7 @@ async function listAdvisorExtraHoursRequests(advisorUserId: string, studentUserI
     decidedAt: request.decidedAt?.toISOString() ?? null,
     responseNote: request.responseNote ?? null,
     withdrawnAt: request.withdrawnAt?.toISOString() ?? null,
+    reversalRequestedAt: request.reversalRequestedAt?.toISOString() ?? null,
     requestHistory: extraHoursRequestHistory({
       ...request,
       status: request.status as (typeof extraHoursStatuses)[number],

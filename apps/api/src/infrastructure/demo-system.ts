@@ -1,15 +1,22 @@
-import { provisionDemoSlotChangeRequests } from "../domains/requests/demo-requests.js";
+import {
+  deleteDemoSlotChangeRequests,
+  provisionDemoSlotChangeRequests,
+} from "../domains/requests/demo-requests.js";
 import type { Auth } from "./auth.js";
 import { provisionDemoReq117 } from "../domains/notifications/demo-req117.js";
 import { provisionDemoUsers } from "./demo-users.js";
 import { provisionDemoProfiles } from "../domains/accounts/demo-profiles.js";
+import { provisionDemoProbation } from "../domains/accounts/demo-probation.js";
 import { getReferencedAcademicTermIds } from "../domains/accounts/service.js";
-import { provisionDemoNotifications } from "../domains/notifications/demo-notifications.js";
+import {
+  deleteDemoDeadlineReminderNotifications,
+  provisionDemoNotifications,
+} from "../domains/notifications/demo-notifications.js";
 import {
   deleteDemoReq119Notifications,
   initDemoReq119Notifications,
 } from "../domains/notifications/demo-req119.js";
-import { provisionDemoTerm } from "../domains/terms/demo-terms.js";
+import { provisionDemoReminderTerm, provisionDemoTerm } from "../domains/terms/demo-terms.js";
 import { provisionDemoCourses } from "../domains/courses/demo-courses.js";
 import {
   provisionDemoOfferings,
@@ -46,6 +53,12 @@ export async function provisionDemoSystem(
   if (mode === "create") await provisionDemoUsers(auth, mode, password);
   else await deleteDemoTranscriptRecords();
   if (mode === "delete") await deleteDemoReq119Notifications(auth);
+  // REQ-121 reminder notifications reference the demo reminder schedule, so they go first.
+  if (mode === "delete") await deleteDemoDeadlineReminderNotifications();
+  // REQ-40 samples belong to a demo profile, so they are removed before profiles are deleted.
+  if (mode === "delete") await deleteDemoSlotChangeRequests(auth);
+  // REQ-118 history references demo terms, so it is removed before term cleanup below.
+  if (mode === "delete") await provisionDemoProbation(auth, mode);
   // REQ-117 cleanup reads demo profiles, so it runs before profiles are removed.
   if (mode === "delete") await provisionDemoReq117(auth, mode);
   await provisionDemoAdvisingRecords(auth, mode);
@@ -54,9 +67,13 @@ export async function provisionDemoSystem(
   await provisionDemoWallets(auth, mode);
   if (mode === "create") {
     const term = await provisionDemoTerm(mode);
+    // The REQ-121 reminder student's current term must be set before the timetable loop.
+    await provisionDemoReminderTerm(mode);
     await provisionDemoCourses(mode);
     const offerings = await provisionDemoOfferings(mode, term?._id.toString());
     await provisionDemoTranscripts(auth);
+    // Needs the historical terms that the transcript demo creates.
+    await provisionDemoProbation(auth, mode);
     await provisionDemoSchedules(auth, mode, term?._id.toString(), offerings);
     await provisionDemoSlotChangeRequests(auth);
     await initDemoReq119Notifications(auth);
@@ -76,6 +93,7 @@ export async function provisionDemoSystem(
     await provisionDemoOfferings(mode, undefined, termIds);
     await deleteDemoTranscriptTerms(termIds);
     await provisionDemoTerm(mode, termIds);
+    await provisionDemoReminderTerm(mode, termIds);
     await provisionDemoCourses(mode, [
       ...protectedReferences.courseCodes,
       ...transcriptReferences.courseCodes,

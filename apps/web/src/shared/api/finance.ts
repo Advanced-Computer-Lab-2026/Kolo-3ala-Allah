@@ -144,6 +144,29 @@ export function useWithdrawExtraHoursRequest(studentId: string) {
   });
 }
 
+export function useRequestExtraHoursReversal(studentId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { data, error, response } = await apiClient.POST(
+        "/api/finance/extra-hours/{id}/request-reversal",
+        { params: { path: { id } } },
+      );
+      if (!data || !response.ok)
+        throw new Error(apiErrorMessage(error, "Could not request this cancellation."));
+      return data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["finance", "extra-hours", "mine", studentId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["finance", "extra-hours", "financial-records"],
+      });
+    },
+  });
+}
+
 export type ExtraHoursSearchFilters = {
   advisorId?: string;
   decision?: "pending" | "approved" | "rejected";
@@ -200,6 +223,7 @@ export type ExtraHoursFinancialRecordFilters = {
   dateTo?: string;
   settlementOption?: "pay-now" | "next-installment";
   status?: "outstanding" | "settled" | "cancelled";
+  awaitingReversal?: "true";
 };
 
 export type ExtraHoursFinancialRecordSearch = {
@@ -222,6 +246,7 @@ export function useExtraHoursFinancialRecordSearch(search: ExtraHoursFinancialRe
       filters.dateTo ?? null,
       filters.settlementOption ?? null,
       filters.status ?? null,
+      filters.awaitingReversal ?? null,
     ],
     enabled: Boolean(search),
     queryFn: async () => {
@@ -261,6 +286,27 @@ export function useExtraHoursFinancialRecordDetail(requestId: string | null) {
         );
       }
       return data;
+    },
+  });
+}
+
+export function useDeclineExtraHoursReversalRequest(requestId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const { data, error, response } = await apiClient.POST(
+        "/api/finance/extra-hours/financial-records/{requestId}/reversal-request/decline",
+        { params: { path: { requestId } } },
+      );
+      if (!data || !response.ok) {
+        throw new Error(apiErrorMessage(error, "Could not decline this cancellation request."));
+      }
+      return data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["finance", "extra-hours", "financial-records"],
+      });
     },
   });
 }

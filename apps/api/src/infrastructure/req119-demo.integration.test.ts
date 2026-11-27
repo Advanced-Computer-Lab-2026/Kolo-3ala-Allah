@@ -88,9 +88,11 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         ["requests.slot-change-submitted", expect.stringMatching(/^Slot-change request submitted/)],
         ["requests.slot-change-withdrawn", expect.stringMatching(/^Slot-change request withdrawn/)],
       ]);
-      expect(slotNotices.every((notice) => notice.actionUrl === "/slot-change-requests")).toBe(
-        true,
-      );
+      expect(
+        slotNotices.every((notice) =>
+          notice.actionUrl?.startsWith("/slot-change-requests?request="),
+        ),
+      ).toBe(true);
       expect(slotNotices[3]!.body).toContain("Salma Nasser (64-10012) withdrew");
       expect(
         await Notification.countDocuments({

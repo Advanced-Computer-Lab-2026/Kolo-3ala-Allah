@@ -1,4 +1,4 @@
-import nodemailer from "nodemailer";
+import nodemailer, { type Transporter } from "nodemailer";
 
 function smtpBoolean(name: string, defaultValue = false) {
   const value = process.env[name];
@@ -66,9 +66,10 @@ export function createAdvisorSystemChangeMailer() {
   };
 }
 
-export function createProbationWarningMailer() {
-  const transport = createTransport();
-
+// The transport is injectable so tests can capture the message without sending mail.
+export function createProbationWarningMailer(
+  transport: Pick<Transporter, "sendMail"> = createTransport(),
+) {
   return async (email: string, fullName: string) => {
     const subject = "Academic Probation Warning - Chronos";
 
