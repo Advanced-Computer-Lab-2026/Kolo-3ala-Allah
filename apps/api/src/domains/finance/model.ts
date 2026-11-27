@@ -180,6 +180,7 @@ export const UniversityInstallment = mongoose.model(
 
 const deferredChargeSchema = new Schema(
   {
+    reference: { type: String, immutable: true },
     studentUserId: { type: String, required: true, immutable: true },
     seedTag: { type: String, default: null },
     requestId: { type: Schema.Types.ObjectId, required: true, immutable: true },

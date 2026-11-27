@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   walletBalance: 1500,
   gatewayPaymentStatus: null as "failed" | "cancelled" | null,
   gatewayCheckoutPending: false,
+  stripeStatus: undefined as "open" | "processing" | "paid" | "unavailable" | undefined,
+  stripeRefetch: vi.fn(),
   payPending: false,
   payErrorMessage: null as string | null,
   payResult: null as null | {
@@ -164,6 +166,14 @@ vi.mock("../../shared/api/finance", () => ({
     isError: false,
     error: null,
   }),
+  useStripeCheckoutStatuses: () => ({
+    data: mocks.stripeStatus
+      ? [{ requestId: "approved-request-92", checkoutStatus: mocks.stripeStatus }]
+      : undefined,
+    isError: false,
+    isFetching: false,
+    refetch: mocks.stripeRefetch,
+  }),
 }));
 
 function renderWallet() {
@@ -183,6 +193,8 @@ describe("REQ-90 wallet payment choice", () => {
     mocks.walletBalance = 1500;
     mocks.gatewayPaymentStatus = null;
     mocks.gatewayCheckoutPending = false;
+    mocks.stripeStatus = undefined;
+    mocks.stripeRefetch.mockClear();
     mocks.payPending = false;
     mocks.payErrorMessage = null;
     mocks.payResult = null;
@@ -283,6 +295,7 @@ describe("REQ-90 wallet payment choice", () => {
 
   it("lets the student continue or cancel an open checkout before changing payment option", () => {
     mocks.gatewayCheckoutPending = true;
+    mocks.stripeStatus = "open";
     renderWallet();
     for (const name of ["Pay now from wallet", "Add to next installment"]) {
       expect(screen.getByRole("button", { name }).hasAttribute("disabled")).toBe(true);
@@ -293,10 +306,24 @@ describe("REQ-90 wallet payment choice", () => {
       { onSuccess: expect.any(Function) },
     );
     fireEvent.click(screen.getByRole("button", { name: "Cancel Stripe checkout" }));
-    expect(mocks.cancelMutate).toHaveBeenCalledWith("approved-request-92", {
-      onSuccess: expect.any(Function),
-    });
+    expect(mocks.cancelMutate).toHaveBeenCalledWith("approved-request-92");
   });
+
+  it.each([undefined, "processing", "paid", "unavailable"] as const)(
+    "hides Stripe continuation and cancellation while verified status is %s",
+    (status) => {
+      mocks.gatewayCheckoutPending = true;
+      mocks.stripeStatus = status;
+      renderWallet();
+      expect(screen.queryByRole("button", { name: "Continue Stripe checkout" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Cancel Stripe checkout" })).toBeNull();
+      if (status === "paid") expect(screen.getByText(/Stripe payment confirmed/)).toBeDefined();
+      if (status === "processing" || status === "unavailable") {
+        fireEvent.click(screen.getByRole("button", { name: "Check Stripe payment status" }));
+        expect(mocks.stripeRefetch).toHaveBeenCalledOnce();
+      }
+    },
+  );
 
   it("shows paid, deferred, and recoverable failure outcomes", () => {
     mocks.payErrorMessage = "Your wallet balance is not enough to pay this request.";
