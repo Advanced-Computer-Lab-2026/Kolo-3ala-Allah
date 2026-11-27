@@ -1,6 +1,7 @@
 import { Link, Navigate, useLocation, useParams } from "react-router";
 import { useAccount } from "../accounts/session";
 import {
+  useDeclineExtraHoursReversalRequest,
   useExtraHoursFinancialRecordDetail,
   useReverseExtraHoursRequest,
 } from "../../shared/api/finance";
@@ -30,6 +31,7 @@ export function ExtraHoursFinancialRecordDetailPage() {
   const validId = objectIdPattern.test(requestId) ? requestId : null;
   const detail = useExtraHoursFinancialRecordDetail(validId);
   const reversal = useReverseExtraHoursRequest(validId ?? "");
+  const decline = useDeclineExtraHoursReversalRequest(validId ?? "");
   const backState = location.state;
 
   if (
@@ -354,6 +356,29 @@ export function ExtraHoursFinancialRecordDetailPage() {
                   "Cancel deferred charge and request"
                 )}
               </button>
+              {detail.data.reversalRequestedAt && decline.isError && (
+                <p role="alert" className="text-sm text-red-800 motion-safe:animate-rise">
+                  {decline.error.message}
+                </p>
+              )}
+              {detail.data.reversalRequestedAt && (
+                <button
+                  type="button"
+                  className={glassButton}
+                  disabled={decline.isPending || reversal.isPending}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        "Decline the Advisor's cancellation request? The Advisor can ask again later.",
+                      )
+                    ) {
+                      decline.mutate();
+                    }
+                  }}
+                >
+                  {decline.isPending ? "Declining…" : "Decline cancellation request"}
+                </button>
+              )}
             </section>
           )}
         </article>

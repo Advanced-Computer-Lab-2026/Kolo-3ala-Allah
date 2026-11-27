@@ -524,6 +524,13 @@ export const withdrawExtraHoursResultSchema = z.object({
   withdrawnAt: z.iso.datetime(),
 });
 export const requestExtraHoursReversalParamsSchema = deferExtraHoursParamsSchema;
+export const declineExtraHoursReversalParamsSchema = z.object({
+  requestId: z.string().regex(/^[a-f\d]{24}$/i),
+});
+export const declineExtraHoursReversalRequestResultSchema = z.object({
+  id: z.string(),
+  reversalDeclinedAt: z.iso.datetime(),
+});
 export const requestExtraHoursReversalResultSchema = z.object({
   id: z.string(),
   reversalType: z.enum(["refund", "deferred-charge-cancellation"]),
@@ -621,6 +628,25 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
         content: message,
       },
       409: { description: "Request is no longer pending", content: message },
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/finance/extra-hours/financial-records/{requestId}/reversal-request/decline",
+    summary: "Coordinator declines an Advisor's pending cancellation request",
+    request: { params: declineExtraHoursReversalParamsSchema },
+    responses: {
+      200: {
+        description: "Pending cancellation request cleared; the Advisor may ask again",
+        content: json(declineExtraHoursReversalRequestResultSchema),
+      },
+      400: { description: "Invalid financial record identifier", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: {
+        description: "Only coordinators and administrators may decline",
+        content: message,
+      },
+      409: { description: "No pending cancellation request to decline", content: message },
     },
   });
   registry.registerPath({

@@ -175,3 +175,47 @@ export async function requestExtraHoursReversal(
     };
   });
 }
+
+/**
+ * A Coordinator or Administrator declines a pending Advisor cancellation request. The pending
+ * request is cleared (the Advisor may ask again) and the decline is recorded. Nothing is
+ * reversed and no notice is sent.
+ */
+export async function declineExtraHoursReversalRequest(
+  caller: Caller,
+  requestId: string,
+  now = new Date(),
+): Promise<{ id: string; reversalDeclinedAt: string }> {
+  if (caller.role !== "coordinator" && caller.role !== "administrator") {
+    throw new ExtraCreditHoursRequestError(
+      403,
+      "Only coordinators and administrators may decline a cancellation request.",
+    );
+  }
+  if (!Types.ObjectId.isValid(requestId)) {
+    throw new ExtraCreditHoursRequestError(400, "Invalid financial record identifier.");
+  }
+  // Conditional write: only a pending, not-yet-reversed request can be declined.
+  const declined = await ExtraHoursRequest.updateOne(
+    {
+      _id: requestId,
+      reversalRequestedAt: { $ne: null },
+      status: { $ne: "cancelled" },
+    },
+    {
+      $set: {
+        reversalRequestedAt: null,
+        reversalRequestedByUserId: null,
+        reversalDeclinedAt: now,
+        reversalDeclinedByUserId: caller.id,
+      },
+    },
+  );
+  if (declined.modifiedCount !== 1) {
+    throw new ExtraCreditHoursRequestError(
+      409,
+      "There is no pending cancellation request to decline.",
+    );
+  }
+  return { id: requestId, reversalDeclinedAt: now.toISOString() };
+}

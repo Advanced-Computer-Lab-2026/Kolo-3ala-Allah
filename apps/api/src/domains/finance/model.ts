@@ -124,6 +124,10 @@ const extraHoursRequestSchema = new Schema(
     // the request to `cancelled`. Set once, by the requesting Advisor, in one transaction.
     reversalRequestedAt: { type: Date, default: null },
     reversalRequestedByUserId: { type: String, default: null },
+    // Set when a Coordinator declines a reversal request. The request is then cleared, so the
+    // Advisor may ask again; the decline is kept as history.
+    reversalDeclinedAt: { type: Date, default: null },
+    reversalDeclinedByUserId: { type: String, default: null },
     reversalType: {
       type: String,
       enum: ["refund", "deferred-charge-cancellation"],

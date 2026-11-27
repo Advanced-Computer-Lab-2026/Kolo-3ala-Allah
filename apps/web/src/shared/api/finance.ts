@@ -288,6 +288,27 @@ export function useExtraHoursFinancialRecordDetail(requestId: string | null) {
   });
 }
 
+export function useDeclineExtraHoursReversalRequest(requestId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const { data, error, response } = await apiClient.POST(
+        "/api/finance/extra-hours/financial-records/{requestId}/reversal-request/decline",
+        { params: { path: { requestId } } },
+      );
+      if (!data || !response.ok) {
+        throw new Error(apiErrorMessage(error, "Could not decline this cancellation request."));
+      }
+      return data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["finance", "extra-hours", "financial-records"],
+      });
+    },
+  });
+}
+
 export function useReverseExtraHoursRequest(requestId: string) {
   const queryClient = useQueryClient();
   return useMutation({

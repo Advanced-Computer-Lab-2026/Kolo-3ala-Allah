@@ -31,10 +31,14 @@ import {
   withdrawExtraHoursParamsSchema,
   reverseExtraHoursParamsSchema,
   requestExtraHoursReversalParamsSchema,
+  declineExtraHoursReversalParamsSchema,
 } from "./contract.js";
 import { generateExtraHoursReceiptPdf } from "./receipt-pdf.js";
 import { extraCreditHoursService, ExtraCreditHoursRequestError } from "./extra-credit-hours.js";
-import { requestExtraHoursReversal } from "./extra-hours-reversal-request.js";
+import {
+  declineExtraHoursReversalRequest,
+  requestExtraHoursReversal,
+} from "./extra-hours-reversal-request.js";
 
 export function financeRouter(
   auth: Auth,
@@ -57,6 +61,7 @@ export function financeRouter(
     listOwnExtraHoursRequests?: typeof extraCreditHoursService.listOwnRequests;
     withdrawExtraHoursRequest?: typeof extraCreditHoursService.withdrawRequest;
     requestExtraHoursReversal?: typeof requestExtraHoursReversal;
+    declineExtraHoursReversalRequest?: typeof declineExtraHoursReversalRequest;
   } = {},
 ) {
   const resolvedService = {
@@ -87,6 +92,8 @@ export function financeRouter(
     withdrawExtraHoursRequest:
       service.withdrawExtraHoursRequest ?? extraCreditHoursService.withdrawRequest,
     requestExtraHoursReversal: service.requestExtraHoursReversal ?? requestExtraHoursReversal,
+    declineExtraHoursReversalRequest:
+      service.declineExtraHoursReversalRequest ?? declineExtraHoursReversalRequest,
   };
   const router = Router();
 
@@ -299,6 +306,31 @@ export function financeRouter(
     }
     res.json(await resolvedService.requestExtraHoursReversal(res.locals.user, parsed.data.id));
   });
+
+  router.post(
+    "/finance/extra-hours/financial-records/:requestId/reversal-request/decline",
+    async (req, res) => {
+      if (res.locals.user.role !== "coordinator" && res.locals.user.role !== "administrator") {
+        res
+          .status(403)
+          .json({
+            message: "Only coordinators and administrators may decline cancellation requests.",
+          });
+        return;
+      }
+      const parsed = declineExtraHoursReversalParamsSchema.safeParse(req.params);
+      if (!parsed.success) {
+        res.status(400).json({ message: "Invalid financial record identifier." });
+        return;
+      }
+      res.json(
+        await resolvedService.declineExtraHoursReversalRequest(
+          res.locals.user,
+          parsed.data.requestId,
+        ),
+      );
+    },
+  );
 
   router.get("/finance/extra-hours/advisors", async (req, res) => {
     if (res.locals.user.role !== "coordinator") {

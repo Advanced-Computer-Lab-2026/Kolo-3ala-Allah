@@ -76,8 +76,9 @@ transaction. Existing SMTP password recovery remains separate from this adapter.
 
 ## Demo data and verification
 
-`pnpm demo:init` provisions academic profiles and weekly schedules for eleven tagged
-student accounts and one welcome notification for each tagged demo account. It
+`pnpm demo:init` provisions academic profiles and weekly schedules for the tagged advising
+student accounts (`advising-student` through `advising-student-18` in `demo-fixtures.ts`) and
+one welcome notification for each tagged demo account. It
 fills missing demo profiles and skips existing academic data; running it again
 does not duplicate or unread an existing welcome notification. `demo:delete`
 removes those tagged demo profiles and that exact welcome event before removing
@@ -351,7 +352,10 @@ The Advisor cancellation request is a design decision, not a workbook row: REQ-9
 requests "use the cancellation or refund flow", and no workbook row defines who creates that
 request. The Advisor's request does not change the status, which stays `paid` or `deferred` until
 the Coordinator's REQ-102 reversal sets `cancelled`. Every active Coordinator is notified once.
-The Coordinator's reversal sends no notice.
+The Coordinator's reversal sends no notice. A Coordinator or Administrator can decline a pending
+request with `POST /api/finance/extra-hours/financial-records/{requestId}/reversal-request/decline`.
+That clears the pending request, records the decline, and lets the Advisor ask again. It reverses
+nothing and sends no notice.
 
 Producers: [graduation](../apps/api/src/domains/graduation/req120-notifications.ts),
 [advising](../apps/api/src/domains/advising/req120-notifications.ts) and
