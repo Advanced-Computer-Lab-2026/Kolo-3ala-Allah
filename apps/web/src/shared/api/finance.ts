@@ -320,14 +320,17 @@ export function useConfirmDeferredExtraHours() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { data, response } = await apiClient.POST("/api/finance/extra-hours/{id}/defer", {
-        params: { path: { id } },
-      });
+      const { data, error, response } = await apiClient.POST(
+        "/api/finance/extra-hours/{id}/defer",
+        { params: { path: { id } } },
+      );
       if (!data || !response.ok)
-        throw new Error("Could not add this amount to your next installment.");
+        throw new Error(
+          apiErrorMessage(error, "Could not add this amount to your next installment."),
+        );
       return data;
     },
-    onSuccess: () => {
+    onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "approved"] });
       void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "history"] });
     },

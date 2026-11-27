@@ -2,14 +2,22 @@ import { createHmac, randomUUID } from "node:crypto";
 import mongoose from "mongoose";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  cancelStripeCheckout,
   confirmDeferredExtraHours,
   confirmPaidExtraHours,
+  getApprovedExtraHours,
   getOwnExtraHoursHistory,
   getOwnWallet,
   handleStripeCheckoutWebhook,
   reverseExtraHoursRequest,
 } from "./service.js";
-import { DeferredCharge, ExtraHoursRequest, WalletAccount, WalletTransaction } from "./model.js";
+import {
+  DeferredCharge,
+  ExtraHoursRequest,
+  UniversityInstallment,
+  WalletAccount,
+  WalletTransaction,
+} from "./model.js";
 
 describe.skipIf(!process.env.MONGODB_TEST_URI)(
   "REQ-90 wallet and REQ-91 gateway payment transactions",
@@ -231,6 +239,58 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       expect(await WalletTransaction.countDocuments({ userId: studentUserId })).toBe(0);
     });
 
+    it("reuses an open checkout and allows deferral only after the checkout is cancelled", async () => {
+      const studentUserId = "student-req90-open-checkout";
+      await seedWallet(studentUserId, 1000);
+      await UniversityInstallment.create({
+        studentUserId,
+        dueAt: new Date("2026-12-15T00:00:00.000Z"),
+      });
+      const requestId = (await createApproved(studentUserId))._id.toString();
+      const checkout = { id: "cs_test_open", url: "https://checkout.stripe.com/c/pay/test" };
+      const createCheckout = vi.fn().mockResolvedValue(checkout);
+      await confirmPaidExtraHours(studentUserId, requestId, "gateway", now, createCheckout);
+
+      expect(await getApprovedExtraHours(studentUserId, now)).toEqual([
+        expect.objectContaining({ id: requestId, gatewayCheckoutPending: true }),
+      ]);
+      for (const settle of [
+        () => confirmPaidExtraHours(studentUserId, requestId, "wallet", now),
+        () => confirmDeferredExtraHours(studentUserId, requestId, now),
+      ]) {
+        await expect(settle()).rejects.toMatchObject({
+          status: 409,
+          message: expect.stringContaining("open Stripe checkout"),
+        });
+      }
+      expect(await DeferredCharge.countDocuments({ requestId })).toBe(0);
+
+      vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_example");
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(Response.json({ ...checkout, status: "open" })),
+      );
+      try {
+        await expect(
+          confirmPaidExtraHours(studentUserId, requestId, "gateway", now, createCheckout),
+        ).resolves.toMatchObject({ checkoutSessionId: checkout.id, checkoutUrl: checkout.url });
+      } finally {
+        vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
+      }
+      expect(createCheckout).toHaveBeenCalledTimes(1);
+
+      await cancelStripeCheckout(studentUserId, requestId, vi.fn().mockResolvedValue(undefined));
+      await expect(confirmDeferredExtraHours(studentUserId, requestId, now)).resolves.toMatchObject(
+        {
+          amount: 600,
+          activatedCourses: ["CSEN 502"],
+        },
+      );
+      expect(await DeferredCharge.countDocuments({ requestId, status: "outstanding" })).toBe(1);
+      expect(await getOwnWallet(studentUserId)).toMatchObject({ balance: 1000 });
+    });
+
     it("keeps both gateway outcomes after a retry, wallet payment and refund", async () => {
       const studentUserId = "student-req93-gateway-cancelled";
       const request = await createApproved(studentUserId);
@@ -300,6 +360,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         const [awaiting] = await getOwnExtraHoursHistory(studentUserId);
         expect(awaiting?.requestHistory.status).toBe("awaiting-payment-choice");
         expect(awaiting?.requestHistory.events).toEqual(cancelled?.requestHistory.events);
+        await expect(deliverStripeEvent(event)).resolves.toEqual({ received: true });
         await deliverStripeEvent({
           ...event,
           id: "evt_test_checkout_failed",

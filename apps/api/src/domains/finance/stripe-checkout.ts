@@ -63,6 +63,17 @@ export async function createStripeCheckoutSession(
   return { id: result.id, url: result.url };
 }
 
+export async function retrieveStripeCheckoutSession(sessionId: string) {
+  const response = await fetch(
+    `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`,
+    { headers: { Authorization: `Bearer ${stripeSecretKey()}` } },
+  );
+  const result = (await response.json()) as { id?: string; status?: string; url?: string | null };
+  if (!response.ok || result?.id !== sessionId || !sessionId.startsWith("cs_test_"))
+    throw new Error("Stripe could not retrieve the test Checkout Session.");
+  return result;
+}
+
 export async function expireStripeCheckoutSession(sessionId: string): Promise<void> {
   const response = await fetch(
     `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}/expire`,
@@ -71,6 +82,7 @@ export async function expireStripeCheckoutSession(sessionId: string): Promise<vo
       headers: { Authorization: `Bearer ${stripeSecretKey()}` },
     },
   );
+  if (!response.ok && (await retrieveStripeCheckoutSession(sessionId)).status === "expired") return;
   const result: unknown = await response.json();
   if (
     !response.ok ||

@@ -39,6 +39,7 @@ export const approvedExtraHoursRequestSchema = z.object({
   approvedAt: z.iso.datetime(),
   nextInstallment: z.object({ id: z.string(), dueAt: z.iso.datetime() }).nullable(),
   gatewayPaymentStatus: z.enum(["failed", "cancelled"]).nullable(),
+  gatewayCheckoutPending: z.boolean().optional(),
 });
 export const approvedExtraHoursRequestsSchema = z.array(approvedExtraHoursRequestSchema);
 export const deferredExtraHoursSchema = z.object({
