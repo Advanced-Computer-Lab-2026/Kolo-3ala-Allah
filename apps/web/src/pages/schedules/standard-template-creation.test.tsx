@@ -178,8 +178,7 @@ describe("REQ-28 standard template creation flow", () => {
   it("edits groups using readable choices and sends current revision and all group sessions", async () => {
     templates = [created];
     show();
-    await screen.findByRole("option", { name: /CS · Semester 6 · Group 2/ });
-    fireEvent.change(screen.getByLabelText("Schedule template"), { target: { value: created.id } });
+    fireEvent.click(await screen.findByRole("button", { name: /CS · Semester 6 · Group 2/ }));
     await screen.findByLabelText("lecture group for CSEN 601");
     fireEvent.change(screen.getByLabelText("lecture group for CSEN 601"), {
       target: { value: "1" },
@@ -211,8 +210,7 @@ describe("REQ-28 standard template creation flow", () => {
       },
     ];
     show();
-    await screen.findByRole("option", { name: /CS · Semester 6 · Group 2/ });
-    fireEvent.change(screen.getByLabelText("Schedule template"), { target: { value: created.id } });
+    fireEvent.click(await screen.findByRole("button", { name: /CS · Semester 6 · Group 2/ }));
     const review = await screen.findByRole("button", { name: "Review CSEN 601" });
     const save = screen.getByRole("button", { name: "Save template" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
@@ -238,6 +236,24 @@ describe("REQ-28 standard template creation flow", () => {
         },
       }),
     );
+  });
+  it("filters the template list by readable scope and marks the selected template", async () => {
+    templates = [created, { ...created, id: "template-2", groupNumber: "3", published: false }];
+    show();
+    const groupTwo = await screen.findByRole("button", { name: /CS · Semester 6 · Group 2/ });
+    expect(screen.getByRole("button", { name: /Group 3/ })).toBeTruthy();
+    expect(screen.getByText("No template selected")).toBeTruthy();
+    fireEvent.click(groupTwo);
+    expect(groupTwo.getAttribute("aria-pressed")).toBe("true");
+    await screen.findByLabelText("lecture group for CSEN 601");
+    fireEvent.change(screen.getByLabelText("Filter templates"), { target: { value: "group 3" } });
+    expect(screen.queryByRole("button", { name: /Group 2/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Group 3/ }).textContent).toContain("Unpublished");
+    expect(screen.getByText("1 of 2")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Filter templates"), { target: { value: "DMET" } });
+    expect(screen.getByText(/No templates match/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filter" }));
+    expect(screen.getAllByRole("button", { name: /CS · Semester 6/ })).toHaveLength(2);
   });
   it("does not redirect or fetch coordinator data while session is loading", () => {
     account.mockReturnValue({ isPending: true, isError: false });

@@ -28,6 +28,8 @@ const paths = {
     "M19 7V6a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6 M16 14h.01",
   location:
     "M12 21s-6-5.33-6-10a6 6 0 0 1 12 0c0 4.67-6 10-6 10z M12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
+  sparkles:
+    "M12 3l1.8 4.9L18.7 9.7l-4.9 1.8L12 16.4l-1.8-4.9L5.3 9.7l4.9-1.8zM19 15l.7 1.8 1.8.7-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z",
 } as const;
 export function Icon({ name, className }: { name: keyof typeof paths; className?: string }) {
   return (

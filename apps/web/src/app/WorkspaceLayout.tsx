@@ -8,6 +8,7 @@ import { useUnreadNotificationCount } from "../shared/api/notifications";
 import { Dialog, DialogClose } from "../shared/ui/Dialog";
 import { useCairoClock } from "../shared/ui/useCairoClock";
 import { usePageEntrance } from "./usePageEntrance";
+import { FeatureSearch, SearchBar, SearchTrigger } from "./search/FeatureSearch";
 
 /** The current Cairo time in the header; schedule times across the app are in Cairo. */
 function CairoTime() {
@@ -147,7 +148,11 @@ function Navigation({
                 <li key={item.to}>
                   <NavLink
                     to={item.to}
-                    end={item.to === "/"}
+                    // Match exactly when another destination lives under this path,
+                    // so /extra-hours stays inactive on /extra-hours/financial-records.
+                    end={
+                      item.to === "/" || items.some((other) => other.to.startsWith(`${item.to}/`))
+                    }
                     onClick={onNavigate}
                     title={collapsed ? item.label : undefined}
                     className={
@@ -261,6 +266,7 @@ export function WorkspaceLayout() {
   const unread = useUnreadNotificationCount();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const content = useRef<HTMLElement>(null);
   const page = useRef<HTMLDivElement>(null);
@@ -361,7 +367,7 @@ export function WorkspaceLayout() {
             (collapsed ? "lg:left-[72px]" : "lg:left-[232px]")
           }
         >
-          <div className="flex min-w-0 items-center gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-3 sm:basis-0">
             <button
               type="button"
               aria-label="Open navigation"
@@ -372,11 +378,14 @@ export function WorkspaceLayout() {
             >
               <Icon name="menu" />
             </button>
-            <span className="text-base font-semibold tracking-tight text-ink">
+            <span className="min-w-0 text-base leading-tight font-semibold tracking-tight text-ink sm:shrink-0">
               Scheduling system
             </span>
           </div>
-          <div className="flex shrink-0 items-center gap-2 sm:gap-4">
+          <div className="hidden w-full min-w-0 max-w-xs sm:block lg:max-w-sm xl:max-w-md">
+            <SearchBar open={searchOpen} onOpen={() => setSearchOpen(true)} />
+          </div>
+          <div className="flex shrink-0 items-center justify-end gap-2 sm:flex-1 sm:basis-0 sm:gap-4">
             <CairoTime />
             <NavLink
               to="/notifications"
@@ -439,6 +448,17 @@ export function WorkspaceLayout() {
               <Icon name="close" />
             </DialogClose>
           </div>
+          <div className="mb-6 sm:hidden">
+            <SearchTrigger
+              open={searchOpen}
+              onOpen={() => {
+                // Close the menu in the same update; search then returns focus to the
+                // menu button when it closes.
+                setMenuOpen(false);
+                setSearchOpen(true);
+              }}
+            />
+          </div>
           <Navigation items={items} onNavigate={() => setMenuOpen(false)} />
           <div className="mt-6 flex items-center justify-between gap-3 border-t border-line pt-4">
             <div className="min-w-0">
@@ -451,6 +471,12 @@ export function WorkspaceLayout() {
           </div>
         </Dialog>
       )}
+      <FeatureSearch
+        role={account.data?.role}
+        navigation={items}
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+      />
     </div>
   );
 }

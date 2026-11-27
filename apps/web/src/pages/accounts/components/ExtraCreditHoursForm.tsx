@@ -87,14 +87,14 @@ export function ExtraCreditHoursForm({ studentId }: { studentId: string }) {
 
   return (
     <section
-      className="space-y-3 border-t border-line pt-3"
+      className="space-y-3 border-t border-line py-5"
       aria-labelledby="extra-credit-hours-title"
     >
       <div>
-        <h4 id="extra-credit-hours-title" className="text-sm font-semibold text-ink">
+        <h3 id="extra-credit-hours-title" className="text-sm font-semibold text-ink">
           Request extra credit hours
-        </h4>
-        <p className="text-sm text-ink">
+        </h3>
+        <p className="mt-0.5 text-sm text-muted">
           The request stays pending. It does not change the schedule or charge the wallet.
         </p>
       </div>
@@ -111,7 +111,7 @@ export function ExtraCreditHoursForm({ studentId }: { studentId: string }) {
       ) : null}
       {context.data ? (
         <div className="space-y-3">
-          <p className="text-sm text-ink">
+          <p className="text-sm text-ink tabular-nums">
             Current load {context.data.currentCreditHours} hours
             {context.data.standardAllowance != null
               ? ` · standard allowance ${context.data.standardAllowance}`
@@ -135,7 +135,7 @@ export function ExtraCreditHoursForm({ studentId }: { studentId: string }) {
                 {courses.map((course) => (
                   <label
                     key={course.courseCode}
-                    className="flex min-h-11 cursor-pointer items-start gap-2 rounded-lg px-2 py-1 text-sm text-ink transition-colors duration-150 hover:bg-surface/70 has-[:checked]:bg-wash"
+                    className="flex min-h-11 cursor-pointer items-start gap-2 rounded-lg px-2 py-1 text-sm text-ink transition-colors duration-150 hover:bg-surface has-[:checked]:bg-wash has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent"
                   >
                     <input
                       type="checkbox"
@@ -168,7 +168,7 @@ export function ExtraCreditHoursForm({ studentId }: { studentId: string }) {
                   }}
                 />
               </label>
-              <p className="text-sm text-ink">
+              <p className="text-sm text-ink tabular-nums">
                 Selected course hours {selectedHours}. Estimated price {money(selectedCost)}.
                 {projected != null ? ` Projected total ${projected} hours.` : ""}
               </p>

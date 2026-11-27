@@ -3,10 +3,19 @@ import { glassPanel } from "../../../shared/ui/styles";
 import { humanize } from "../../../shared/ui/labels";
 import { calendarDays } from "../calendar";
 
-export function ScheduleSummaryCard({ result }: { result: WeeklySchedule }) {
+export function ScheduleSummaryCard({
+  result,
+  className = "mb-4",
+}: {
+  result: WeeklySchedule;
+  className?: string;
+}) {
   const schedule = result.schedule;
   return (
-    <section className={`${glassPanel} mb-4 p-4 sm:p-5`} aria-label="Student and schedule details">
+    <section
+      className={`${glassPanel} ${className} p-4 sm:p-5`}
+      aria-label="Student and schedule details"
+    >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="text-xl font-semibold tracking-tight">{result.student.fullName}</h2>

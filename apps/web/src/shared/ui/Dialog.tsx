@@ -12,6 +12,46 @@ import { dangerButton, glassButton, primaryButton, spinner } from "./styles";
 const focusable =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]';
 
+/**
+ * - `center`: decisions, confirmations and forms that need full attention.
+ * - `floating`: short read-only details; a full-height card that glides in, inset from the right edge.
+ * - `drawer`: long records; a full-height sheet attached to the right edge.
+ * Sheet placements are full-height columns; compose them with `shared/ui/SidePanel`.
+ * Every placement keeps
+ native modality, focus containment and focus restoration.
+ */
+export type DialogPlacement = "center" | "floating" | "drawer";
+
+const placementStyles: Record<
+  DialogPlacement,
+  { frame: string; width: string; enter: string; exit: string; sheet: boolean }
+> = {
+  center: {
+    frame:
+      "m-auto max-h-[calc(100svh-2rem)] w-[calc(100%-2rem)] rounded-xl border border-line shadow-xl backdrop:bg-ink/45",
+    width: "max-w-2xl",
+    enter: "motion-safe:animate-dialog-enter",
+    exit: "motion-safe:animate-dialog-exit",
+    sheet: false,
+  },
+  floating: {
+    frame:
+      "my-2 mr-2 ml-auto h-[calc(100svh-1rem)] max-h-[calc(100svh-1rem)] w-[calc(100%-1rem)] rounded-2xl border border-line shadow-2xl shadow-ink/15 backdrop:bg-ink/20 sm:my-3 sm:mr-3 sm:h-[calc(100svh-1.5rem)] sm:max-h-[calc(100svh-1.5rem)]",
+    width: "max-w-md",
+    enter: "motion-safe:animate-panel-enter",
+    exit: "motion-safe:animate-panel-exit",
+    sheet: true,
+  },
+  drawer: {
+    frame:
+      "my-0 mr-0 ml-auto h-svh max-h-svh w-full border-l border-line shadow-2xl shadow-ink/20 backdrop:bg-ink/35 sm:w-[calc(100%-3rem)] sm:rounded-l-2xl",
+    width: "max-w-2xl",
+    enter: "motion-safe:animate-drawer-enter",
+    exit: "motion-safe:animate-drawer-exit",
+    sheet: true,
+  },
+};
+
 const DialogDismiss = createContext<(() => void) | null>(null);
 
 export function DialogClose({
@@ -30,17 +70,20 @@ export function Dialog({
   labelledBy,
   onClose,
   children,
-  className = "max-w-2xl",
+  className,
   padding = "default",
   dismissible = true,
+  placement = "center",
 }: {
   labelledBy: string;
   onClose: () => void;
   children: ReactNode;
   className?: string;
-  padding?: "default" | "compact";
+  padding?: "default" | "compact" | "none";
   dismissible?: boolean;
+  placement?: DialogPlacement;
 }) {
+  const styles = placementStyles[placement];
   const ref = useRef<HTMLDialogElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closingRef = useRef(false);
@@ -66,7 +109,7 @@ export function Dialog({
     closingRef.current = true;
     setClosing(true);
     // Keep native modality and focus containment until the shared exit finishes.
-    timer.current = setTimeout(finishClose, 180);
+    timer.current = setTimeout(finishClose, Math.max(180, duration * 1000));
   }
   useEffect(() => {
     const element = ref.current;
@@ -99,11 +142,16 @@ export function Dialog({
         aria-labelledby={labelledBy}
         inert={closing}
         data-closing={closing || undefined}
-        className={`m-auto max-h-[calc(100svh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-xl border border-line bg-white text-ink shadow-xl backdrop:bg-ink/45 motion-safe:backdrop:animate-fade-in ${closing ? "motion-safe:animate-dialog-exit" : "motion-safe:animate-dialog-enter"} ${padding === "compact" ? "p-3 sm:p-4" : "p-5 sm:p-7"} ${className}`}
+        data-placement={placement}
+        className={`${styles.frame} bg-white text-ink motion-safe:backdrop:animate-fade-in ${closing ? styles.exit : styles.enter} ${
+          styles.sheet
+            ? "flex-col overflow-hidden p-0 open:flex"
+            : `overflow-y-auto overscroll-contain ${padding === "none" ? "p-0" : padding === "compact" ? "p-3 sm:p-4" : "p-5 sm:p-7"}`
+        } ${className ?? styles.width}`}
         onAnimationEnd={(event) => {
           if (
             event.target === event.currentTarget &&
-            event.animationName === "dialog-exit" &&
+            event.animationName.endsWith("-exit") &&
             closingRef.current
           )
             finishClose();

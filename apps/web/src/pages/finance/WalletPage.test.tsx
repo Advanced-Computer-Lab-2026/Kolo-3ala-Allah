@@ -229,7 +229,7 @@ describe("REQ-90 wallet payment choice", () => {
     fireEvent.click(payNowButton);
     expect(mocks.payMutate).toHaveBeenCalledWith({ id: "approved-request-92", method: "wallet" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Pay with Stripe test mode" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pay with Stripe" }));
     await waitFor(() =>
       expect(mocks.payMutateAsync).toHaveBeenCalledWith({
         id: "approved-request-92",
@@ -254,9 +254,9 @@ describe("REQ-90 wallet payment choice", () => {
     expect(screen.getByRole("button", { name: "Pay now from wallet" }).className).not.toContain(
       "disabled:cursor-wait",
     );
-    expect(
-      screen.getByRole("button", { name: "Pay with Stripe test mode" }).hasAttribute("disabled"),
-    ).toBe(false);
+    expect(screen.getByRole("button", { name: "Pay with Stripe" }).hasAttribute("disabled")).toBe(
+      false,
+    );
     expect(
       screen.getByRole("button", { name: "Add to next installment" }).hasAttribute("disabled"),
     ).toBe(false);
@@ -272,12 +272,12 @@ describe("REQ-90 wallet payment choice", () => {
         screen.getByRole("button", { name: "Pay now from wallet" }).hasAttribute("disabled"),
       ).toBe(true);
       expect(
-        screen.getByRole("button", { name: "Retry Stripe test payment" }).hasAttribute("disabled"),
+        screen.getByRole("button", { name: "Retry Stripe payment" }).hasAttribute("disabled"),
       ).toBe(false);
       expect(screen.getByRole("status").textContent).toContain(
         `previous gateway payment was ${status}`,
       );
-      fireEvent.click(screen.getByRole("button", { name: "Retry Stripe test payment" }));
+      fireEvent.click(screen.getByRole("button", { name: "Retry Stripe payment" }));
       await waitFor(() =>
         expect(mocks.payMutateAsync).toHaveBeenCalledWith({
           id: "approved-request-92",
@@ -361,7 +361,7 @@ describe("REQ-90 wallet payment choice", () => {
     renderWallet();
     expect(screen.queryByRole("button", { name: "Add to next installment" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Pay now from wallet" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Pay with Stripe test mode" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Pay with Stripe" })).toBeNull();
   });
 });
 
@@ -441,9 +441,7 @@ describe("REQ-88 view Coordinator-approved extra-hours requests", () => {
     expect(
       within(historySection).queryByRole("button", { name: "Pay now from wallet" }),
     ).toBeNull();
-    expect(
-      within(historySection).queryByRole("button", { name: "Pay with Stripe test mode" }),
-    ).toBeNull();
+    expect(within(historySection).queryByRole("button", { name: "Pay with Stripe" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Pay CSEN 502" })).toBeNull();
   });
 

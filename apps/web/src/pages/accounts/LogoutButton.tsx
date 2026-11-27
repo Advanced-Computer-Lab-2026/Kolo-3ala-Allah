@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { apiClient } from "../../shared/api/client";
 import { notify } from "../../shared/ui/messages";
+import { forgetRecentStudents } from "../../shared/recent-students";
 
 export function LogoutButton() {
   const cache = useQueryClient();
@@ -19,6 +20,7 @@ export function LogoutButton() {
       if (!response.ok) throw new Error("Could not sign out. Please try again.");
       await cache.cancelQueries();
       cache.clear();
+      forgetRecentStudents();
       cache.setQueryData(["account"], null);
       navigate("/login", { replace: true });
       notify.success("You have been signed out.");

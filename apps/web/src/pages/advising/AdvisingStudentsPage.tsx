@@ -69,8 +69,8 @@ export function AdvisingStudentsPage() {
         <Dialog
           labelledBy="drawerStudentName"
           onClose={() => setSelectedStudentId(null)}
-          className="max-w-3xl"
-          padding="compact"
+          className="max-w-xl"
+          placement="drawer"
         >
           <StudentDetailsDrawer
             studentId={selectedStudentId}
