@@ -3,12 +3,29 @@ import { createApp } from "./app.js";
 import { connectDatabase } from "./infrastructure/database.js";
 import { createAuth } from "./infrastructure/auth.js";
 import { Course } from "./domains/courses/model.js";
+import {
+  DeferredCharge,
+  ExtraHoursRequest,
+  UniversityInstallment,
+  WalletAccount,
+  WalletTransaction,
+} from "./domains/finance/model.js";
+import { Notification } from "./domains/notifications/model.js";
 import { startAdvisorNotificationWorker } from "./domains/accounts/advisor-service.js";
 import { initializeScheduleSeatAccounting } from "./domains/offerings/initialize-seat-accounting.js";
 import { startProbationWarningWorker } from "./domains/accounts/probation-notification-service.js";
 
 const connection = await connectDatabase();
-await Course.init();
+// Have the payment, installment and notification indexes ready before any settlement transaction.
+await Promise.all([
+  Course.init(),
+  DeferredCharge.init(),
+  ExtraHoursRequest.init(),
+  UniversityInstallment.init(),
+  WalletAccount.init(),
+  WalletTransaction.init(),
+  Notification.init(),
+]);
 await initializeScheduleSeatAccounting();
 
 startAdvisorNotificationWorker();

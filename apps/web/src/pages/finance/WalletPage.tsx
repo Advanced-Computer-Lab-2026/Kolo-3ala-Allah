@@ -61,6 +61,19 @@ function formatSettlementStatus(status: "outstanding" | "settled" | "cancelled" 
   return "Not applicable";
 }
 
+function clearStripeCancellationReturn(_result: unknown, requestId: string) {
+  const url = new URL(window.location.href);
+  if (
+    url.pathname !== "/wallet" ||
+    url.searchParams.get("checkout") !== "cancelled" ||
+    url.searchParams.get("requestId") !== requestId
+  )
+    return;
+  url.searchParams.delete("checkout");
+  url.searchParams.delete("requestId");
+  window.history.replaceState(window.history.state, "", url);
+}
+
 export function WalletPage() {
   const account = useAccount();
   const wallet = useWallet();
@@ -84,13 +97,20 @@ export function WalletPage() {
     )
       return;
     handledCancellation.current = checkoutRequestId;
-    cancelStripeCheckout.mutate(checkoutRequestId);
-    window.history.replaceState({}, "", "/wallet?checkout=cancelled");
+    cancelStripeCheckout.mutate(checkoutRequestId, {
+      onSuccess: clearStripeCancellationReturn,
+    });
   }, [account.data?.role, cancelStripeCheckout.mutate, checkoutRequestId, checkoutState]);
 
-  async function startStripeCheckout(id: string) {
-    const result = await confirmPaid.mutateAsync({ id, method: "gateway" });
-    if ("checkoutUrl" in result) window.location.assign(result.checkoutUrl);
+  function startStripeCheckout(id: string) {
+    confirmPaid.mutate(
+      { id, method: "gateway" },
+      {
+        onSuccess: (result) => {
+          if ("checkoutUrl" in result) window.location.assign(result.checkoutUrl);
+        },
+      },
+    );
   }
 
   if (account.data?.role !== "advising-student") return <Navigate to="/" replace />;
@@ -117,15 +137,6 @@ export function WalletPage() {
           >
             Stripe returned from checkout. Payment status updates after Stripe confirms the test
             payment.
-          </p>
-        )}
-        {checkoutState === "cancelled" && (
-          <p
-            role="status"
-            className="rounded-md border border-line bg-surface p-3 text-sm text-muted motion-safe:animate-rise"
-          >
-            Stripe checkout was cancelled. The approved request is still available for another
-            payment choice.
           </p>
         )}
         <section className={`${glassPanel} p-5`} aria-labelledby="approved-extra-hours">
@@ -194,12 +205,16 @@ export function WalletPage() {
                     disabled={
                       confirmPaid.isPending ||
                       confirmDeferred.isPending ||
+                      cancelStripeCheckout.isPending ||
+                      request.gatewayCheckoutPending ||
                       !wallet.data ||
                       wallet.data.balance < request.totalCost
                     }
                     onClick={() => confirmPaid.mutate({ id: request.id, method: "wallet" })}
                   >
-                    {confirmPaid.isPending && confirmPaid.variables?.id === request.id ? (
+                    {confirmPaid.isPending &&
+                    confirmPaid.variables?.id === request.id &&
+                    confirmPaid.variables.method === "wallet" ? (
                       <>
                         <span aria-hidden="true" className={spinner} />
                         Paying…
@@ -219,18 +234,22 @@ export function WalletPage() {
                       confirmDeferred.isPending ||
                       cancelStripeCheckout.isPending
                     }
-                    onClick={() => void startStripeCheckout(request.id)}
+                    onClick={() => startStripeCheckout(request.id)}
                   >
-                    {confirmPaid.isPending && confirmPaid.variables?.id === request.id ? (
+                    {confirmPaid.isPending &&
+                    confirmPaid.variables?.id === request.id &&
+                    confirmPaid.variables.method === "gateway" ? (
                       <>
                         <span aria-hidden="true" className={spinner} />
-                        Paying…
+                        Opening Stripe…
                       </>
                     ) : (
                       <>
-                        {request.gatewayPaymentStatus
-                          ? "Retry Stripe payment"
-                          : "Pay with Stripe"}
+                        {request.gatewayCheckoutPending
+                          ? "Continue Stripe checkout"
+                          : request.gatewayPaymentStatus
+                            ? "Retry Stripe payment"
+                            : "Pay through Stripe Checkout"}
                         <Icon name="arrow" className={iconLean} />
                       </>
                     )}
@@ -239,7 +258,11 @@ export function WalletPage() {
                     type="button"
                     className={glassButton}
                     disabled={
-                      confirmDeferred.isPending || confirmPaid.isPending || !request.nextInstallment
+                      confirmDeferred.isPending ||
+                      confirmPaid.isPending ||
+                      cancelStripeCheckout.isPending ||
+                      request.gatewayCheckoutPending ||
+                      !request.nextInstallment
                     }
                     onClick={() => confirmDeferred.mutate(request.id)}
                   >
@@ -252,6 +275,27 @@ export function WalletPage() {
                       "Add to next installment"
                     )}
                   </button>
+                  {request.gatewayCheckoutPending && (
+                    <button
+                      type="button"
+                      className={glassButton}
+                      disabled={
+                        confirmPaid.isPending ||
+                        confirmDeferred.isPending ||
+                        cancelStripeCheckout.isPending
+                      }
+                      onClick={() =>
+                        cancelStripeCheckout.mutate(request.id, {
+                          onSuccess: clearStripeCancellationReturn,
+                        })
+                      }
+                    >
+                      {cancelStripeCheckout.isPending &&
+                      cancelStripeCheckout.variables === request.id
+                        ? "Cancelling checkout…"
+                        : "Cancel Stripe checkout"}
+                    </button>
+                  )}
                 </div>
                 {wallet.data && wallet.data.balance < request.totalCost && (
                   <p className="mt-2 text-sm text-muted">
@@ -260,8 +304,9 @@ export function WalletPage() {
                   </p>
                 )}
                 <p className="mt-2 text-sm text-muted">
-                  Stripe opens a test-mode hosted checkout. Chronos does not collect or store card
-                  details.
+                  {request.gatewayCheckoutPending
+                    ? "Finish or cancel Stripe Checkout before choosing another payment option."
+                    : "Stripe opens a test checkout. Chronos does not collect or store card details."}
                 </p>
                 {request.gatewayPaymentStatus && (
                   <p role="status" className="mt-2 text-sm text-amber-900">
@@ -274,7 +319,7 @@ export function WalletPage() {
                     {confirmPaid.error.message}
                   </p>
                 )}
-                {cancelStripeCheckout.isError && checkoutRequestId === request.id && (
+                {cancelStripeCheckout.isError && cancelStripeCheckout.variables === request.id && (
                   <p role="alert" className="mt-3 text-sm text-red-800">
                     {cancelStripeCheckout.error.message}
                   </p>

@@ -27,6 +27,7 @@ import {
   createStripeCheckoutSession,
   expireStripeCheckoutSession,
   parseStripeCheckoutEvent,
+  retrieveStripeCheckoutSession,
   type StripeCheckoutRequest,
 } from "./stripe-checkout.js";
 import {
@@ -60,6 +61,14 @@ export class ExtraHoursSettlementError extends Error {
   ) {
     super(message);
   }
+}
+
+function requireNoPendingStripeCheckout(request: { gatewayCheckoutSessionId?: string | null }) {
+  if (request.gatewayCheckoutSessionId)
+    throw new ExtraHoursSettlementError(
+      409,
+      "Finish or cancel the open Stripe checkout before choosing another payment option.",
+    );
 }
 
 /** Cancel a paid or unpaid deferred extra-hours request and reverse its settlement atomically. */
@@ -491,6 +500,26 @@ export async function confirmPaidExtraHours(
     }).lean();
     if (!request)
       throw new ExtraHoursSettlementError(409, "This request is no longer awaiting settlement.");
+    if (request.gatewayCheckoutSessionId) {
+      const checkout = await retrieveStripeCheckoutSession(request.gatewayCheckoutSessionId).catch(
+        () => {
+          throw new ExtraHoursSettlementError(503, "Stripe Checkout is unavailable. Try again.");
+        },
+      );
+      if (checkout.status === "open" && typeof checkout.url === "string") {
+        return {
+          requestId,
+          checkoutSessionId: request.gatewayCheckoutSessionId,
+          checkoutUrl: checkout.url,
+        };
+      }
+      throw new ExtraHoursSettlementError(
+        409,
+        checkout.status === "expired"
+          ? "This checkout has expired. Cancel it to choose another payment option."
+          : "Stripe Checkout has closed. Wait for Stripe to confirm the payment status.",
+      );
+    }
     const attempt = (request.gatewayPaymentAttempts ?? 0) + 1;
     let session: { id: string; url: string };
     try {
@@ -515,7 +544,7 @@ export async function confirmPaidExtraHours(
         studentUserId: userId,
         status: "awaiting-payment-choice",
         gatewayPaymentAttempts: request.gatewayPaymentAttempts ?? null,
-        gatewayCheckoutSessionId: request.gatewayCheckoutSessionId ?? null,
+        gatewayCheckoutSessionId: null,
         gatewayPaymentStatus: request.gatewayPaymentStatus ?? null,
       },
       {
@@ -544,6 +573,7 @@ export async function confirmPaidExtraHours(
       }).session(session);
       if (!request)
         throw new ExtraHoursSettlementError(409, "This request is no longer awaiting settlement.");
+      requireNoPendingStripeCheckout(request);
 
       let resultingBalance: number | null = null;
       let paymentTransactionId: Types.ObjectId | null = null;
@@ -657,6 +687,7 @@ export async function handleStripeCheckoutWebhook(payload: Buffer, signature: st
       gatewayCheckoutSessionId: checkout.id,
     }).session(session);
     if (!request) {
+      if (event.type !== "checkout.session.completed") return;
       const alreadyPaid = await ExtraHoursRequest.exists({
         _id: requestId,
         studentUserId,
@@ -828,6 +859,7 @@ export async function getApprovedExtraHours(
     totalCost: request.totalCost,
     approvedAt: (request.approvedAt as Date).toISOString(),
     gatewayPaymentStatus: request.gatewayPaymentStatus ?? null,
+    ...(request.gatewayCheckoutSessionId ? { gatewayCheckoutPending: true } : {}),
     nextInstallment: installment
       ? { id: installment._id.toString(), dueAt: installment.dueAt.toISOString() }
       : null,
@@ -860,6 +892,7 @@ export async function confirmDeferredExtraHours(
             : "Approved extra-hours request not found.",
         );
       }
+      requireNoPendingStripeCheckout(request);
       const installment = await UniversityInstallment.findOne({
         studentUserId: userId,
         status: "upcoming",
