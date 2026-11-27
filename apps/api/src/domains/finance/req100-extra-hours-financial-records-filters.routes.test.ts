@@ -55,6 +55,20 @@ describe("REQ-100 extra-hours financial record filter routes", () => {
     },
   );
 
+  it("passes the awaiting-reversal filter to the search and rejects other values", async () => {
+    const { port, searchExtraHoursFinancialRecords } = await start("coordinator");
+    const response = await fetch(
+      `http://127.0.0.1:${port}/api/finance/extra-hours/financial-records?awaitingReversal=true`,
+    );
+    expect(response.status).toBe(200);
+    expect(searchExtraHoursFinancialRecords).toHaveBeenCalledWith({ awaitingReversal: "true" });
+
+    const invalid = await fetch(
+      `http://127.0.0.1:${port}/api/finance/extra-hours/financial-records?awaitingReversal=yes`,
+    );
+    expect(invalid.status).toBe(400);
+  });
+
   it("composes one REQ-99 search identifier with REQ-100 filters", async () => {
     const { port, searchExtraHoursFinancialRecords } = await start("coordinator");
     const response = await fetch(

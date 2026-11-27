@@ -99,8 +99,8 @@ export function extraHoursDeferredNotification(input: {
 }
 
 /**
- * REQ-102 is not implemented. Call this inside the reversal transaction once a paid
- * amount is credited back to the student's wallet.
+ * Called by the REQ-102 reversal transaction once a paid amount is credited back to the
+ * student's wallet.
  */
 export function extraHoursRefundedNotification(input: {
   request: ExtraHoursRecord;
@@ -118,7 +118,7 @@ export function extraHoursRefundedNotification(input: {
   };
 }
 
-/** REQ-102 is not implemented. Call this inside the reversal that removes an unpaid charge. */
+/** Called by the REQ-102 reversal that removes an unpaid deferred charge. */
 export function deferredChargeCancelledNotification(input: {
   request: ExtraHoursRecord;
   chargeId: string;

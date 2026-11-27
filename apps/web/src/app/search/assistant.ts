@@ -1,11 +1,10 @@
+import type { AiSuggestedPage } from "../../shared/api/ai";
 import type { SearchEntry } from "./feature-index";
 import { searchFeatures } from "./match";
 
 /**
- * Chronos AI answers. Today an answer is assembled from the feature index the search
- * uses, so every suggestion is a real page or requirement the role can open. When the
- * chatbot backend exists, replace `answerQuestion` with a call to it; the panel only
- * depends on this return shape.
+ * Chronos AI answer helpers. Maps backend-suggested pages back onto the signed-in role's
+ * permitted search index so every link preserves its icon and stays role-safe.
  */
 export type AssistantAnswer = {
   text: string;
@@ -38,6 +37,58 @@ export function relatedEntries(entries: SearchEntry[], question: string, limit =
     .sort((a, b) => b.score - a.score)
     .slice(0, limit)
     .map((item) => item.entry);
+}
+
+/**
+ * Resolves backend-suggested pages against the user's permitted `SearchEntry` list,
+ * preserving icons and ensuring role-safe navigation.
+ */
+export function resolveSuggestedPages(
+  entries: SearchEntry[],
+  suggestedPages: AiSuggestedPage[],
+): SearchEntry[] {
+  if (suggestedPages.length === 0) return [];
+  const available = entries.filter((entry) => !entry.unavailable);
+  const seen = new Set<string>();
+  const resolved: SearchEntry[] = [];
+
+  for (const suggested of suggestedPages) {
+    const normalizedTo = suggested.to.trim();
+    if (!normalizedTo) continue;
+
+    const exactReq =
+      suggested.requirementId !== undefined
+        ? available.find(
+            (entry) => entry.requirementId === suggested.requirementId && entry.to === normalizedTo,
+          )
+        : undefined;
+    const byReqId =
+      exactReq ??
+      (suggested.requirementId !== undefined
+        ? available.find((entry) => entry.requirementId === suggested.requirementId)
+        : undefined);
+    const byPagePath =
+      byReqId ??
+      available.find((entry) => entry.kind === "page" && entry.to === normalizedTo) ??
+      available.find((entry) => entry.to === normalizedTo);
+
+    if (!byPagePath) continue;
+
+    const dedupeKey = `${byPagePath.to}#${suggested.requirementId ?? byPagePath.requirementId ?? ""}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+
+    const requirementId = suggested.requirementId ?? byPagePath.requirementId;
+    resolved.push({
+      ...byPagePath,
+      key: `ai-page:${dedupeKey}`,
+      title: suggested.title?.trim() || byPagePath.title,
+      description: suggested.description?.trim() || byPagePath.description,
+      ...(requirementId !== undefined ? { requirementId } : {}),
+    });
+  }
+
+  return resolved;
 }
 
 export async function answerQuestion(

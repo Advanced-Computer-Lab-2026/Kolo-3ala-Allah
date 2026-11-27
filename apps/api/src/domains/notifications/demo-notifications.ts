@@ -1,5 +1,8 @@
 import type { Auth } from "../../infrastructure/auth.js";
+import { demoSeedTag } from "../../infrastructure/demo-fixtures.js";
 import { getTaggedDemoUsers } from "../../infrastructure/demo-users.js";
+import { StudentSchedule } from "../schedules/model.js";
+import { demoReminderTermId } from "../terms/demo-terms.js";
 import { Notification } from "./model.js";
 import { notifications } from "./service.js";
 
@@ -7,6 +10,19 @@ export const demoPaginationEventIds = Array.from(
   { length: 24 },
   (_, index) => `chronos-demo-pagination-v1-${String(index + 1).padStart(2, "0")}`,
 );
+
+// REQ-121 reminders for the demo reminder schedule are produced live by the worker, so cleanup
+// removes them by their schedule source. Call it before the tagged schedules are deleted.
+export async function deleteDemoDeadlineReminderNotifications() {
+  const schedules = await StudentSchedule.find(
+    { academicTermId: demoReminderTermId, seedTag: demoSeedTag },
+    { _id: 1 },
+  ).lean();
+  await Notification.deleteMany({
+    type: "advising.deadline-reminder",
+    "source.entityId": { $in: schedules.map((schedule) => schedule._id.toString()) },
+  });
+}
 
 export async function provisionDemoNotifications(auth: Auth, mode: "create" | "delete") {
   for (const { fixture, user } of await getTaggedDemoUsers(auth)) {

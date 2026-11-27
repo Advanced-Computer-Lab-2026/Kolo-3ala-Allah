@@ -72,6 +72,11 @@ const AdvisingStudentsPage = lazy(() =>
 const AcademicHistoryPage = lazy(() =>
   import("../pages/advising/AcademicHistoryPage").then((m) => ({ default: m.AcademicHistoryPage })),
 );
+const MandatoryCourseRemovalRequestsPage = lazy(() =>
+  import("../pages/advising/MandatoryCourseRemovalRequestsPage").then((m) => ({
+    default: m.MandatoryCourseRemovalRequestsPage,
+  })),
+);
 const GraduationPlanPage = lazy(() =>
   import("../pages/graduation/GraduationPlanPage").then((m) => ({
     default: m.GraduationPlanPage,
@@ -176,6 +181,10 @@ export function App() {
                 <Route path="/courses" element={<CoursesPage />} />
                 <Route path="/requests" element={<RequestsPage />} />
                 <Route path="/slot-change-requests" element={<StaffSlotChangeRequestsPage />} />
+                <Route
+                  path="/mandatory-course-removal-requests"
+                  element={<MandatoryCourseRemovalRequestsPage />}
+                />
                 <Route path="/swaps" element={<RequestsPage />} />
                 <Route path="/advising" element={<AdvisingStudentsPage />} />
                 <Route path="/scheduling-preferences" element={<SchedulingPreferencesPage />} />

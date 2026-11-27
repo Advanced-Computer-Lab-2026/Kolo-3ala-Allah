@@ -44,3 +44,51 @@ export async function provisionDemoTerm(
     { returnDocument: "after", runValidators: true },
   ).lean();
 }
+
+export const demoReminderTermId = "c31000000000000000000002";
+// The REQ-121 reminder window is the 24 hours before the advising deadline, so the demo
+// deadline is set to this offset after the seeding time (UTC instant).
+export const demoReminderDeadlineHours = 12;
+
+/**
+ * A separate fictional term for the REQ-121 advising deadline reminder demo. The main demo
+ * term keeps its fixed 2027 deadlines for the rest of the demo. Only this term's advising and
+ * swap deadlines are recomputed on each seed run, so the reminder window is open when the demo
+ * is seeded. Its other dates are fixed fictional values.
+ */
+export async function provisionDemoReminderTerm(
+  mode: "create" | "delete",
+  protectedTermIds: readonly string[] = [],
+) {
+  if (mode === "delete") {
+    if (!protectedTermIds.includes(demoReminderTermId))
+      await AcademicTerm.deleteOne({ seedTag: demoSeedTag, _id: demoReminderTermId });
+    return null;
+  }
+  await AcademicTerm.init();
+  const term = await AcademicTerm.findOneAndUpdate(
+    { academicYear: "2026/2027", season: "summer" },
+    {
+      $setOnInsert: {
+        _id: demoReminderTermId,
+        name: "Summer 2026/2027 advising reminder demo",
+        academicYear: "2026/2027",
+        season: "summer",
+        timezone: "Africa/Cairo",
+        startsAt: new Date("2027-06-06T00:00:00+03:00"),
+        endsAt: new Date("2027-08-31T23:59:59+03:00"),
+        teachingStartsAt: new Date("2027-06-13T00:00:00+03:00"),
+        teachingEndsAt: new Date("2027-08-20T23:59:59+03:00"),
+        seedTag: demoSeedTag,
+      },
+    },
+    { upsert: true, returnDocument: "after", runValidators: true },
+  ).lean();
+  if (term?.seedTag !== demoSeedTag) return null;
+  const deadline = new Date(Date.now() + demoReminderDeadlineHours * 60 * 60 * 1000);
+  return AcademicTerm.findOneAndUpdate(
+    { _id: demoReminderTermId, seedTag: demoSeedTag },
+    { $set: { advisingDeadline: deadline, swapDeadline: deadline } },
+    { returnDocument: "after", runValidators: true },
+  ).lean();
+}

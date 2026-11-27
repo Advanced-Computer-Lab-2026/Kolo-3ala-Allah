@@ -33,11 +33,6 @@ unverified or known to be wrong.
 - **Pending-work coverage (REQ-122).** Submitted graduation plans and exit-exam
   requests awaiting a Coordinator decision do not appear on the pending-work
   dashboard.
-- **OpenAPI contract gaps.** The mandatory-course removal routes
-  (`/api/advising/students/{id}/mandatory-course-removal-requests` and
-  `/api/advising/mandatory-course-removal-requests/...`, REQ-64–69) work but are
-  not registered in the generated contract, so the web client calls them
-  without generated types.
 - **Extra-hours eligibility history (REQ-84).** Requests created before the
   eligibility snapshot was added show eligibility as "not recorded"; that data
   was never stored and cannot be rebuilt.
@@ -218,6 +213,8 @@ listed under [Build Status](#build-status).
   print the processed schedule (REQ-31–33, REQ-49).
 - Whole-schedule group swaps: see eligible groups, post a request, complete
   someone else's request, view and withdraw own requests (REQ-34–39).
+- Receive notifications for open or completed group-based schedule swaps
+  (REQ-117).
 - Connect Google Calendar and sync the processed schedule (REQ-116).
 
 **Advising Student**
@@ -227,25 +224,30 @@ listed under [Build Status](#build-status).
 - Submit ranked scheduling preferences before the advising deadline (REQ-57).
 - Request a change to one lecture, tutorial or lab slot; view and withdraw
   requests (REQ-40–42).
-- Wallet balance and history; view approved extra-hours costs; pay now by
-  wallet or Stripe test Checkout, or defer to the next installment; retry a
-  failed payment; download a receipt or deferral confirmation (REQ-88–94,
-  REQ-97).
+- Wallet balance and history; view approved extra-hours costs and request
+  status/decision history; pay now by wallet or Stripe test Checkout, or defer
+  to the next installment; retry a failed payment; download a receipt or
+  deferral confirmation (REQ-88–95, REQ-97).
 - View an accepted graduation plan and exit-exam decisions (REQ-114, REQ-115).
+- Receive notifications for schedule review, slot-change decisions, processing
+  or reopening, extra-hours decisions, payments, deferrals, refunds,
+  graduation-plan acceptance and exit-exam decisions (REQ-117).
 - Probation warning email after two consecutive probation semesters (REQ-118).
 
 **Advisor**
 
 - List, search and filter advising students and open their details
   (REQ-50–53, REQ-59).
-- Build an advising schedule: create a draft, choose mandatory courses, add or
-  remove eligible courses, assign, change and remove lecture/tutorial/lab
-  groups, track credit hours, save incomplete drafts and see all validation
-  issues (REQ-60–63, REQ-70–79).
+- Build an advising schedule: view the student's submitted scheduling
+  preferences, create a draft, choose mandatory courses, add or remove eligible
+  courses, assign, change and remove lecture/tutorial/lab groups, track credit
+  hours, save incomplete drafts and see all validation issues (REQ-58,
+  REQ-60–63, REQ-70–79).
 - Mark a schedule Ready for Student Review, process it, and reopen it with a
   reason (REQ-80–82).
 - Request removal of a mandatory course (REQ-64).
-- Request extra credit hours and withdraw a pending request (REQ-83, REQ-96).
+- Request extra credit hours, view request status/decision history, and
+  withdraw a pending request (REQ-83, REQ-95, REQ-96).
 - Review and decide slot-change requests (REQ-43–48).
 - Create, update, delete and submit graduation plans; request exit exams
   (REQ-103–108).
@@ -259,8 +261,13 @@ listed under [Build Status](#build-status).
   REQ-12, REQ-14).
 - Create and update standard schedule templates; assign normal students to
   groups (REQ-28–30).
-- Decide mandatory-course removal, extra-hours, exit-exam and graduation-plan
-  requests, with search and filters (REQ-65–69, REQ-84–87, REQ-109–113).
+- View submitted student preferences while updating drafts and decide
+  mandatory-course removal, extra-hours (including status/decision history),
+  exit-exam and graduation-plan requests, with search and filters (REQ-58,
+  REQ-65–69, REQ-84–87, REQ-95, REQ-109–113).
+- Receive notifications for submitted graduation plans and pending exit-exam,
+  mandatory-course removal, extra-hours and financial-reversal requests
+  (REQ-120).
 - Pending-work dashboard (REQ-122) and schedule activity history with filters,
   search and CSV export (REQ-123–126).
 - Extra-hours financial records: list, search, filter, details, refund or
@@ -505,10 +512,10 @@ stripe listen --events "checkout.session.completed,checkout.session.async_paymen
 
 ## API References
 
-The full contract is generated from the backend at
-[apps/api/openapi.json](apps/api/openapi.json) (OpenAPI 3, 124 operations).
-All routes are under `/api`, use JSON, and need a session cookie unless stated
-otherwise. Common errors: `400` invalid input, `401` not signed in, `403`
+The full OpenAPI 3.1 contract (`apps/api/openapi.json`) is generated from the
+backend via `pnpm api:generate` ([generator](apps/api/scripts/generate-openapi.ts))
+and is gitignored. All routes are under `/api`, use JSON, and need a session
+cookie unless stated otherwise. Common errors: `400` invalid input, `401` not signed in, `403`
 wrong role or not your record, `404` not found, `409` state conflict (stale
 revision, deadline passed, already decided).
 
@@ -541,9 +548,10 @@ More detail on individual areas: [authentication](docs/authentication.md),
 
 ## Tests
 
-Tests use [Vitest](https://vitest.dev/). API tests cover services, routes (via a
-real HTTP listener) and, where needed, a real MongoDB replica set. Web tests use
-Testing Library on Happy DOM. Manual test cases per requirement are listed in
+Tests use [Vitest](https://vitest.dev/) (Jest-compatible `describe`/`it`/`expect`
+API). API tests cover services, routes (via a real HTTP listener) and, where
+needed, a real MongoDB replica set. Web tests use Testing Library on Happy DOM.
+Manual test cases per requirement are listed in
 [docs/test-scenarios.md](docs/test-scenarios.md).
 
 **Running the tests**
@@ -682,9 +690,6 @@ guide.
 
 **README template** — Great Learning, [README File: Everything You Need to Know](https://www.mygreatlearning.com/blog/readme-file/).
 
-No YouTube videos have been recorded as sources. Add any video, article or
-copied code you use to this list in the same pull request.
-
 ## License
 
 **Project code:** the team has not chosen a license yet, so no license is
@@ -697,7 +702,7 @@ until a `LICENSE` file is added.
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Stripe API (payment gateway, test mode)                                                                                                                                                          | Used under the [Stripe Services Agreement](https://stripe.com/legal/ssa). Stripe's official SDKs are [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0); Chronos calls the HTTPS API directly and bundles no Stripe code. |
 | `googleapis` (Google Calendar client)                                                                                                                                                            | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0)                                                                                                                                                                        |
-| TypeScript, PDF.js (`pdfjs-dist`)                                                                                                                                                                | Apache 2.0                                                                                                                                                                                                                       |
+| TypeScript, PDF.js (`pdfjs-dist`), `@google/genai`                                                                                                                                               | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0)                                                                                                                                                                        |
 | Material Symbols                                                                                                                                                                                 | [Apache 2.0](https://github.com/google/material-design-icons/blob/master/LICENSE)                                                                                                                                                |
 | React, React Router, Express, Mongoose, Better Auth, Zod, zod-to-openapi, TanStack Query, Zustand, Tailwind CSS, Vite, PDFKit, csv-parse, openapi-fetch, Vitest, Testing Library, Happy DOM, Oxc | MIT                                                                                                                                                                                                                              |
 | Nodemailer                                                                                                                                                                                       | MIT-0                                                                                                                                                                                                                            |

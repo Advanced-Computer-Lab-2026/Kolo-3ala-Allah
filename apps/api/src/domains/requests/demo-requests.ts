@@ -8,6 +8,24 @@ import { getAcademicTerm, isBeforeTermDeadline } from "../terms/service.js";
 import { SlotChangeRequest } from "./model.js";
 import { requestsService } from "./service.js";
 
+const comparisonPreferenceNotes = {
+  lab: "Demo comparison: inspect the available alternative lab group.",
+  lecture: "Demo comparison: inspect the alternative lecture's timetable clash.",
+} as const;
+
+/**
+ * Remove every slot-change request of the tagged comparison demo student (the REQ-40 Pending
+ * examples and the REQ-119 withdrawn example). The student's profile is deleted in the same
+ * cleanup, so any request left behind would point at no profile. Runs before profiles are deleted.
+ */
+export async function deleteDemoSlotChangeRequests(auth: Auth) {
+  const [entry] = await getTaggedDemoUsers(auth, [comparisonDemoStudent]);
+  if (!entry) return;
+  const profile = await getStudentProfile(entry.user.id);
+  if (!profile || profile.seedTag !== demoSeedTag) return;
+  await SlotChangeRequest.deleteMany({ requester: profile._id });
+}
+
 /** Add missing examples through REQ-40; never rewrite a request or repair a schedule. */
 export async function provisionDemoSlotChangeRequests(auth: Auth) {
   const [entry] = await getTaggedDemoUsers(auth, [comparisonDemoStudent]);
@@ -44,10 +62,7 @@ export async function provisionDemoSlotChangeRequests(auth: Auth) {
       courseCode: slot.courseCode,
       componentType: component,
       currentSlotId: slot.id,
-      preferenceNote:
-        component === "lab"
-          ? "Demo comparison: inspect the available alternative lab group."
-          : "Demo comparison: inspect the alternative lecture's timetable clash.",
+      preferenceNote: comparisonPreferenceNotes[component],
     });
   }
 }

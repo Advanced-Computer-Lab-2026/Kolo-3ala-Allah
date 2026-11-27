@@ -202,7 +202,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         eventId: `requests:slot-change:${request.id}:submitted`,
         type: "requests.slot-change-submitted",
         title: "Slot-change request submitted for CSEN 501",
-        actionUrl: "/slot-change-requests",
+        actionUrl: `/slot-change-requests?request=${request.id}`,
         source: { area: "requests", entityId: request.id },
         readAt: null,
       });
@@ -210,6 +210,31 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       expect(received[0]!.body).toContain("CSEN 501 lab");
       expect(await inbox(other.id)).toHaveLength(0);
       expect(await inbox(f.caller.id)).toHaveLength(0);
+      expect(await Notification.countDocuments()).toBe(1);
+    });
+
+    it("notifies only the submitting student's assigned advisor when another advisor is assigned elsewhere", async () => {
+      const advisorA = await createAdvisor("Dr. Advisor A");
+      const advisorB = await createAdvisor("Dr. Advisor B");
+      // An unrelated student stays with Advisor A and never submits a request.
+      await fixture({ advisorId: advisorA.id });
+      const submitter = await fixture({ advisorId: advisorB.id });
+
+      const request = await submitter.service.createSlotChangeRequest(
+        submitter.caller,
+        submitter.input(),
+      );
+
+      expect(await inbox(advisorA.id)).toHaveLength(0);
+      const received = await inbox(advisorB.id);
+      expect(received).toHaveLength(1);
+      expect(received[0]).toMatchObject({
+        eventId: `requests:slot-change:${request.id}:submitted`,
+        type: "requests.slot-change-submitted",
+        actionUrl: `/slot-change-requests?request=${request.id}`,
+        source: { area: "requests", entityId: request.id },
+      });
+      expect(received[0]!.body).toContain(`${submitter.caller.name} (${submitter.studentId})`);
       expect(await Notification.countDocuments()).toBe(1);
     });
 
@@ -274,7 +299,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       expect(received[1]).toMatchObject({
         eventId: `requests:slot-change:${request.id}:withdrawn`,
         title: "Slot-change request withdrawn for CSEN 501",
-        actionUrl: "/slot-change-requests",
+        actionUrl: `/slot-change-requests?request=${request.id}`,
         source: { area: "requests", entityId: request.id },
       });
       expect(await inbox(other.id)).toHaveLength(0);

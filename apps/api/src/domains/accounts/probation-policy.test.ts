@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   hasTwoConsecutiveProbationSemesters,
-  hasConsecutiveTermProbation,
+  probationWarningTermIds,
 } from "./probation-policy.js";
 
 describe("REQ-118: Consecutive probation detection", () => {
@@ -66,21 +66,42 @@ describe("REQ-118: Academic term probation detection", () => {
     },
   ];
 
-  it("detects probation in two consecutive regular semesters", () => {
+  const threeConsecutiveTerms = [
+    ...terms.filter((term) => term.id !== "summer-2025"),
+    {
+      id: "spring-2026",
+      season: "spring" as const,
+      startsAt: new Date("2026-05-01"),
+    },
+  ];
+
+  it("returns the second term of two consecutive regular semesters", () => {
     expect(
-      hasConsecutiveTermProbation(
+      probationWarningTermIds(
         [
           { academicTermId: "winter-2025", standing: "probation" },
           { academicTermId: "spring-2025", standing: "probation" },
         ],
         terms,
       ),
-    ).toBe(true);
+    ).toEqual(["spring-2025"]);
+  });
+
+  it("gives the same answer regardless of the order records are supplied in", () => {
+    expect(
+      probationWarningTermIds(
+        [
+          { academicTermId: "spring-2025", standing: "probation" },
+          { academicTermId: "winter-2025", standing: "probation" },
+        ],
+        terms,
+      ),
+    ).toEqual(["spring-2025"]);
   });
 
   it("ignores summer when checking consecutive semesters", () => {
     expect(
-      hasConsecutiveTermProbation(
+      probationWarningTermIds(
         [
           { academicTermId: "spring-2025", standing: "probation" },
           {
@@ -91,24 +112,24 @@ describe("REQ-118: Academic term probation detection", () => {
         ],
         terms,
       ),
-    ).toBe(true);
+    ).toEqual(["winter-2026"]);
   });
 
   it("does not warn if an intervening regular semester is missing", () => {
     expect(
-      hasConsecutiveTermProbation(
+      probationWarningTermIds(
         [
           { academicTermId: "winter-2025", standing: "probation" },
           { academicTermId: "winter-2026", standing: "probation" },
         ],
         terms,
       ),
-    ).toBe(false);
+    ).toEqual([]);
   });
 
-  it("does not warn if the latest regular semester is good standing", () => {
+  it("does not warn if the later regular semester is good standing", () => {
     expect(
-      hasConsecutiveTermProbation(
+      probationWarningTermIds(
         [
           { academicTermId: "winter-2025", standing: "probation" },
           {
@@ -118,6 +139,34 @@ describe("REQ-118: Academic term probation detection", () => {
         ],
         terms,
       ),
-    ).toBe(false);
+    ).toEqual([]);
+  });
+
+  it("does not warn again for a third consecutive probation semester", () => {
+    expect(
+      probationWarningTermIds(
+        [
+          { academicTermId: "winter-2025", standing: "probation" },
+          { academicTermId: "spring-2025", standing: "probation" },
+          { academicTermId: "winter-2026", standing: "probation" },
+          { academicTermId: "spring-2026", standing: "probation" },
+        ],
+        threeConsecutiveTerms,
+      ),
+    ).toEqual(["spring-2025"]);
+  });
+
+  it("starts a new run after a good-standing semester", () => {
+    expect(
+      probationWarningTermIds(
+        [
+          { academicTermId: "winter-2025", standing: "probation" },
+          { academicTermId: "spring-2025", standing: "probation" },
+          { academicTermId: "winter-2026", standing: "good-academic-standing" },
+          { academicTermId: "spring-2026", standing: "probation" },
+        ],
+        threeConsecutiveTerms,
+      ),
+    ).toEqual(["spring-2025"]);
   });
 });

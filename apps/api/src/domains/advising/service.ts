@@ -17,6 +17,7 @@ import {
   type PendingRequestType,
 } from "./contract.js";
 import { getCoursesByCodes } from "../courses/service.js";
+import { AccountIdentity, StudentProfile } from "../accounts/model.js";
 import { AcademicCourseRecord, MandatoryCourseRemovalRequest } from "./model.js";
 import { notifyCoordinatorsOfMandatoryRemovalRequest } from "./req120-notifications.js";
 import { StudentSchedule, ScheduleWorkflow } from "../schedules/model.js";
@@ -438,6 +439,33 @@ export type MandatoryCourseRemovalRequestFilters = {
   submittedTo?: string;
 };
 
+export type MandatoryCourseRemovalStudent = { fullName: string; studentId: string | null };
+
+/**
+ * Readable student names and GUC student IDs for removal requests, loaded in one batch.
+ * Students without a recorded name or profile get neutral labels instead of raw IDs.
+ */
+async function findRemovalStudents(studentUserIds: string[]) {
+  const ids = [...new Set(studentUserIds)];
+  const objectIds = ids.filter((id) => mongoose.isValidObjectId(id));
+  const [identities, profiles] = await Promise.all([
+    AccountIdentity.find({ _id: { $in: objectIds } })
+      .select("_id name")
+      .lean(),
+    StudentProfile.find({ userId: { $in: ids } })
+      .select("userId studentId")
+      .lean(),
+  ]);
+  const names = new Map(identities.map((identity) => [identity._id.toString(), identity.name]));
+  const studentIds = new Map(
+    profiles.map((profile) => [profile.userId, profile.studentId ?? null]),
+  );
+  return (studentUserId: string): MandatoryCourseRemovalStudent => ({
+    fullName: names.get(studentUserId) || "Student name not available",
+    studentId: studentIds.get(studentUserId) ?? null,
+  });
+}
+
 // REQ-66 and REQ-67: Search and filter mandatory-course removal requests.
 export async function searchMandatoryCourseRemovalRequests(
   filters: MandatoryCourseRemovalRequestFilters = {},
@@ -481,6 +509,7 @@ export async function searchMandatoryCourseRemovalRequests(
   ]);
 
   const advisorMap = new Map(advisors.map((advisor) => [advisor.id, advisor]));
+  const studentFor = await findRemovalStudents(requests.map((request) => request.studentUserId));
 
   const search = q?.trim().toLowerCase();
 
@@ -491,6 +520,7 @@ export async function searchMandatoryCourseRemovalRequests(
       return {
         id: request._id.toString(),
         studentUserId: request.studentUserId,
+        student: studentFor(request.studentUserId),
         advisorUserId: request.advisorUserId ?? null,
         advisorName: advisor?.fullName ?? null,
         advisorEmail: advisor?.email ?? null,
@@ -508,6 +538,8 @@ export async function searchMandatoryCourseRemovalRequests(
 
       return [
         request.studentUserId,
+        request.student.studentId,
+        request.student.fullName,
         request.courseCode,
         request.advisorName,
         request.advisorEmail,
@@ -529,13 +561,17 @@ export async function getMandatoryCourseRemovalRequestDetails(requestId: string)
     return null;
   }
 
-  const advisors = await listActiveAdvisors();
+  const [advisors, studentFor] = await Promise.all([
+    listActiveAdvisors(),
+    findRemovalStudents([request.studentUserId]),
+  ]);
 
   const advisor = advisors.find((advisor) => advisor.id === request.advisorUserId);
 
   return {
     id: request._id.toString(),
     studentUserId: request.studentUserId,
+    student: studentFor(request.studentUserId),
     advisorUserId: request.advisorUserId ?? null,
     advisorName: advisor?.fullName ?? null,
     advisorEmail: advisor?.email ?? null,

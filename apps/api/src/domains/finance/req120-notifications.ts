@@ -9,15 +9,81 @@ import { notifications } from "../notifications/service.js";
 import { ExtraHoursRequest } from "./model.js";
 
 // REQ-120: coordinators are notified when an extra-hours request (REQ-83) needs
-// their decision (REQ-87). Publishing shares the transaction that stores the
-// request.
-//
-// Financial-reversal requests (REQ-102) are not produced on this branch: no
-// cancelled-request state exists yet. See `.agent/follow-ups/sprint2-integration.md`.
+// their decision (REQ-87), and when an Advisor asks for an approved paid or
+// unpaid-deferred request to be reversed (REQ-96/REQ-102). Publishing shares the
+// transaction that stores the request.
 
 type NotificationInput = Parameters<typeof notifications.publish>[0];
 
 export const extraHoursRequestedType = "finance.extra-hours-requested";
+export const financialReversalRequestedType = "finance.reversal-requested";
+export const financialReversalDeclinedType = "finance.reversal-declined";
+
+export function financialReversalRequestedEventId(requestId: string) {
+  // One Advisor request per ExtraHoursRequest: the status leaves paid/deferred once the
+  // Coordinator reverses it, and nothing else can re-open the request, so no revision.
+  return `finance:reversal:${requestId}:requested`;
+}
+
+export function financialReversalDeclinedEventId(requestId: string, declinedAt: Date) {
+  // A declined request is cleared and may be requested again, so each decline is keyed by
+  // its own instant. The conditional write in the producer ensures one decline per pending request.
+  return `finance:reversal:${requestId}:declined:${declinedAt.getTime()}`;
+}
+
+export function buildFinancialReversalRequestedNotifications(
+  input: {
+    requestId: string;
+    reversalType: "refund" | "deferred-charge-cancellation";
+    courseCodes: readonly string[];
+    amount: number;
+    requestedAt: Date;
+    parties: CoordinatorNoticeParties;
+  },
+  recipientUserIds: readonly string[],
+): NotificationInput[] {
+  const advisor = input.parties.advisorName ?? "An advisor";
+  const cost = `EGP ${input.amount.toLocaleString("en-US")}`;
+  const outcome =
+    input.reversalType === "refund"
+      ? `refund ${cost} to the student's wallet`
+      : `remove ${cost} from the student's next installment without a wallet credit`;
+  return recipientUserIds.map((recipientUserId) => ({
+    eventId: financialReversalRequestedEventId(input.requestId),
+    recipientUserId,
+    type: financialReversalRequestedType,
+    title: "Extra-hours cancellation needs reversal",
+    body: `${advisor} requested cancellation of the extra-hours request for ${describeNoticeStudent(input.parties.student)}: ${input.courseCodes.join(", ")}. Reverse it to ${outcome}.`,
+    occurredAt: input.requestedAt.toISOString(),
+    // The Coordinator reviews and reverses the request on the REQ-102 detail page.
+    actionUrl: `/extra-hours/financial-records/${input.requestId}`,
+    source: { area: "finance", entityId: input.requestId },
+  }));
+}
+
+/** Sent to the requesting Advisor only when a Coordinator declines their cancellation request. */
+export function buildFinancialReversalDeclinedNotifications(
+  input: {
+    requestId: string;
+    courseCodes: readonly string[];
+    amount: number;
+    declinedAt: Date;
+    parties: CoordinatorNoticeParties;
+  },
+  recipientUserIds: readonly string[],
+): NotificationInput[] {
+  const cost = `EGP ${input.amount.toLocaleString("en-US")}`;
+  return recipientUserIds.map((recipientUserId) => ({
+    eventId: financialReversalDeclinedEventId(input.requestId, input.declinedAt),
+    recipientUserId,
+    type: financialReversalDeclinedType,
+    title: "Cancellation request declined",
+    body: `The Coordinator declined your cancellation request for the extra-hours request for ${describeNoticeStudent(input.parties.student)}: ${input.courseCodes.join(", ")} (${cost}). The request stays approved.`,
+    occurredAt: input.declinedAt.toISOString(),
+    actionUrl: "/extra-hours",
+    source: { area: "finance", entityId: input.requestId },
+  }));
+}
 
 export function extraHoursRequestedEventId(requestId: string) {
   return `finance:extra-hours:${requestId}:submitted`;

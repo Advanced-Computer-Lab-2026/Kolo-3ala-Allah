@@ -26,6 +26,8 @@ import {
 import { CalendarConnection } from "../domains/calendar/model.js";
 import { calendarService } from "../domains/schedules/calendar-service.js";
 import { AcademicTerm } from "../domains/terms/model.js";
+import { demoReminderTermId } from "../domains/terms/demo-terms.js";
+import { sendAdvisingDeadlineReminders } from "../domains/notifications/deadline-reminders.js";
 import { Course } from "../domains/courses/model.js";
 import { CourseOffering } from "../domains/offerings/model.js";
 import { weeklyScheduleSchema } from "../domains/schedules/calendar-contract.js";
@@ -123,10 +125,12 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       ).toBe(5);
       expect(await Course.countDocuments({ courseType: "elective" })).toBe(10);
       expect(await Course.countDocuments()).toBe(75);
-      expect(await AcademicTerm.countDocuments()).toBe(5);
-      expect(await StudentSchedule.countDocuments()).toBe(14);
-      expect(await StudentTermAttendance.countDocuments({ seedTag: demoSeedTag })).toBe(36);
-      expect(await CourseAttemptResult.countDocuments({ seedTag: demoSeedTag })).toBe(32);
+      expect(await AcademicTerm.countDocuments()).toBe(6);
+      // Includes the REQ-118 probation students (3 schedules, 6 transcript rows) and the
+      // REQ-121 reminder student (1 schedule).
+      expect(await StudentSchedule.countDocuments()).toBe(19);
+      expect(await StudentTermAttendance.countDocuments({ seedTag: demoSeedTag })).toBe(45);
+      expect(await CourseAttemptResult.countDocuments({ seedTag: demoSeedTag })).toBe(38);
       const emptyYear = await AcademicTerm.findOne({ academicYear: "2024/2025", season: "winter" });
       const summer = await AcademicTerm.findOne({ academicYear: "2025/2026", season: "summer" });
       expect(emptyYear).not.toBeNull();
@@ -189,7 +193,8 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
           .sort()
           .join("|"),
       );
-      expect(new Set(signatures).size).toBe(12);
+      // Twelve original varied transcripts plus the three REQ-118 probation students' own.
+      expect(new Set(signatures).size).toBe(15);
     });
 
     it("seeds Rana's editable REQ-76 draft and preserves its assignments on rerun", async () => {
@@ -380,6 +385,37 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       } finally {
         await new Promise<void>((resolve) => server.close(() => resolve()));
       }
+    });
+
+    it("seeds an advising deadline reminder inside the window for the demo Advisor and Coordinator", async () => {
+      await provisionDemoSystem(auth, "create", "DemoPassword123!");
+      const student = (await findTaggedDemoUser(auth, "advising-student-18"))!;
+      const advisor = (await findTaggedDemoUser(auth, "advisor"))!;
+      const coordinator = (await findTaggedDemoUser(auth, "coordinator"))!;
+      const profile = await StudentProfile.findOne({ userId: student.id }).lean();
+      const term = await AcademicTerm.findById(demoReminderTermId).lean();
+      expect(profile!.assignedAdvisorId).toBe(advisor.id);
+      expect(profile!.currentAcademicTermId).toBe(demoReminderTermId);
+      const untilDeadline = term!.advisingDeadline.getTime() - Date.now();
+      expect(untilDeadline).toBeGreaterThan(0);
+      expect(untilDeadline).toBeLessThanOrEqual(24 * 60 * 60 * 1000);
+      expect(
+        await StudentSchedule.countDocuments({
+          studentUserId: student.id,
+          academicTermId: demoReminderTermId,
+          kind: "advising",
+        }),
+      ).toBe(1);
+
+      await sendAdvisingDeadlineReminders();
+      const reminders = await Notification.find({ type: "advising.deadline-reminder" }).lean();
+      expect(reminders.map((n) => n.recipientUserId).sort()).toEqual(
+        [advisor.id, coordinator.id].sort(),
+      );
+
+      await provisionDemoSystem(auth, "delete");
+      expect(await Notification.countDocuments({ type: "advising.deadline-reminder" })).toBe(0);
+      expect(await AcademicTerm.findById(demoReminderTermId)).toBeNull();
     });
 
     it("preserves existing transcript records on rerun and removes only tagged records on cleanup", async () => {
@@ -600,7 +636,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
           academicTermId: summer.id,
         }),
       ).not.toBeNull();
-      expect(await CourseAttemptResult.countDocuments({ seedTag: demoSeedTag })).toBe(32);
+      expect(await CourseAttemptResult.countDocuments({ seedTag: demoSeedTag })).toBe(38);
     });
 
     it("searches GUC students in the provisioned roster by ID, name, or email", async () => {
@@ -950,7 +986,10 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
 
     it("cleans up its schedule fixtures while preserving unrelated records and referenced demo offerings", async () => {
       await provisionDemoSystem(auth, "create", "DemoPassword123!");
-      const demo = (await StudentSchedule.findOne({ seedTag: demoSeedTag }))!;
+      const demo = (await StudentSchedule.findOne({
+        seedTag: demoSeedTag,
+        "assignments.0": { $exists: true },
+      }))!;
       const unrelated = await StudentSchedule.create({
         studentUserId: "unrelated-student",
         academicTermId: demo.academicTermId,
