@@ -44,8 +44,17 @@ const ADVISING_STUDENT_AND_ADVISING_STAFF: readonly AiRole[] = [
 
 const EXCLUDED_EXACT_PATHS = new Set([
   "/api/health",
+  "/api/finance/extra-hours/sync-checkout",
   "/api/finance/stripe/webhook",
   "/api/calendar/google/callback",
+  // These workflows have no reviewed chatbot role mapping.
+  "/api/advising/students/{id}/mandatory-course-removal-requests",
+  "/api/advising/mandatory-course-removal-requests",
+  "/api/advising/mandatory-course-removal-requests/pending",
+  "/api/advising/mandatory-course-removal-requests/{requestId}",
+  "/api/advising/mandatory-course-removal-requests/{requestId}/decision",
+  "/api/finance/extra-hours/{id}/request-reversal",
+  "/api/finance/extra-hours/financial-records/{requestId}/reversal-request/decline",
 ]);
 
 const EXCLUDED_PREFIXES = ["/api/auth", "/api/ai"];

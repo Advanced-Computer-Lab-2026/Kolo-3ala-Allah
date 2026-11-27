@@ -189,7 +189,12 @@ export const UniversityInstallment = mongoose.model(
 
 const deferredChargeSchema = new Schema(
   {
-    reference: { type: String, immutable: true },
+    // An older database can still enforce uniqueness on this field.
+    reference: {
+      type: String,
+      default: () => new mongoose.Types.ObjectId().toHexString(),
+      immutable: true,
+    },
     studentUserId: { type: String, required: true, immutable: true },
     seedTag: { type: String, default: null },
     requestId: { type: Schema.Types.ObjectId, required: true, immutable: true },
