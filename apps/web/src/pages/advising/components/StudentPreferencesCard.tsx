@@ -120,11 +120,19 @@ export function StudentPreferencesCard({
   return (
     <section
       aria-label="Student scheduling preferences"
-      className={`${embedded ? "border-t border-line pt-4" : `${glassPanel} p-5 sm:p-6`} ${className}`}
+      className={`${embedded ? "border-t border-line py-5" : `${glassPanel} p-5 sm:p-6`} ${className}`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
-        <div>
-          <h2 className="text-lg font-bold tracking-tight text-ink">
+      <div
+        className={`flex flex-wrap items-start justify-between gap-3 ${embedded ? "" : "border-b border-line pb-4"}`}
+      >
+        <div className="min-w-0">
+          <h2
+            className={
+              embedded
+                ? "text-sm font-semibold text-ink"
+                : "text-lg font-bold tracking-tight text-ink"
+            }
+          >
             Submitted Scheduling Preferences
           </h2>
           <p className="mt-0.5 text-sm text-muted">
@@ -138,7 +146,7 @@ export function StudentPreferencesCard({
               <span className="rounded-full border border-line bg-white px-2.5 py-1 text-xs font-semibold text-secondary">
                 {data.academicTerm.name}
               </span>
-              <span className="rounded-full bg-surface px-2.5 py-1 text-xs font-medium text-muted">
+              <span className="rounded-full bg-surface px-2.5 py-1 text-xs font-medium text-muted tabular-nums">
                 {data.updatedAt
                   ? `Last updated ${formatInstant(data.updatedAt)}`
                   : hasSubmission
@@ -168,7 +176,13 @@ export function StudentPreferencesCard({
 
       {data && (
         <div className="mt-4 space-y-4">
-          <div className="rounded-lg border border-line bg-surface p-3 text-sm text-ink">
+          <div
+            className={
+              embedded
+                ? "border-l-2 border-accent/40 pl-3 text-sm text-muted"
+                : "rounded-lg border border-line bg-surface p-3 text-sm text-ink"
+            }
+          >
             <span className="font-semibold">Academic Policy Notice:</span> The Advisor or
             Coordinator may satisfy submitted preferences when feasible but must preserve all
             academic and scheduling rules (including mandatory courses, prerequisites, capacity

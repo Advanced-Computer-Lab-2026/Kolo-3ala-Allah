@@ -1,11 +1,19 @@
 import { StaffSlotChangeReviewDialog } from "./components/StaffSlotChangeReviewDialog";
 import { SlotChangeComparison } from "./components/SlotChangeComparison";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate } from "react-router";
 import { useAccount } from "../accounts/session";
 import { QueryState } from "../../shared/ui/QueryState";
 import { Icon } from "../../shared/ui/Icon";
-import { Dialog, DialogClose } from "../../shared/ui/Dialog";
+import { Dialog } from "../../shared/ui/Dialog";
+import {
+  DetailRow,
+  DetailRows,
+  PanelBody,
+  PanelFooter,
+  PanelHeader,
+  PanelSection,
+} from "../../shared/ui/SidePanel";
 import {
   badge,
   cellSecondary,
@@ -18,6 +26,7 @@ import {
   pageTitle,
   iconLean,
   inputIcon,
+  primaryButton,
   pulseDot,
 } from "../../shared/ui/styles";
 import { formatInstant, humanize } from "../../shared/ui/labels";
@@ -28,6 +37,7 @@ import {
   useStaffSlotChangeRequestDetails,
   useStaffSlotChangeRequests,
   type StaffSlotChangeRequest,
+  type StaffSlotChangeRequestDetail,
   type StaffSlotChangeRequestFilters,
 } from "./queries";
 
@@ -37,6 +47,296 @@ const statusBadge: Record<StaffSlotChangeRequest["status"], string> = {
   Rejected: badge.danger,
   Withdrawn: badge.neutral,
 };
+
+type SlotDetails = StaffSlotChangeRequestDetail["currentSlot"];
+type SlotCapacity = NonNullable<SlotDetails["capacity"]>;
+
+const statusIcon: Record<
+  StaffSlotChangeRequest["status"],
+  "clock" | "check" | "close" | "chevronLeft"
+> = {
+  Pending: "clock",
+  Approved: "check",
+  Rejected: "close",
+  Withdrawn: "chevronLeft",
+};
+
+const unresolvedChange: Record<
+  Exclude<StaffSlotChangeRequest["status"], "Approved">,
+  { title: string; description: string }
+> = {
+  Pending: {
+    title: "Awaiting review",
+    description: "A replacement group is chosen when the request is reviewed.",
+  },
+  Rejected: {
+    title: "No replacement assigned",
+    description: "The current slot stays in the student's schedule.",
+  },
+  Withdrawn: {
+    title: "No replacement assigned",
+    description: "The student withdrew this request before a decision.",
+  },
+};
+
+function dayName(day: number) {
+  return calendarDays.find((entry) => entry.day === day)?.name ?? "Day unavailable";
+}
+
+function SlotFacts({
+  slot,
+}: {
+  slot: Pick<
+    SlotDetails,
+    "day" | "startTime" | "endTime" | "groupNumber" | "room" | "instructor" | "sessionNumber"
+  >;
+}) {
+  return (
+    <>
+      <p className="text-base leading-snug font-semibold text-ink tabular-nums wrap-anywhere">
+        {dayName(slot.day)}, {slot.startTime}–{slot.endTime}
+      </p>
+      <ul className="mt-2 space-y-1.5 text-sm text-muted">
+        <li className="flex min-w-0 items-start gap-2 wrap-anywhere">
+          <Icon name="location" className="mt-0.5 size-4 shrink-0 text-secondary" />
+          Group {slot.groupNumber} · {slot.room}
+        </li>
+        <li className="flex min-w-0 items-start gap-2 wrap-anywhere">
+          <Icon name="person" className="mt-0.5 size-4 shrink-0 text-secondary" />
+          {slot.instructor ?? "Instructor not assigned"}
+        </li>
+        <li className="flex min-w-0 items-start gap-2 tabular-nums">
+          <Icon name="calendar" className="mt-0.5 size-4 shrink-0 text-secondary" />
+          Session {slot.sessionNumber}
+        </li>
+      </ul>
+    </>
+  );
+}
+
+function CapacityMeter({ capacity }: { capacity: SlotCapacity | null }) {
+  if (!capacity) {
+    return (
+      <p className="mt-4 border-t border-line pt-3 text-xs text-muted">
+        Capacity details are unavailable for this slot.
+      </p>
+    );
+  }
+  const { assignedStudentCount, maximumCapacity, remainingCapacity } = capacity;
+  const filled =
+    maximumCapacity > 0 ? Math.min(100, (assignedStudentCount / maximumCapacity) * 100) : 100;
+  const full = remainingCapacity === 0;
+  const nearlyFull = !full && remainingCapacity / Math.max(maximumCapacity, 1) <= 0.15;
+  const barColor = full ? "bg-red-700" : nearlyFull ? "bg-amber-600" : "bg-accent";
+  return (
+    <div className="mt-4 border-t border-line pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <span id="slot-capacity-label" className="text-xs font-medium text-muted">
+          Seats
+        </span>
+        {full ? (
+          <span className={badge.danger}>Full</span>
+        ) : nearlyFull ? (
+          <span className={badge.warning}>Almost full</span>
+        ) : null}
+      </div>
+      <div
+        role="meter"
+        aria-labelledby="slot-capacity-label"
+        aria-valuemin={0}
+        aria-valuemax={maximumCapacity}
+        aria-valuenow={Math.min(assignedStudentCount, maximumCapacity)}
+        aria-valuetext={`${assignedStudentCount} of ${maximumCapacity} seats assigned`}
+        className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-line/70"
+      >
+        <div
+          className={`h-full origin-left rounded-full ${barColor} motion-safe:animate-draw-x`}
+          style={{ width: `${filled}%` }}
+        />
+      </div>
+      <p className="mt-1.5 text-xs text-muted tabular-nums">
+        {assignedStudentCount} assigned · {maximumCapacity} capacity · {remainingCapacity} remaining
+      </p>
+    </div>
+  );
+}
+
+function SlotChangeVisual({ request }: { request: StaffSlotChangeRequestDetail }) {
+  const replacement = request.replacementSlot;
+  const pendingChange = request.status === "Approved" ? null : unresolvedChange[request.status];
+  return (
+    <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-stretch">
+      <div className="min-w-0 rounded-lg border border-line bg-surface/70 p-4">
+        <p className="mb-2 text-xs font-semibold text-muted">Current slot · at submission</p>
+        <SlotFacts slot={request.currentSlot} />
+        <CapacityMeter capacity={request.currentSlot.capacity} />
+      </div>
+      <div aria-hidden="true" className="grid place-items-center">
+        <span className="grid size-8 place-items-center rounded-full border border-line bg-white text-accent">
+          <Icon name="arrow" className="size-4 rotate-90 sm:rotate-0" />
+        </span>
+      </div>
+      {replacement ? (
+        <div className="min-w-0 rounded-lg border border-accent/40 bg-wash p-4">
+          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-secondary">
+            <Icon name="check" className="size-4 shrink-0" />
+            Approved replacement
+          </p>
+          <SlotFacts slot={replacement} />
+        </div>
+      ) : (
+        <div className="min-w-0 rounded-lg border border-dashed border-line p-4">
+          <p className="mb-2 text-xs font-semibold text-muted">Requested change</p>
+          <p className="text-base leading-snug font-semibold text-ink">{pendingChange?.title}</p>
+          <p className="mt-1 text-sm text-muted">{pendingChange?.description}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function NoteBlock({ children, muted = false }: { children: ReactNode; muted?: boolean }) {
+  return (
+    <p
+      className={`border-l-2 pl-3 text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere ${muted ? "border-line text-muted" : "border-accent/50 text-ink"}`}
+    >
+      {children}
+    </p>
+  );
+}
+
+function SlotChangeRequestDrawer({
+  requestId,
+  enabled,
+  onClose,
+  onReview,
+}: {
+  requestId: string;
+  enabled: boolean;
+  onClose: () => void;
+  onReview: () => void;
+}) {
+  const details = useStaffSlotChangeRequestDetails(requestId, enabled);
+  const request = details.data;
+  const prerequisites = request?.course.prerequisites ?? [];
+
+  return (
+    <Dialog labelledBy="staff-slot-change-detail-title" onClose={onClose} placement="drawer">
+      <PanelHeader
+        titleId="staff-slot-change-detail-title"
+        context="Slot-change request"
+        title="Request details"
+        meta={
+          request ? (
+            <>
+              {request.student.fullName} · Submitted{" "}
+              <time dateTime={request.submittedAt} className="tabular-nums">
+                {formatInstant(request.submittedAt)}
+              </time>
+            </>
+          ) : undefined
+        }
+        closeLabel="Close request details"
+      />
+      <PanelBody>
+        {!request && (
+          <div className="pt-5">
+            <QueryState
+              pending={details.isPending}
+              error={details.isError}
+              retry={() => details.refetch()}
+              variant="compact"
+              pendingMessage="Loading request details…"
+              errorMessage={details.error?.message ?? "Could not load request details."}
+            />
+          </div>
+        )}
+
+        {request && (
+          <div className="motion-safe:animate-rise">
+            <PanelSection label="Request summary">
+              <span className={statusBadge[request.status]}>
+                <Icon name={statusIcon[request.status]} className="size-3.5 shrink-0" />
+                {request.status}
+              </span>
+              <h3 className="mt-3 text-lg leading-snug font-semibold tracking-tight text-ink wrap-anywhere">
+                {request.course.code} · {request.course.name}
+              </h3>
+              <div className="mt-4">
+                <DetailRows>
+                  <DetailRow label="Student ID" className="tabular-nums">
+                    {request.student.studentId ?? "Not available"}
+                  </DetailRow>
+                  <DetailRow label="Component">{humanize(request.componentType)}</DetailRow>
+                  <DetailRow label="Course type and credits">
+                    {humanize(request.course.courseType)} ·{" "}
+                    <span className="tabular-nums">{request.course.creditHours ?? "—"}</span>{" "}
+                    credits
+                  </DetailRow>
+                  <DetailRow label="Faculty">{request.course.faculty}</DetailRow>
+                </DetailRows>
+              </div>
+            </PanelSection>
+
+            <PanelSection title="Slot change">
+              <SlotChangeVisual request={request} />
+            </PanelSection>
+
+            <PanelSection title="Student preference">
+              {request.preferenceNote ? (
+                <NoteBlock>{request.preferenceNote}</NoteBlock>
+              ) : (
+                <NoteBlock muted>No preference note provided.</NoteBlock>
+              )}
+            </PanelSection>
+
+            {prerequisites.length > 0 && (
+              <PanelSection title="Prerequisites">
+                <ul className="flex flex-wrap gap-2" aria-label="Prerequisite courses">
+                  {prerequisites.map((prerequisite) => (
+                    <li
+                      key={prerequisite}
+                      className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-line bg-white px-2.5 py-1 font-mono text-sm font-semibold text-ink"
+                    >
+                      <Icon name="book" className="size-4 text-secondary" />
+                      {prerequisite}
+                    </li>
+                  ))}
+                </ul>
+              </PanelSection>
+            )}
+
+            {request.responseNote && (
+              <PanelSection title="Staff response">
+                <NoteBlock>{request.responseNote}</NoteBlock>
+              </PanelSection>
+            )}
+
+            <SlotChangeComparison key={requestId} requestId={requestId} />
+          </div>
+        )}
+      </PanelBody>
+      {request && (
+        <PanelFooter>
+          {request.alternatives ? (
+            <button
+              type="button"
+              className={`${primaryButton} w-full min-[400px]:w-auto`}
+              onClick={onReview}
+            >
+              Review request
+              <Icon name="arrow" className={`size-4 ${iconLean}`} />
+            </button>
+          ) : (
+            <p className="mr-auto text-sm text-muted">
+              Approve and reject actions will be available here.
+            </p>
+          )}
+        </PanelFooter>
+      )}
+    </Dialog>
+  );
+}
 
 function SlotChangeRequestRow({
   request,
@@ -134,7 +434,6 @@ export function StaffSlotChangeRequestsPage() {
   };
   const hasActiveFilters = Object.keys(filters).length > 0;
   const requests = useStaffSlotChangeRequests(canViewRequests, filters);
-  const requestDetails = useStaffSlotChangeRequestDetails(selectedRequestId, canViewRequests);
 
   function clearFilters() {
     setSearchText("");
@@ -371,170 +670,15 @@ export function StaffSlotChangeRequestsPage() {
       )}
 
       {selectedRequestId && (
-        <Dialog
-          labelledBy="staff-slot-change-detail-title"
+        <SlotChangeRequestDrawer
+          requestId={selectedRequestId}
+          enabled={canViewRequests}
           onClose={() => setSelectedRequestId(null)}
-          className="max-w-3xl"
-        >
-          <header className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <p className="text-xs font-semibold text-secondary">Slot-change request</p>
-              <h2
-                id="staff-slot-change-detail-title"
-                tabIndex={-1}
-                className="mt-1 text-xl font-semibold text-ink"
-              >
-                Request details
-              </h2>
-            </div>
-            <DialogClose className={glassButton} data-dialog-initial-focus>
-              Close
-            </DialogClose>
-          </header>
-
-          <QueryState
-            pending={requestDetails.isPending}
-            error={requestDetails.isError}
-            retry={() => requestDetails.refetch()}
-            variant="compact"
-            pendingMessage="Loading request details…"
-            errorMessage={requestDetails.error?.message ?? "Could not load request details."}
-          />
-
-          {requestDetails.data && (
-            <div className="mt-6 space-y-6">
-              <section aria-labelledby="detail-student-title">
-                <h3 id="detail-student-title" className="text-sm font-semibold text-ink">
-                  Student
-                </h3>
-                <dl className="mt-3 grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <dt className="text-xs font-medium text-muted">Name</dt>
-                    <dd className="mt-1 break-words text-sm font-semibold text-ink">
-                      {requestDetails.data.student.fullName}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs font-medium text-muted">Student ID</dt>
-                    <dd className="mt-1 text-sm text-ink">
-                      {requestDetails.data.student.studentId ?? "Not available"}
-                    </dd>
-                  </div>
-                </dl>
-              </section>
-
-              <section aria-labelledby="detail-request-title" className="border-t border-line pt-5">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h3 id="detail-request-title" className="text-sm font-semibold text-ink">
-                      Request
-                    </h3>
-                    <p className="mt-1 text-xs text-muted">
-                      Submitted {formatInstant(requestDetails.data.submittedAt)}
-                    </p>
-                  </div>
-                  <span className={statusBadge[requestDetails.data.status]}>
-                    {requestDetails.data.status}
-                  </span>
-                </div>
-
-                <dl className="mt-4 grid gap-x-6 gap-y-4 sm:grid-cols-2">
-                  <div>
-                    <dt className="text-xs font-medium text-muted">Course</dt>
-                    <dd className="mt-1 break-words text-sm font-semibold text-ink">
-                      {requestDetails.data.course.code} · {requestDetails.data.course.name}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs font-medium text-muted">Component</dt>
-                    <dd className="mt-1 text-sm text-ink">
-                      {humanize(requestDetails.data.componentType)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs font-medium text-muted">Course type and credits</dt>
-                    <dd className="mt-1 text-sm text-ink">
-                      {humanize(requestDetails.data.course.courseType)} ·{" "}
-                      {requestDetails.data.course.creditHours ?? "—"} credits
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs font-medium text-muted">Faculty</dt>
-                    <dd className="mt-1 break-words text-sm text-ink">
-                      {requestDetails.data.course.faculty}
-                    </dd>
-                  </div>
-                  <div className="sm:col-span-2">
-                    <dt className="text-xs font-medium text-muted">
-                      Requested slot (at submission)
-                    </dt>
-                    <dd className="mt-1 break-words text-sm text-ink">
-                      {calendarDays.find((day) => day.day === requestDetails.data.currentSlot.day)
-                        ?.name ?? "Day unavailable"}
-                      , {requestDetails.data.currentSlot.startTime}–
-                      {requestDetails.data.currentSlot.endTime} · Group{" "}
-                      {requestDetails.data.currentSlot.groupNumber} ·{" "}
-                      {requestDetails.data.currentSlot.room}
-                    </dd>
-                    <p className="mt-1 text-xs text-muted">
-                      Session {requestDetails.data.currentSlot.sessionNumber} · Instructor{" "}
-                      {requestDetails.data.currentSlot.instructor ?? "Not assigned"}
-                    </p>
-                    <p className="mt-1 text-xs text-muted">
-                      {requestDetails.data.currentSlot.capacity
-                        ? `${requestDetails.data.currentSlot.capacity.assignedStudentCount} assigned · ${requestDetails.data.currentSlot.capacity.maximumCapacity} capacity · ${requestDetails.data.currentSlot.capacity.remainingCapacity} remaining`
-                        : "Capacity details are unavailable for this slot."}
-                    </p>
-                  </div>
-                  <div className="sm:col-span-2">
-                    <dt className="text-xs font-medium text-muted">Student preference</dt>
-                    <dd className="mt-1 whitespace-pre-wrap break-words text-sm text-ink">
-                      {requestDetails.data.preferenceNote || "No preference note provided."}
-                    </dd>
-                  </div>
-                  {(requestDetails.data.course.prerequisites?.length ?? 0) > 0 && (
-                    <div className="sm:col-span-2">
-                      <dt className="text-xs font-medium text-muted">Prerequisites</dt>
-                      <dd className="mt-1 break-words text-sm text-ink">
-                        {requestDetails.data.course.prerequisites?.join(", ")}
-                      </dd>
-                    </div>
-                  )}
-                  {requestDetails.data.responseNote && (
-                    <div className="sm:col-span-2">
-                      <dt className="text-xs font-medium text-muted">Staff response</dt>
-                      <dd className="mt-1 whitespace-pre-wrap break-words text-sm text-ink">
-                        {requestDetails.data.responseNote}
-                      </dd>
-                    </div>
-                  )}
-                </dl>
-              </section>
-
-              <SlotChangeComparison key={selectedRequestId} requestId={selectedRequestId} />
-
-              <section className="border-t border-line pt-5" aria-label="Review actions">
-                <h3 className="text-sm font-semibold text-ink">Review actions</h3>
-                {requestDetails.data.alternatives ? (
-                  <button
-                    type="button"
-                    className={`${glassButton} mt-3`}
-                    onClick={() => {
-                      setReviewRequestId(selectedRequestId);
-                      setSelectedRequestId(null);
-                    }}
-                  >
-                    Review request
-                  </button>
-                ) : (
-                  <p className="mt-1 text-sm text-muted">
-                    Approve and reject actions will be available here.
-                  </p>
-                )}
-              </section>
-            </div>
-          )}
-        </Dialog>
+          onReview={() => {
+            setReviewRequestId(selectedRequestId);
+            setSelectedRequestId(null);
+          }}
+        />
       )}
       {reviewRequestId && (
         <StaffSlotChangeReviewDialog

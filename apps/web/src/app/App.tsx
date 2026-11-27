@@ -4,7 +4,8 @@ import { Navigate, Outlet, Route, Routes, useLocation } from "react-router";
 import { useAccount } from "../pages/accounts/session";
 import { WorkspaceLayout } from "./WorkspaceLayout";
 import { glassButton } from "../shared/ui/styles";
-import { RouteMetadata } from "./RouteMetadata";
+import { RecentPlaceTracker, RouteMetadata } from "./RouteMetadata";
+import { LoadingScreen, PageLoading } from "../shared/ui/LoadingScreen";
 
 const SchedulingPreferencesPage = lazy(() =>
   import("../pages/advising/SchedulingPreferencesPage").then((m) => ({
@@ -113,15 +114,19 @@ const PrintSchedulePage = lazy(() =>
   import("../pages/schedules/PrintSchedulePage").then((m) => ({ default: m.PrintSchedulePage })),
 );
 
+/** Keeps the workspace shell on screen while a page's code loads. */
+function PageSuspense() {
+  return (
+    <Suspense fallback={<PageLoading />}>
+      <Outlet />
+    </Suspense>
+  );
+}
+
 function RequireAccount() {
   const account = useAccount();
   const location = useLocation();
-  if (account.isPending)
-    return (
-      <p className="p-6" role="status">
-        Checking your session…
-      </p>
-    );
+  if (account.isPending) return <LoadingScreen message="Checking your session…" />;
   if (account.isError)
     return (
       <main className="grid min-h-svh place-items-center bg-surface px-6 py-10 font-chronos text-ink">
@@ -144,13 +149,8 @@ export function App() {
   return (
     <>
       <RouteMetadata />
-      <Suspense
-        fallback={
-          <p className="p-6" role="status">
-            Loading page…
-          </p>
-        }
-      >
+      <RecentPlaceTracker />
+      <Suspense fallback={<LoadingScreen message="Loading Chronos…" />}>
         <Routes>
           <Route element={<AuthShell />}>
             <Route path="/login" element={<AuthPage key="login" />} />
@@ -159,40 +159,42 @@ export function App() {
           <Route element={<RequireAccount />}>
             <Route path="/timetable/print" element={<PrintSchedulePage />} />
             <Route element={<WorkspaceLayout />}>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/profile" element={<ProfilePage />} />
-              <Route path="/notifications" element={<NotificationsPage />} />
-              <Route path="/roster" element={<RosterPage />} />
-              <Route path="/pending-work" element={<PendingWorkPage />} />
-              <Route path="/schedule-history" element={<ScheduleHistoryPage />} />
-              <Route path="/accounts/advisors" element={<AdvisorManagementPage />} />
-              <Route path="/schedule" element={<SchedulePage />} />
-              <Route path="/timetable" element={<SchedulesPage />} />
-              <Route path="/transcript" element={<TranscriptPage />} />
-              <Route path="/schedule-templates" element={<StandardScheduleTemplatesPage />} />
-              <Route path="/offerings" element={<OfferingsPage />} />
-              <Route path="/terms" element={<TermsPage />} />
-              <Route path="/courses" element={<CoursesPage />} />
-              <Route path="/requests" element={<RequestsPage />} />
-              <Route path="/slot-change-requests" element={<StaffSlotChangeRequestsPage />} />
-              <Route path="/swaps" element={<RequestsPage />} />
-              <Route path="/advising" element={<AdvisingStudentsPage />} />
-              <Route path="/scheduling-preferences" element={<SchedulingPreferencesPage />} />
-              <Route path="/academic-history" element={<AcademicHistoryPage />} />
-              <Route path="/graduation-plan" element={<GraduationPlanPage />} />
-              <Route path="/graduation-plans" element={<GraduationPlansPage />} />
-              <Route path="/my-graduation-plan" element={<MyGraduationPlanPage />} />
-              <Route path="/wallet" element={<WalletPage />} />
-              <Route path="/extra-hours" element={<ExtraHoursSearchPage />} />
-              <Route
-                path="/extra-hours/financial-records"
-                element={<ExtraHoursFinancialRecordsPage />}
-              />
-              <Route
-                path="/extra-hours/financial-records/:requestId"
-                element={<ExtraHoursFinancialRecordDetailPage />}
-              />
-              <Route path="*" element={<Navigate to="/" replace />} />
+              <Route element={<PageSuspense />}>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/profile" element={<ProfilePage />} />
+                <Route path="/notifications" element={<NotificationsPage />} />
+                <Route path="/roster" element={<RosterPage />} />
+                <Route path="/pending-work" element={<PendingWorkPage />} />
+                <Route path="/schedule-history" element={<ScheduleHistoryPage />} />
+                <Route path="/accounts/advisors" element={<AdvisorManagementPage />} />
+                <Route path="/schedule" element={<SchedulePage />} />
+                <Route path="/timetable" element={<SchedulesPage />} />
+                <Route path="/transcript" element={<TranscriptPage />} />
+                <Route path="/schedule-templates" element={<StandardScheduleTemplatesPage />} />
+                <Route path="/offerings" element={<OfferingsPage />} />
+                <Route path="/terms" element={<TermsPage />} />
+                <Route path="/courses" element={<CoursesPage />} />
+                <Route path="/requests" element={<RequestsPage />} />
+                <Route path="/slot-change-requests" element={<StaffSlotChangeRequestsPage />} />
+                <Route path="/swaps" element={<RequestsPage />} />
+                <Route path="/advising" element={<AdvisingStudentsPage />} />
+                <Route path="/scheduling-preferences" element={<SchedulingPreferencesPage />} />
+                <Route path="/academic-history" element={<AcademicHistoryPage />} />
+                <Route path="/graduation-plan" element={<GraduationPlanPage />} />
+                <Route path="/graduation-plans" element={<GraduationPlansPage />} />
+                <Route path="/my-graduation-plan" element={<MyGraduationPlanPage />} />
+                <Route path="/wallet" element={<WalletPage />} />
+                <Route path="/extra-hours" element={<ExtraHoursSearchPage />} />
+                <Route
+                  path="/extra-hours/financial-records"
+                  element={<ExtraHoursFinancialRecordsPage />}
+                />
+                <Route
+                  path="/extra-hours/financial-records/:requestId"
+                  element={<ExtraHoursFinancialRecordDetailPage />}
+                />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Route>
             </Route>
           </Route>
         </Routes>

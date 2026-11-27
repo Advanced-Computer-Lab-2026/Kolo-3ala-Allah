@@ -133,9 +133,9 @@ export function WalletPage() {
             Approved extra hours
           </h2>
           <p className="mt-1 text-sm text-muted">
-            Pay from your wallet or through Stripe test mode, or add the amount to your next
-            university installment. Courses activate only after payment succeeds or installment
-            confirmation completes.
+            Pay from your wallet or through Stripe, or add the amount to your next university
+            installment. Courses activate only after payment succeeds or installment confirmation
+            completes.
           </p>
           <QueryState
             pending={approvedExtraHours.isPending}
@@ -229,8 +229,8 @@ export function WalletPage() {
                     ) : (
                       <>
                         {request.gatewayPaymentStatus
-                          ? "Retry Stripe test payment"
-                          : "Pay with Stripe test mode"}
+                          ? "Retry Stripe payment"
+                          : "Pay with Stripe"}
                         <Icon name="arrow" className={iconLean} />
                       </>
                     )}

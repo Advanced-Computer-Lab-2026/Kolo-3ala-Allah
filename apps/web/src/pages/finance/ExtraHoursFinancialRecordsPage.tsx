@@ -14,7 +14,7 @@ import {
   cellSecondary,
   detailLabel,
   fieldInput,
-  filterGrid,
+  emptyIcon,
   glassButton,
   glassPanel,
   iconLean,
@@ -24,6 +24,8 @@ import {
   pageIntro,
   pageTitle,
   primaryButton,
+  skeleton,
+  softIcon,
   spinner,
 } from "../../shared/ui/styles";
 import { downloadFinancialRecordsCsv } from "./extraHoursFinancialRecordsExport";
@@ -82,6 +84,36 @@ function compactFilters(filters: {
   };
 }
 
+const settlementOptionLabels: Record<
+  NonNullable<ExtraHoursFinancialRecordFilters["settlementOption"]>,
+  string
+> = {
+  "pay-now": "Pay now",
+  "next-installment": "Next installment",
+};
+
+const settlementStatusBadge = {
+  outstanding: badge.warning,
+  settled: badge.success,
+  cancelled: badge.danger,
+} as const;
+
+/** Plain-language summary of the submitted search, so the result count has context. */
+function describeSearch(search: ExtraHoursFinancialRecordSearch) {
+  const parts: string[] = [];
+  if (search.criterion && search.value) {
+    const label = criterionOptions.find((option) => option.value === search.criterion)?.label;
+    parts.push(`${label ?? "Reference"} ${search.value}`);
+  }
+  const filters = search.filters ?? {};
+  if (filters.dateFrom && filters.dateTo) parts.push(`${filters.dateFrom} to ${filters.dateTo}`);
+  else if (filters.dateFrom) parts.push(`from ${filters.dateFrom}`);
+  else if (filters.dateTo) parts.push(`until ${filters.dateTo}`);
+  if (filters.settlementOption) parts.push(settlementOptionLabels[filters.settlementOption]);
+  if (filters.status) parts.push(humanize(filters.status));
+  return parts;
+}
+
 function validateValue(criterion: ExtraHoursFinancialRecordSearchCriterion, value: string) {
   if (!value) return null;
   if (criterion === "studentId" && !studentIdPattern.test(value)) {
@@ -128,6 +160,7 @@ export function ExtraHoursFinancialRecordsPage() {
   const [inputError, setInputError] = useState<string | null>(null);
   const search = useExtraHoursFinancialRecordSearch(submitted);
   const criterionMeta = criterionOptions.find((option) => option.value === criterion)!;
+  const searchSummary = submitted ? describeSearch(submitted) : [];
   const canExport = Boolean(
     submitted && search.isSuccess && search.data && search.data.length > 0 && !search.isFetching,
   );
@@ -263,8 +296,11 @@ export function ExtraHoursFinancialRecordsPage() {
           </button>
         </div>
 
-        <section className="grid gap-3" aria-label="Filter extra-hours financial records">
-          <div className={filterGrid}>
+        <section
+          className="grid gap-3 border-t border-line pt-4"
+          aria-label="Filter extra-hours financial records"
+        >
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto] xl:items-end">
             <div className="min-w-0">
               <label className={detailLabel} htmlFor="financial-record-date-from">
                 From date
@@ -340,14 +376,8 @@ export function ExtraHoursFinancialRecordsPage() {
                 <option value="cancelled">Cancelled</option>
               </select>
             </div>
-          </div>
-          <p className="text-xs text-muted">
-            Date filters use the financial record&apos;s recorded time in Africa/Cairo calendar
-            days. Status is the settlement status of the payment or deferred charge.
-          </p>
-          <div>
             <button
-              className={glassButton}
+              className={`${glassButton} sm:justify-self-start xl:justify-self-auto`}
               type="button"
               onClick={() => {
                 setDateFrom("");
@@ -360,6 +390,10 @@ export function ExtraHoursFinancialRecordsPage() {
               Clear filters
             </button>
           </div>
+          <p className="text-xs text-muted">
+            Date filters use the financial record&apos;s recorded time in Africa/Cairo calendar
+            days. Status is the settlement status of the payment or deferred charge.
+          </p>
         </section>
 
         {inputError && (
@@ -378,15 +412,40 @@ export function ExtraHoursFinancialRecordsPage() {
           Financial records
         </h2>
         {!submitted && (
-          <p className="text-sm text-muted">
-            Results are cleared. Select Search to view records matching your current criteria, or
-            select Clear to restore the full list.
-          </p>
+          <div className="flex items-start gap-3 rounded-xl border border-dashed border-line p-4 motion-safe:animate-rise">
+            <Icon name="search" className="mt-0.5 size-4 shrink-0 text-muted" />
+            <p className="text-sm text-muted">
+              Results are cleared. Select Search to view records matching your current criteria, or
+              select Clear to restore the full list.
+            </p>
+          </div>
         )}
         {submitted && search.isPending && (
-          <p className="text-sm text-muted" role="status">
-            Searching extra-hours financial records…
-          </p>
+          <div className="space-y-3">
+            <p className="text-sm text-muted" role="status">
+              Searching extra-hours financial records…
+            </p>
+            <div className="space-y-3" aria-hidden="true">
+              {[0, 1, 2].map((row) => (
+                <div
+                  key={row}
+                  className="grid gap-3 rounded-xl border border-line bg-white p-4 lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_8rem] lg:items-center"
+                >
+                  <div className="space-y-2">
+                    <div className={`${skeleton} h-4 w-40 max-w-full`} />
+                    <div className={`${skeleton} h-3 w-52 max-w-full`} />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                    <div className={`${skeleton} h-8`} />
+                    <div className={`${skeleton} h-8`} />
+                    <div className={`${skeleton} h-8`} />
+                    <div className={`${skeleton} h-8`} />
+                  </div>
+                  <div className={`${skeleton} h-11 w-full`} />
+                </div>
+              ))}
+            </div>
+          </div>
         )}
         {submitted && search.isError && (
           <div className={`${glassPanel} p-4`} role="alert">
@@ -405,15 +464,32 @@ export function ExtraHoursFinancialRecordsPage() {
           </div>
         )}
         {submitted && search.isSuccess && search.data.length === 0 && (
-          <p className={`${glassPanel} p-4 text-sm text-muted`}>
-            No extra-hours financial records found.
-          </p>
+          <div className={`${glassPanel} px-4 py-8`}>
+            <div className="mx-auto flex max-w-md flex-col items-center gap-3 text-center">
+              <span className={`${softIcon} ${emptyIcon}`} aria-hidden="true">
+                <Icon name="wallet" />
+              </span>
+              <p className="text-base font-semibold text-ink">
+                No extra-hours financial records found.
+              </p>
+              <p className="text-sm leading-relaxed text-muted">
+                {searchSummary.length > 0
+                  ? "No payment or deferred charge matches this search. Change the criteria, or select Clear to show every record."
+                  : "A record is created when a student pays an approved extra-hours request or adds it to the next installment."}
+              </p>
+            </div>
+          </div>
         )}
         {submitted && search.isSuccess && search.data.length > 0 && (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-muted" aria-live="polite">
-                {search.data.length} record{search.data.length === 1 ? "" : "s"}
+              <p className="min-w-0 text-sm text-muted" aria-live="polite">
+                <span className="font-semibold text-ink tabular-nums">
+                  {search.data.length} record{search.data.length === 1 ? "" : "s"}
+                </span>
+                {searchSummary.length > 0
+                  ? ` matching ${searchSummary.join(" · ")}`
+                  : ", newest first"}
               </p>
               <button
                 className={glassButton}
@@ -427,55 +503,60 @@ export function ExtraHoursFinancialRecordsPage() {
             </div>
             <ul className="space-y-3" aria-label="Extra-hours financial records">
               {search.data.map((record) => (
-                <li key={record.requestId} className={`${interactivePanel} space-y-3 p-4`}>
-                  <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
-                    <div className="min-w-0">
-                      <h3 className="break-words font-semibold text-ink">
-                        <Link
-                          className="rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                          to={`/extra-hours/financial-records/${record.requestId}`}
-                          state={detailLinkState()}
-                          aria-label={`${record.student.fullName}, request ${record.requestId}`}
-                        >
-                          {record.student.fullName} · {record.student.studentId}
-                        </Link>
-                      </h3>
-                      <p className={cellSecondary}>Request {record.requestId}</p>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className={badge.neutral}>{humanize(record.status)}</span>
-                      <p className="font-semibold tabular-nums text-ink">
-                        {money.format(record.amount)}
-                      </p>
-                    </div>
+                <li
+                  key={record.requestId}
+                  className={`${interactivePanel} grid gap-x-6 gap-y-4 p-4 lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_auto] lg:items-center`}
+                >
+                  <div className="min-w-0">
+                    <h3 className="break-words font-semibold text-ink">
+                      <Link
+                        className="rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                        to={`/extra-hours/financial-records/${record.requestId}`}
+                        state={detailLinkState()}
+                        aria-label={`${record.student.fullName}, request ${record.requestId}`}
+                      >
+                        {record.student.fullName} · {record.student.studentId}
+                      </Link>
+                    </h3>
+                    <p className={`${cellSecondary} break-all`}>Request {record.requestId}</p>
                   </div>
-                  <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                  <dl className="grid min-w-0 grid-cols-1 gap-x-6 gap-y-3 text-sm min-[420px]:grid-cols-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)]">
                     <div className="min-w-0">
                       <dt className="text-xs font-medium text-muted">Settlement option</dt>
-                      <dd className="mt-0.5 text-ink">{humanize(record.settlementOption)}</dd>
-                    </div>
-                    <div className="min-w-0">
-                      <dt className="text-xs font-medium text-muted">Payment method</dt>
                       <dd className="mt-0.5 text-ink">
-                        {record.paymentMethod ? humanize(record.paymentMethod) : "—"}
+                        {humanize(record.settlementOption)}
+                        {record.paymentMethod ? (
+                          <span className={cellSecondary}>
+                            {humanize(record.paymentMethod)} payment
+                          </span>
+                        ) : null}
                       </dd>
                     </div>
                     <div className="min-w-0">
                       <dt className="text-xs font-medium text-muted">Settlement status</dt>
-                      <dd className="mt-0.5 text-ink">
-                        {record.settlementStatus ? humanize(record.settlementStatus) : "—"}
+                      <dd className="mt-1">
+                        {record.settlementStatus ? (
+                          <span className={settlementStatusBadge[record.settlementStatus]}>
+                            {humanize(record.settlementStatus)}
+                          </span>
+                        ) : (
+                          <span className="text-ink">—</span>
+                        )}
                       </dd>
                     </div>
                     <div className="min-w-0">
-                      <dt className="text-xs font-medium text-muted">Transaction reference</dt>
-                      <dd className="mt-0.5 break-all text-ink">
-                        {record.transactionReference ?? "—"}
-                      </dd>
-                    </div>
-                    <div className="min-w-0">
-                      <dt className="text-xs font-medium text-muted">Deferred-charge reference</dt>
-                      <dd className="mt-0.5 break-all text-ink">
-                        {record.deferredChargeReference ?? "—"}
+                      <dt className="text-xs font-medium text-muted">
+                        {record.deferredChargeReference && !record.transactionReference
+                          ? "Deferred-charge reference"
+                          : "Transaction reference"}
+                      </dt>
+                      <dd className="mt-0.5 break-all text-ink tabular-nums">
+                        {record.transactionReference ?? record.deferredChargeReference ?? "—"}
+                        {record.transactionReference && record.deferredChargeReference ? (
+                          <span className={`${cellSecondary} break-all`}>
+                            Deferred charge {record.deferredChargeReference}
+                          </span>
+                        ) : null}
                       </dd>
                     </div>
                     <div className="min-w-0">
@@ -483,7 +564,13 @@ export function ExtraHoursFinancialRecordsPage() {
                       <dd className="mt-0.5 text-ink">{formatInstant(record.recordedAt)}</dd>
                     </div>
                   </dl>
-                  <div>
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/70 pt-3 lg:flex-col lg:items-end lg:gap-2 lg:border-t-0 lg:pt-0">
+                    <div className="flex items-center gap-3">
+                      <span className={badge.neutral}>{humanize(record.status)}</span>
+                      <p className="font-semibold tabular-nums text-ink">
+                        {money.format(record.amount)}
+                      </p>
+                    </div>
                     <Link
                       className={glassButton}
                       to={`/extra-hours/financial-records/${record.requestId}`}

@@ -1,4 +1,5 @@
 import { QueryState } from "../../../shared/ui/QueryState";
+import { Icon } from "../../../shared/ui/Icon";
 import { badge, glassButton, spinner } from "../../../shared/ui/styles";
 import { humanize, formatInstant } from "../../../shared/ui/labels";
 import { useSlotChangeComparison, type SlotChangeComparison as Comparison } from "../queries";
@@ -12,15 +13,19 @@ function Meetings({ group }: { group: Comparison["current"] }) {
   return (
     <ul className="mt-3 space-y-2.5">
       {group.meetings.map((meeting) => (
-        <li key={meeting.slotId} className="min-w-0 text-sm">
-          <p className="font-semibold text-ink">
-            Session {meeting.sessionNumber} · {meetingTime(meeting)}
-          </p>
-          <p className="mt-0.5 break-words text-xs text-muted">
-            {meeting.room} · {meeting.instructor ?? "Instructor not assigned"} ·{" "}
-            {meeting.capacity.remainingCapacity} remaining · {meeting.capacity.assignedStudentCount}{" "}
-            assigned · {meeting.capacity.maximumCapacity} capacity
-          </p>
+        <li key={meeting.slotId} className="flex min-w-0 items-start gap-2.5 text-sm">
+          <Icon name="clock" className="mt-0.5 size-4 shrink-0 text-secondary" />
+          <div className="min-w-0">
+            <p className="font-semibold text-ink tabular-nums">
+              Session {meeting.sessionNumber} · {meetingTime(meeting)}
+            </p>
+            <p className="mt-0.5 break-words text-xs text-muted tabular-nums">
+              {meeting.room} · {meeting.instructor ?? "Instructor not assigned"} ·{" "}
+              {meeting.capacity.remainingCapacity} remaining ·{" "}
+              {meeting.capacity.assignedStudentCount} assigned · {meeting.capacity.maximumCapacity}{" "}
+              capacity
+            </p>
+          </div>
         </li>
       ))}
     </ul>
@@ -33,11 +38,11 @@ export function SlotChangeComparison({ requestId }: { requestId: string }) {
   const comparison = query.isError ? undefined : query.data;
   return (
     <section
-      className="min-w-0 border-t border-line pt-5"
+      className="min-w-0 border-t border-line py-5"
       aria-label="Slot comparison"
       aria-busy={query.isFetching}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h3 className="text-sm font-semibold text-ink">Compare replacement groups</h3>
         <button
           type="button"
@@ -64,17 +69,17 @@ export function SlotChangeComparison({ requestId }: { requestId: string }) {
         errorMessage={query.error?.message ?? "Could not compare slots."}
       />
       {comparison && (
-        <div className="mt-4 space-y-6 motion-safe:animate-fade-in">
-          <p className="text-xs text-muted">
+        <div className="space-y-5 motion-safe:animate-fade-in">
+          <p className="text-xs text-muted tabular-nums">
             Read-only comparison · Seats are not reserved. Observed{" "}
             {formatInstant(comparison.observedAt)}.
           </p>
-          <div>
+          <div className="rounded-lg border border-line bg-surface/70 p-4">
             <h4 className="text-sm font-semibold text-ink">
               Current {humanize(comparison.componentType).toLowerCase()} group{" "}
               {comparison.current.groupNumber}
             </h4>
-            <p className="mt-1 text-sm text-muted">
+            <p className="mt-1 text-sm text-muted tabular-nums">
               Remaining group seats: {comparison.current.remainingSeats}. Your existing assignment
               is already counted.
             </p>
@@ -91,7 +96,7 @@ export function SlotChangeComparison({ requestId }: { requestId: string }) {
               {comparison.alternatives.map((group) => (
                 <article
                   key={group.groupNumber}
-                  className="min-w-0 py-4 first:pt-0"
+                  className={`min-w-0 border-l-2 py-4 pl-3 first:pt-0 ${group.usable ? "border-accent/60" : "border-line"}`}
                   aria-label={`${humanize(comparison.componentType)} group ${group.groupNumber}`}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -99,19 +104,20 @@ export function SlotChangeComparison({ requestId }: { requestId: string }) {
                       {humanize(comparison.componentType)} group {group.groupNumber}
                     </h5>
                     <p className={group.usable ? badge.success : badge.warning}>
+                      <Icon name={group.usable ? "check" : "close"} className="size-3.5 shrink-0" />
                       {group.usable
                         ? "Available"
                         : `Unavailable — ${group.unavailableReasons.map((reason) => (reason === "full" ? "Full" : "Timetable clash")).join("; ")}`}
                     </p>
                   </div>
-                  <p className="mt-1 text-sm text-muted">
+                  <p className="mt-1 text-sm text-muted tabular-nums">
                     Remaining group seats: {group.remainingSeats}
                   </p>
                   <Meetings group={group} />
                   {group.hasClashes ? (
-                    <div className="mt-3 text-sm text-amber-900">
+                    <div className="mt-3 rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
                       <p className="font-semibold">Timetable clashes</p>
-                      <ul className="mt-2 list-disc space-y-2 pl-5">
+                      <ul className="mt-2 list-disc space-y-2 pl-5 tabular-nums">
                         {group.clashes.map((clash, index) => (
                           <li
                             key={`${clash.candidateSlotId}:${clash.conflictingSession.id}:${index}`}

@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, type FormEvent } from "react";
+import { useState, useMemo, useEffect, useRef, type FormEvent } from "react";
 import { Link } from "react-router";
 import { useAccount } from "../accounts/session";
 import {
@@ -24,12 +24,14 @@ import {
   glassPanel,
   pageIntro,
   pageTitle,
+  iconLeanBack,
   iconTurn,
   pulseDot,
   spinner,
 } from "../../shared/ui/styles";
 import { DestinationGroupCard } from "./components/DestinationGroupCard";
-import { humanize, formatInstant } from "../../shared/ui/labels";
+import { NormalStudentPicker } from "./components/NormalStudentPicker";
+import { formatInstant } from "../../shared/ui/labels";
 import { calendarDays } from "../schedules/calendar";
 
 const requestStatusBadge: Record<MySwapRequestView["status"], string> = {
@@ -191,6 +193,24 @@ export function RequestsPage() {
   const [swapCompletionNotice, setSwapCompletionNotice] = useState("");
 
   const [selectedStudentId, setSelectedStudentId] = useState<string>("");
+  const [studentSearch, setStudentSearch] = useState("");
+  const [pendingFocus, setPendingFocus] = useState<"switcher" | "search" | null>(null);
+  const studentSelectRef = useRef<HTMLSelectElement>(null);
+  const studentSearchRef = useRef<HTMLInputElement>(null);
+
+  // The picker and the switcher replace each other, so keep focus on the control that
+  // took over instead of letting it fall back to the page body.
+  function selectStudent(id: string, focusTarget: "switcher" | "search") {
+    setSelectedStudentId(id);
+    setPendingFocus(id ? focusTarget : "search");
+  }
+
+  useEffect(() => {
+    if (!pendingFocus) return;
+    if (pendingFocus === "switcher") studentSelectRef.current?.focus();
+    else studentSearchRef.current?.focus();
+    setPendingFocus(null);
+  }, [pendingFocus, selectedStudentId]);
 
   const studentsQuery = useScheduleStudents(isStaff);
   const normalStudents = useMemo(() => {
@@ -295,60 +315,56 @@ export function RequestsPage() {
         </section>
       )}
 
-      {/* Staff Selector */}
-      {isStaff && (
-        <section className={`${glassPanel} p-5`} aria-label="Select normal student">
-          <label htmlFor="normal-student-selector" className="mb-2 block text-xs font-semibold">
-            Select Normal Student to Inspect Swap Destinations
-          </label>
-          <select
-            id="normal-student-selector"
-            className={`${fieldInput} max-w-xl`}
-            value={selectedStudentId}
-            onChange={(e) => setSelectedStudentId(e.target.value)}
-          >
-            <option value="">Choose a normal student...</option>
-            {normalStudents.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.fullName} · {s.studentId ?? "No ID"} · {humanize(s.studentType)}
-              </option>
-            ))}
-          </select>
-          <QueryState
-            pending={studentsQuery.isPending}
-            error={studentsQuery.isError}
-            retry={() => studentsQuery.refetch()}
-          />
-        </section>
+      {/* Staff: browse normal students, then switch between them */}
+      {isStaff && (studentsQuery.isPending || studentsQuery.isError) && (
+        <QueryState
+          pending={studentsQuery.isPending}
+          error={studentsQuery.isError}
+          retry={() => studentsQuery.refetch()}
+          pendingMessage="Loading normal students…"
+          errorMessage="We couldn’t load the normal students."
+        />
       )}
 
-      {/* Swap Window Ribbon */}
-      {data?.term && (
-        <div
-          className={`${glassPanel} flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6`}
-        >
-          <div className="flex items-center gap-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-semibold text-ink">Whole-Schedule Swap Window</span>
-                <span className={isWindowOpen ? badge.success : badge.danger}>
-                  {isWindowOpen && <span className={pulseDot} />}
-                  {isWindowOpen ? "Window Active" : "Window Closed"}
-                </span>
-              </div>
-              <p className="mt-0.5 text-xs text-muted">
-                Swapping deadline: {formattedDeadline} (Cairo Time)
-              </p>
-            </div>
-          </div>
+      {isStaff && studentsQuery.data && !selectedStudentId && (
+        <NormalStudentPicker
+          students={normalStudents}
+          search={studentSearch}
+          onSearchChange={setStudentSearch}
+          onSelect={(id) => selectStudent(id, "switcher")}
+          searchRef={studentSearchRef}
+        />
+      )}
 
-          <div className="text-right">
-            <span className="block text-xs font-semibold text-muted">Term</span>
-            <span className="text-xs font-bold text-ink">
-              {data.term.name} · {data.term.academicYear}
-            </span>
+      {isStaff && studentsQuery.data && selectedStudentId && (
+        <section
+          aria-label="Selected normal student"
+          className={`${glassPanel} flex flex-col gap-3 p-4 sm:flex-row sm:items-end sm:p-5`}
+        >
+          <div className="min-w-0 flex-1">
+            <label htmlFor="normal-student-selector" className="mb-1.5 block text-xs font-semibold">
+              Normal student
+            </label>
+            <select
+              ref={studentSelectRef}
+              id="normal-student-selector"
+              className={`${fieldInput} sm:max-w-xl`}
+              value={selectedStudentId}
+              onChange={(e) => selectStudent(e.target.value, "switcher")}
+            >
+              <option value="">Choose a normal student...</option>
+              {normalStudents.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.fullName} · {s.studentId ?? "No ID"}
+                </option>
+              ))}
+            </select>
           </div>
-        </div>
+          <button type="button" className={glassButton} onClick={() => selectStudent("", "search")}>
+            <Icon name="chevronLeft" className={`size-4 ${iconLeanBack}`} />
+            All normal students
+          </button>
+        </section>
       )}
 
       {/* Loading / Error states for swap query */}
@@ -367,62 +383,83 @@ export function RequestsPage() {
           )}
 
           {data && (
-            <>
-              {/* Current Student Allocation Summary */}
-              <section
+            <div
+              key={data.student.id}
+              className="grid gap-6 motion-safe:animate-fade-in xl:grid-cols-[18rem_minmax(0,1fr)] xl:items-start"
+            >
+              {/* Current schedule beside the destinations */}
+              <aside
                 aria-label="Current Student Schedule Summary"
-                className={`${glassPanel} p-5`}
+                className={`${glassPanel} grid gap-5 p-5 sm:grid-cols-2 xl:grid-cols-1`}
               >
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-semibold text-muted">Current Group</span>
-                        <span className="text-sm font-extrabold text-ink">
-                          {data.student.currentGroupNumber
-                            ? `Group ${data.student.currentGroupNumber}`
-                            : "Not Assigned to Group"}
-                        </span>
-                      </div>
-                      <p className="text-xs text-muted">
-                        {data.student.fullName} · {data.student.studentId ?? "ID Pending"}
-                      </p>
-                    </div>
-                  </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-muted">Current group</p>
+                  <p className="mt-1 text-xl font-semibold text-ink">
+                    {data.student.currentGroupNumber
+                      ? `Group ${data.student.currentGroupNumber}`
+                      : "Not assigned to a group"}
+                  </p>
+                  <p className="mt-1 text-sm break-words text-muted">
+                    {data.student.fullName} · {data.student.studentId ?? "ID pending"}
+                  </p>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-semibold text-muted">
-                      Your Registered Subjects ({data.student.registeredCourseCodes.length}):
-                    </span>
-                    {data.student.registeredCourseCodes.map((code) => (
-                      <span key={code} className="text-sm font-semibold text-ink">
-                        {code}
-                      </span>
-                    ))}
-                  </div>
+                  <h2 className="mt-4 text-xs font-semibold text-muted">
+                    Registered subjects ({data.student.registeredCourseCodes.length})
+                  </h2>
+                  {data.student.registeredCourseCodes.length > 0 ? (
+                    <ul className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
+                      {data.student.registeredCourseCodes.map((code) => (
+                        <li key={code} className="text-sm font-semibold text-ink">
+                          {code}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-1.5 text-sm text-muted">No registered subjects.</p>
+                  )}
                 </div>
-              </section>
 
-              <form onSubmit={submitRequest}>
+                {data.term && (
+                  <div className="min-w-0 border-t border-line pt-5 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-5 xl:border-t xl:border-l-0 xl:pt-5 xl:pl-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-sm font-semibold text-ink">Swap window</h2>
+                      <span className={isWindowOpen ? badge.success : badge.danger}>
+                        {isWindowOpen && <span className={pulseDot} />}
+                        {isWindowOpen ? "Window Active" : "Window Closed"}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-xs text-muted">
+                      Swapping deadline: {formattedDeadline} (Cairo Time)
+                    </p>
+                    <p className="mt-3 text-xs font-semibold text-muted">Term</p>
+                    <p className="mt-0.5 text-sm font-semibold text-ink">
+                      {data.term.name} · {data.term.academicYear}
+                    </p>
+                  </div>
+                )}
+              </aside>
+
+              <form onSubmit={submitRequest} className="min-w-0">
                 {/* Destination Groups List */}
                 <section aria-label="Eligible Destination Groups" className="space-y-4">
-                  <div className="flex items-center justify-between px-1">
-                    <div>
-                      <h2 className="text-base font-bold text-ink">Eligible Destination Groups</h2>
+                  <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1 px-1">
+                    <div className="min-w-0">
+                      <h2 className="text-base font-bold text-ink">Eligible destination groups</h2>
                       <p className="text-xs text-muted">
-                        Showing standard schedule groups for {data.term?.name ?? "this term"} whose
-                        registered subjects match yours exactly.
+                        Standard schedule groups for {data.term?.name ?? "this term"} whose
+                        registered subjects match {isNormalStudent ? "yours" : "this student’s"}{" "}
+                        exactly.
                       </p>
                     </div>
                     <span className="text-sm font-semibold text-muted">
                       {destinationGroups.length}{" "}
-                      {destinationGroups.length === 1 ? "Group" : "Groups"} Available
+                      {destinationGroups.length === 1 ? "group" : "groups"} available
                     </span>
                   </div>
 
                   {destinationGroups.length === 0 ? (
                     <div
-                      className={`${glassPanel} flex flex-col items-center justify-center p-12 text-center`}
+                      className={`${glassPanel} flex flex-col items-center justify-center p-8 text-center sm:p-10`}
                     >
                       <h3 className="text-sm font-bold text-ink">
                         No Eligible Destination Groups Found
@@ -517,15 +554,9 @@ export function RequestsPage() {
                   </div>
                 )}
               </form>
-            </>
+            </div>
           )}
         </>
-      )}
-
-      {isStaff && !selectedStudentId && (
-        <div className={`${glassPanel} p-8 text-center text-sm text-muted`}>
-          Select a normal student above to inspect their eligible destination groups.
-        </div>
       )}
 
       {isNormalStudent && (

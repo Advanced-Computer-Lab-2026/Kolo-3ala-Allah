@@ -124,7 +124,8 @@ describe("REQ-46 staff slot-change request details", () => {
     const detailsDialog = within(screen.getByRole("dialog"));
     expect(await detailsDialog.findByText("64-12345")).toBeTruthy();
     expect(detailsDialog.getByText("CSEN 501 · Database Systems")).toBeTruthy();
-    expect(detailsDialog.getByText("Sunday, 08:30–10:00 · Group 1 · C1.101")).toBeTruthy();
+    expect(detailsDialog.getByText("Sunday, 08:30–10:00")).toBeTruthy();
+    expect(detailsDialog.getByText("Group 1 · C1.101")).toBeTruthy();
     expect(detailsDialog.getByText("24 assigned · 30 capacity · 6 remaining")).toBeTruthy();
     expect(detailsDialog.getByText("A morning group is preferred.")).toBeTruthy();
     expect(detailsDialog.getByText("Pending")).toBeTruthy();
@@ -144,11 +145,15 @@ describe("REQ-46 staff slot-change request details", () => {
         params: { path: { id: requestId } },
       }),
     );
-    expect(document.activeElement).toBe(detailsDialog.getByRole("button", { name: "Close" }));
+    // Sheet panels focus their title first so screen readers announce the record.
+    expect(document.activeElement).toBe(
+      detailsDialog.getByRole("heading", { name: "Request details" }),
+    );
+    const close = detailsDialog.getByRole("button", { name: "Close request details" });
     const refresh = detailsDialog.getByRole("button", { name: "Refresh comparison" });
     refresh.focus();
     fireEvent.keyDown(refresh, { key: "Tab" });
-    expect(document.activeElement).toBe(detailsDialog.getByRole("button", { name: "Close" }));
+    expect(document.activeElement).toBe(close);
     fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey: true });
     expect(document.activeElement).toBe(refresh);
     fireEvent.keyDown(refresh, { key: "Escape" });

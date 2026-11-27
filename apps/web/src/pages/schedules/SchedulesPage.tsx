@@ -2,6 +2,8 @@ import { AssignDraftCourseSlots } from "./components/AssignDraftCourseSlots";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useAccount } from "../accounts/session";
+import { rememberStudent } from "../../shared/recent-students";
+
 import { QueryState } from "../../shared/ui/QueryState";
 import { ConfirmDialog, Dialog, DialogClose } from "../../shared/ui/Dialog";
 import { Icon } from "../../shared/ui/Icon";
@@ -19,7 +21,7 @@ import {
   iconLeanBack,
   iconLift,
 } from "../../shared/ui/styles";
-import { humanize, formatInstant } from "../../shared/ui/labels";
+import { formatInstant } from "../../shared/ui/labels";
 import {
   useScheduleStudents,
   useWeeklySchedule,
@@ -27,6 +29,10 @@ import {
 } from "../../shared/api/schedules";
 import { ScheduleSummaryCard } from "./components/ScheduleSummaryCard";
 import { WeeklyCalendar } from "./components/WeeklyCalendar";
+import {
+  ScheduleStudentBrowser,
+  ScheduleStudentSwitcher,
+} from "./components/ScheduleStudentPicker";
 import { ScheduleExportActions } from "./components/ScheduleExportActions";
 import { StudentPreferencesCard } from "../advising/components/StudentPreferencesCard";
 import {
@@ -72,6 +78,16 @@ export function SchedulesPage() {
   const schedule = result?.schedule;
   const selectedStudent =
     staff && studentId ? students.data?.find((s) => s.id === studentId) : null;
+  const viewerId = account.data?.id;
+  useEffect(() => {
+    if (!viewerId || !selectedStudent) return;
+    rememberStudent(viewerId, {
+      id: selectedStudent.id,
+      fullName: selectedStudent.fullName,
+      studentId: selectedStudent.studentId ?? null,
+      studentType: selectedStudent.studentType,
+    });
+  }, [viewerId, selectedStudent]);
   const isAdvisingStudent =
     selectedStudent?.studentType === "advising-student" ||
     result?.student.studentType === "advising-student";
@@ -117,6 +133,10 @@ export function SchedulesPage() {
     setReopenReason("");
   }, [studentId]);
 
+  function selectStudent(id: string | null) {
+    setParams(id ? { student: id } : {});
+  }
+
   function confirmRemoval() {
     if (!courseToRemove || !schedule) return;
     removeCourse.mutate(
@@ -145,42 +165,20 @@ export function SchedulesPage() {
           </Link>
         )}
       </div>
-      {staff && (
-        <section className={`${glassPanel} mb-6 p-5`} aria-label="Choose student">
-          <label htmlFor="schedule-student" className="mb-2 block text-xs font-semibold">
-            {account.data?.role === "advisor" ? "Advising student" : "Student"}
-          </label>
-          <select
-            id="schedule-student"
-            className={`${fieldInput} max-w-xl`}
-            value={studentId ?? ""}
-            onChange={(event) =>
-              setParams(event.target.value ? { student: event.target.value } : {})
-            }
-          >
-            <option value="">Select a student</option>
-            {students.data?.map((student) => (
-              <option key={student.id} value={student.id}>
-                {student.fullName} · {student.studentId ?? "ID not recorded"} ·{" "}
-                {humanize(student.studentType)}
-              </option>
-            ))}
-          </select>
-          <QueryState
-            pending={students.isPending}
-            error={students.isError}
-            retry={() => students.refetch()}
-          />
-          {students.data?.length === 0 && (
-            <p className="mt-3 text-xs text-muted">No students are available.</p>
-          )}
-        </section>
+      {staff && studentId && (
+        <ScheduleStudentSwitcher
+          students={students}
+          label={account.data?.role === "advisor" ? "Advising student" : "Student"}
+          studentId={studentId}
+          onChange={selectStudent}
+        />
       )}
       {staff && !studentId ? (
-        <div className={`${glassPanel} flex items-center gap-3 p-6 text-sm text-muted`}>
-          <Icon name="calendar" />
-          Select a student to view their weekly schedule.
-        </div>
+        <ScheduleStudentBrowser
+          students={students}
+          heading={account.data?.role === "advisor" ? "Advising students" : "Students"}
+          onSelect={selectStudent}
+        />
       ) : (
         <>
           <QueryState
@@ -193,8 +191,16 @@ export function SchedulesPage() {
               {weekly.error.message}
             </p>
           )}
-          {result && <ScheduleSummaryCard result={result} />}
-          {canViewStudentPreferences && studentId && isAdvisingStudent && (
+          {result &&
+            (canViewStudentPreferences && studentId && isAdvisingStudent ? (
+              <div className="mb-5 grid items-start gap-4 xl:grid-cols-2">
+                <ScheduleSummaryCard result={result} className="" />
+                <StudentPreferencesCard studentId={studentId} />
+              </div>
+            ) : (
+              <ScheduleSummaryCard result={result} />
+            ))}
+          {!result && canViewStudentPreferences && studentId && isAdvisingStudent && (
             <StudentPreferencesCard studentId={studentId} className="mb-6" />
           )}
           {result && result.availability !== "available" && (
@@ -240,413 +246,436 @@ export function SchedulesPage() {
                   {own && " Download and printing become available after processing."}
                 </p>
               )}
-              {canEditDraft && (
-                <section
-                  className={`${glassPanel} mb-5 p-5 motion-safe:animate-fade-in`}
-                  aria-label="Draft schedule"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h2 className="text-sm font-semibold">
-                        Draft schedule {schedule.blockingIssues.length > 0 ? "(incomplete)" : ""}
-                      </h2>
-                      <p className="mt-1 text-xs text-muted">
-                        Save this advising schedule as a draft at any stage to keep your progress
-                        and continue editing it later.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className={glassButton}
-                      disabled={saveDraft.isPending}
-                      onClick={() => {
-                        setSaveSuccessMessage(null);
-                        saveDraft.mutate(
-                          { expectedRevision: schedule.revision },
-                          {
-                            onSuccess: () => {
-                              setSaveSuccessMessage(
-                                "Draft schedule saved. You can continue editing it at any time.",
-                              );
-                            },
-                          },
-                        );
-                      }}
+              <div className={canEditDraft ? "grid items-start gap-x-5 xl:grid-cols-2" : ""}>
+                <div className="min-w-0">
+                  {canEditDraft && (
+                    <section
+                      className={`${glassPanel} mb-5 p-5 motion-safe:animate-fade-in`}
+                      aria-label="Draft schedule"
                     >
-                      {saveDraft.isPending && <span aria-hidden="true" className={spinner} />}
-                      {saveDraft.isPending ? "Saving draft…" : "Save as draft"}
-                    </button>
-                  </div>
-                  {saveSuccessMessage && (
-                    <p
-                      role="status"
-                      className="mt-3 text-xs text-emerald-800 motion-safe:animate-rise"
-                    >
-                      {saveSuccessMessage}
-                    </p>
-                  )}
-                  {saveDraft.isError && (
-                    <p role="alert" className="mt-3 text-xs text-red-700">
-                      {saveDraft.error.message}
-                    </p>
-                  )}
-                </section>
-              )}
-              {canEditDraft && schedule.courses && (
-                <section
-                  className={`${glassPanel} mb-5 p-5 motion-safe:animate-fade-in`}
-                  aria-label="Draft courses"
-                >
-                  <h2 className="text-sm font-semibold">Draft courses</h2>
-                  <p className="mt-1 text-xs text-muted">
-                    Mandatory courses stay on this draft. A non-mandatory course can be removed.
-                  </p>
-                  {schedule.creditHourSummary && (
-                    <dl
-                      className="mt-4 grid grid-cols-2 gap-x-5 gap-y-3 border-y border-line py-4 sm:grid-cols-4"
-                      aria-label="Credit hour summary"
-                    >
-                      <div>
-                        <dt className="text-xs text-muted">Selected</dt>
-                        <dd className="mt-1 text-sm font-semibold">
-                          {schedule.creditHourSummary.selectedHours} hours
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs text-muted">Allowed</dt>
-                        <dd className="mt-1 text-sm font-semibold">
-                          {schedule.creditHourSummary.allowedHours === null
-                            ? "Unavailable"
-                            : `${schedule.creditHourSummary.allowedHours} hours`}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs text-muted">Extra</dt>
-                        <dd className="mt-1 text-sm font-semibold">
-                          {schedule.creditHourSummary.extraHours} hours
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs text-muted">Remaining</dt>
-                        <dd className="mt-1 text-sm font-semibold">
-                          {schedule.creditHourSummary.remainingHours === null
-                            ? "Unavailable"
-                            : `${schedule.creditHourSummary.remainingHours} hours`}
-                        </dd>
-                      </div>
-                    </dl>
-                  )}
-                  {schedule.courses.length === 0 ? (
-                    <p className="mt-3 text-sm text-muted">
-                      No courses remain on this draft schedule.
-                    </p>
-                  ) : (
-                    <ul className="mt-3">
-                      {schedule.courses.map((course) => (
-                        <li
-                          key={course.courseCode}
-                          className="flex flex-wrap items-center justify-between gap-3 border-t border-line py-3 first:border-t-0"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-sm font-semibold">
-                              {course.courseCode}
-                              <span className="font-medium text-muted"> · {course.courseName}</span>
-                            </p>
-                            <p className="mt-1 text-xs text-muted">
-                              {course.mandatory
-                                ? "Mandatory — cannot be removed"
-                                : "Non-mandatory course"}
-                            </p>
-                          </div>
-                          {course.mandatory ? (
-                            <span className={badge.neutral}>Protected</span>
-                          ) : (
-                            <button
-                              type="button"
-                              className={glassButton}
-                              disabled={removeCourse.isPending}
-                              aria-label={`Remove ${course.courseCode} ${course.courseName}`}
-                              onClick={() =>
-                                setCourseToRemove({
-                                  courseCode: course.courseCode,
-                                  courseName: course.courseName,
-                                })
-                              }
-                            >
-                              Remove
-                            </button>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </section>
-              )}
-              {canEditDraft && schedule && (
-                <section
-                  className={`${glassPanel} mb-5 p-5 motion-safe:animate-fade-in`}
-                  aria-label="Add eligible course"
-                >
-                  <h2 className="text-sm font-semibold">Add an eligible course</h2>
-                  <p className="mt-1 text-xs text-muted">
-                    Add a published, prerequisite-eligible non-mandatory course to this draft.
-                  </p>
-                  <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
-                    <div className="min-w-0 flex-1">
-                      <label
-                        className="mb-1 block text-xs font-semibold"
-                        htmlFor="eligible-draft-course"
-                      >
-                        Eligible course
-                      </label>
-                      <select
-                        id="eligible-draft-course"
-                        className={fieldInput}
-                        value={courseToAdd}
-                        disabled={eligibleCourses.isPending || addCourse.isPending}
-                        onChange={(event) => setCourseToAdd(event.target.value)}
-                      >
-                        <option value="">Select a course</option>
-                        {eligibleCourses.data?.map((course) => (
-                          <option key={course.code} value={course.code}>
-                            {course.code} · {course.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <button
-                      type="button"
-                      className={glassButton}
-                      disabled={!courseToAdd || addCourse.isPending || eligibleCourses.isPending}
-                      onClick={() =>
-                        addCourse.mutate(
-                          { courseCode: courseToAdd, expectedRevision: schedule.revision },
-                          { onSuccess: () => setCourseToAdd("") },
-                        )
-                      }
-                    >
-                      {addCourse.isPending && <span aria-hidden="true" className={spinner} />}
-                      {addCourse.isPending ? "Adding course…" : "Add course"}
-                    </button>
-                  </div>
-                  {eligibleCourses.isPending && (
-                    <p className="mt-2 text-xs text-muted" role="status">
-                      Loading eligible courses…
-                    </p>
-                  )}
-                  {eligibleCourses.isError && (
-                    <p className="mt-2 text-xs text-red-700" role="alert">
-                      {eligibleCourses.error.message}
-                    </p>
-                  )}
-                  {!eligibleCourses.isPending &&
-                    !eligibleCourses.isError &&
-                    eligibleCourses.data?.length === 0 && (
-                      <p className="mt-2 text-xs text-muted">
-                        No eligible non-mandatory courses are available to add.
-                      </p>
-                    )}
-                  {addCourse.isError && (
-                    <p className="mt-3 text-xs text-red-700" role="alert">
-                      {addCourse.error.message}
-                    </p>
-                  )}
-                </section>
-              )}
-              {canEditDraft && schedule?.courses && (
-                <section
-                  className={`${glassPanel} mb-5 p-5 motion-safe:animate-fade-in`}
-                  aria-label="View course slots"
-                >
-                  <h2 className="text-sm font-semibold">View course slots</h2>
-                  <p className="mt-1 text-xs text-muted">
-                    Published lecture, tutorial and lab groups for courses on this draft. Viewing
-                    slots does not assign a group or reserve a seat.
-                  </p>
-                  <div className="mt-3 max-w-xl">
-                    <label className="mb-1 block text-xs font-semibold" htmlFor="draft-slot-course">
-                      Chosen course
-                    </label>
-                    <select
-                      id="draft-slot-course"
-                      className={fieldInput}
-                      value={inspectedCourseCode}
-                      onChange={(event) => setCourseToInspect(event.target.value)}
-                    >
-                      <option value="">Select a chosen course</option>
-                      {schedule.courses.map((course) => (
-                        <option key={course.courseCode} value={course.courseCode}>
-                          {course.courseCode} · {course.courseName}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  {inspectedCourseCode && courseSlots.isFetching && !courseSlots.data && (
-                    <p className="mt-3 text-sm text-muted" role="status">
-                      Loading published slot groups…
-                    </p>
-                  )}
-                  {inspectedCourseCode && courseSlots.isFetching && courseSlots.data && (
-                    <p className="mt-3 text-sm text-muted" role="status">
-                      Refreshing slot capacity…
-                    </p>
-                  )}
-                  {inspectedCourseCode && courseSlots.isError && (
-                    <div className="mt-3 text-sm" role="alert">
-                      <p className="text-red-700">{courseSlots.error.message}</p>
-                      <button
-                        type="button"
-                        className={`${glassButton} mt-2`}
-                        onClick={() => void courseSlots.refetch()}
-                      >
-                        Retry
-                      </button>
-                    </div>
-                  )}
-                  {courseSlots.data &&
-                    !courseSlots.isError &&
-                    courseSlots.data.course.code === inspectedCourseCode && (
-                      <div className="mt-4" aria-busy={courseSlots.isFetching}>
-                        <p className="mb-2 text-xs text-muted">
-                          {courseSlots.data.academicTerm?.name ?? "Selected term"} ·{" "}
-                          {courseSlots.data.academicTerm?.academicYear}
-                        </p>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <h2 className="text-sm font-semibold">
+                            Draft schedule{" "}
+                            {schedule.blockingIssues.length > 0 ? "(incomplete)" : ""}
+                          </h2>
+                          <p className="mt-1 text-xs text-muted">
+                            Save this advising schedule as a draft at any stage to keep your
+                            progress and continue editing it later.
+                          </p>
+                        </div>
                         <button
                           type="button"
-                          className={`${pressable} mb-2 min-h-11 text-sm font-medium text-accent underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
-                          disabled={courseSlots.isFetching}
-                          onClick={() => void courseSlots.refetch()}
+                          className={glassButton}
+                          disabled={saveDraft.isPending}
+                          onClick={() => {
+                            setSaveSuccessMessage(null);
+                            saveDraft.mutate(
+                              { expectedRevision: schedule.revision },
+                              {
+                                onSuccess: () => {
+                                  setSaveSuccessMessage(
+                                    "Draft schedule saved. You can continue editing it at any time.",
+                                  );
+                                },
+                              },
+                            );
+                          }}
                         >
-                          Refresh slot capacity
+                          {saveDraft.isPending && <span aria-hidden="true" className={spinner} />}
+                          {saveDraft.isPending ? "Saving draft…" : "Save as draft"}
                         </button>
-                        {courseSlots.data.slots.length === 0 ? (
-                          <p className="text-sm text-muted">
-                            No published slot groups are available.
-                          </p>
-                        ) : (
-                          <ul className="divide-y divide-line border-y border-line">
-                            {courseSlots.data.slots.map((slot) => (
-                              <li
-                                key={slot.id}
-                                className="flex flex-col items-start justify-between gap-2 py-3 text-sm sm:flex-row sm:gap-x-5"
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <p className="font-semibold capitalize">
-                                    {slot.component} · Group {slot.groupNumber} · Session{" "}
-                                    {slot.sessionNumber}
-                                  </p>
-                                  <p className="mt-1 text-xs text-muted">
-                                    {
-                                      (
-                                        [
-                                          "Sunday",
-                                          "Monday",
-                                          "Tuesday",
-                                          "Wednesday",
-                                          "Thursday",
-                                          "Friday",
-                                          "Saturday",
-                                        ] as const
-                                      )[slot.day]
-                                    }
-                                    , {slot.startTime}–{slot.endTime} · {slot.room}
-                                  </p>
-                                  {slot.instructor && (
-                                    <p className="mt-1 text-xs text-muted">{slot.instructor}</p>
-                                  )}
-                                </div>
-                                <p className="text-xs font-medium text-muted">
-                                  {slot.remainingCapacity === 0
-                                    ? "Full · 0 seats remaining"
-                                    : `${slot.remainingCapacity} of ${slot.maximumCapacity} seats remaining`}
-                                </p>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                        <AssignDraftCourseSlots
-                          key={`${studentId}:${inspectedCourseCode}:${schedule.revision}`}
-                          studentId={studentId}
-                          revision={schedule.revision}
-                          offering={courseSlots.data}
-                          assignedSlotIds={schedule.sessions
-                            .filter((session) => session.courseCode === inspectedCourseCode)
-                            .map((session) => session.id.slice(`${inspectedCourseCode}:`.length))}
-                          assigned={schedule.sessions.some(
-                            (session) => session.courseCode === inspectedCourseCode,
-                          )}
-                        />
                       </div>
-                    )}
-                </section>
-              )}
-              {canValidateDraft && (
-                <section
-                  className={`mb-5 rounded-xl border p-5 motion-safe:animate-fade-in ${
-                    schedule.blockingIssues.length > 0
-                      ? "border-amber-200 bg-amber-50"
-                      : "border-emerald-200 bg-emerald-50"
-                  }`}
-                  aria-label="Schedule validation issues"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2
-                      className={`text-sm font-semibold ${
-                        schedule.blockingIssues.length > 0 ? "text-amber-950" : "text-emerald-950"
-                      }`}
-                    >
-                      {schedule.blockingIssues.length > 0
-                        ? "Draft validation issues"
-                        : "Draft schedule valid"}
-                    </h2>
-                    <span
-                      className={schedule.blockingIssues.length > 0 ? badge.warning : badge.success}
-                    >
-                      {schedule.blockingIssues.length > 0
-                        ? schedule.blockingIssues.length === 1
-                          ? "1 issue requires attention"
-                          : `${schedule.blockingIssues.length} issues require attention`
-                        : "Valid for review"}
-                    </span>
-                  </div>
-                  <p
-                    className={`mt-1 text-xs ${
-                      schedule.blockingIssues.length > 0 ? "text-amber-900" : "text-emerald-800"
-                    }`}
-                  >
-                    {schedule.blockingIssues.length > 0
-                      ? "Resolve all validation issues across mandatory courses, required slots, prerequisites, offerings, timetable clashes, capacity and credit hours before processing this schedule:"
-                      : "All validation checks passed: mandatory courses, required slots, prerequisites, published offerings, timetable clashes, capacity, and credit hours are valid."}
-                  </p>
-                  {schedule.blockingIssues.length > 0 && (
-                    <ul className="mt-3 list-disc space-y-1.5 pl-5 text-xs text-amber-900">
-                      {schedule.blockingIssues.map((issue) => (
-                        <li key={issue}>{issue}</li>
-                      ))}
-                    </ul>
-                  )}
-                  {schedule.blockingIssues.length === 0 && (
-                    <div className="mt-4 flex flex-wrap items-center gap-3">
-                      <button
-                        type="button"
-                        className={glassButton}
-                        disabled={markReady.isPending}
-                        onClick={() => markReady.mutate({ expectedRevision: schedule.revision })}
-                      >
-                        {markReady.isPending && <span aria-hidden="true" className={spinner} />}
-                        {markReady.isPending
-                          ? "Marking ready for review…"
-                          : "Mark Ready for Student Review"}
-                      </button>
-                      {markReady.isError && (
-                        <p role="alert" className="text-xs text-red-700">
-                          {markReady.error.message}
+                      {saveSuccessMessage && (
+                        <p
+                          role="status"
+                          className="mt-3 text-xs text-emerald-800 motion-safe:animate-rise"
+                        >
+                          {saveSuccessMessage}
                         </p>
                       )}
-                    </div>
+                      {saveDraft.isError && (
+                        <p role="alert" className="mt-3 text-xs text-red-700">
+                          {saveDraft.error.message}
+                        </p>
+                      )}
+                    </section>
                   )}
-                </section>
-              )}
+                  {canEditDraft && schedule.courses && (
+                    <section
+                      className={`${glassPanel} mb-5 p-5 motion-safe:animate-fade-in`}
+                      aria-label="Draft courses"
+                    >
+                      <h2 className="text-sm font-semibold">Draft courses</h2>
+                      <p className="mt-1 text-xs text-muted">
+                        Mandatory courses stay on this draft. A non-mandatory course can be removed.
+                      </p>
+                      {schedule.creditHourSummary && (
+                        <dl
+                          className="mt-4 grid grid-cols-2 gap-x-5 gap-y-3 border-y border-line py-4 sm:grid-cols-4"
+                          aria-label="Credit hour summary"
+                        >
+                          <div>
+                            <dt className="text-xs text-muted">Selected</dt>
+                            <dd className="mt-1 text-sm font-semibold">
+                              {schedule.creditHourSummary.selectedHours} hours
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-xs text-muted">Allowed</dt>
+                            <dd className="mt-1 text-sm font-semibold">
+                              {schedule.creditHourSummary.allowedHours === null
+                                ? "Unavailable"
+                                : `${schedule.creditHourSummary.allowedHours} hours`}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-xs text-muted">Extra</dt>
+                            <dd className="mt-1 text-sm font-semibold">
+                              {schedule.creditHourSummary.extraHours} hours
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-xs text-muted">Remaining</dt>
+                            <dd className="mt-1 text-sm font-semibold">
+                              {schedule.creditHourSummary.remainingHours === null
+                                ? "Unavailable"
+                                : `${schedule.creditHourSummary.remainingHours} hours`}
+                            </dd>
+                          </div>
+                        </dl>
+                      )}
+                      {schedule.courses.length === 0 ? (
+                        <p className="mt-3 text-sm text-muted">
+                          No courses remain on this draft schedule.
+                        </p>
+                      ) : (
+                        <ul className="mt-3">
+                          {schedule.courses.map((course) => (
+                            <li
+                              key={course.courseCode}
+                              className="flex flex-wrap items-center justify-between gap-3 border-t border-line py-3 first:border-t-0"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-sm font-semibold">
+                                  {course.courseCode}
+                                  <span className="font-medium text-muted">
+                                    {" "}
+                                    · {course.courseName}
+                                  </span>
+                                </p>
+                                <p className="mt-1 text-xs text-muted">
+                                  {course.mandatory
+                                    ? "Mandatory — cannot be removed"
+                                    : "Non-mandatory course"}
+                                </p>
+                              </div>
+                              {course.mandatory ? (
+                                <span className={badge.neutral}>Protected</span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className={glassButton}
+                                  disabled={removeCourse.isPending}
+                                  aria-label={`Remove ${course.courseCode} ${course.courseName}`}
+                                  onClick={() =>
+                                    setCourseToRemove({
+                                      courseCode: course.courseCode,
+                                      courseName: course.courseName,
+                                    })
+                                  }
+                                >
+                                  Remove
+                                </button>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </section>
+                  )}
+                  {canEditDraft && schedule && (
+                    <section
+                      className={`${glassPanel} mb-5 p-5 motion-safe:animate-fade-in`}
+                      aria-label="Add eligible course"
+                    >
+                      <h2 className="text-sm font-semibold">Add an eligible course</h2>
+                      <p className="mt-1 text-xs text-muted">
+                        Add a published, prerequisite-eligible non-mandatory course to this draft.
+                      </p>
+                      <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
+                        <div className="min-w-0 flex-1">
+                          <label
+                            className="mb-1 block text-xs font-semibold"
+                            htmlFor="eligible-draft-course"
+                          >
+                            Eligible course
+                          </label>
+                          <select
+                            id="eligible-draft-course"
+                            className={fieldInput}
+                            value={courseToAdd}
+                            disabled={eligibleCourses.isPending || addCourse.isPending}
+                            onChange={(event) => setCourseToAdd(event.target.value)}
+                          >
+                            <option value="">Select a course</option>
+                            {eligibleCourses.data?.map((course) => (
+                              <option key={course.code} value={course.code}>
+                                {course.code} · {course.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <button
+                          type="button"
+                          className={glassButton}
+                          disabled={
+                            !courseToAdd || addCourse.isPending || eligibleCourses.isPending
+                          }
+                          onClick={() =>
+                            addCourse.mutate(
+                              { courseCode: courseToAdd, expectedRevision: schedule.revision },
+                              { onSuccess: () => setCourseToAdd("") },
+                            )
+                          }
+                        >
+                          {addCourse.isPending && <span aria-hidden="true" className={spinner} />}
+                          {addCourse.isPending ? "Adding course…" : "Add course"}
+                        </button>
+                      </div>
+                      {eligibleCourses.isPending && (
+                        <p className="mt-2 text-xs text-muted" role="status">
+                          Loading eligible courses…
+                        </p>
+                      )}
+                      {eligibleCourses.isError && (
+                        <p className="mt-2 text-xs text-red-700" role="alert">
+                          {eligibleCourses.error.message}
+                        </p>
+                      )}
+                      {!eligibleCourses.isPending &&
+                        !eligibleCourses.isError &&
+                        eligibleCourses.data?.length === 0 && (
+                          <p className="mt-2 text-xs text-muted">
+                            No eligible non-mandatory courses are available to add.
+                          </p>
+                        )}
+                      {addCourse.isError && (
+                        <p className="mt-3 text-xs text-red-700" role="alert">
+                          {addCourse.error.message}
+                        </p>
+                      )}
+                    </section>
+                  )}
+                </div>
+                <div className="min-w-0">
+                  {canValidateDraft && (
+                    <section
+                      className={`mb-5 rounded-xl border p-5 motion-safe:animate-fade-in ${
+                        schedule.blockingIssues.length > 0
+                          ? "border-amber-200 bg-amber-50"
+                          : "border-emerald-200 bg-emerald-50"
+                      }`}
+                      aria-label="Schedule validation issues"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h2
+                          className={`text-sm font-semibold ${
+                            schedule.blockingIssues.length > 0
+                              ? "text-amber-950"
+                              : "text-emerald-950"
+                          }`}
+                        >
+                          {schedule.blockingIssues.length > 0
+                            ? "Draft validation issues"
+                            : "Draft schedule valid"}
+                        </h2>
+                        <span
+                          className={
+                            schedule.blockingIssues.length > 0 ? badge.warning : badge.success
+                          }
+                        >
+                          {schedule.blockingIssues.length > 0
+                            ? schedule.blockingIssues.length === 1
+                              ? "1 issue requires attention"
+                              : `${schedule.blockingIssues.length} issues require attention`
+                            : "Valid for review"}
+                        </span>
+                      </div>
+                      <p
+                        className={`mt-1 text-xs ${
+                          schedule.blockingIssues.length > 0 ? "text-amber-900" : "text-emerald-800"
+                        }`}
+                      >
+                        {schedule.blockingIssues.length > 0
+                          ? "Resolve all validation issues across mandatory courses, required slots, prerequisites, offerings, timetable clashes, capacity and credit hours before processing this schedule:"
+                          : "All validation checks passed: mandatory courses, required slots, prerequisites, published offerings, timetable clashes, capacity, and credit hours are valid."}
+                      </p>
+                      {schedule.blockingIssues.length > 0 && (
+                        <ul className="mt-3 list-disc space-y-1.5 pl-5 text-xs text-amber-900">
+                          {schedule.blockingIssues.map((issue) => (
+                            <li key={issue}>{issue}</li>
+                          ))}
+                        </ul>
+                      )}
+                      {schedule.blockingIssues.length === 0 && (
+                        <div className="mt-4 flex flex-wrap items-center gap-3">
+                          <button
+                            type="button"
+                            className={glassButton}
+                            disabled={markReady.isPending}
+                            onClick={() =>
+                              markReady.mutate({ expectedRevision: schedule.revision })
+                            }
+                          >
+                            {markReady.isPending && <span aria-hidden="true" className={spinner} />}
+                            {markReady.isPending
+                              ? "Marking ready for review…"
+                              : "Mark Ready for Student Review"}
+                          </button>
+                          {markReady.isError && (
+                            <p role="alert" className="text-xs text-red-700">
+                              {markReady.error.message}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </section>
+                  )}
+                  {canEditDraft && schedule?.courses && (
+                    <section
+                      className={`${glassPanel} mb-5 p-5 motion-safe:animate-fade-in`}
+                      aria-label="View course slots"
+                    >
+                      <h2 className="text-sm font-semibold">View course slots</h2>
+                      <p className="mt-1 text-xs text-muted">
+                        Published lecture, tutorial and lab groups for courses on this draft.
+                        Viewing slots does not assign a group or reserve a seat.
+                      </p>
+                      <div className="mt-3 max-w-xl">
+                        <label
+                          className="mb-1 block text-xs font-semibold"
+                          htmlFor="draft-slot-course"
+                        >
+                          Chosen course
+                        </label>
+                        <select
+                          id="draft-slot-course"
+                          className={fieldInput}
+                          value={inspectedCourseCode}
+                          onChange={(event) => setCourseToInspect(event.target.value)}
+                        >
+                          <option value="">Select a chosen course</option>
+                          {schedule.courses.map((course) => (
+                            <option key={course.courseCode} value={course.courseCode}>
+                              {course.courseCode} · {course.courseName}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      {inspectedCourseCode && courseSlots.isFetching && !courseSlots.data && (
+                        <p className="mt-3 text-sm text-muted" role="status">
+                          Loading published slot groups…
+                        </p>
+                      )}
+                      {inspectedCourseCode && courseSlots.isFetching && courseSlots.data && (
+                        <p className="mt-3 text-sm text-muted" role="status">
+                          Refreshing slot capacity…
+                        </p>
+                      )}
+                      {inspectedCourseCode && courseSlots.isError && (
+                        <div className="mt-3 text-sm" role="alert">
+                          <p className="text-red-700">{courseSlots.error.message}</p>
+                          <button
+                            type="button"
+                            className={`${glassButton} mt-2`}
+                            onClick={() => void courseSlots.refetch()}
+                          >
+                            Retry
+                          </button>
+                        </div>
+                      )}
+                      {courseSlots.data &&
+                        !courseSlots.isError &&
+                        courseSlots.data.course.code === inspectedCourseCode && (
+                          <div className="mt-4" aria-busy={courseSlots.isFetching}>
+                            <p className="mb-2 text-xs text-muted">
+                              {courseSlots.data.academicTerm?.name ?? "Selected term"} ·{" "}
+                              {courseSlots.data.academicTerm?.academicYear}
+                            </p>
+                            <button
+                              type="button"
+                              className={`${pressable} mb-2 min-h-11 text-sm font-medium text-accent underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
+                              disabled={courseSlots.isFetching}
+                              onClick={() => void courseSlots.refetch()}
+                            >
+                              Refresh slot capacity
+                            </button>
+                            {courseSlots.data.slots.length === 0 ? (
+                              <p className="text-sm text-muted">
+                                No published slot groups are available.
+                              </p>
+                            ) : (
+                              <ul className="divide-y divide-line border-y border-line">
+                                {courseSlots.data.slots.map((slot) => (
+                                  <li
+                                    key={slot.id}
+                                    className="flex flex-col items-start justify-between gap-2 py-3 text-sm sm:flex-row sm:gap-x-5"
+                                  >
+                                    <div className="min-w-0 flex-1">
+                                      <p className="font-semibold capitalize">
+                                        {slot.component} · Group {slot.groupNumber} · Session{" "}
+                                        {slot.sessionNumber}
+                                      </p>
+                                      <p className="mt-1 text-xs text-muted">
+                                        {
+                                          (
+                                            [
+                                              "Sunday",
+                                              "Monday",
+                                              "Tuesday",
+                                              "Wednesday",
+                                              "Thursday",
+                                              "Friday",
+                                              "Saturday",
+                                            ] as const
+                                          )[slot.day]
+                                        }
+                                        , {slot.startTime}–{slot.endTime} · {slot.room}
+                                      </p>
+                                      {slot.instructor && (
+                                        <p className="mt-1 text-xs text-muted">{slot.instructor}</p>
+                                      )}
+                                    </div>
+                                    <p className="text-xs font-medium text-muted">
+                                      {slot.remainingCapacity === 0
+                                        ? "Full · 0 seats remaining"
+                                        : `${slot.remainingCapacity} of ${slot.maximumCapacity} seats remaining`}
+                                    </p>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                            <AssignDraftCourseSlots
+                              key={`${studentId}:${inspectedCourseCode}:${schedule.revision}`}
+                              studentId={studentId}
+                              revision={schedule.revision}
+                              offering={courseSlots.data}
+                              assignedSlotIds={schedule.sessions
+                                .filter((session) => session.courseCode === inspectedCourseCode)
+                                .map((session) =>
+                                  session.id.slice(`${inspectedCourseCode}:`.length),
+                                )}
+                              assigned={schedule.sessions.some(
+                                (session) => session.courseCode === inspectedCourseCode,
+                              )}
+                            />
+                          </div>
+                        )}
+                    </section>
+                  )}
+                </div>
+              </div>
               {canProcessSchedule && (
                 <section
                   className={`${glassPanel} mb-5 p-5 motion-safe:animate-fade-in`}
