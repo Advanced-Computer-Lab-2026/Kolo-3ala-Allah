@@ -63,7 +63,13 @@ function SearchDialog({
   const groups = [
     { label: "Chronos AI", items: ask ? [{ entry: askEntry, score: 0 }] : [] },
     { label: "Pages", items: results.pages },
-    { label: "Requirements", items: results.requirements },
+    {
+      label: "Requirements",
+      // Requirements this role can open first; the rest stay findable but muted.
+      items: [...results.requirements].sort(
+        (a, b) => Number(Boolean(a.entry.unavailable)) - Number(Boolean(b.entry.unavailable)),
+      ),
+    },
   ].filter((group) => group.items.length > 0);
   const options: SearchResult[] = groups.flatMap((group) => group.items);
   const current = Math.min(active, Math.max(0, options.length - 1));
@@ -103,6 +109,7 @@ function SearchDialog({
   }
 
   function choose(entry: SearchEntry) {
+    if (entry.unavailable) return;
     if (entry.key === aiKey) setQuestion(ask);
     else onSelect(entry);
   }
@@ -203,12 +210,13 @@ function SearchDialog({
                       id={optionId(position)}
                       role="option"
                       aria-selected={selected}
+                      aria-disabled={entry.unavailable ? true : undefined}
                       onPointerMove={() => {
                         if (!selected) setActive(position);
                       }}
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => choose(entry)}
-                      className="group flex min-h-14 cursor-pointer items-center gap-3.5 rounded-xl px-3 py-2.5 transition-[background-color,box-shadow] duration-150 ease-out motion-reduce:transition-none aria-selected:bg-wash aria-selected:shadow-[inset_3px_0_0_0_var(--color-accent)]"
+                      className="group flex min-h-14 cursor-pointer items-center aria-disabled:cursor-default aria-disabled:[&>*]:opacity-60 gap-3.5 rounded-xl px-3 py-2.5 transition-[background-color,box-shadow] duration-150 ease-out motion-reduce:transition-none aria-selected:bg-wash aria-selected:shadow-[inset_3px_0_0_0_var(--color-accent)]"
                     >
                       <span
                         aria-hidden="true"
@@ -241,7 +249,7 @@ function SearchDialog({
                       )}
                       <Icon
                         name="arrow"
-                        className="size-4 shrink-0 -translate-x-1 text-secondary opacity-0 transition-[opacity,transform] duration-150 ease-out group-aria-selected:translate-x-0 group-aria-selected:opacity-100 motion-reduce:transition-none"
+                        className="size-4 shrink-0 -translate-x-1 text-secondary opacity-0 transition-[opacity,transform] duration-150 ease-out group-aria-selected:translate-x-0 group-aria-selected:opacity-100 group-aria-disabled:invisible motion-reduce:transition-none"
                       />
                     </div>
                   );

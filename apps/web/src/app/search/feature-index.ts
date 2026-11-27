@@ -1,3 +1,4 @@
+import { workbookRequirements } from "./workbook-requirements";
 import type { Icon } from "../../shared/ui/Icon";
 
 /*
@@ -856,6 +857,8 @@ export type SearchEntry = {
   to: string;
   icon: IconName;
   requirementId?: number;
+  /** Why the signed-in role cannot open this requirement; set only then. */
+  unavailable?: string;
 };
 
 export function isRole(role: string | undefined): role is Role {
@@ -872,6 +875,15 @@ export function isRole(role: string | undefined): role is Role {
  * Every page and requirement the role can open. `navigation` is the role's sidebar,
  * so a requirement is listed only when its page is a destination the role can reach.
  */
+/** Requirements met outside the workspace pages, described instead of linked. */
+const outsideWorkspace: Record<number, string> = {
+  1: "On the sign-in page",
+  2: "On the sign-in page, under Forgot password",
+  3: "Sign out from the account menu",
+  13: "Sent to your university email",
+  118: "Sent to your university email",
+};
+
 export function searchEntries(role: string | undefined, navigation: PageLink[]): SearchEntry[] {
   const pages = [...navigation];
   for (const page of extraPages(role))
@@ -887,22 +899,45 @@ export function searchEntries(role: string | undefined, navigation: PageLink[]):
     icon: page.icon,
   }));
   if (!isRole(role)) return entries;
-  for (const requirement of requirementFeatures) {
-    const destination = requirement.routes[role];
-    if (!destination) continue;
-    const to = typeof destination === "string" ? destination : destination.to;
-    const page = byPath.get(to);
-    if (!page) continue;
-    const where = typeof destination === "string" ? "" : ` · ${destination.where}`;
+  const mapped = new Map(requirementFeatures.map((requirement) => [requirement.id, requirement]));
+  for (const workbook of workbookRequirements) {
+    const requirement = mapped.get(workbook.id);
+    const destination = requirement?.routes[role];
+    const to = destination
+      ? typeof destination === "string"
+        ? destination
+        : destination.to
+      : undefined;
+    const page = to ? byPath.get(to) : undefined;
+    const title = requirement?.title ?? workbook.action;
+    const keywords = [...(requirement?.keywords ?? []), workbook.action];
+    if (to && page) {
+      const where = typeof destination === "string" ? "" : ` · ${destination?.where ?? ""}`;
+      entries.push({
+        key: `requirement:${workbook.id}`,
+        kind: "requirement",
+        title,
+        description: `${page.label}${where}`,
+        keywords,
+        to,
+        icon: page.icon,
+        requirementId: workbook.id,
+      });
+      continue;
+    }
+    const note =
+      outsideWorkspace[workbook.id] ??
+      (requirement ? `For ${workbook.who}` : `Not in Chronos yet · ${workbook.who}`);
     entries.push({
-      key: `requirement:${requirement.id}`,
+      key: `requirement:${workbook.id}`,
       kind: "requirement",
-      title: requirement.title,
-      description: `${page.label}${where}`,
-      keywords: requirement.keywords,
-      to,
-      icon: page.icon,
-      requirementId: requirement.id,
+      title,
+      description: note,
+      keywords,
+      to: "",
+      icon: "file",
+      requirementId: workbook.id,
+      unavailable: note,
     });
   }
   return entries;

@@ -28,6 +28,7 @@ export function relatedEntries(entries: SearchEntry[], question: string, limit =
   for (const word of words) {
     const result = searchFeatures(entries, word);
     for (const { entry } of [...result.pages, ...result.requirements]) {
+      if (entry.unavailable) continue;
       const current = scores.get(entry.key);
       const weight = entry.kind === "page" ? 1.2 : 1;
       scores.set(entry.key, { entry, score: (current?.score ?? 0) + weight });
