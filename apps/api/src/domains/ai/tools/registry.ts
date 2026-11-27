@@ -1,0 +1,1029 @@
+import type { Express } from "express";
+import type {
+  AiCaller,
+  AiRole,
+  AiToolDefinition,
+  AiToolExecutionResult,
+} from "../../../infrastructure/ai/types.js";
+import { dispatchInternalApiRequest, type InternalRequestContext } from "./internal-dispatch.js";
+import { discoverOperationsForRole, findAllowedOperation } from "./operation-catalog.js";
+
+export interface ToolRegistryDependencies {
+  app: Express;
+  requestContext: InternalRequestContext;
+  lookupRequirement: (id: number, role: AiRole) => unknown;
+}
+
+const ALL_ROLES: readonly AiRole[] = [
+  "normal-student",
+  "advising-student",
+  "advisor",
+  "coordinator",
+  "administrator",
+];
+const STUDENTS: readonly AiRole[] = ["normal-student", "advising-student"];
+const STAFF: readonly AiRole[] = ["advisor", "coordinator", "administrator"];
+const ADVISOR_AND_COORDINATOR: readonly AiRole[] = ["advisor", "coordinator"];
+const COORDINATOR_AND_ADMIN: readonly AiRole[] = ["coordinator", "administrator"];
+
+function asString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+function asNumber(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim().length > 0) {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return undefined;
+}
+
+function asBoolean(value: unknown): boolean | undefined {
+  if (typeof value === "boolean") return value;
+  return undefined;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  return undefined;
+}
+
+function extractErrorMessage(data: unknown, status: number): string {
+  if (data && typeof data === "object" && "message" in data) {
+    const msg = (data as { message?: unknown }).message;
+    if (typeof msg === "string" && msg.trim().length > 0) return msg.trim();
+  }
+  if (typeof data === "string" && data.trim().length > 0) {
+    return data.trim();
+  }
+  return `Chronos API request failed with HTTP ${status}.`;
+}
+
+async function callChronosApi(
+  deps: ToolRegistryDependencies,
+  options: {
+    method: string;
+    path: string;
+    query?: Record<string, unknown>;
+    body?: unknown;
+  },
+  successSummary: string,
+): Promise<AiToolExecutionResult> {
+  try {
+    const result = await dispatchInternalApiRequest(deps.app, {
+      ...options,
+      context: deps.requestContext,
+    });
+
+    if (result.ok) {
+      return {
+        ok: true,
+        data: result.data,
+        summary: successSummary,
+      };
+    }
+
+    const error = extractErrorMessage(result.data, result.status);
+    return {
+      ok: false,
+      error,
+      data: result.data,
+      summary: `Failed (${result.status}): ${error}`,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Internal API dispatch failed.";
+    return {
+      ok: false,
+      error: message,
+      summary: `Error: ${message}`,
+    };
+  }
+}
+
+function buildAllToolDefinitions(deps: ToolRegistryDependencies): AiToolDefinition[] {
+  return [
+    // =========================================================================
+    // 1. Universal Discovery & Execution Tools (all roles, role-scoped)
+    // =========================================================================
+    {
+      name: "lookup_requirement",
+      label: "Look up requirement",
+      description:
+        "Look up any Chronos functional requirement (#1 to #128) including rules, stakeholders, whether the caller's role is permitted, and matching Chronos API operations.",
+      allowedRoles: ALL_ROLES,
+      mutatesData: false,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          requirementId: {
+            type: "integer",
+            description: "The functional requirement number (1–128).",
+          },
+        },
+        required: ["requirementId"],
+      },
+      execute: async (args, context) => {
+        const requirementId = asNumber(args.requirementId);
+        if (!requirementId || !Number.isInteger(requirementId) || requirementId < 1) {
+          return {
+            ok: false,
+            error: "Please provide a valid positive integer requirementId.",
+          };
+        }
+        const requirement = deps.lookupRequirement(requirementId, context.caller.role);
+        const matchingOperations = discoverOperationsForRole(context.caller.role, {
+          requirementId,
+          limit: 15,
+        }).map((op) => ({
+          key: op.key,
+          method: op.method,
+          path: op.path,
+          summary: op.summary,
+          mutatesData: op.mutatesData,
+          parametersSchema: op.parametersSchema,
+          ...(op.requestBodySchema ? { requestBodySchema: op.requestBodySchema } : {}),
+        }));
+
+        return {
+          ok: true,
+          data: {
+            requirementId,
+            callerRole: context.caller.role,
+            requirement,
+            matchingOperations,
+          },
+          summary: `Looked up REQ-${requirementId} (${matchingOperations.length} permitted operations)`,
+        };
+      },
+    },
+    {
+      name: "discover_chronos_operations",
+      label: "Discover Chronos operations",
+      description:
+        "Search Chronos API operations permitted for the caller's role by task description or requirement number. Returns exact HTTP method, path template, parameters schema, and request body schema.",
+      allowedRoles: ALL_ROLES,
+      mutatesData: false,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          query: {
+            type: "string",
+            description:
+              "Task description or keywords (e.g. 'create draft schedule', 'extra hours').",
+          },
+          requirementId: {
+            type: "integer",
+            description: "Optional requirement number (1–128) to filter matching endpoints.",
+          },
+          limit: {
+            type: "integer",
+            description: "Maximum number of operations to return (1–25, default 12).",
+          },
+        },
+      },
+      execute: async (args, context) => {
+        const query = asString(args.query);
+        const requirementId = asNumber(args.requirementId);
+        const limit = Math.min(25, Math.max(1, asNumber(args.limit) ?? 12));
+
+        const operations = discoverOperationsForRole(context.caller.role, {
+          ...(query !== undefined ? { query } : {}),
+          ...(requirementId !== undefined ? { requirementId: Math.trunc(requirementId) } : {}),
+          limit,
+        }).map((op) => ({
+          key: op.key,
+          method: op.method,
+          path: op.path,
+          summary: op.summary,
+          requirementIds: op.requirementIds,
+          mutatesData: op.mutatesData,
+          parametersSchema: op.parametersSchema,
+          ...(op.requestBodySchema ? { requestBodySchema: op.requestBodySchema } : {}),
+        }));
+
+        return {
+          ok: true,
+          data: {
+            callerRole: context.caller.role,
+            count: operations.length,
+            operations,
+          },
+          summary: `Found ${operations.length} permitted Chronos operation(s)`,
+        };
+      },
+    },
+    {
+      name: "execute_chronos_operation",
+      label: "Execute Chronos operation",
+      description:
+        "Execute any allowlisted Chronos API operation permitted for the caller's role. Call discover_chronos_operations first if you are unsure of the exact method, concrete path, query params, or JSON body.",
+      allowedRoles: ALL_ROLES,
+      mutatesData: true,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          method: {
+            type: "string",
+            enum: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+            description: "HTTP method of the Chronos API endpoint.",
+          },
+          path: {
+            type: "string",
+            description:
+              "Concrete API path starting with /api/ (e.g. '/api/accounts/students/123').",
+          },
+          query: {
+            type: "object",
+            description: "Optional query parameters key-value map.",
+          },
+          body: {
+            type: "object",
+            description: "Optional JSON request body for POST, PUT, PATCH, or DELETE operations.",
+          },
+        },
+        required: ["method", "path"],
+      },
+      execute: async (args, context) => {
+        const method = asString(args.method)?.toUpperCase();
+        const path = asString(args.path);
+        if (!method || !path) {
+          return {
+            ok: false,
+            error: "Both method and path are required.",
+          };
+        }
+
+        const matchedOp = findAllowedOperation(context.caller.role, method, path);
+        if (!matchedOp) {
+          return {
+            ok: false,
+            error: `Operation ${method} ${path} is not permitted for role "${context.caller.role}" or does not exist in the Chronos API catalog.`,
+            summary: `Blocked: ${method} ${path} not permitted for ${context.caller.role}`,
+          };
+        }
+
+        const query = asRecord(args.query);
+        return callChronosApi(
+          deps,
+          {
+            method: matchedOp.method,
+            path,
+            ...(query ? { query } : {}),
+            ...(args.body !== undefined ? { body: args.body } : {}),
+          },
+          `${matchedOp.method} ${path} succeeded`,
+        );
+      },
+    },
+
+    // =========================================================================
+    // 2. Curated High-Frequency Direct Tools — All Roles
+    // =========================================================================
+    {
+      name: "get_my_profile",
+      label: "Get my profile",
+      description: "Retrieve the signed-in user's role-specific profile details (REQ-4, REQ-15).",
+      allowedRoles: ALL_ROLES,
+      requirementIds: [4, 15],
+      mutatesData: false,
+      parametersJsonSchema: { type: "object", properties: {} },
+      execute: async () =>
+        callChronosApi(deps, { method: "GET", path: "/api/accounts/profile" }, "Loaded profile"),
+    },
+    {
+      name: "list_notifications",
+      label: "List notifications",
+      description: "List the signed-in user's in-app notifications, newest first (REQ-5).",
+      allowedRoles: ALL_ROLES,
+      requirementIds: [5],
+      mutatesData: false,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          unreadOnly: {
+            type: "boolean",
+            description: "If true, return only unread notifications.",
+          },
+        },
+      },
+      execute: async (args) => {
+        const unreadOnly = asBoolean(args.unreadOnly);
+        return callChronosApi(
+          deps,
+          {
+            method: "GET",
+            path: "/api/notifications",
+            ...(unreadOnly !== undefined ? { query: { unreadOnly } } : {}),
+          },
+          "Loaded notifications",
+        );
+      },
+    },
+    {
+      name: "mark_notification_read",
+      label: "Mark notification read",
+      description: "Mark one of the signed-in user's in-app notifications as read (REQ-5).",
+      allowedRoles: ALL_ROLES,
+      requirementIds: [5],
+      mutatesData: true,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          notificationId: {
+            type: "string",
+            description: "The ID of the notification to mark as read.",
+          },
+        },
+        required: ["notificationId"],
+      },
+      execute: async (args) => {
+        const notificationId = asString(args.notificationId);
+        if (!notificationId) {
+          return { ok: false, error: "notificationId is required." };
+        }
+        return callChronosApi(
+          deps,
+          {
+            method: "PATCH",
+            path: `/api/notifications/${encodeURIComponent(notificationId)}/read`,
+          },
+          `Marked notification ${notificationId} as read`,
+        );
+      },
+    },
+
+    // =========================================================================
+    // 3. Students (Normal & Advising)
+    // =========================================================================
+    {
+      name: "get_my_schedule",
+      label: "Get my schedule",
+      description:
+        "View the signed-in student's current weekly schedule and registered courses (REQ-31, REQ-32).",
+      allowedRoles: STUDENTS,
+      requirementIds: [31, 32],
+      mutatesData: false,
+      parametersJsonSchema: { type: "object", properties: {} },
+      execute: async () =>
+        callChronosApi(deps, { method: "GET", path: "/api/schedules/me" }, "Loaded my schedule"),
+    },
+    {
+      name: "get_my_course_slots",
+      label: "Get course slot details",
+      description:
+        "View the assigned lecture, tutorial, and lab slot details for one of the student's registered courses (REQ-33).",
+      allowedRoles: STUDENTS,
+      requirementIds: [33],
+      mutatesData: false,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          courseCode: {
+            type: "string",
+            description: "Registered course code (e.g. 'CSEN401').",
+          },
+        },
+        required: ["courseCode"],
+      },
+      execute: async (args) => {
+        const courseCode = asString(args.courseCode);
+        if (!courseCode) {
+          return { ok: false, error: "courseCode is required." };
+        }
+        return callChronosApi(
+          deps,
+          {
+            method: "GET",
+            path: `/api/schedules/my-schedule/courses/${encodeURIComponent(courseCode)}`,
+          },
+          `Loaded slots for ${courseCode}`,
+        );
+      },
+    },
+    {
+      name: "get_google_calendar_status",
+      label: "Get Google Calendar status",
+      description:
+        "Check the signed-in student's Google Calendar connection and sync status (REQ-116).",
+      allowedRoles: STUDENTS,
+      requirementIds: [116],
+      mutatesData: false,
+      parametersJsonSchema: { type: "object", properties: {} },
+      execute: async () =>
+        callChronosApi(
+          deps,
+          { method: "GET", path: "/api/calendar/google/status" },
+          "Loaded Google Calendar status",
+        ),
+    },
+
+    // =========================================================================
+    // 4. Normal Students
+    // =========================================================================
+    {
+      name: "list_swap_destinations",
+      label: "List swap destinations",
+      description:
+        "View eligible destination group numbers and complete weekly schedules for a whole-schedule swap (REQ-34).",
+      allowedRoles: ["normal-student"],
+      requirementIds: [34],
+      mutatesData: false,
+      parametersJsonSchema: { type: "object", properties: {} },
+      execute: async () =>
+        callChronosApi(
+          deps,
+          { method: "GET", path: "/api/requests/swap-destinations" },
+          "Loaded swap destinations",
+        ),
+    },
+    {
+      name: "list_my_swap_requests",
+      label: "List my swap requests",
+      description:
+        "View the signed-in normal student's submitted and completed whole-schedule swap requests (REQ-38).",
+      allowedRoles: ["normal-student"],
+      requirementIds: [38],
+      mutatesData: false,
+      parametersJsonSchema: { type: "object", properties: {} },
+      execute: async () =>
+        callChronosApi(
+          deps,
+          { method: "GET", path: "/api/requests/swap-requests/mine" },
+          "Loaded my swap requests",
+        ),
+    },
+    {
+      name: "list_eligible_swap_requests",
+      label: "List eligible swap requests",
+      description:
+        "View anonymous open whole-schedule swap requests the signed-in normal student is eligible to complete (REQ-36).",
+      allowedRoles: ["normal-student"],
+      requirementIds: [36],
+      mutatesData: false,
+      parametersJsonSchema: { type: "object", properties: {} },
+      execute: async () =>
+        callChronosApi(
+          deps,
+          { method: "GET", path: "/api/requests/swap-requests/eligible" },
+          "Loaded eligible swap requests",
+        ),
+    },
+
+    // =========================================================================
+    // 5. Advising Students
+    // =========================================================================
+    {
+      name: "get_my_academic_history",
+      label: "Get my academic history",
+      description:
+        "View the signed-in advising student's academic history (completed, failed, and unattended courses) (REQ-54).",
+      allowedRoles: ["advising-student"],
+      requirementIds: [54],
+      mutatesData: false,
+      parametersJsonSchema: { type: "object", properties: {} },
+      execute: async (_args, context) =>
+        callChronosApi(
+          deps,
+          {
+            method: "GET",
+            path: `/api/advising/academic-history/${encodeURIComponent(context.caller.id)}`,
+          },
+          "Loaded my academic history",
+        ),
+    },
+    {
+      name: "get_my_transcript",
+      label: "Get my transcript",
+      description:
+        "List attended academic years or view recorded course and makeup results for a specific academic year (REQ-55).",
+      allowedRoles: ["advising-student"],
+      requirementIds: [55],
+      mutatesData: false,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          academicYear: {
+            type: "string",
+            description:
+              "Optional academic year (e.g. '2025/2026'). If omitted, returns the list of attended academic years.",
+          },
+        },
+      },
+      execute: async (args) => {
+        const academicYear = asString(args.academicYear);
+        if (!academicYear) {
+          return callChronosApi(
+            deps,
+            { method: "GET", path: "/api/transcripts/me/academic-years" },
+            "Loaded attended academic years",
+          );
+        }
+        return callChronosApi(
+          deps,
+          { method: "GET", path: "/api/transcripts/me", query: { academicYear } },
+          `Loaded transcript for ${academicYear}`,
+        );
+      },
+    },
+    {
+      name: "get_my_scheduling_preferences",
+      label: "Get my scheduling preferences",
+      description:
+        "Read the signed-in advising student's current-term ranked scheduling preferences (REQ-57).",
+      allowedRoles: ["advising-student"],
+      requirementIds: [57],
+      mutatesData: false,
+      parametersJsonSchema: { type: "object", properties: {} },
+      execute: async () =>
+        callChronosApi(
+          deps,
+          { method: "GET", path: "/api/advising/preferences" },
+          "Loaded scheduling preferences",
+        ),
+    },
+    {
+      name: "save_my_scheduling_preferences",
+      label: "Save my scheduling preferences",
+      description:
+        "Submit or update the signed-in advising student's ranked scheduling preferences before the advising deadline (REQ-57).",
+      allowedRoles: ["advising-student"],
+      requirementIds: [57],
+      mutatesData: true,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          preferences: {
+            type: "object",
+            description:
+              "The scheduling preferences payload matching PUT /api/advising/preferences.",
+          },
+        },
+        required: ["preferences"],
+      },
+      execute: async (args) => {
+        const body = asRecord(args.preferences) ?? args;
+        return callChronosApi(
+          deps,
+          { method: "PUT", path: "/api/advising/preferences", body },
+          "Saved scheduling preferences",
+        );
+      },
+    },
+    {
+      name: "get_my_wallet",
+      label: "Get my wallet",
+      description:
+        "View the signed-in advising student's wallet balance and wallet transaction history (REQ-89).",
+      allowedRoles: ["advising-student"],
+      requirementIds: [89],
+      mutatesData: false,
+      parametersJsonSchema: { type: "object", properties: {} },
+      execute: async () =>
+        callChronosApi(deps, { method: "GET", path: "/api/finance/wallet" }, "Loaded wallet"),
+    },
+    {
+      name: "list_my_slot_change_requests",
+      label: "List my slot-change requests",
+      description:
+        "View the signed-in advising student's slot-change requests, statuses, and staff responses (REQ-41).",
+      allowedRoles: ["advising-student"],
+      requirementIds: [41],
+      mutatesData: false,
+      parametersJsonSchema: { type: "object", properties: {} },
+      execute: async () =>
+        callChronosApi(
+          deps,
+          { method: "GET", path: "/api/requests/slot-change-requests/mine" },
+          "Loaded my slot-change requests",
+        ),
+    },
+    {
+      name: "get_my_graduation_plan",
+      label: "Get my graduation plan",
+      description:
+        "View the signed-in advising student's accepted graduation plan (null if not yet accepted by the Coordinator) (REQ-114).",
+      allowedRoles: ["advising-student"],
+      requirementIds: [114],
+      mutatesData: false,
+      parametersJsonSchema: { type: "object", properties: {} },
+      execute: async (_args, context) =>
+        callChronosApi(
+          deps,
+          {
+            method: "GET",
+            path: `/api/graduation/students/${encodeURIComponent(context.caller.id)}/plan`,
+          },
+          "Loaded my graduation plan",
+        ),
+    },
+
+    // =========================================================================
+    // 6. Staff (Advisor, Coordinator, Administrator)
+    // =========================================================================
+    {
+      name: "list_or_search_students",
+      label: "List or search students",
+      description:
+        "List, search, or filter GUC students and their workflow status (Advisors see advising students only) (REQ-6, REQ-7, REQ-8).",
+      allowedRoles: STAFF,
+      requirementIds: [6, 7, 8],
+      mutatesData: false,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          search: { type: "string", description: "Search by student ID, full name, or GUC email." },
+          studentType: {
+            type: "string",
+            enum: ["normal-student", "advising-student"],
+            description: "Filter by student type.",
+          },
+          advisorId: { type: "string", description: "Filter by assigned advisor ID." },
+          major: { type: "string", description: "Filter by major." },
+          semester: { type: "integer", description: "Filter by current semester." },
+        },
+      },
+      execute: async (args) =>
+        callChronosApi(
+          deps,
+          {
+            method: "GET",
+            path: "/api/accounts/students",
+            query: {
+              search: asString(args.search),
+              studentType: asString(args.studentType),
+              advisorId: asString(args.advisorId),
+              major: asString(args.major),
+              semester: asNumber(args.semester),
+            },
+          },
+          "Loaded students",
+        ),
+    },
+    {
+      name: "get_student_details",
+      label: "Get student details",
+      description:
+        "View detailed record for a specific student (Advisors may view advising students only) (REQ-9).",
+      allowedRoles: STAFF,
+      requirementIds: [9],
+      mutatesData: false,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          studentId: { type: "string", description: "The student's user ID." },
+        },
+        required: ["studentId"],
+      },
+      execute: async (args) => {
+        const studentId = asString(args.studentId);
+        if (!studentId) return { ok: false, error: "studentId is required." };
+        return callChronosApi(
+          deps,
+          { method: "GET", path: `/api/accounts/students/${encodeURIComponent(studentId)}` },
+          `Loaded student ${studentId}`,
+        );
+      },
+    },
+    {
+      name: "get_student_schedule",
+      label: "Get student schedule",
+      description: "View an authorized student's current weekly schedule (REQ-31, REQ-62+).",
+      allowedRoles: STAFF,
+      requirementIds: [31, 62],
+      mutatesData: false,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          studentId: { type: "string", description: "The student's user ID." },
+        },
+        required: ["studentId"],
+      },
+      execute: async (args) => {
+        const studentId = asString(args.studentId);
+        if (!studentId) return { ok: false, error: "studentId is required." };
+        return callChronosApi(
+          deps,
+          { method: "GET", path: `/api/schedules/students/${encodeURIComponent(studentId)}` },
+          `Loaded schedule for student ${studentId}`,
+        );
+      },
+    },
+    {
+      name: "list_courses",
+      label: "List courses",
+      description: "List or search courses in the Chronos course catalogue (REQ-19).",
+      allowedRoles: STAFF,
+      requirementIds: [19],
+      mutatesData: false,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          search: {
+            type: "string",
+            description: "Optional search string for course code or name.",
+          },
+          type: { type: "string", description: "Optional course type filter." },
+          season: { type: "string", description: "Optional offering season filter." },
+        },
+      },
+      execute: async (args) =>
+        callChronosApi(
+          deps,
+          {
+            method: "GET",
+            path: "/api/courses",
+            query: {
+              search: asString(args.search),
+              type: asString(args.type),
+              season: asString(args.season),
+            },
+          },
+          "Loaded course catalogue",
+        ),
+    },
+    {
+      name: "list_terms",
+      label: "List academic terms",
+      description:
+        "List academic terms with registration and advising-season dates (Administrator only) (REQ-16, REQ-17).",
+      allowedRoles: ["administrator"],
+      requirementIds: [16, 17],
+      mutatesData: false,
+      parametersJsonSchema: { type: "object", properties: {} },
+      execute: async () =>
+        callChronosApi(deps, { method: "GET", path: "/api/terms" }, "Loaded academic terms"),
+    },
+    {
+      name: "list_offerings",
+      label: "List course offerings",
+      description: "List course offerings for an academic term (Administrator only) (REQ-23).",
+      allowedRoles: ["administrator"],
+      requirementIds: [23],
+      mutatesData: false,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          termId: { type: "string", description: "Optional academic term ID to filter offerings." },
+        },
+      },
+      execute: async (args) =>
+        callChronosApi(
+          deps,
+          {
+            method: "GET",
+            path: "/api/offerings",
+            query: { termId: asString(args.termId) },
+          },
+          "Loaded course offerings",
+        ),
+    },
+
+    // =========================================================================
+    // 7. Advisor & Coordinator
+    // =========================================================================
+    {
+      name: "list_slot_change_requests",
+      label: "List slot-change requests",
+      description:
+        "Search and filter advising-student slot-change requests (Advisor: assigned students; Coordinator: system-wide) (REQ-43–45).",
+      allowedRoles: ADVISOR_AND_COORDINATOR,
+      requirementIds: [43, 44, 45],
+      mutatesData: false,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          search: { type: "string", description: "Search by student ID, name, or course." },
+          status: { type: "string", description: "Filter by request status." },
+          advisorId: { type: "string", description: "Filter by advisor ID." },
+          courseCode: { type: "string", description: "Filter by course code." },
+        },
+      },
+      execute: async (args) =>
+        callChronosApi(
+          deps,
+          {
+            method: "GET",
+            path: "/api/requests/slot-change-requests",
+            query: {
+              search: asString(args.search),
+              status: asString(args.status),
+              advisorId: asString(args.advisorId),
+              courseCode: asString(args.courseCode),
+            },
+          },
+          "Loaded slot-change requests",
+        ),
+    },
+    {
+      name: "list_graduation_plans",
+      label: "List graduation plans",
+      description:
+        "List, search, and filter graduation plans visible to the Advisor or Coordinator (REQ-110–112).",
+      allowedRoles: ADVISOR_AND_COORDINATOR,
+      requirementIds: [110, 111, 112],
+      mutatesData: false,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          status: { type: "string", description: "Filter by plan status." },
+          advisorId: { type: "string", description: "Filter by creating advisor ID." },
+          search: { type: "string", description: "Search by student ID or advisor name/email." },
+        },
+      },
+      execute: async (args) =>
+        callChronosApi(
+          deps,
+          {
+            method: "GET",
+            path: "/api/graduation/plans",
+            query: {
+              status: asString(args.status),
+              advisorId: asString(args.advisorId),
+              search: asString(args.search),
+            },
+          },
+          "Loaded graduation plans",
+        ),
+    },
+
+    // =========================================================================
+    // 8. Coordinator
+    // =========================================================================
+    {
+      name: "list_pending_work",
+      label: "List pending work",
+      description:
+        "View the Coordinator pending-work dashboard showing every student's workflow status and blockers (REQ-122).",
+      allowedRoles: ["coordinator"],
+      requirementIds: [122],
+      mutatesData: false,
+      parametersJsonSchema: { type: "object", properties: {} },
+      execute: async () =>
+        callChronosApi(
+          deps,
+          { method: "GET", path: "/api/schedules/pending-work" },
+          "Loaded Coordinator pending work",
+        ),
+    },
+    {
+      name: "list_extra_hours_requests",
+      label: "List extra-hours requests",
+      description:
+        "List, search, and filter all extra credit hours requests as Coordinator (REQ-84–86).",
+      allowedRoles: ["coordinator"],
+      requirementIds: [84, 85, 86],
+      mutatesData: false,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          studentId: { type: "string", description: "Optional student ID search filter." },
+          advisorId: { type: "string", description: "Optional requesting advisor ID filter." },
+          decision: { type: "string", description: "Optional Coordinator decision filter." },
+          settlementStatus: { type: "string", description: "Optional settlement status filter." },
+        },
+      },
+      execute: async (args) =>
+        callChronosApi(
+          deps,
+          {
+            method: "GET",
+            path: "/api/finance/extra-hours",
+            query: {
+              studentId: asString(args.studentId),
+              advisorId: asString(args.advisorId),
+              decision: asString(args.decision),
+              settlementStatus: asString(args.settlementStatus),
+            },
+          },
+          "Loaded extra-hours requests",
+        ),
+    },
+
+    // =========================================================================
+    // 9. Coordinator & Administrator
+    // =========================================================================
+    {
+      name: "list_schedule_history",
+      label: "List schedule activity history",
+      description:
+        "View, search, and filter schedule processing and reopening history (REQ-123–125).",
+      allowedRoles: COORDINATOR_AND_ADMIN,
+      requirementIds: [123, 124, 125],
+      mutatesData: false,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          search: { type: "string", description: "Search by student ID or staff member." },
+          actionType: { type: "string", description: "Filter by action type." },
+          from: { type: "string", description: "Optional start date filter (ISO)." },
+          to: { type: "string", description: "Optional end date filter (ISO)." },
+        },
+      },
+      execute: async (args) =>
+        callChronosApi(
+          deps,
+          {
+            method: "GET",
+            path: "/api/schedules/history",
+            query: {
+              search: asString(args.search),
+              actionType: asString(args.actionType),
+              from: asString(args.from),
+              to: asString(args.to),
+            },
+          },
+          "Loaded schedule activity history",
+        ),
+    },
+    {
+      name: "list_financial_records",
+      label: "List financial records",
+      description:
+        "List, search, and filter extra-hours financial records (Coordinator or Administrator) (REQ-98–100).",
+      allowedRoles: COORDINATOR_AND_ADMIN,
+      requirementIds: [98, 99, 100],
+      mutatesData: false,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          search: {
+            type: "string",
+            description: "Search by student ID, request ID, or transaction.",
+          },
+          settlementOption: { type: "string", description: "Filter by settlement option." },
+          status: { type: "string", description: "Filter by financial status." },
+          from: { type: "string", description: "Optional start date filter." },
+          to: { type: "string", description: "Optional end date filter." },
+        },
+      },
+      execute: async (args) =>
+        callChronosApi(
+          deps,
+          {
+            method: "GET",
+            path: "/api/finance/extra-hours/financial-records",
+            query: {
+              search: asString(args.search),
+              settlementOption: asString(args.settlementOption),
+              status: asString(args.status),
+              from: asString(args.from),
+              to: asString(args.to),
+            },
+          },
+          "Loaded financial records",
+        ),
+    },
+
+    // =========================================================================
+    // 10. Administrator
+    // =========================================================================
+    {
+      name: "set_user_account_status",
+      label: "Set user account status",
+      description: "Activate or deactivate a user account (Administrator only) (REQ-10).",
+      allowedRoles: ["administrator"],
+      requirementIds: [10],
+      mutatesData: true,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          userId: { type: "string", description: "Target user account ID." },
+          active: {
+            type: "boolean",
+            description: "True to activate the account, false to deactivate it.",
+          },
+        },
+        required: ["userId", "active"],
+      },
+      execute: async (args) => {
+        const userId = asString(args.userId);
+        const active = asBoolean(args.active);
+        if (!userId || active === undefined) {
+          return { ok: false, error: "Both userId and boolean active are required." };
+        }
+        return callChronosApi(
+          deps,
+          {
+            method: "PATCH",
+            path: `/api/accounts/users/${encodeURIComponent(userId)}/status`,
+            body: { active },
+          },
+          `${active ? "Activated" : "Deactivated"} user account ${userId}`,
+        );
+      },
+    },
+  ];
+}
+
+/**
+ * Builds the strictly role-filtered list of AI tools for an authenticated caller.
+ */
+export function buildToolsForCaller(
+  caller: AiCaller,
+  deps: ToolRegistryDependencies,
+): AiToolDefinition[] {
+  return buildAllToolDefinitions(deps).filter((tool) => tool.allowedRoles.includes(caller.role));
+}

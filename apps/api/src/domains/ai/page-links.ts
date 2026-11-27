@@ -1,0 +1,236 @@
+import type { AiSuggestedPage } from "./contract.js";
+import type { ChronosRole } from "./system-prompt.js";
+
+type PageDescriptor = {
+  to: string;
+  title: string;
+  description: string;
+  roles: readonly ChronosRole[];
+  keywords: readonly string[];
+  requirements?: readonly number[];
+};
+
+const pages: readonly PageDescriptor[] = [
+  {
+    to: "/profile",
+    title: "Profile",
+    description: "Your account details, role, and academic standing.",
+    roles: ["normal-student", "advising-student", "advisor", "coordinator", "administrator"],
+    keywords: ["profile", "account", "standing", "probation", "advisor"],
+    requirements: [4, 15],
+  },
+  {
+    to: "/notifications",
+    title: "Notifications",
+    description: "In-app notifications and read status.",
+    roles: ["normal-student", "advising-student", "advisor", "coordinator", "administrator"],
+    keywords: ["notification", "notifications", "inbox", "unread", "alert"],
+    requirements: [5, 117, 119, 120, 121],
+  },
+  {
+    to: "/timetable",
+    title: "Timetable",
+    description: "Weekly lectures, tutorials, and labs with times and locations.",
+    roles: ["normal-student", "advising-student", "advisor", "coordinator", "administrator"],
+    keywords: ["timetable", "weekly", "schedule", "classes", "sessions", "draft"],
+    requirements: [32, 34, 35, 62, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82],
+  },
+  {
+    to: "/schedule",
+    title: "Registered schedule",
+    description:
+      "Registered courses, credit hours, slot-change requests, and Google Calendar sync.",
+    roles: ["normal-student", "advising-student"],
+    keywords: ["schedule", "course", "slot", "slot-change", "google calendar", "export", "pdf"],
+    requirements: [32, 33, 34, 35, 40, 41, 42, 49, 116],
+  },
+  {
+    to: "/requests",
+    title: "Swaps",
+    description: "Whole-schedule group swap requests for normal students.",
+    roles: ["normal-student", "coordinator", "administrator"],
+    keywords: ["swap", "swaps", "group swap", "exchange"],
+    requirements: [36, 37, 38, 39],
+  },
+  {
+    to: "/academic-history",
+    title: "Academic history",
+    description: "Completed courses with grades, current courses, and remaining courses.",
+    roles: ["advising-student"],
+    keywords: ["academic history", "completed", "remaining", "failed", "grades"],
+    requirements: [51, 52, 53, 54],
+  },
+  {
+    to: "/transcript",
+    title: "Transcript",
+    description: "Transcript by attended academic year with PDF download.",
+    roles: ["advising-student"],
+    keywords: ["transcript", "gpa", "academic year", "grades"],
+    requirements: [55, 56],
+  },
+  {
+    to: "/scheduling-preferences",
+    title: "Scheduling preferences",
+    description: "Preferences your advisor sees while building your schedule.",
+    roles: ["advising-student"],
+    keywords: ["preference", "preferences", "days off", "morning", "afternoon"],
+    requirements: [57],
+  },
+  {
+    to: "/wallet",
+    title: "Wallet",
+    description: "Wallet balance, extra-hours payments, installments, and receipts.",
+    roles: ["advising-student"],
+    keywords: ["wallet", "payment", "pay", "receipt", "extra hours", "installment", "defer"],
+    requirements: [89, 90, 91, 92, 93, 94, 95],
+  },
+  {
+    to: "/my-graduation-plan",
+    title: "Graduation plan",
+    description: "Your accepted graduation plan and exit-exam status.",
+    roles: ["advising-student"],
+    keywords: ["graduation", "plan", "exit exam"],
+    requirements: [108, 114],
+  },
+  {
+    to: "/roster",
+    title: "Students",
+    description: "Student roster with workflow status, search, and filters.",
+    roles: ["advisor", "coordinator", "administrator"],
+    keywords: ["roster", "student", "students", "workflow", "account", "activate", "deactivate"],
+    requirements: [6, 7, 8, 9, 10, 14, 50],
+  },
+  {
+    to: "/advising",
+    title: "Advisees",
+    description: "Your assigned advising students, details, and requests.",
+    roles: ["advisor"],
+    keywords: ["advisee", "advisees", "advising", "slot-change", "extra hours"],
+    requirements: [43, 44, 45, 46, 47, 48, 58, 61, 83, 84, 96],
+  },
+  {
+    to: "/pending-work",
+    title: "Pending work",
+    description: "Students and requests waiting on a workflow step.",
+    roles: ["coordinator"],
+    keywords: ["pending", "pending work", "blocking", "queue"],
+    requirements: [69, 122],
+  },
+  {
+    to: "/schedule-history",
+    title: "Schedule history",
+    description: "Recorded schedule processing and reopening actions.",
+    roles: ["coordinator", "administrator"],
+    keywords: ["history", "activity", "audit", "processed", "reopened"],
+    requirements: [123, 124, 125, 126],
+  },
+  {
+    to: "/graduation-plans",
+    title: "Graduation plans",
+    description: "Graduation plans and exit-exam requests.",
+    roles: ["advisor", "coordinator"],
+    keywords: ["graduation", "plan", "plans", "exit exam"],
+    requirements: [103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113],
+  },
+  {
+    to: "/courses",
+    title: "Courses",
+    description: "Course catalogue: create, update, delete, and import courses.",
+    roles: ["administrator"],
+    keywords: ["course", "courses", "catalogue", "catalog", "import", "csv"],
+    requirements: [18, 19, 20, 21],
+  },
+  {
+    to: "/offerings",
+    title: "Offerings",
+    description: "Course offerings and their lecture, tutorial, and lab slots.",
+    roles: ["administrator"],
+    keywords: ["offering", "offerings", "slots", "publish", "duplicate"],
+    requirements: [22, 23, 24, 25, 26, 27],
+  },
+  {
+    to: "/terms",
+    title: "Terms",
+    description: "Academic terms with registration and advising-season dates.",
+    roles: ["administrator"],
+    keywords: ["term", "terms", "semester", "deadline", "dates"],
+    requirements: [16, 17],
+  },
+  {
+    to: "/schedule-templates",
+    title: "Templates",
+    description: "Standard schedules for normal students by major, semester, and group.",
+    roles: ["coordinator"],
+    keywords: ["template", "templates", "standard schedule", "study group"],
+    requirements: [28, 29, 30, 31],
+  },
+  {
+    to: "/accounts/advisors",
+    title: "Advisors",
+    description: "Add or remove advisors by GUC email.",
+    roles: ["coordinator"],
+    keywords: ["advisor", "advisors", "add advisor", "remove advisor"],
+    requirements: [11, 12],
+  },
+  {
+    to: "/extra-hours",
+    title: "Extra hours",
+    description: "Extra-hours requests with search, filters, and decisions.",
+    roles: ["coordinator"],
+    keywords: ["extra hours", "extra credit", "approve", "reject"],
+    requirements: [85, 86, 87, 88],
+  },
+  {
+    to: "/extra-hours/financial-records",
+    title: "Extra-hours records",
+    description: "Extra-hours payments, deferred charges, and reversals.",
+    roles: ["coordinator", "administrator"],
+    keywords: ["financial", "records", "refund", "reversal", "payment", "export"],
+    requirements: [97, 98, 99, 100, 101, 102],
+  },
+];
+
+export function selectSuggestedPages(options: {
+  role: ChronosRole;
+  query: string;
+  requirementIds: readonly number[];
+  toolNames: readonly string[];
+  limit?: number;
+}): AiSuggestedPage[] {
+  const { role, query, requirementIds, toolNames, limit = 3 } = options;
+  const reqSet = new Set(requirementIds);
+  const haystack = `${query} ${toolNames.join(" ")}`.toLowerCase();
+
+  const scored: { page: PageDescriptor; score: number; matchedReq: number | undefined }[] = [];
+  for (const page of pages) {
+    if (!page.roles.includes(role)) continue;
+    let score = 0;
+    let matchedReq: number | undefined;
+
+    for (const reqId of page.requirements ?? []) {
+      if (reqSet.has(reqId)) {
+        score += 10;
+        if (matchedReq === undefined) matchedReq = reqId;
+      }
+    }
+    for (const kw of page.keywords) {
+      if (haystack.includes(kw)) {
+        score += kw.includes(" ") ? 3 : 1.5;
+      }
+    }
+
+    if (score > 0) {
+      scored.push({ page, score, matchedReq });
+    }
+  }
+
+  return scored
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map(({ page, matchedReq }) => ({
+      to: page.to,
+      title: page.title,
+      description: page.description,
+      ...(matchedReq !== undefined ? { requirementId: matchedReq } : {}),
+    }));
+}
