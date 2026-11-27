@@ -25,8 +25,19 @@ export const aiConversationMessageSchema = z.object({
   createdAt: z.iso.datetime(),
 });
 
+export const aiModeSchema = z.enum(["smart", "fast", "instant"]);
+export type AiMode = z.infer<typeof aiModeSchema>;
+
+export const aiModeOptionSchema = z.object({
+  id: aiModeSchema,
+  label: z.string(),
+  description: z.string(),
+  model: z.string(),
+});
+
 export const aiChatRequestSchema = z.object({
   message: z.string().trim().min(1, "Message is required.").max(4000, "Message is too long."),
+  mode: aiModeSchema.optional(),
   conversationId: z
     .string()
     .trim()
@@ -61,6 +72,8 @@ export const aiStatusResponseSchema = z.object({
   configured: z.boolean(),
   provider: z.string(),
   model: z.string(),
+  defaultMode: aiModeSchema,
+  modes: z.array(aiModeOptionSchema),
   starters: z.array(aiStarterPromptSchema),
 });
 

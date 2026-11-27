@@ -140,6 +140,8 @@ export interface AiProvider {
     contents: AiConversationTurn[];
     tools?: AiToolDeclaration[];
     temperature?: number;
+    model?: string;
+    fallbackModels?: readonly string[];
     signal?: AbortSignal;
     onTextDelta?: (delta: string) => void;
   }): Promise<AiTurnResponse>;

@@ -21,8 +21,21 @@ export type GeminiProviderOptions = {
   embeddingModel?: string;
 };
 
-const DEFAULT_MODEL = "gemini-3.8-flash";
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const DEFAULT_EMBEDDING_MODEL = "gemini-embedding-001";
+
+function isTransientAvailabilityError(error: unknown): boolean {
+  const status = getErrorStatus(error);
+  if (status === 503 || status === 502 || status === 429) return true;
+  const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  return (
+    msg.includes("503") ||
+    msg.includes("unavailable") ||
+    msg.includes("high demand") ||
+    msg.includes("overloaded") ||
+    msg.includes("resource_exhausted")
+  );
+}
 
 function redactKey(text: string): string {
   return text.replace(/\bAIza[0-9A-Za-z_-]{10,}\b/g, "[REDACTED_KEY]");
@@ -293,6 +306,8 @@ export class GeminiAiProvider implements AiProvider {
     contents: AiConversationTurn[];
     tools?: AiToolDeclaration[];
     temperature?: number;
+    model?: string;
+    fallbackModels?: readonly string[];
     signal?: AbortSignal;
     onTextDelta?: (delta: string) => void;
   }): Promise<AiTurnResponse> {
@@ -313,41 +328,86 @@ export class GeminiAiProvider implements AiProvider {
     };
 
     const contents = toGeminiContents(options.contents);
+    const primaryModel = options.model?.trim() || this.model;
+    const candidateModels = [
+      primaryModel,
+      ...(options.fallbackModels ?? []).filter((m) => m && m !== primaryModel),
+    ];
 
-    try {
-      if (options.onTextDelta) {
-        const stream = await ai.models.generateContentStream({
-          model: this.model,
+    let lastError: unknown;
+    for (let i = 0; i < candidateModels.length; i += 1) {
+      const activeModel = candidateModels[i]!;
+      let emittedText = false;
+      try {
+        if (options.onTextDelta) {
+          const stream = await ai.models.generateContentStream({
+            model: activeModel,
+            contents,
+            config,
+          });
+
+          let fullText = "";
+          const toolCalls: AiToolCall[] = [];
+          const rawParts: Part[] = [];
+
+          for await (const chunk of stream) {
+            const parts = chunk.candidates?.[0]?.content?.parts;
+            if (parts && parts.length > 0) {
+              for (const part of parts) {
+                appendRawPart(rawParts, part);
+                if (typeof part.text === "string" && part.text.length > 0 && !part.thought) {
+                  fullText += part.text;
+                  emittedText = true;
+                  options.onTextDelta(part.text);
+                }
+                if (part.functionCall?.name) {
+                  toolCalls.push({
+                    ...(part.functionCall.id ? { id: part.functionCall.id } : {}),
+                    name: part.functionCall.name,
+                    args: (part.functionCall.args as Record<string, unknown> | undefined) ?? {},
+                  });
+                }
+              }
+            } else if (typeof chunk.text === "string" && chunk.text.length > 0) {
+              fullText += chunk.text;
+              emittedText = true;
+              appendRawPart(rawParts, { text: chunk.text });
+              options.onTextDelta(chunk.text);
+            }
+          }
+
+          return {
+            text: fullText,
+            toolCalls,
+            ...(rawParts.length > 0 ? { rawParts } : {}),
+          };
+        }
+
+        const response = await ai.models.generateContent({
+          model: activeModel,
           contents,
           config,
         });
 
+        const rawParts = response.candidates?.[0]?.content?.parts ?? [];
         let fullText = "";
         const toolCalls: AiToolCall[] = [];
-        const rawParts: Part[] = [];
 
-        for await (const chunk of stream) {
-          const parts = chunk.candidates?.[0]?.content?.parts;
-          if (parts && parts.length > 0) {
-            for (const part of parts) {
-              appendRawPart(rawParts, part);
-              if (typeof part.text === "string" && part.text.length > 0 && !part.thought) {
-                fullText += part.text;
-                options.onTextDelta(part.text);
-              }
-              if (part.functionCall?.name) {
-                toolCalls.push({
-                  ...(part.functionCall.id ? { id: part.functionCall.id } : {}),
-                  name: part.functionCall.name,
-                  args: (part.functionCall.args as Record<string, unknown> | undefined) ?? {},
-                });
-              }
+        if (rawParts.length > 0) {
+          for (const part of rawParts) {
+            if (typeof part.text === "string" && part.text.length > 0 && !part.thought) {
+              fullText += part.text;
             }
-          } else if (typeof chunk.text === "string" && chunk.text.length > 0) {
-            fullText += chunk.text;
-            appendRawPart(rawParts, { text: chunk.text });
-            options.onTextDelta(chunk.text);
+            if (part.functionCall?.name) {
+              toolCalls.push({
+                ...(part.functionCall.id ? { id: part.functionCall.id } : {}),
+                name: part.functionCall.name,
+                args: (part.functionCall.args as Record<string, unknown> | undefined) ?? {},
+              });
+            }
           }
+        } else if (typeof response.text === "string") {
+          fullText = response.text;
         }
 
         return {
@@ -355,43 +415,20 @@ export class GeminiAiProvider implements AiProvider {
           toolCalls,
           ...(rawParts.length > 0 ? { rawParts } : {}),
         };
-      }
-
-      const response = await ai.models.generateContent({
-        model: this.model,
-        contents,
-        config,
-      });
-
-      const rawParts = response.candidates?.[0]?.content?.parts ?? [];
-      let fullText = "";
-      const toolCalls: AiToolCall[] = [];
-
-      if (rawParts.length > 0) {
-        for (const part of rawParts) {
-          if (typeof part.text === "string" && part.text.length > 0 && !part.thought) {
-            fullText += part.text;
-          }
-          if (part.functionCall?.name) {
-            toolCalls.push({
-              ...(part.functionCall.id ? { id: part.functionCall.id } : {}),
-              name: part.functionCall.name,
-              args: (part.functionCall.args as Record<string, unknown> | undefined) ?? {},
-            });
-          }
+      } catch (error) {
+        lastError = error;
+        const canRetry =
+          !emittedText &&
+          !options.signal?.aborted &&
+          i < candidateModels.length - 1 &&
+          isTransientAvailabilityError(error);
+        if (!canRetry) {
+          throw mapProviderError(error);
         }
-      } else if (typeof response.text === "string") {
-        fullText = response.text;
       }
-
-      return {
-        text: fullText,
-        toolCalls,
-        ...(rawParts.length > 0 ? { rawParts } : {}),
-      };
-    } catch (error) {
-      throw mapProviderError(error);
     }
+
+    throw mapProviderError(lastError);
   }
 
   async embedBatch(texts: string[]): Promise<number[][] | null> {

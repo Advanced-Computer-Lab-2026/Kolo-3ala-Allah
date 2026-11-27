@@ -29,6 +29,8 @@ export type RunAgentLoopOptions = {
   caller: AiCaller;
   maxSteps?: number;
   temperature?: number;
+  model?: string;
+  fallbackModels?: readonly string[];
   signal?: AbortSignal;
   onEvent?: (event: AiStreamEvent) => void;
 };
@@ -73,6 +75,8 @@ export async function runAgentLoop(options: RunAgentLoopOptions): Promise<RunAge
     tools,
     caller,
     temperature,
+    model,
+    fallbackModels,
     signal,
     onEvent,
   } = options;
@@ -117,6 +121,8 @@ export async function runAgentLoop(options: RunAgentLoopOptions): Promise<RunAge
       contents,
       tools: declarations,
       ...(temperature !== undefined ? { temperature } : {}),
+      ...(model ? { model } : {}),
+      ...(fallbackModels && fallbackModels.length > 0 ? { fallbackModels } : {}),
       ...(signal ? { signal } : {}),
       ...(onEvent
         ? {

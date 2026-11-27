@@ -125,6 +125,7 @@ export function aiRouter(
       const result = await service.chat({
         caller,
         message: parsed.data.message,
+        ...(parsed.data.mode ? { mode: parsed.data.mode } : {}),
         ...(parsed.data.conversationId ? { conversationId: parsed.data.conversationId } : {}),
         ...(parsed.data.history ? { history: parsed.data.history } : {}),
         requestContext: buildRequestContext(req),
@@ -172,6 +173,7 @@ export function aiRouter(
       await service.chat({
         caller,
         message: parsed.data.message,
+        ...(parsed.data.mode ? { mode: parsed.data.mode } : {}),
         ...(parsed.data.conversationId ? { conversationId: parsed.data.conversationId } : {}),
         ...(parsed.data.history ? { history: parsed.data.history } : {}),
         requestContext: buildRequestContext(req),

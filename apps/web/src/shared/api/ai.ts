@@ -19,10 +19,21 @@ export type AiStarterPrompt = {
   prompt: string;
 };
 
+export type AiMode = "smart" | "fast" | "instant";
+
+export type AiModeOption = {
+  id: AiMode;
+  label: string;
+  description: string;
+  model: string;
+};
+
 export type AiStatusResponse = {
   configured: boolean;
   provider: string;
   model: string;
+  defaultMode?: AiMode;
+  modes?: AiModeOption[];
   starters: AiStarterPrompt[];
 };
 
@@ -54,7 +65,7 @@ export type AiHistoryMessage = {
 };
 
 export type AiStreamEvent =
-  | { type: "status"; text: string }
+  | { type: "status"; text?: string; message?: string }
   | {
       type: "tool_start";
       callId: string;
@@ -74,7 +85,8 @@ export type AiStreamEvent =
   | { type: "delta"; text: string }
   | {
       type: "done";
-      reply: string;
+      reply?: string;
+      text?: string;
       conversationId: string | null;
       toolCalls: AiToolTrace[];
       suggestedPages: AiSuggestedPage[];
@@ -202,12 +214,14 @@ function parseSseFrame(frame: string): AiStreamEvent | null {
 
 export async function streamAiChat({
   message,
+  mode,
   conversationId,
   history,
   signal,
   onEvent,
 }: {
   message: string;
+  mode?: AiMode | undefined;
   conversationId?: string | undefined;
   history?: AiHistoryMessage[] | undefined;
   signal?: AbortSignal | undefined;
@@ -215,9 +229,11 @@ export async function streamAiChat({
 }): Promise<void> {
   const body: {
     message: string;
+    mode?: AiMode;
     conversationId?: string;
     history?: AiHistoryMessage[];
   } = { message };
+  if (mode) body.mode = mode;
   if (conversationId) body.conversationId = conversationId;
   if (history && history.length > 0) body.history = history.slice(-20);
 

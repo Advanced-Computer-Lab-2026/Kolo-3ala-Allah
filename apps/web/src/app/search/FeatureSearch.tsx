@@ -37,17 +37,22 @@ function Highlighted({ text, terms }: { text: string; terms: string[] }) {
 
 function SearchDialog({
   entries,
+  initialMode = "search",
   onClose,
   onSelect,
 }: {
   entries: SearchEntry[];
+  initialMode?: "search" | "ai";
   onClose: () => void;
   onSelect: (entry: SearchEntry) => void;
 }) {
   const id = useId();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const [question, setQuestion] = useState<string | null>(null);
+  const [question, setQuestion] = useState<string | null>(initialMode === "ai" ? "" : null);
+  const [viewTransition, setViewTransition] = useState<"initial" | "to-ai" | "to-search">(
+    "initial",
+  );
   const listbox = useRef<HTMLDivElement>(null);
   const results = useMemo(() => searchFeatures(entries, query), [entries, query]);
   const ask = query.trim();
@@ -120,8 +125,10 @@ function SearchDialog({
 
   function choose(entry: SearchEntry) {
     if (entry.unavailable) return;
-    if (entry.key === aiKey) setQuestion(ask);
-    else onSelect(entry);
+    if (entry.key === aiKey) {
+      setViewTransition("to-ai");
+      setQuestion(ask);
+    } else onSelect(entry);
   }
 
   let index = -1;
@@ -131,24 +138,31 @@ function SearchDialog({
       labelledBy={`${id}-title`}
       onClose={onClose}
       padding="none"
-      className={
-        question !== null
-          ? "mt-3 max-w-2xl overflow-hidden sm:mt-[6svh] sm:max-w-3xl"
-          : "mt-3 max-w-2xl overflow-hidden sm:mt-[10svh]"
-      }
+      className="mt-3 max-w-2xl overflow-hidden sm:mt-[10svh]"
     >
       <h2 id={`${id}-title`} className="sr-only">
         Search pages and requirements
       </h2>
       {question !== null ? (
-        <AssistantPanel
-          entries={entries}
-          initialQuestion={question}
-          onBack={() => setQuestion(null)}
-          onOpen={onSelect}
-        />
+        <div
+          key="assistant-view"
+          className={viewTransition === "to-ai" ? "motion-safe:animate-panel-enter" : undefined}
+        >
+          <AssistantPanel
+            entries={entries}
+            initialQuestion={question}
+            onBack={() => {
+              setViewTransition("to-search");
+              setQuestion(null);
+            }}
+            onOpen={onSelect}
+          />
+        </div>
       ) : (
-        <>
+        <div
+          key="search-view"
+          className={viewTransition === "to-search" ? "motion-safe:animate-fade-in" : undefined}
+        >
           <div className="flex items-center gap-3 border-b border-line px-4 sm:px-5">
             <Icon name="search" className="size-5 shrink-0 text-secondary" />
             <label htmlFor={`${id}-input`} className="sr-only">
@@ -305,7 +319,7 @@ function SearchDialog({
             <Icon name="sparkles" className="size-4 text-secondary" />
             AI may make mistakes
           </div>
-        </>
+        </div>
       )}
     </Dialog>
   );
@@ -362,37 +376,53 @@ export function SearchTrigger({
  * The top bar's search field. It shares the height, fill, border and radius of the
  * notifications button beside it, so it reads as part of the same row of controls.
  */
-export function SearchBar({ open, onOpen }: { open: boolean; onOpen: () => void }) {
+export function SearchBar({
+  open,
+  onOpen,
+  onOpenAi,
+}: {
+  open: boolean;
+  onOpen: () => void;
+  onOpenAi?: () => void;
+}) {
   return (
-    <button
-      type="button"
-      aria-label="Search Chronos or ask AI"
-      aria-haspopup="dialog"
-      aria-expanded={open}
-      aria-keyshortcuts={appleDevice ? "Meta+K /" : "Control+K /"}
-      title={`Search or ask Chronos AI (${shortcutLabel})`}
-      onClick={onOpen}
-      className="group flex h-11 w-full min-w-0 items-center gap-2.5 rounded-lg border border-line bg-white pr-2 pl-3 text-left text-sm text-muted transition-[color,background-color,border-color,box-shadow] duration-150 ease-out hover:border-accent/50 hover:bg-wash hover:text-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent active:shadow-[inset_0_1px_2px_rgb(32_44_57/0.08)] aria-expanded:border-accent aria-expanded:text-secondary motion-reduce:transition-none"
+    <div
+      className={`group flex h-11 w-full min-w-0 items-center rounded-lg border bg-white pr-1.5 transition-[border-color,background-color,box-shadow] duration-150 ease-out hover:border-accent/50 hover:bg-wash motion-reduce:transition-none ${
+        open ? "border-accent" : "border-line"
+      }`}
     >
-      <Icon
-        name="search"
-        className="size-[18px] shrink-0 text-secondary transition-transform duration-150 ease-out group-hover:-rotate-12 motion-reduce:transition-none"
-      />
-      <span aria-hidden="true" className="min-w-0 flex-1 truncate">
-        <span className="xl:hidden">Search or ask AI</span>
-        <span className="hidden xl:inline">Search Chronos or ask AI</span>
-      </span>
-      <span
-        aria-hidden="true"
-        className="hidden items-center gap-1 rounded-md bg-secondary px-1.5 py-0.5 text-[11px] leading-4 font-semibold text-white shadow-sm transition-transform duration-150 ease-out group-hover:scale-105 motion-reduce:transition-none md:inline-flex"
+      <button
+        type="button"
+        aria-label="Search Chronos or ask AI"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-keyshortcuts={appleDevice ? "Meta+K /" : "Control+K /"}
+        title={`Search or ask Chronos AI (${shortcutLabel})`}
+        onClick={onOpen}
+        className="flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-l-lg pl-3 pr-2 text-left text-sm text-muted transition-colors duration-150 ease-out group-hover:text-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent active:shadow-[inset_0_1px_2px_rgb(32_44_57/0.08)] aria-expanded:text-secondary motion-reduce:transition-none"
       >
         <Icon
-          name="sparkles"
-          className="size-3.5 transition-transform duration-300 ease-out group-hover:rotate-12 motion-reduce:transition-none"
+          name="search"
+          className="size-[18px] shrink-0 text-secondary transition-transform duration-150 ease-out group-hover:-rotate-12 motion-reduce:transition-none"
         />
+        <span aria-hidden="true" className="min-w-0 flex-1 truncate">
+          <span className="xl:hidden">Search or ask AI</span>
+          <span className="hidden xl:inline">Search Chronos or ask AI</span>
+        </span>
+      </button>
+      <button
+        type="button"
+        aria-label="Open Chronos AI chat"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        title="Open Chronos AI chat"
+        onClick={onOpenAi ?? onOpen}
+        className="hidden h-7 shrink-0 items-center gap-1 rounded-md bg-secondary px-2 text-[11px] leading-4 font-semibold text-white shadow-sm transition-[background-color,transform] duration-150 ease-out hover:bg-accent hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none md:inline-flex"
+      >
+        <Icon name="sparkles" className="size-3.5" />
         AI
-      </span>
-    </button>
+      </button>
+    </div>
   );
 }
 
@@ -422,11 +452,13 @@ export function FeatureSearch({
   role,
   navigation,
   open,
+  initialMode = "search",
   onOpenChange,
 }: {
   role: string | undefined;
   navigation: PageLink[];
   open: boolean;
+  initialMode?: "search" | "ai";
   onOpenChange: (open: boolean) => void;
 }) {
   const navigate = useNavigate();
@@ -456,6 +488,7 @@ export function FeatureSearch({
   return (
     <SearchDialog
       entries={entries}
+      initialMode={initialMode}
       onClose={() => onOpenChange(false)}
       onSelect={(entry) => {
         // Close and navigate in one update, so focus moves to the new page's content.

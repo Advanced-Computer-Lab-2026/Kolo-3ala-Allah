@@ -14,7 +14,7 @@ import {
   type AiStreamEvent,
   type AiToolTrace,
 } from "../../infrastructure/ai/index.js";
-import type { AiChatResponse, AiStatusResponse, AiSuggestedPage } from "./contract.js";
+import type { AiChatResponse, AiMode, AiStatusResponse, AiSuggestedPage } from "./contract.js";
 import { AiConversation } from "./model.js";
 import { selectSuggestedPages } from "./page-links.js";
 import { getChronosRagRetriever } from "./rag/retriever.js";
@@ -37,6 +37,7 @@ export type AiServiceEvent =
 export interface AiChatInput {
   caller: AiCaller;
   message: string;
+  mode?: AiMode;
   conversationId?: string;
   history?: AiMessage[];
   requestContext: InternalRequestContext;
@@ -70,6 +71,46 @@ export interface AiService {
 
 const MAX_HISTORY_MESSAGES = 16;
 
+const DEFAULT_AI_MODE: AiMode = "fast";
+
+const AI_MODE_CONFIG: Record<
+  AiMode,
+  {
+    label: string;
+    description: string;
+    model: string;
+    fallbackModels: readonly string[];
+  }
+> = {
+  smart: {
+    label: "Smart",
+    description: "Deep reasoning with Gemini 4 Hydrogen",
+    model: process.env.GEMINI_SMART_MODEL?.trim() || "gemini-4-hydrogen",
+    fallbackModels: ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"],
+  },
+  fast: {
+    label: "Fast",
+    description: "Quick, capable answers with Flash Lite",
+    model: process.env.GEMINI_FAST_MODEL?.trim() || "gemini-3.5-flash-lite",
+    fallbackModels: ["gemini-2.5-flash-lite", "gemini-3.5-flash"],
+  },
+  instant: {
+    label: "Instant",
+    description: "Lightweight replies with Gemma 4",
+    model: process.env.GEMINI_INSTANT_MODEL?.trim() || "gemma-4-26b-a4b-it",
+    fallbackModels: ["gemma-4-31b-it", "gemini-3.5-flash-lite"],
+  },
+};
+
+function getAiModeOptions() {
+  return (["smart", "fast", "instant"] as const).map((id) => ({
+    id,
+    label: AI_MODE_CONFIG[id].label,
+    description: AI_MODE_CONFIG[id].description,
+    model: AI_MODE_CONFIG[id].model,
+  }));
+}
+
 function isDbConnected(): boolean {
   return mongoose.connection.readyState === 1;
 }
@@ -92,13 +133,16 @@ export function createAiService(options: {
       return {
         configured: provider.isConfigured(),
         provider: provider.name,
-        model: provider.model,
+        model: AI_MODE_CONFIG[DEFAULT_AI_MODE].model,
+        defaultMode: DEFAULT_AI_MODE,
+        modes: getAiModeOptions(),
         starters: getStarterPromptsForRole(role),
       };
     },
 
     async chat(input: AiChatInput): Promise<AiChatResponse> {
-      const { caller, message, conversationId, requestContext, signal, onEvent } = input;
+      const { caller, message, mode, conversationId, requestContext, signal, onEvent } = input;
+      const selectedMode = AI_MODE_CONFIG[mode ?? DEFAULT_AI_MODE];
 
       // 1. Prompt-injection & security screening BEFORE touching the LLM or tools
       const security = analyzePromptSecurity(message);
@@ -192,6 +236,8 @@ export function createAiService(options: {
           tools,
           caller,
           maxSteps: 8,
+          model: selectedMode.model,
+          fallbackModels: selectedMode.fallbackModels,
           ...(signal ? { signal } : {}),
           onEvent: (event) => {
             // Delay emitting "done" until we attach conversationId and suggestedPages
