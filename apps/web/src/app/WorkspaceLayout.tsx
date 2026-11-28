@@ -267,6 +267,7 @@ export function WorkspaceLayout() {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchInitialMode, setSearchInitialMode] = useState<"search" | "ai">("search");
   const [collapsed, setCollapsed] = useState(false);
   const content = useRef<HTMLElement>(null);
   const page = useRef<HTMLDivElement>(null);
@@ -383,7 +384,17 @@ export function WorkspaceLayout() {
             </span>
           </div>
           <div className="hidden w-full min-w-0 max-w-xs sm:block lg:max-w-sm xl:max-w-md">
-            <SearchBar open={searchOpen} onOpen={() => setSearchOpen(true)} />
+            <SearchBar
+              open={searchOpen}
+              onOpen={() => {
+                setSearchInitialMode("search");
+                setSearchOpen(true);
+              }}
+              onOpenAi={() => {
+                setSearchInitialMode("ai");
+                setSearchOpen(true);
+              }}
+            />
           </div>
           <div className="flex shrink-0 items-center justify-end gap-2 sm:flex-1 sm:basis-0 sm:gap-4">
             <CairoTime />
@@ -475,7 +486,11 @@ export function WorkspaceLayout() {
         role={account.data?.role}
         navigation={items}
         open={searchOpen}
-        onOpenChange={setSearchOpen}
+        initialMode={searchInitialMode}
+        onOpenChange={(nextOpen) => {
+          setSearchOpen(nextOpen);
+          if (!nextOpen) setSearchInitialMode("search");
+        }}
       />
     </div>
   );

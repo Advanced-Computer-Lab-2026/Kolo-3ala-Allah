@@ -16,8 +16,13 @@ export const slotChangeNotificationTypes = {
   withdrawn: "requests.slot-change-withdrawn",
 } as const satisfies Record<SlotChangeAdvisorEvent, string>;
 
-// Staff slot-change request list; advisors see only their assigned students' requests.
-export const slotChangeNotificationActionUrl = "/slot-change-requests";
+// Staff slot-change request page. The link carries only the request ID, which the page
+// reads from the `request` query parameter to open that request's details.
+export const slotChangeRequestsPagePath = "/slot-change-requests";
+
+export function slotChangeNotificationActionUrl(requestId: string) {
+  return `${slotChangeRequestsPagePath}?${new URLSearchParams({ request: requestId }).toString()}`;
+}
 
 export type SlotChangeNotice = {
   requestId: string;
@@ -67,7 +72,7 @@ export function buildSlotChangeAdvisorNotification(
         ? `${student} requested a change to their ${slot} slot.`
         : `${student} withdrew their pending change request for the ${slot} slot.`,
     occurredAt: occurredAt.toISOString(),
-    actionUrl: slotChangeNotificationActionUrl,
+    actionUrl: slotChangeNotificationActionUrl(notice.requestId),
     source: { area: "requests", entityId: notice.requestId },
   };
 }

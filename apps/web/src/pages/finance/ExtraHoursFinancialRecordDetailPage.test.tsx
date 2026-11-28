@@ -18,6 +18,11 @@ vi.mock("../accounts/session", () => ({
 
 vi.mock("../../shared/api/finance", () => ({
   useReverseExtraHoursRequest: () => ({ isPending: false, isError: false, mutate: mocks.mutate }),
+  useDeclineExtraHoursReversalRequest: () => ({
+    isPending: false,
+    isError: false,
+    mutate: vi.fn(),
+  }),
   useExtraHoursFinancialRecordDetail: (requestId: string | null) => {
     mocks.requestId = requestId;
     if (!requestId) {

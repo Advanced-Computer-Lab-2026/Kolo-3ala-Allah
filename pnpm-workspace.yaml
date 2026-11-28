@@ -3,6 +3,7 @@ packages:
 allowBuilds:
   esbuild: true
   mongodb-memory-server: false
+  protobufjs: false
 peerDependencyRules:
   allowedVersions:
     # The generator uses TypeScript's compiler API, which TypeScript 7 does not expose.

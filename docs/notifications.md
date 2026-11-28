@@ -63,9 +63,10 @@ financial decisions, graduation decisions and reminders without new inbox models
 `channel` and `enqueue(event, { session })`; they must enqueue durable delivery
 work and respect the transaction session. A future email adapter should persist
 an outbox item and deliver it after commit, with retry/idempotency handling. It
-must not send email inside a workflow transaction. Email delivery workers,
-deadline scheduling and the event producers for later requirements are not part
-of requirement 5. Unknown channels fail before any delivery is queued.
+must not send email inside a workflow transaction. Email delivery workers and the
+event producers for later requirements are not part of requirement 5. Advising
+deadline reminders (REQ-121) are sent by the in-app worker described in the REQ-121
+section. Unknown channels fail before any delivery is queued.
 
 When publishing across multiple recipients/channels, the caller must supply a
 transaction if atomic delivery is needed. MongoDB operations within a session
@@ -75,8 +76,9 @@ transaction. Existing SMTP password recovery remains separate from this adapter.
 
 ## Demo data and verification
 
-`pnpm demo:init` provisions academic profiles and weekly schedules for eleven tagged
-student accounts and one welcome notification for each tagged demo account. It
+`pnpm demo:init` provisions academic profiles and weekly schedules for the tagged advising
+student accounts (`advising-student` through `advising-student-18` in `demo-fixtures.ts`) and
+one welcome notification for each tagged demo account. It
 fills missing demo profiles and skips existing academic data; running it again
 does not duplicate or unread an existing welcome notification. `demo:delete`
 removes those tagged demo profiles and that exact welcome event before removing
@@ -135,22 +137,22 @@ and formatting live in `apps/api/src/domains/notifications/req117-notifications.
 
 ### Events
 
-| Type                                | Trigger (route)                                                                                   | Recipient                   | Event ID                                                        | Link                  | State                 |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------- | --------------------------------------------------------------- | --------------------- | --------------------- |
-| `requests.swap-opened`              | Swap request created (`POST /requests/swap-requests`)                                             | Requester (normal)          | `requests:swap:<id>:opened`                                     | `/requests`           | Implemented           |
-| `requests.swap-completed`           | Swap completed (`POST /requests/swap-requests/:id/complete`)                                      | Requester and completer     | `requests:swap:<id>:completed`                                  | `/requests`           | Implemented           |
-| `requests.slot-change-decided`      | Slot change approved/rejected (`PATCH /requests/slot-change-requests/:id/review`)                 | Requesting advising student | `requests:slot-change:<id>:decided`                             | `/schedule`           | Implemented           |
-| `finance.extra-hours-decided`       | Coordinator decision (`POST /finance/extra-hours/:id/decision`)                                   | Request's student           | `finance:extra-hours:<id>:decided`                              | `/wallet`             | Implemented           |
-| `finance.payment-succeeded`         | Wallet or gateway payment committed (`POST /finance/extra-hours/:id/pay`)                         | Request's student           | `finance:extra-hours:<id>:paid:<walletTxId or gatewayRef>`      | `/wallet`             | Implemented           |
-| `finance.payment-failed`            | Gateway attempt recorded as failed/cancelled (same route, 502 response)                           | Request's student           | `finance:extra-hours:<id>:payment-<failed\|cancelled>:<n>`      | `/wallet`             | Implemented           |
-| `finance.deferred-charge-created`   | Deferral confirmed (`POST /finance/extra-hours/:id/defer`)                                        | Request's student           | `finance:extra-hours:<id>:deferred`                             | `/wallet`             | Implemented           |
-| `graduation.plan-accepted`          | Plan accepted (`POST /graduation/plans/:planId/decision`)                                         | Plan's student              | `graduation:plan:<id>:accepted`                                 | `/my-graduation-plan` | Implemented           |
-| `graduation.exit-exam-decided`      | Exit exam approved/rejected (`POST /graduation/students/:id/exit-exam-requests/:id/decision`)     | Request's student           | `graduation:exit-exam:<id>:decided`                             | `/my-graduation-plan` | Implemented           |
-| `schedules.ready-for-review`        | Schedule marked Ready for Student Review (`POST /api/schedules/students/:studentId/review-ready`) | Schedule's advising student | `schedules:<scheduleId>:ready-for-review:<revision>`            | `/schedule`           | Implemented — REQ-80  |
-| `schedules.processed`               | Schedule processed (`POST /api/schedules/students/:studentId/process`)                            | Schedule's advising student | `schedules:<scheduleId>:processed:<revision>`                   | `/schedule`           | Implemented — REQ-81  |
-| `schedules.reopened`                | Schedule reopened with a reason                                                                   | Schedule's advising student | `schedules:<scheduleId>:reopened:<revision>`                    | `/schedule`           | Implemented — REQ-82  |
-| `finance.refund-issued`             | Paid amount refunded to the wallet                                                                | Request's student           | `finance:extra-hours:<id>:refunded:<refundTxId>`                | `/wallet`             | Implemented — REQ-102 |
-| `finance.deferred-charge-cancelled` | Unpaid deferred charge cancelled                                                                  | Request's student           | `finance:extra-hours:<id>:deferred-charge-cancelled:<chargeId>` | `/wallet`             | Implemented — REQ-102 |
+| Type                                | Trigger (route)                                                                                                                                                                                 | Recipient                   | Event ID                                                        | Link                  | State                 |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- | --------------------------------------------------------------- | --------------------- | --------------------- |
+| `requests.swap-opened`              | Swap request created (`POST /requests/swap-requests`)                                                                                                                                           | Requester (normal)          | `requests:swap:<id>:opened`                                     | `/requests`           | Implemented           |
+| `requests.swap-completed`           | Swap completed (`POST /requests/swap-requests/:id/complete`)                                                                                                                                    | Requester and completer     | `requests:swap:<id>:completed`                                  | `/requests`           | Implemented           |
+| `requests.slot-change-decided`      | Slot change approved/rejected (`PATCH /requests/slot-change-requests/:id/review`)                                                                                                               | Requesting advising student | `requests:slot-change:<id>:decided`                             | `/schedule`           | Implemented           |
+| `finance.extra-hours-decided`       | Coordinator decision (`POST /finance/extra-hours/:id/decision`)                                                                                                                                 | Request's student           | `finance:extra-hours:<id>:decided`                              | `/wallet`             | Implemented           |
+| `finance.payment-succeeded`         | Wallet payment (`POST /finance/extra-hours/:id/pay`) or gateway payment confirmed by Stripe `checkout.session.completed` webhook                                                                | Request's student           | `finance:extra-hours:<id>:paid:<walletTxId or gatewayRef>`      | `/wallet`             | Implemented           |
+| `finance.payment-failed`            | Stripe Checkout expired or failed (`checkout.session.expired`, `checkout.session.async_payment_failed` webhooks), or cancelled by the student (`POST /finance/extra-hours/:id/cancel-checkout`) | Request's student           | `finance:extra-hours:<id>:payment-<failed\|cancelled>:<n>`      | `/wallet`             | Implemented           |
+| `finance.deferred-charge-created`   | Deferral confirmed (`POST /finance/extra-hours/:id/defer`)                                                                                                                                      | Request's student           | `finance:extra-hours:<id>:deferred`                             | `/wallet`             | Implemented           |
+| `graduation.plan-accepted`          | Plan accepted (`POST /graduation/plans/:planId/decision`)                                                                                                                                       | Plan's student              | `graduation:plan:<id>:accepted`                                 | `/my-graduation-plan` | Implemented           |
+| `graduation.exit-exam-decided`      | Exit exam approved/rejected (`POST /graduation/students/:id/exit-exam-requests/:id/decision`)                                                                                                   | Request's student           | `graduation:exit-exam:<id>:decided`                             | `/my-graduation-plan` | Implemented           |
+| `schedules.ready-for-review`        | Schedule marked Ready for Student Review (`POST /api/schedules/students/:studentId/review-ready`)                                                                                               | Schedule's advising student | `schedules:<scheduleId>:ready-for-review:<revision>`            | `/schedule`           | Implemented — REQ-80  |
+| `schedules.processed`               | Schedule processed (`POST /api/schedules/students/:studentId/process`)                                                                                                                          | Schedule's advising student | `schedules:<scheduleId>:processed:<revision>`                   | `/schedule`           | Implemented — REQ-81  |
+| `schedules.reopened`                | Schedule reopened with a reason                                                                                                                                                                 | Schedule's advising student | `schedules:<scheduleId>:reopened:<revision>`                    | `/schedule`           | Implemented — REQ-82  |
+| `finance.refund-issued`             | Paid amount refunded to the wallet                                                                                                                                                              | Request's student           | `finance:extra-hours:<id>:refunded:<refundTxId>`                | `/wallet`             | Implemented — REQ-102 |
+| `finance.deferred-charge-cancelled` | Unpaid deferred charge cancelled                                                                                                                                                                | Request's student           | `finance:extra-hours:<id>:deferred-charge-cancelled:<chargeId>` | `/wallet`             | Implemented — REQ-102 |
 
 REQ-80 publishes `notifyScheduleReadyForReview` with the workflow action in one transaction;
 its replica-set tests verify the student recipient and rollback on publish failure. The
@@ -176,8 +178,10 @@ replica set. Schedule helpers skip standard schedules.
   extra-hours approvals/payment choices block that transition.
 - **Swap cleanup is silent.** Completing a swap withdraws the participants' other Open
   requests in the same transaction. Withdrawal is not a REQ-117 event, so it sends nothing.
-- **Gateway failures** are notified because the attempt is recorded (and committed) with the
-  502 response. Each attempt has its own event ID.
+- **Gateway failures** are notified only when Stripe reports the Checkout Session expired or
+  failed, or the student cancels it; each recorded attempt has its own event ID. A 502 or 503
+  from creating the Checkout Session (`POST .../pay`) records no attempt and sends nothing; the
+  request stays awaiting a payment choice and the error shows on the page.
 
 ### Demo walkthrough
 
@@ -229,11 +233,16 @@ and when one of their assigned students submits or withdraws a slot-change reque
 Each notice is published inside the transaction that makes the change. If publishing
 fails, the change rolls back. A rejected change sends nothing.
 
-| Event                      | Producer and transaction                                                                       | Recipient                                                 | `type`                           | `eventId`                                                     | `actionUrl`             |
-| -------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------- | ----------------------- |
-| Advisor assigned (REQ-14)  | `assignAdvisorToAdvisingStudent`, in the existing assignment transaction                       | The newly assigned advisor only                           | `advising.student-assigned`      | `accounts:advisor-assignment:<studentUserId>:<advisorId>:<n>` | `/advising`             |
-| Request submitted (REQ-40) | `createSlotChangeRequest` dependency, in the existing offering-term transaction                | The requesting student's current, active assigned advisor | `requests.slot-change-submitted` | `requests:slot-change:<requestId>:submitted`                  | `/slot-change-requests` |
-| Request withdrawn (REQ-42) | `withdrawPendingSlotChangeRequest` dependency, in a new transaction with the conditional write | The requesting student's current, active assigned advisor | `requests.slot-change-withdrawn` | `requests:slot-change:<requestId>:withdrawn`                  | `/slot-change-requests` |
+| Event                      | Producer and transaction                                                                       | Recipient                                                 | `type`                           | `eventId`                                                     | `actionUrl`                                 |
+| -------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------- | ------------------------------------------- |
+| Advisor assigned (REQ-14)  | `assignAdvisorToAdvisingStudent`, in the existing assignment transaction                       | The newly assigned advisor only                           | `advising.student-assigned`      | `accounts:advisor-assignment:<studentUserId>:<advisorId>:<n>` | `/advising`                                 |
+| Request submitted (REQ-40) | `createSlotChangeRequest` dependency, in the existing offering-term transaction                | The requesting student's current, active assigned advisor | `requests.slot-change-submitted` | `requests:slot-change:<requestId>:submitted`                  | `/slot-change-requests?request=<requestId>` |
+| Request withdrawn (REQ-42) | `withdrawPendingSlotChangeRequest` dependency, in a new transaction with the conditional write | The requesting student's current, active assigned advisor | `requests.slot-change-withdrawn` | `requests:slot-change:<requestId>:withdrawn`                  | `/slot-change-requests?request=<requestId>` |
+
+Slot-change notices link to the request itself. The staff page opens that request's details on
+load; the link carries only the request ID. An unknown or out-of-scope ID shows the API message
+in the panel. Closing the panel removes the parameter. Notices already stored keep the old list
+link.
 
 - `<n>` is the length of the student's advisor history after the assignment. Returning
   a student to an earlier advisor is a new event, so it produces a new notice.
@@ -254,6 +263,9 @@ fails, the change rolls back. A rejected change sends nothing.
   `requests/req119-notifications.ts`.
 
 ### REQ-119 demo data
+
+`pnpm demo:delete` also removes every slot-change request of the comparison demo student
+(advising-student-11) before its profile is removed.
 
 `pnpm demo:init` calls `initDemoReq119Notifications` (`notifications/demo-req119.ts`)
 after the other demo seeds. It uses the live builders and services, so seeded notices
@@ -328,13 +340,27 @@ write fails or a publish throws, the transaction aborts, so there is no request 
 notices and no notice without its request. A transient transaction error retries the whole
 callback with the same occurrence ID.
 
-| Trigger                                                                              | Type                                                   | Event ID                                              | Action link                     |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------ | ----------------------------------------------------- | ------------------------------- |
-| REQ-107 submit plan, `POST /api/graduation/plans/{planId}/submit`                    | `graduation.plan-submitted`                            | `graduation:plan:<planId>:submitted:<submittedAt ms>` | `/graduation-plan?student=<id>` |
-| REQ-108 exit exam, `POST /api/graduation/students/{id}/exit-exam-requests`           | `graduation.exit-exam-requested`                       | `graduation:exit-exam:<requestId>:submitted`          | `/graduation-plan?student=<id>` |
-| REQ-64 removal, `POST /api/advising/students/{id}/mandatory-course-removal-requests` | `advising.mandatory-removal-requested`                 | `advising:mandatory-removal:<requestId>:submitted`    | `/pending-work`                 |
-| REQ-83 extra hours, `POST /api/finance/extra-hours`                                  | `finance.extra-hours-requested`                        | `finance:extra-hours:<requestId>:submitted`           | `/extra-hours`                  |
-| REQ-102 separate reversal request                                                    | Not produced: REQ-102 runs the staff reversal directly | —                                                     | —                               |
+| Trigger                                                                                                | Type                                                                                                                                        | Event ID                                                | Action link                                              |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | -------------------------------------------------------- |
+| REQ-107 submit plan, `POST /api/graduation/plans/{planId}/submit`                                      | `graduation.plan-submitted`                                                                                                                 | `graduation:plan:<planId>:submitted:<submittedAt ms>`   | `/graduation-plan?student=<id>`                          |
+| REQ-108 exit exam, `POST /api/graduation/students/{id}/exit-exam-requests`                             | `graduation.exit-exam-requested`                                                                                                            | `graduation:exit-exam:<requestId>:submitted`            | `/graduation-plan?student=<id>`                          |
+| REQ-64 removal, `POST /api/advising/students/{id}/mandatory-course-removal-requests`                   | `advising.mandatory-removal-requested`                                                                                                      | `advising:mandatory-removal:<requestId>:submitted`      | `/mandatory-course-removal-requests?request=<requestId>` |
+| REQ-83 extra hours, `POST /api/finance/extra-hours`                                                    | `finance.extra-hours-requested`                                                                                                             | `finance:extra-hours:<requestId>:submitted`             | `/extra-hours`                                           |
+| Financial reversal requested (`finance.reversal-requested`), REQ-96 Advisor cancellation request       | `requestExtraHoursReversal` in `finance/extra-hours-reversal-request.ts`, same transaction as the conditional claim (`reversalRequestedAt`) | `finance:reversal:<requestId>:requested`                | `/extra-hours/financial-records/<requestId>`             |
+| REQ-96 decline, `POST /api/finance/extra-hours/financial-records/{requestId}/reversal-request/decline` | `finance.reversal-declined` (requesting Advisor only)                                                                                       | `finance:reversal:<requestId>:declined:<declinedAt ms>` | `/extra-hours`                                           |
+
+The Advisor cancellation request is a design decision, not a workbook row: REQ-96 says approved
+requests "use the cancellation or refund flow", and no workbook row defines who creates that
+request. The Advisor's request does not change the status, which stays `paid` or `deferred` until
+the Coordinator's REQ-102 reversal sets `cancelled`. Every active Coordinator is notified once.
+The Coordinator's reversal sends no notice. A Coordinator or Administrator can decline a pending
+request with `POST /api/finance/extra-hours/financial-records/{requestId}/reversal-request/decline`.
+That clears the pending request, records the decline, and lets the Advisor ask again. It reverses
+nothing. The requesting Advisor gets one `finance.reversal-declined` notice in the same transaction
+(event ID `finance:reversal:<requestId>:declined:<declinedAt ms>`, link `/extra-hours`).
+
+`awaitingReversal=true` on `GET /api/finance/extra-hours/financial-records` limits results to
+records whose cancellation request still awaits Coordinator reversal.
 
 Producers: [graduation](../apps/api/src/domains/graduation/req120-notifications.ts),
 [advising](../apps/api/src/domains/advising/req120-notifications.ts) and
@@ -356,8 +382,10 @@ Ahmed Tarek (64-10007): 2 terms, 40 credit hours. Accept or reject the plan."
   commits and publish nothing.
 - **Action links.** The Coordinator decides plans and exit-exam requests on the student's
   graduation plan page (REQ-109, REQ-113), and extra-hours requests on `/extra-hours` after a
-  student-ID search (REQ-85, REQ-87). No page decides mandatory-course removals yet (REQ-69
-  is API-only), so that notice links to `/pending-work`, which lists pending removals.
+  student-ID search (REQ-85, REQ-87). Mandatory-course removal notices open the Coordinator
+  decision page at `/mandatory-course-removal-requests?request=<requestId>`, which selects that
+  request for approval or rejection (REQ-69). `finance.reversal-requested` links to
+  `/extra-hours/financial-records/<requestId>`, where the Coordinator reverses the request.
 
 ### Recipient rule
 
@@ -433,3 +461,28 @@ Automated coverage: replica-set integration tests beside each producer
 which performs steps 1–6 through the HTTP routes against an isolated `chronos_demo_test_*`
 database; and the builder unit test
 [`req120-notification-builders.test.ts`](../apps/api/src/domains/notifications/req120-notification-builders.test.ts).
+
+## REQ-118: Probation warning email
+
+The warning goes to the advising student's GUC email once, when the second consecutive
+regular-semester probation standing is recorded. Summer is skipped when checking
+consecutiveness, and an unrecorded regular semester breaks a run. The warning is tied to the
+second term of the run, so recording order does not matter. A third or later consecutive
+probation term queues nothing. Each term has one outbox row, so retries never duplicate it.
+Delivery uses the probation outbox worker. Demo: `accounts/demo-probation.ts`, advising
+students Rania Sobhy, Karim Fawzy and Dalia Fathy.
+
+Known limits: a warning already claimed by the worker can still send if its pending row is
+deleted in a race, and a warning already marked sent cannot be recalled if an earlier semester
+is recorded later.
+
+## REQ-121: Advising deadline reminders
+
+The worker in `notifications/deadline-reminders.ts` runs at start and every 60 seconds. It
+reminds each open advising schedule (reopened counts as open) once per deadline value, for
+terms whose advising deadline is within the next 24 hours. Recipients are the assigned Advisor
+(while membership is active) and every active Coordinator. Type `advising.deadline-reminder`,
+event ID `advising-deadline:<scheduleId>:<deadline ISO>`, link `/roster`. There is no email or
+SMS channel. Demo: `chronos.advising-student-18@student.guc.edu.eg` is assigned to Dr. Nadia
+Hassan in the "Summer 2026/2027 advising reminder demo" term, whose advising deadline is seed
+time + 12 hours. The reminder appears after the server runs inside that window.

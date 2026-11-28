@@ -54,6 +54,7 @@ type SettledExtraHoursRequest = {
   gatewayPaymentReference?: string | null;
   activatedAt?: Date | null;
   reversalType?: "refund" | "deferred-charge-cancellation" | null;
+  reversalRequestedAt?: Date | null;
   createdAt?: Date;
 };
 
@@ -1302,6 +1303,7 @@ export async function searchExtraHoursFinancialRecords(input: {
   dateTo?: string | undefined;
   settlementOption?: "pay-now" | "next-installment" | undefined;
   status?: "outstanding" | "settled" | "cancelled" | undefined;
+  awaitingReversal?: "true" | "false" | undefined;
 }): Promise<ExtraHoursFinancialRecord[]> {
   const statuses = requestStatusesForSettlementOption(input.settlementOption);
   let requests: SettledExtraHoursRequest[] = [];
@@ -1396,8 +1398,27 @@ export async function searchExtraHoursFinancialRecords(input: {
       .lean()) as SettledExtraHoursRequest[];
   }
 
+  if (input.awaitingReversal === "true") {
+    // A cancellation request awaits the Coordinator until it is reversed (status cancelled) or declined.
+    requests = requests.filter(
+      (request) => Boolean(request.reversalRequestedAt) && request.status !== "cancelled",
+    );
+  }
+
   const records = await mapExtraHoursFinancialRecords(requests);
-  return records.filter((record) => matchesFinancialRecordFilters(record, input));
+  const reversalRequestedAt = new Map(
+    requests.flatMap((request) =>
+      request.reversalRequestedAt
+        ? [[request._id.toString(), request.reversalRequestedAt.toISOString()] as const]
+        : [],
+    ),
+  );
+  return records
+    .filter((record) => matchesFinancialRecordFilters(record, input))
+    .map((record) => {
+      const requestedAt = reversalRequestedAt.get(record.requestId);
+      return requestedAt ? { ...record, reversalRequestedAt: requestedAt } : record;
+    });
 }
 
 export async function getExtraHoursFinancialRecordDetail(
@@ -1432,6 +1453,10 @@ export async function getExtraHoursFinancialRecordDetail(
           refundTransactionReference: request.refundTransactionId?.toString() ?? null,
         }
       : null;
+
+  const reversalRequestedFields = request.reversalRequestedAt
+    ? { reversalRequestedAt: request.reversalRequestedAt.toISOString() }
+    : {};
 
   const student = await resolveFinancialRecordStudent(request.studentUserId);
   if (!student) return null;
@@ -1503,6 +1528,7 @@ export async function getExtraHoursFinancialRecordDetail(
       },
       deferredCharge: null,
       reversal,
+      ...reversalRequestedFields,
     };
   }
 
@@ -1557,5 +1583,6 @@ export async function getExtraHoursFinancialRecordDetail(
       installmentDueAt: installment?.dueAt ? installment.dueAt.toISOString() : null,
     },
     reversal,
+    ...reversalRequestedFields,
   };
 }

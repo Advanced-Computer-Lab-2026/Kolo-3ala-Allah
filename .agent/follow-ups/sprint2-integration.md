@@ -145,57 +145,9 @@ re-stamp.
 Recorded 14 November 2026 on `feat/req-119-advisor-notifications`. See the REQ-119
 section of `docs/notifications.md`.
 
-- **Deep links.** Slot-change notices open `/slot-change-requests` because that page has
-  no URL for one request. To open the request directly, add a query parameter such as
-  `?request=<id>` that selects the request on that page, then change
-  `slotChangeNotificationActionUrl` in `apps/api/src/domains/requests/req119-notifications.ts`.
-- **Demo cleanup of REQ-40 samples.** `pnpm demo:delete` removes the REQ-119 withdrawn
-  example request, but not Salma Nasser's two Pending CSEN 501 requests from
-  `requests/demo-requests.ts`. Those requests remain, without a profile, after cleanup.
-  This predates REQ-119.
 - **Browser check.** The live walkthrough is covered by
   `infrastructure/req119-demo.integration.test.ts` through the services. It has not been
   run in a browser at phone, tablet and desktop widths.
-
-## 7. REQ-120 financial-reversal notifications
-
-Recorded 14 November 2026 on `feat/req-120-coordinator-notifications`; REQ-96 status
-updated 16 November 2026.
-
-**State:** REQ-120 notifies Coordinators of submitted graduation plans and of exit-exam,
-mandatory-course removal and extra-hours requests (see `docs/notifications.md`). REQ-96
-Advisor withdrawal records the actor/time for an Advisor's own Pending request. REQ-102
-now provides a single Coordinator/Administrator action that cancels and reverses an eligible
-paid or unpaid-deferred request atomically. The separate REQ-120 notification for a financial
-reversal awaiting Coordinator action remains unimplemented because REQ-102 does not create a
-separate student cancellation request before the staff action.
-
-- `ExtraHoursRequest.status` includes `cancelled`; `withdrawn` remains limited to the
-  requesting Advisor's own Pending request before Coordinator decision.
-- REQ-102 writes refunds and deferred-charge cancellations in the production finance service.
-- `gatewayPaymentStatus: "cancelled"` records a cancelled gateway payment attempt, not a
-  cancelled request, and needs no reversal.
-
-**To do if a separate cancellation-request workflow is added:** in the transaction that moves
-an eligible approved, paid or deferred request into a state awaiting Coordinator reversal,
-add a builder and publish to
-`findActiveCoordinatorUserIds(session)` from
-`apps/api/src/domains/accounts/req120-coordinator-recipients.ts`, following
-`apps/api/src/domains/finance/req120-notifications.ts`:
-
-- type `finance.reversal-requested`; event ID `finance:reversal:<requestId>:requested`
-  (add a revision if a request can be cancelled more than once);
-- body naming the student, courses and the amount to refund (paid) or remove from the next
-  installment (deferred); action link to the Coordinator's reversal page;
-- tests: every active Coordinator once, nothing on rejected cancellation, rollback when
-  publish fails, and add `finance.reversal-requested` to `req120NotificationTypes` in
-  `apps/api/src/domains/notifications/demo-req120.ts` plus a demo example.
-
-Do not notify on the REQ-102 reversal itself: that is the Coordinator's own action.
-
-**Related gap:** REQ-69 (Coordinator approves or rejects a mandatory-course removal) has an
-API but no page, so `advising.mandatory-removal-requested` links to `/pending-work`, which
-lists pending removals. Point the link at the decision page when it exists.
 
 ## 8. REQ-77 browser review and replacement screenshots
 
@@ -263,7 +215,8 @@ REQ-102 screenshot has been captured.
 390 × 844, 768 × 1024, 1440 × 900 and intermediate widths. Check confirmation and pending/error
 states, keyboard interaction, 200% zoom and reduced motion. Capture the running page and add a
 README caption with route, Coordinator or Administrator role, REQ-102 and capture date. Record
-physical-device and screen-reader checks that remain untested.
+physical-device and screen-reader checks that remain untested. Include the Advisor "Request
+cancellation" action and the "Cancellation requested" state in the browser review.
 
 ## Local test environment note
 

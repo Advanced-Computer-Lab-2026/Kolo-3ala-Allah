@@ -1,6 +1,7 @@
 import type { Auth } from "../../infrastructure/auth.js";
 import { demoSeedTag } from "../../infrastructure/demo-fixtures.js";
 import { getTaggedDemoUsers } from "../../infrastructure/demo-users.js";
+import { getStudentProfile } from "../accounts/service.js";
 import { eligibilitySnapshotFromEvaluation } from "./extra-credit-hours.js";
 import {
   DeferredCharge,
@@ -46,6 +47,138 @@ async function ensureTaggedDemoEligibilitySnapshot(
   );
 }
 
+/**
+ * REQ-96/REQ-102 demo: approved requests that the demo Advisor requested, so the Advisor's
+ * "Request cancellation" action can be performed live. One gateway-paid request and one
+ * unpaid deferred request. The gateway payment leaves the wallet ledger unchanged.
+ * Cleanup is covered by the seedTag deletes in provisionDemoWallets.
+ */
+const reversalDemoStudentKey = "advising-student-16";
+
+async function provisionReversalDemoRequests(studentUserId: string, advisorUserId: string) {
+  const profile = await getStudentProfile(studentUserId);
+  if (profile?.assignedAdvisorId !== advisorUserId) {
+    throw new Error("REQ-96 demo student must be assigned to the demo Advisor.");
+  }
+
+  const paidQuery = {
+    studentUserId,
+    seedTag: demoSeedTag,
+    demoKey: "reversal-paid-gateway",
+  };
+  await ExtraHoursRequest.updateOne(
+    paidQuery,
+    {
+      $setOnInsert: {
+        ...paidQuery,
+        advisorUserId,
+        academicTermId: demoTermId,
+        status: "paid",
+        courses: [
+          {
+            courseCode: "CSEN 503",
+            courseName: "Operating Systems",
+            creditHours: 6,
+            pricePerHour: 100,
+            subtotal: 600,
+          },
+        ],
+        requestedHours: 6,
+        totalCost: 600,
+        eligibilitySnapshot: demoEligibilitySnapshot(6),
+        approvedAt: new Date("2026-11-02T09:00:00.000Z"),
+        paymentMethod: "gateway",
+        gatewayPaymentReference: `chronos-demo-reversal-paid-${studentUserId}`,
+        activatedAt: new Date("2026-11-03T10:00:00.000Z"),
+        activatedCreditHours: 6,
+        activeCourseCodes: ["CSEN 503"],
+        createdAt: new Date("2026-11-02T08:30:00.000Z"),
+      },
+    },
+    { upsert: true, runValidators: true },
+  );
+
+  const installmentQuery = {
+    studentUserId,
+    seedTag: demoSeedTag,
+    demoKey: "reversal-next",
+  };
+  await UniversityInstallment.updateOne(
+    installmentQuery,
+    {
+      $setOnInsert: {
+        ...installmentQuery,
+        dueAt: new Date("2026-12-15T00:00:00.000Z"),
+        status: "upcoming",
+      },
+    },
+    { upsert: true, runValidators: true },
+  );
+  const installment = await UniversityInstallment.findOne(installmentQuery).lean();
+  if (!installment) throw new Error("REQ-96 demo deferred request requires an installment.");
+
+  const deferredQuery = {
+    studentUserId,
+    seedTag: demoSeedTag,
+    demoKey: "reversal-deferred",
+  };
+  const deferredRequest = await ExtraHoursRequest.findOneAndUpdate(
+    deferredQuery,
+    {
+      $setOnInsert: {
+        ...deferredQuery,
+        advisorUserId,
+        academicTermId: demoTermId,
+        status: "deferred",
+        courses: [
+          {
+            courseCode: "MATH 502",
+            courseName: "Probability and Statistics",
+            creditHours: 4,
+            pricePerHour: 100,
+            subtotal: 400,
+          },
+        ],
+        requestedHours: 4,
+        totalCost: 400,
+        eligibilitySnapshot: demoEligibilitySnapshot(4),
+        approvedAt: new Date("2026-11-04T09:00:00.000Z"),
+        activatedAt: new Date("2026-11-05T09:00:00.000Z"),
+        activatedCreditHours: 4,
+        activeCourseCodes: ["MATH 502"],
+        createdAt: new Date("2026-11-04T08:30:00.000Z"),
+      },
+    },
+    { upsert: true, returnDocument: "after", runValidators: true },
+  );
+  if (!deferredRequest) throw new Error("REQ-96 demo deferred request was not created.");
+  await DeferredCharge.updateOne(
+    { studentUserId, seedTag: demoSeedTag, requestId: deferredRequest._id },
+    {
+      $setOnInsert: {
+        studentUserId,
+        seedTag: demoSeedTag,
+        requestId: deferredRequest._id,
+        installmentId: installment._id,
+        amount: deferredRequest.totalCost,
+        status: "outstanding",
+        confirmedAt: new Date("2026-11-05T09:00:00.000Z"),
+      },
+    },
+    { upsert: true, runValidators: true },
+  );
+  const deferredCharge = await DeferredCharge.findOne({
+    studentUserId,
+    seedTag: demoSeedTag,
+    requestId: deferredRequest._id,
+  }).lean();
+  if (!deferredCharge) throw new Error("REQ-96 demo deferred charge was not found.");
+  await ExtraHoursRequest.updateOne(
+    { _id: deferredRequest._id, studentUserId },
+    { $set: { deferredChargeId: deferredCharge._id } },
+  );
+}
+
 export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete") {
   if (mode === "create")
     await Promise.all([
@@ -54,6 +187,7 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
       DeferredCharge.init(),
     ]);
   const demoUsers = await getTaggedDemoUsers(auth);
+  const demoAdvisorId = demoUsers.find(({ fixture }) => fixture.key === "advisor")?.user.id;
   for (const { fixture, user } of demoUsers) {
     if (fixture.role !== "advising-student") continue;
 
@@ -431,6 +565,12 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
         { $set: { gatewayPaymentStatus: "cancelled", gatewayPaymentAttempts: 1 } },
         { runValidators: true },
       );
+    }
+
+    // Without a tagged demo Advisor (for example, an occupied untagged email), the reversal
+    // example is skipped, as the other demo helpers do, instead of failing the whole seed.
+    if (fixture.key === reversalDemoStudentKey && demoAdvisorId) {
+      await provisionReversalDemoRequests(user.id, demoAdvisorId);
     }
   }
 }

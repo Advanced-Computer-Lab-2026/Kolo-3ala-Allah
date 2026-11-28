@@ -6,6 +6,7 @@ import { canRequestExtraCreditHours, ExtraCreditHoursForm } from "./ExtraCreditH
 const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
   withdrawMutate: vi.fn(),
+  reversalMutate: vi.fn(),
   requestRows: [] as Array<Record<string, unknown>>,
   withdrawIsPending: false,
   withdrawError: null as Error | null,
@@ -75,6 +76,13 @@ vi.mock("../../../shared/api/finance", () => ({
     error: mocks.requestsError,
     refetch: mocks.refetch,
   }),
+  useRequestExtraHoursReversal: () => ({
+    mutate: mocks.reversalMutate,
+    reset: vi.fn(),
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
   useWithdrawExtraHoursRequest: () => ({
     mutate: mocks.withdrawMutate,
     reset: vi.fn(),
@@ -88,6 +96,7 @@ afterEach(() => {
   cleanup();
   mocks.mutate.mockReset();
   mocks.withdrawMutate.mockReset();
+  mocks.reversalMutate.mockReset();
   mocks.requestRows = [];
   mocks.withdrawIsPending = false;
   mocks.withdrawError = null;
@@ -261,6 +270,68 @@ describe("REQ-96 advisor withdrawal interaction", () => {
       ];
       render(<ExtraCreditHoursForm studentId="aaaaaaaaaaaaaaaaaaaaaaaa" />);
       expect(screen.queryByRole("button", { name: "Withdraw request" })).toBeNull();
+    },
+  );
+});
+
+describe("REQ-96 advisor cancellation request interaction", () => {
+  const approvedRow = (status: "paid" | "deferred", reversalRequestedAt: string | null = null) => ({
+    id: "request-2",
+    status,
+    requestedHours: 2,
+    courses: [{ courseCode: "CSEN 501", courseName: "Networks" }],
+    totalCost: 1600,
+    submittedAt: "2026-11-16T10:00:00Z",
+    decidedAt: "2026-11-17T10:00:00Z",
+    responseNote: null,
+    withdrawnAt: null,
+    reversalRequestedAt,
+  });
+
+  it.each(["paid", "deferred"] as const)(
+    "offers a cancellation request for an approved %s request and states the amount",
+    (status) => {
+      mocks.requestRows = [approvedRow(status)];
+      render(<ExtraCreditHoursForm studentId="aaaaaaaaaaaaaaaaaaaaaaaa" />);
+      fireEvent.click(screen.getByRole("button", { name: "Request cancellation" }));
+      const dialog = screen.getByRole("dialog", {
+        name: /Request cancellation of this extra-hours request/,
+      });
+      expect(dialog.textContent).toContain("1,600 EGP");
+      expect(dialog.textContent).toContain("CSEN 501");
+      expect(dialog.textContent).toContain(
+        status === "paid"
+          ? "refund this amount to the student's wallet"
+          : "remove this amount from the student's next installment without a wallet credit",
+      );
+      expect(dialog.textContent).toContain("stays approved until a Coordinator reverses it");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Request cancellation" }));
+      expect(mocks.reversalMutate).toHaveBeenCalledWith(
+        "request-2",
+        expect.objectContaining({ onSuccess: expect.any(Function) }),
+      );
+      const [, options] = mocks.reversalMutate.mock.calls[0] as [string, { onSuccess: () => void }];
+      act(() => options.onSuccess());
+      expect(screen.getByRole("status").textContent).toContain("A Coordinator will reverse");
+      expect(mocks.refetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it("shows an awaiting cancellation as text with an icon and no second request", () => {
+    mocks.requestRows = [approvedRow("paid", "2026-11-20T10:00:00Z")];
+    render(<ExtraCreditHoursForm studentId="aaaaaaaaaaaaaaaaaaaaaaaa" />);
+    expect(screen.queryByRole("button", { name: "Request cancellation" })).toBeNull();
+    expect(screen.getByText(/Cancellation requested/).textContent).toContain(
+      "A Coordinator will reverse it.",
+    );
+  });
+
+  it.each(["pending", "awaiting-payment-choice", "rejected", "withdrawn", "cancelled"])(
+    "does not offer a cancellation request for %s",
+    (status) => {
+      mocks.requestRows = [{ ...approvedRow("paid"), status }];
+      render(<ExtraCreditHoursForm studentId="aaaaaaaaaaaaaaaaaaaaaaaa" />);
+      expect(screen.queryByRole("button", { name: "Request cancellation" })).toBeNull();
     },
   );
 });

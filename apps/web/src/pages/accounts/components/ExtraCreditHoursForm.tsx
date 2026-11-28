@@ -3,12 +3,21 @@ import {
   useAdvisorExtraHoursRequests,
   useExtraCreditHoursContext,
   useRequestExtraCreditHours,
+  useRequestExtraHoursReversal,
   useWithdrawExtraHoursRequest,
 } from "../../../shared/api/finance";
 import { Dialog, DialogClose } from "../../../shared/ui/Dialog";
+import { Icon } from "../../../shared/ui/Icon";
 import { formatInstant } from "../../../shared/ui/labels";
 import { fieldInput, glassButton, primaryButton, spinner } from "../../../shared/ui/styles";
 import { ExtraHoursRequestHistory, ExtraHoursStatus } from "../../finance/ExtraHoursRequestHistory";
+
+type ReversalCandidate = {
+  id: string;
+  status: "paid" | "deferred";
+  totalCost: number;
+  courseCodes: string;
+};
 
 export function canRequestExtraCreditHours(
   role: string | undefined,
@@ -26,8 +35,11 @@ export function ExtraCreditHoursForm({ studentId }: { studentId: string }) {
   const request = useRequestExtraCreditHours(studentId);
   const requests = useAdvisorExtraHoursRequests(studentId);
   const withdraw = useWithdrawExtraHoursRequest(studentId);
+  const reversal = useRequestExtraHoursReversal(studentId);
   const [confirmWithdraw, setConfirmWithdraw] = useState<string | null>(null);
   const [withdrawnMessage, setWithdrawnMessage] = useState<string | null>(null);
+  const [confirmReversal, setConfirmReversal] = useState<ReversalCandidate | null>(null);
+  const [reversalMessage, setReversalMessage] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [requestedHours, setRequestedHours] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -261,9 +273,87 @@ export function ExtraCreditHoursForm({ studentId }: { studentId: string }) {
                 Withdraw request
               </button>
             ) : null}
+            {(item.status === "paid" || item.status === "deferred") && item.reversalRequestedAt ? (
+              <p className="flex items-start gap-2 text-sm font-medium text-ink">
+                <Icon name="clock" className="mt-0.5 size-4 shrink-0 text-secondary" />
+                <span>
+                  Cancellation requested {formatInstant(item.reversalRequestedAt)}. A Coordinator
+                  will reverse it.
+                </span>
+              </p>
+            ) : null}
+            {(item.status === "paid" || item.status === "deferred") && !item.reversalRequestedAt ? (
+              <button
+                type="button"
+                className={glassButton}
+                onClick={() => {
+                  reversal.reset();
+                  setReversalMessage(null);
+                  setConfirmReversal({
+                    id: item.id,
+                    status: item.status as "paid" | "deferred",
+                    totalCost: item.totalCost,
+                    courseCodes: item.courses.map((course) => course.courseCode).join(", "),
+                  });
+                }}
+                disabled={reversal.isPending}
+              >
+                Request cancellation
+              </button>
+            ) : null}
           </div>
         ))}
       </section>
+      {reversalMessage ? (
+        <p className="text-sm font-medium text-ink motion-safe:animate-rise" role="status">
+          {reversalMessage}
+        </p>
+      ) : null}
+      {confirmReversal ? (
+        <Dialog
+          labelledBy="request-cancellation-title"
+          onClose={() => setConfirmReversal(null)}
+          className="max-w-lg"
+          dismissible={!reversal.isPending}
+        >
+          <h2 id="request-cancellation-title" className="text-lg font-semibold text-ink">
+            Request cancellation of this extra-hours request?
+          </h2>
+          <p className="mt-2 text-sm text-muted">
+            {confirmReversal.courseCodes} · {money(confirmReversal.totalCost)}.{" "}
+            {confirmReversal.status === "paid"
+              ? "A Coordinator will refund this amount to the student's wallet and remove the related extra hours."
+              : "A Coordinator will remove this amount from the student's next installment without a wallet credit, and remove the related extra hours."}{" "}
+            The request stays approved until a Coordinator reverses it.
+          </p>
+          {reversal.isError ? (
+            <p role="alert" className="mt-3 text-sm font-semibold text-red-800">
+              {reversal.error.message}
+            </p>
+          ) : null}
+          <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <DialogClose className={glassButton}>Keep request</DialogClose>
+            <button
+              type="button"
+              className={primaryButton}
+              disabled={reversal.isPending}
+              onClick={() =>
+                reversal.mutate(confirmReversal.id, {
+                  onSuccess: () => {
+                    setConfirmReversal(null);
+                    setReversalMessage(
+                      "Cancellation requested. A Coordinator will reverse this request.",
+                    );
+                  },
+                })
+              }
+            >
+              {reversal.isPending && <span aria-hidden="true" className={spinner} />}
+              {reversal.isPending ? "Requesting…" : "Request cancellation"}
+            </button>
+          </div>
+        </Dialog>
+      ) : null}
       {withdrawnMessage ? (
         <p className="text-sm font-medium text-red-800 motion-safe:animate-rise" role="status">
           {withdrawnMessage}
