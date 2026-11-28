@@ -359,6 +359,9 @@ export function useConfirmPaidExtraHours() {
       void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "history"] });
       if ("paymentMethod" in result && result.paymentMethod === "wallet")
         void queryClient.invalidateQueries({ queryKey: ["finance", "wallet"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["finance", "extra-hours", "stripe-checkout"],
+      });
     },
   });
 }
@@ -378,6 +381,39 @@ export function useCancelStripeCheckout() {
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "approved"] });
       void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "history"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["finance", "extra-hours", "stripe-checkout"],
+      });
+    },
+  });
+}
+
+export function useStripeCheckoutStatuses(
+  studentUserId: string | null,
+  hasActiveCheckout: boolean,
+) {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: ["finance", "extra-hours", "stripe-checkout", studentUserId],
+    enabled: Boolean(studentUserId) && hasActiveCheckout,
+    retry: false,
+    refetchInterval: (query) =>
+      query.state.data?.some((row) => row.checkoutStatus === "processing") ? 5000 : false,
+    queryFn: async () => {
+      const { data, error, response } = await apiClient.POST(
+        "/api/finance/extra-hours/sync-checkout",
+      );
+      if (!data || !response.ok)
+        throw new Error(apiErrorMessage(error, "Could not check Stripe payment status."));
+      if (
+        !data.length ||
+        data.some((row) => row.checkoutStatus === "paid" || row.checkoutStatus === "cancelled")
+      ) {
+        void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "approved"] });
+        void queryClient.invalidateQueries({ queryKey: ["finance", "extra-hours", "history"] });
+        void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      }
+      return data;
     },
   });
 }
