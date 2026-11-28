@@ -144,17 +144,18 @@ describe("internal-dispatch", () => {
 });
 
 describe("operation-catalog", () => {
-  it("excludes auth, ai, webhook, oauth callback, and health paths and maps all included routes", () => {
+  it("excludes internal and callback routes and maps all included routes", () => {
     const catalog = getChronosOperationCatalog();
     expect(catalog.length).toBeGreaterThan(80);
 
     for (const op of catalog) {
       expect(op.path.startsWith("/api/auth")).toBe(false);
       expect(op.path.startsWith("/api/ai")).toBe(false);
+      expect(op.path).not.toBe("/api/finance/extra-hours/sync-checkout");
       expect(op.path).not.toBe("/api/finance/stripe/webhook");
       expect(op.path).not.toBe("/api/calendar/google/callback");
       expect(op.path).not.toBe("/api/health");
-      expect(op.allowedRoles.length).toBeGreaterThan(0);
+      expect(op.allowedRoles.length, `${op.method} ${op.path}`).toBeGreaterThan(0);
     }
   });
 

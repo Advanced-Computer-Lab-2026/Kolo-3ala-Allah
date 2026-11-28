@@ -235,7 +235,11 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-92 seeded demo workflow", ()
     );
     expect(forbiddenDownload.status).toBe(403);
 
-    // Older local databases still have this unique index and a seeded charge without a reference.
+    // Recreate a legacy record beside current fixtures before installing the old index.
+    await DeferredCharge.collection.updateOne(
+      { requestId: deferredDemo._id },
+      { $unset: { reference: "" } },
+    );
     await DeferredCharge.collection.createIndex({ reference: 1 }, { unique: true });
     expect(await DeferredCharge.countDocuments({ reference: null })).toBe(1);
     const confirmation = await request(`/api/finance/extra-hours/${approved!.id}/defer`, {
