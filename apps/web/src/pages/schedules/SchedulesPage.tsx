@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useAccount } from "../accounts/session";
 import { rememberStudent } from "../../shared/recent-students";
-
+import { BachelorProjectCard } from "./components/BachelorProjectCard";
+import { MandatoryCoursesCard } from "./components/MandatoryCoursesCard";
 import { QueryState } from "../../shared/ui/QueryState";
 import { ConfirmDialog, Dialog, DialogClose } from "../../shared/ui/Dialog";
 import { Icon } from "../../shared/ui/Icon";
@@ -300,6 +301,28 @@ export function SchedulesPage() {
                         </p>
                       )}
                     </section>
+                  )}
+                  {canViewStudentPreferences &&
+                    studentId &&
+                    isAdvisingStudent &&
+                    schedule.kind === "advising" && (
+                      <BachelorProjectCard
+                        key={studentId}
+                        studentId={studentId}
+                        revision={schedule.revision}
+                        existingTerm={schedule.bachelorProject?.selectedTerm}
+                        canEdit={canEditDraft}
+                      />
+                    )}
+                  {canEditDraft && studentId && schedule.courses && (
+                    <MandatoryCoursesCard
+                      key={`mandatory-${studentId}`}
+                      studentId={studentId}
+                      revision={schedule.revision}
+                      selectedCourseCodes={schedule.courses.map((course) => course.courseCode)}
+                      canEdit={canEditDraft}
+                      canRequestRemoval={account.data?.role === "advisor"}
+                    />
                   )}
                   {canEditDraft && schedule.courses && (
                     <section
@@ -687,7 +710,7 @@ export function SchedulesPage() {
                     extra-hours approval or payment choices must be completed first.
                   </p>
                   {schedule.blockingIssues.length > 0 && (
-                    <ul className="mt-3 list-disc space-y-1.5 pl-5 text-xs text-amber-900">
+                    <ul className="mt-3 list-disc space-y-1.5 pl-5 text-xs text-red-700">
                       {schedule.blockingIssues.map((issue) => (
                         <li key={issue}>{issue}</li>
                       ))}
@@ -792,7 +815,7 @@ export function SchedulesPage() {
                 will prevent processing.
               </p>
               {processSchedule.isError && (
-                <p role="alert" className="mt-3 text-red-800">
+                <p role="alert" className="mt-3 text-sm text-red-800">
                   {processSchedule.error.message}
                 </p>
               )}

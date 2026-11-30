@@ -35,6 +35,7 @@ export function useTemplateCreationOptions(scope?: TemplateCreationScope, enable
     },
   });
 }
+
 export function useCreateStandardScheduleTemplate() {
   const cache = useQueryClient();
   return useMutation({
@@ -557,6 +558,93 @@ export function useRemoveAdvisingDraftCourseSlot(studentId: string | null, cours
     onError: () => {
       void client.invalidateQueries({ queryKey: ["advising-draft-course-slots", studentId] });
       void client.invalidateQueries({ queryKey: ["weekly-schedule", studentId] });
+    },
+  });
+}
+
+export function useAddBachelorProject(studentId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { selectedTerm: "winter" | "spring"; expectedRevision: number }) => {
+      if (!studentId) throw new Error("Select an advising student first.");
+      const { data, error, response } = await apiClient.POST(
+        "/api/schedules/students/{studentId}/bachelor-project",
+        {
+          params: { path: { studentId } },
+          body: input,
+        },
+      );
+      if (!data || !response.ok)
+        throw new Error(
+          error && "message" in error
+            ? String(error.message)
+            : "Could not add the bachelor project.",
+        );
+      return data;
+    },
+    onSuccess: async (schedule) => {
+      queryClient.setQueryData(["weekly-schedule", studentId], schedule);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["weekly-schedule", studentId] }),
+        queryClient.invalidateQueries({ queryKey: ["advising-students"] }),
+        queryClient.invalidateQueries({ queryKey: ["schedule-students"] }),
+      ]);
+    },
+    onError: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["weekly-schedule", studentId] });
+    },
+  });
+}
+
+export function useAddMandatoryDraftCourse(studentId: string | null) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (input: { courseCode: string; expectedRevision: number }) => {
+      if (!studentId) throw new Error("Select an advising student first.");
+
+      const { data, error, response } = await apiClient.POST(
+        "/api/schedules/students/{studentId}/mandatory-draft-courses",
+        {
+          params: { path: { studentId } },
+          body: input,
+        },
+      );
+
+      if (!data || !response.ok)
+        throw new Error(
+          error && typeof error === "object" && "message" in error
+            ? String(error.message)
+            : "Could not add the mandatory course.",
+        );
+
+      return data;
+    },
+    onSuccess: async (schedule) => {
+      queryClient.setQueryData(["weekly-schedule", studentId], schedule);
+
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["weekly-schedule", studentId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["eligible-draft-courses", studentId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["mandatory-course-candidates", studentId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["advising-students"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["schedule-students"],
+        }),
+      ]);
+    },
+    onError: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ["weekly-schedule", studentId],
+      });
     },
   });
 }

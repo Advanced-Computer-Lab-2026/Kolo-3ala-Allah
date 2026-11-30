@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../../shared/api/client";
 import { advisingStudentsQuery, type AdvisingStudentFilters } from "./advising-student-filters";
 
@@ -74,6 +74,7 @@ export function useAcademicHistory(id: string | null) {
     },
   });
 }
+
 export function useMandatoryCourseCandidates(id: string | null, enabled = true) {
   return useQuery({
     queryKey: ["mandatory-course-candidates", id],
@@ -95,6 +96,49 @@ export function useMandatoryCourseCandidates(id: string | null, enabled = true) 
       }
 
       return data;
+    },
+  });
+}
+
+export function useSubmitMandatoryCourseRemovalRequest(studentId: string | null) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (input: { courseCode: string; reason: string }) => {
+      if (!studentId) throw new Error("Select an advising student first.");
+
+      const { data, error, response } = await apiClient.POST(
+        "/api/advising/students/{id}/mandatory-course-removal-requests",
+        {
+          params: { path: { id: studentId } },
+          body: input,
+        },
+      );
+
+      if (!data || !response.ok)
+        throw new Error(
+          error && typeof error === "object" && "message" in error
+            ? String(error.message)
+            : "Could not submit the removal request.",
+        );
+
+      return data;
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["mandatory-course-candidates", studentId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["advising-students"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["advising-student-details", studentId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["mandatory-course-removal-requests"],
+        }),
+      ]);
     },
   });
 }

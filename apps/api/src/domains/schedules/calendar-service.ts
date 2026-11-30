@@ -243,6 +243,13 @@ export function createCalendarService(overrides: Partial<typeof defaultCalendarD
           updatedAt: record.updatedAt.toISOString(),
           ...(draftCourses ? { courses: draftCourses } : {}),
           ...(creditHourSummary ? { creditHourSummary } : {}),
+          ...(isAdvising && record.bachelorProject?.selectedTerm
+            ? {
+                bachelorProject: {
+                  selectedTerm: record.bachelorProject.selectedTerm,
+                },
+              }
+            : {}),
         },
       };
     },
