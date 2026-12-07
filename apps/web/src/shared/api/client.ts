@@ -1,8 +1,8 @@
-import createClient from "openapi-fetch";
+import createClient, { type Middleware } from "openapi-fetch";
 import type { paths } from "./schema";
 
-export const apiClient = createClient<paths>({ baseUrl: "/", credentials: "include" });
-apiClient.use({
+/** Sends signed-out users to the login page, remembering where they were. */
+export const redirectOnUnauthorized: Middleware = {
   onResponse({ response }) {
     if (
       response.status === 401 &&
@@ -14,4 +14,7 @@ apiClient.use({
       );
     }
   },
-});
+};
+
+export const apiClient = createClient<paths>({ baseUrl: "/", credentials: "include" });
+apiClient.use(redirectOnUnauthorized);

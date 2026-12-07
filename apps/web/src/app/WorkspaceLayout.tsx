@@ -407,15 +407,17 @@ export function WorkspaceLayout() {
                   : "Notifications, " + unread.data + " unread"
               }
             >
+              {/* Distinct key prefixes: remount for badge/bell animation without sibling key collisions
+                  when the unread count (3, 4, …) would otherwise be used as both keys. */}
               <span
-                key={unread.data ?? 0}
+                key={`notifications-bell-${unread.data ?? 0}`}
                 className="grid origin-top place-items-center transition-transform duration-200 ease-out group-hover:rotate-[14deg] motion-safe:animate-bell-ring"
               >
                 <Icon name="bell" />
               </span>
               {unread.data !== undefined && unread.data > 0 && (
                 <span
-                  key={unread.data}
+                  key={`notifications-badge-${unread.data}`}
                   className="absolute -top-1.5 -right-1 min-w-5 rounded-full border-2 border-surface bg-secondary px-1 text-center text-[10px] leading-4 font-semibold text-white tabular-nums motion-safe:animate-badge-pop"
                 >
                   {unread.data > 99 ? "99+" : unread.data}

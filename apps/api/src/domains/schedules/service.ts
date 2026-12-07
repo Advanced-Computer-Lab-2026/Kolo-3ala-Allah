@@ -558,3 +558,9 @@ export {
   DraftScheduleCreationError,
 } from "./draft-schedule-creation.js";
 export { saveAdvisingDraftSchedule, DraftScheduleSaveError } from "./draft-schedule-save.js";
+export {
+  assertMarketplaceScheduleReady,
+  buildMarketplaceDestinationTimetable,
+  isProcessedStandardSchedule,
+  type MarketplaceScheduleSnapshot,
+} from "./marketplace-validation-service.js";

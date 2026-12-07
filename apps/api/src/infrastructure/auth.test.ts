@@ -223,6 +223,32 @@ describe("GUC authentication and password recovery", () => {
     expect(db.account).toHaveLength(1);
     expect(db.session).toHaveLength(0);
   }, 30_000);
+  it("rate-limits by the server-set client IP and ignores spoofed forwarded headers", async () => {
+    const user = await seed();
+    // Exhaust the shared local bucket (window 60s / max 20) with wrong-password attempts.
+    let limited = false;
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const response = await fetch(`${base}/api/auth/sign-in/email`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "http://localhost:5173",
+          // Spoofing must not create a separate bucket; app.ts overwrites this header.
+          "x-chronos-client-ip": `203.0.113.${attempt}`,
+          "x-forwarded-for": `198.51.100.${attempt}`,
+        },
+        body: JSON.stringify({ email: user.email, password: "WrongPassword!" }),
+      });
+      if (response.status === 429) {
+        limited = true;
+        break;
+      }
+    }
+    expect(limited).toBe(true);
+    db.rateLimit = [];
+    expect((await login(user.email)).status).toBe(200);
+  }, 30_000);
+
   it("limits wrong OTP guesses", async () => {
     const user = await seed();
     await post("/email-otp/request-password-reset", { email: user.email });

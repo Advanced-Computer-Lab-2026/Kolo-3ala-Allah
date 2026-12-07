@@ -40,8 +40,19 @@ const pageDetails: Record<string, PageDetails> = {
     keywords: ["registered courses", "credit hours", "courses", "slot change", "google calendar"],
   },
   "/requests": {
-    description: "Whole-schedule group swap requests.",
-    keywords: ["swap", "swaps", "group swap", "exchange group", "whole-schedule"],
+    description: "Whole-schedule group swap requests and Smart Schedule Swap Marketplace matches.",
+    keywords: [
+      "swap",
+      "swaps",
+      "group swap",
+      "exchange group",
+      "whole-schedule",
+      "marketplace",
+      "smart swap",
+      "smart schedule swap",
+      "circular exchange",
+      "direct exchange",
+    ],
   },
   "/academic-history": {
     description: "Completed courses with grades, current and remaining courses.",
@@ -889,9 +900,42 @@ export const requirementFeatures: RequirementFeature[] = [
   },
 ];
 
+/**
+ * Shipped features that are not workbook rows. They have no requirement number, so they
+ * must never be listed in `requirementFeatures` or shown as "Req N".
+ */
+type ExtraFeature = {
+  key: string;
+  title: string;
+  keywords: string[];
+  routes: Partial<Record<Role, Destination>>;
+};
+
+export const extraFeatures: ExtraFeature[] = [
+  {
+    key: "smart-schedule-swap-marketplace",
+    title: "Smart Schedule Swap Marketplace",
+    keywords: [
+      "marketplace",
+      "smart swap",
+      "smart schedule swap",
+      "circular exchange",
+      "direct exchange",
+      "swap match",
+      "confirm exchange",
+      "decline exchange",
+      "swap preferences",
+    ],
+    routes: {
+      "normal-student": { to: "/requests", where: "Smart Schedule Swap Marketplace" },
+      coordinator: { to: "/requests", where: "Marketplace oversight" },
+    },
+  },
+];
+
 export type SearchEntry = {
   key: string;
-  kind: "page" | "requirement";
+  kind: "page" | "requirement" | "feature";
   title: string;
   description: string;
   keywords: readonly string[];
@@ -979,6 +1023,22 @@ export function searchEntries(role: string | undefined, navigation: PageLink[]):
       icon: "file",
       requirementId: workbook.id,
       unavailable: note,
+    });
+  }
+  for (const feature of extraFeatures) {
+    const destination = feature.routes[role];
+    const to = destination ? (typeof destination === "string" ? destination : destination.to) : "";
+    const page = to ? byPath.get(to) : undefined;
+    if (!destination || !page) continue;
+    const where = typeof destination === "string" ? "" : ` · ${destination.where}`;
+    entries.push({
+      key: `feature:${feature.key}`,
+      kind: "feature",
+      title: feature.title,
+      description: `${page.label}${where}`,
+      keywords: feature.keywords,
+      to,
+      icon: page.icon,
     });
   }
   return entries;

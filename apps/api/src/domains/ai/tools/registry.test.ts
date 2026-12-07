@@ -2,6 +2,7 @@ import express from "express";
 import { describe, expect, it, vi } from "vitest";
 import type { AiCaller } from "../../../infrastructure/ai/types.js";
 import { isTrustedRequestOrigin } from "../../../infrastructure/request-origin.js";
+import * as internalDispatch from "./internal-dispatch.js";
 import { dispatchInternalApiRequest } from "./internal-dispatch.js";
 import {
   discoverOperationsForRole,
@@ -156,7 +157,66 @@ describe("operation-catalog", () => {
       expect(op.path).not.toBe("/api/calendar/google/callback");
       expect(op.path).not.toBe("/api/health");
       expect(op.allowedRoles.length, `${op.method} ${op.path}`).toBeGreaterThan(0);
+      expect(typeof op.chatExecutable, `${op.method} ${op.path}`).toBe("boolean");
     }
+  });
+
+  it("keeps marketplace mutations role-mapped but not chatbot-executable", () => {
+    const catalog = getChronosOperationCatalog();
+    const confirm = catalog.find(
+      (op) => op.method === "POST" && op.path === "/api/requests/marketplace/matches/{id}/confirm",
+    );
+    const decline = catalog.find(
+      (op) => op.method === "POST" && op.path === "/api/requests/marketplace/matches/{id}/decline",
+    );
+    const scan = catalog.find(
+      (op) => op.method === "POST" && op.path === "/api/requests/marketplace/scan",
+    );
+    const mine = catalog.find(
+      (op) => op.method === "GET" && op.path === "/api/requests/marketplace/matches/mine",
+    );
+    expect(confirm?.allowedRoles).toEqual(["normal-student"]);
+    expect(decline?.allowedRoles).toEqual(["normal-student"]);
+    expect(scan?.allowedRoles).toEqual(["normal-student"]);
+    expect(confirm?.chatExecutable).toBe(false);
+    expect(decline?.chatExecutable).toBe(false);
+    expect(scan?.chatExecutable).toBe(false);
+    expect(mine?.chatExecutable).toBe(true);
+
+    expect(
+      findAllowedOperation(
+        "normal-student",
+        "POST",
+        "/api/requests/marketplace/matches/507f1f77bcf86cd799439011/confirm",
+      ),
+    ).toBeNull();
+    expect(
+      findAllowedOperation(
+        "normal-student",
+        "POST",
+        "/api/requests/marketplace/matches/507f1f77bcf86cd799439011/decline",
+      ),
+    ).toBeNull();
+    expect(
+      findAllowedOperation("normal-student", "POST", "/api/requests/marketplace/scan"),
+    ).toBeNull();
+    expect(
+      findAllowedOperation("normal-student", "GET", "/api/requests/marketplace/matches/mine"),
+    ).not.toBeNull();
+
+    const discovered = discoverOperationsForRole("normal-student", {
+      query: "marketplace confirm decline scan",
+      limit: 50,
+    });
+    expect(
+      discovered.some(
+        (op) =>
+          op.path.includes("/marketplace/") &&
+          (op.path.endsWith("/confirm") ||
+            op.path.endsWith("/decline") ||
+            op.path.endsWith("/scan")),
+      ),
+    ).toBe(false);
   });
 
   it("enforces strict role-based filtering and concrete path matching", () => {
@@ -305,6 +365,36 @@ describe("tool registry", () => {
     );
     expect(blocked.ok).toBe(false);
     expect(blocked.error).toContain("not permitted");
+
+    // Marketplace mutations cannot be resolved or executed through the chatbot,
+    // including concrete match IDs and alternate operation identifiers.
+    const marketplaceMutations = [
+      {
+        method: "POST",
+        path: "/api/requests/marketplace/matches/507f1f77bcf86cd799439011/confirm",
+      },
+      {
+        method: "POST",
+        path: "/api/requests/marketplace/matches/507f1f77bcf86cd799439011/decline",
+      },
+      { method: "POST", path: "/api/requests/marketplace/scan" },
+      {
+        method: "post",
+        path: "/api/requests/marketplace/matches/507f1f77bcf86cd799439011/confirm/",
+      },
+    ] as const;
+    const dispatchSpy = vi.spyOn(internalDispatch, "dispatchInternalApiRequest");
+    for (const attempt of marketplaceMutations) {
+      dispatchSpy.mockClear();
+      const result = await execTool.execute(
+        { method: attempt.method, path: attempt.path, body: {} },
+        { caller: studentCaller },
+      );
+      expect(result.ok, `${attempt.method} ${attempt.path}`).toBe(false);
+      expect(result.error).toMatch(/not permitted|not chatbot-executable|does not exist/i);
+      expect(dispatchSpy, `${attempt.method} ${attempt.path}`).not.toHaveBeenCalled();
+    }
+    dispatchSpy.mockRestore();
 
     // Administrator can execute PATCH /api/accounts/users/:id/status via both curated and universal tool
     const adminCaller: AiCaller = {

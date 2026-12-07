@@ -5,6 +5,7 @@ import {
   getAdvisingStudentIdentityMap,
   getScheduleStudent,
   getStudentProfile,
+  syncStudentStudyGroup,
   type CurrentAccount,
 } from "../accounts/service.js";
 import { StudentProfile } from "../accounts/model.js";
@@ -27,6 +28,8 @@ import { SlotChangeRequest, SwapRequest } from "./model.js";
 import { slotChangeReviewService } from "./slot-change-review-service.js";
 import { notifyAssignedAdvisorOfSlotChange } from "./req119-notifications.js";
 import { notifySwapRequestCompleted, notifySwapRequestOpened } from "./req117-notifications.js";
+import { marketplaceMatchService } from "./match-service.js";
+import { enqueueMarketplaceRematch } from "./match-rematch.js";
 import {
   type CreateSlotChangeRequest,
   slotChangeRequestStatusSchema,
@@ -342,6 +345,18 @@ const defaultDependencies = {
     (await ScheduleWorkflow.find({ studentUserId: { $in: userIds }, academicTermId })
       .select("studentUserId actions.action actions.sourceId actions.revision actions.actorRole")
       .lean()) as unknown as EligibleRequesterWorkflow[],
+  enqueueMarketplaceRematch: (academicTermId: string) => enqueueMarketplaceRematch(academicTermId),
+  syncStudyGroup: syncStudentStudyGroup,
+  invalidateMarketplaceMatchesForRequests: (
+    requestIds: readonly Types.ObjectId[],
+    reason: string,
+    session: ClientSession,
+  ) => marketplaceMatchService.invalidateMatchesForRequestIds(requestIds, reason, session),
+  invalidateMarketplaceMatchesForStudents: (
+    userIds: readonly string[],
+    reason: string,
+    session: ClientSession,
+  ) => marketplaceMatchService.invalidateMatchesForStudentUserIds(userIds, reason, session),
   createSwapRequest: async (input: CreateSwapRequestRecord): Promise<SwapRequestView> => {
     // REQ-117: the Open request and the requester's notification commit together.
     const request = await SwapRequest.db.transaction(async (session) => {
@@ -600,6 +615,18 @@ function sameNumberSet(left: readonly number[], right: readonly number[]) {
 export function createRequestsService(overrides: Partial<typeof defaultDependencies> = {}) {
   const deps = { ...defaultDependencies, ...overrides };
 
+  // Marketplace rematching runs after the business transaction commits; the job row retries.
+  async function enqueueRematch(academicTermIds: Iterable<string>) {
+    for (const academicTermId of new Set(academicTermIds)) {
+      if (!academicTermId) continue;
+      try {
+        await deps.enqueueMarketplaceRematch(academicTermId);
+      } catch (error) {
+        console.error("Unable to enqueue marketplace rematch", academicTermId, error);
+      }
+    }
+  }
+
   // One authorization boundary for details and comparison, including masked scope failures.
   async function staffRequest(caller: CurrentAccount, requestId: string) {
     if (caller.role !== "advisor" && caller.role !== "coordinator") {
@@ -701,7 +728,7 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
       const objectId = new Types.ObjectId(requestId);
       const requesterId = new Types.ObjectId(profile._id.toString());
       const ownedRequest = await SwapRequest.findOne({ _id: objectId, requester: requesterId })
-        .select("status")
+        .select("status academicTermId")
         .lean();
 
       if (!ownedRequest) {
@@ -715,7 +742,7 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
       const withdrawnRequest = await SwapRequest.findOneAndUpdate(
         { _id: objectId, requester: requesterId, status: "Open" },
         { $set: { status: "Withdrawn" } },
-        { new: true, runValidators: true },
+        { returnDocument: "after", runValidators: true },
       )
         .select("_id status")
         .lean();
@@ -723,6 +750,34 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
       if (!withdrawnRequest) {
         throw new SwapRequestError(409, "Only open swap requests can be withdrawn.");
       }
+
+      // Release any active marketplace reservation tied to this preference.
+      const rematchTermIds = new Set<string>(
+        ownedRequest.academicTermId ? [ownedRequest.academicTermId] : [],
+      );
+      const session = await deps.startSession();
+      try {
+        session.startTransaction();
+        const invalidated = await deps.invalidateMarketplaceMatchesForRequests(
+          [objectId],
+          "A participant withdrew their open swap preference.",
+          session,
+        );
+        await session.commitTransaction();
+        for (const termId of invalidated?.academicTermIds ?? []) rematchTermIds.add(termId);
+      } catch (error) {
+        if (session.inTransaction()) {
+          try {
+            await session.abortTransaction();
+          } catch {
+            // Preserve withdrawal success; matching can recover on the next scan.
+          }
+        }
+        console.error("Unable to invalidate marketplace matches after withdrawal", error);
+      } finally {
+        await session.endSession();
+      }
+      await enqueueRematch(rematchTermIds);
 
       return { id: withdrawnRequest._id.toString(), status: "Withdrawn" };
     },
@@ -934,7 +989,7 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
         // transaction, so concurrent completions serialize on the request and only one commits.
         const claimed = await SwapRequest.findOneAndUpdate(
           { _id: objectId, academicTermId: request.academicTermId, status: "Open" },
-          { $set: { status: "Completed" } },
+          { $set: { status: "Completed", completionSource: "manual" } },
           { returnDocument: "after", runValidators: true, session },
         ).lean();
         if (!claimed) {
@@ -997,6 +1052,9 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
         if (viewerUpdate.matchedCount !== 1 || requesterUpdate.matchedCount !== 1) {
           throw new SwapRequestError(409, "A student schedule changed while completing this swap.");
         }
+        // StudentSchedule.groupNumber is authoritative; keep the profile roster group in step.
+        await deps.syncStudyGroup(viewerProfile._id, requesterSchedule.groupNumber, session);
+        await deps.syncStudyGroup(requesterProfile._id, viewerSchedule.groupNumber, session);
 
         const viewerWorkflowUpdate = await ScheduleWorkflow.updateOne(
           { studentUserId: caller.id, academicTermId: request.academicTermId },
@@ -1035,6 +1093,15 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
           );
         }
 
+        // Manual completion must invalidate any active marketplace matches for these students
+        // before leftover Open preferences are withdrawn, so a marketplace execution cannot
+        // proceed on stale schedule revisions.
+        const invalidated = await deps.invalidateMarketplaceMatchesForStudents(
+          [viewerProfile.userId, requesterProfile.userId],
+          "A participant completed a manual whole-schedule swap.",
+          session,
+        );
+
         // The target request is already Completed above, so this only closes any other Open
         // requests belonging to either participant. Keep the cleanup in this transaction so
         // neither participant can retain an active request for their previous group.
@@ -1056,6 +1123,7 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
         );
 
         await session.commitTransaction();
+        await enqueueRematch([request.academicTermId, ...(invalidated?.academicTermIds ?? [])]);
         return {
           id: objectId.toString(),
           status: "Completed",
@@ -1616,7 +1684,10 @@ export function createRequestsService(overrides: Partial<typeof defaultDependenc
       };
 
       try {
-        return await deps.createSwapRequest(request);
+        const created = await deps.createSwapRequest(request);
+        // Automatic marketplace matching runs from a retried job; the Open request stays committed.
+        await enqueueRematch([created.academicTermId]);
+        return created;
       } catch (error) {
         if (isDuplicateKey(error)) {
           throw new SwapRequestError(

@@ -50,6 +50,14 @@ export function configureAuth(
     },
     session: { cookieCache: { enabled: false } },
     rateLimit: { enabled: true, storage: "database", window: 60, max: 20 },
+    // Better Auth only reads IP from configured headers (not the raw socket). Chronos sets
+    // `x-chronos-client-ip` from the connection address in app.ts so local/direct traffic
+    // is not collapsed into one shared anonymous bucket. Do not list spoofable client headers.
+    advanced: {
+      ipAddress: {
+        ipAddressHeaders: ["x-chronos-client-ip"],
+      },
+    },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path === "/sign-out") {

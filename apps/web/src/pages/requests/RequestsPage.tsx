@@ -31,6 +31,8 @@ import {
 } from "../../shared/ui/styles";
 import { DestinationGroupCard } from "./components/DestinationGroupCard";
 import { NormalStudentPicker } from "./components/NormalStudentPicker";
+import { MarketplaceSection } from "./components/MarketplaceSection";
+import { CoordinatorMarketplaceSection } from "./components/CoordinatorMarketplaceSection";
 import { formatInstant } from "../../shared/ui/labels";
 import { calendarDays } from "../schedules/calendar";
 
@@ -559,6 +561,8 @@ export function RequestsPage() {
         </>
       )}
 
+      {isNormalStudent && <MarketplaceSection />}
+
       {isNormalStudent && (
         <section
           aria-labelledby="eligible-swap-requests-heading"
@@ -743,6 +747,7 @@ export function RequestsPage() {
           )}
         </section>
       )}
+      {role === "coordinator" && <CoordinatorMarketplaceSection />}
       {withdrawNotice && (
         <p role="status" className="mt-4 text-sm text-accent">
           {withdrawNotice}

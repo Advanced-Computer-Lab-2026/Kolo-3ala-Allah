@@ -17,10 +17,24 @@ import {
   reviewSlotChangeRequestSchema,
   withdrawSwapRequestParamsSchema,
 } from "./contract.js";
+import { getStudentProfile } from "../accounts/service.js";
+import {
+  coordinatorMarketplaceQuerySchema,
+  marketplaceConfirmBodySchema,
+  marketplaceDeclineBodySchema,
+  marketplaceMatchParamsSchema,
+} from "./match-contract.js";
+import { consumeStudentMarketplaceScanSlot } from "./match-throttle.js";
+import {
+  MarketplaceMatchError,
+  marketplaceMatchService,
+  type createMarketplaceMatchService,
+} from "./match-service.js";
 
 export function requestsRouter(
   auth: Auth,
   service: ReturnType<typeof createRequestsService> = requestsService,
+  marketplace: ReturnType<typeof createMarketplaceMatchService> = marketplaceMatchService,
 ) {
   const router = Router();
   router.use("/requests", requireAuth(auth));
@@ -232,6 +246,127 @@ export function requestsRouter(
     res.json(await service.withdrawSwapRequest(res.locals.user, parsed.data.id));
   });
 
+  router.get("/requests/marketplace/matches/mine", async (_req, res) => {
+    if (res.locals.user.role !== "normal-student") {
+      res.status(403).json({ message: "Only normal students may view marketplace matches." });
+      return;
+    }
+    res.set("Cache-Control", "no-store");
+    res.json(await marketplace.getMyMatches(res.locals.user));
+  });
+
+  router.get("/requests/marketplace/matches/:id", async (req, res) => {
+    const parsed = marketplaceMatchParamsSchema.safeParse(req.params);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid marketplace match identifier." });
+      return;
+    }
+    res.set("Cache-Control", "no-store");
+    res.json(await marketplace.getMatch(res.locals.user, parsed.data.id));
+  });
+
+  router.post("/requests/marketplace/matches/:id/confirm", async (req, res) => {
+    if (res.locals.user.role !== "normal-student") {
+      res.status(403).json({ message: "Only normal students may confirm marketplace matches." });
+      return;
+    }
+    const parsed = marketplaceMatchParamsSchema.safeParse(req.params);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid marketplace match identifier." });
+      return;
+    }
+    if (!marketplaceConfirmBodySchema.safeParse(req.body ?? {}).success) {
+      res.status(400).json({ message: "Confirming a marketplace match takes no request body." });
+      return;
+    }
+    res.json(await marketplace.confirmMatch(res.locals.user, parsed.data.id));
+  });
+
+  router.post("/requests/marketplace/matches/:id/decline", async (req, res) => {
+    if (res.locals.user.role !== "normal-student") {
+      res.status(403).json({ message: "Only normal students may decline marketplace matches." });
+      return;
+    }
+    const parsed = marketplaceMatchParamsSchema.safeParse(req.params);
+    if (!parsed.success) {
+      res.status(400).json({ message: "Invalid marketplace match identifier." });
+      return;
+    }
+    if (!marketplaceDeclineBodySchema.safeParse(req.body ?? {}).success) {
+      res.status(400).json({ message: "Declining a marketplace match takes no request body." });
+      return;
+    }
+    res.json(await marketplace.declineMatch(res.locals.user, parsed.data.id));
+  });
+
+  router.post("/requests/marketplace/scan", async (req, res) => {
+    // Coordinator oversight is read-only; only Normal Students can trigger matching.
+    if (res.locals.user.role !== "normal-student") {
+      res.status(403).json({ message: "Only normal students may refresh marketplace matching." });
+      return;
+    }
+    if (
+      req.body !== undefined &&
+      !(typeof req.body === "object" && Object.keys(req.body as object).length === 0)
+    ) {
+      res.status(400).json({ message: "Refreshing marketplace matching takes no request body." });
+      return;
+    }
+
+    // Prefer the service's own term-scoped, throttled student scan when it exists.
+    const scoped = (
+      marketplace as {
+        scanForStudent?: (user: typeof res.locals.user) => Promise<{ createdMatchIds: string[] }>;
+      }
+    ).scanForStudent;
+    if (typeof scoped === "function") {
+      res.json(await scoped.call(marketplace, res.locals.user));
+      return;
+    }
+
+    const slot = await consumeStudentMarketplaceScanSlot(res.locals.user.id);
+    if (!slot.ok) {
+      res.set("Retry-After", String(Math.ceil(slot.retryAfterMs / 1000)));
+      res.status(429).json({ message: "Matching was refreshed too recently. Try again shortly." });
+      return;
+    }
+    const profile = await getStudentProfile(res.locals.user.id);
+    if (!profile?.currentAcademicTermId) {
+      res.status(409).json({ message: "Your profile has no current academic term." });
+      return;
+    }
+    res.json(await marketplace.scanAndProposeMatches(profile.currentAcademicTermId));
+  });
+
+  router.get("/requests/marketplace/oversight", async (req, res) => {
+    if (res.locals.user.role !== "coordinator") {
+      res.status(403).json({
+        message: "Only Coordinators may oversee the schedule swap marketplace.",
+      });
+      return;
+    }
+    const parsed = coordinatorMarketplaceQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({
+        message: parsed.error.issues[0]?.message ?? "Invalid marketplace filters.",
+      });
+      return;
+    }
+    res.set("Cache-Control", "no-store");
+    const filters = {
+      ...(parsed.data.status !== undefined ? { status: parsed.data.status } : {}),
+      ...(parsed.data.matchType !== undefined ? { matchType: parsed.data.matchType } : {}),
+      ...(parsed.data.academicTermId !== undefined
+        ? { academicTermId: parsed.data.academicTermId }
+        : {}),
+      ...(parsed.data.proposedFrom !== undefined ? { proposedFrom: parsed.data.proposedFrom } : {}),
+      ...(parsed.data.proposedTo !== undefined ? { proposedTo: parsed.data.proposedTo } : {}),
+      page: parsed.data.page,
+      pageSize: parsed.data.pageSize,
+    };
+    res.json(await marketplace.getCoordinatorMatches(res.locals.user, filters));
+  });
+
   router.use(
     (
       error: unknown,
@@ -244,6 +379,14 @@ export function requestsRouter(
         return;
       }
       if (error instanceof SwapRequestError) {
+        res.status(error.status).json({ message: error.message });
+        return;
+      }
+      if (error instanceof MarketplaceMatchError) {
+        const retryAfter = (error as { retryAfterSeconds?: number }).retryAfterSeconds;
+        if ((error.status as number) === 429 && retryAfter !== undefined) {
+          res.set("Retry-After", String(Math.max(1, Math.ceil(retryAfter))));
+        }
         res.status(error.status).json({ message: error.message });
         return;
       }

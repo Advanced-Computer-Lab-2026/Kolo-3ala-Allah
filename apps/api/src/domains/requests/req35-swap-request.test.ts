@@ -130,6 +130,7 @@ function setup(overrides: NonNullable<Parameters<typeof createRequestsService>[0
     getEligibleDestinationGroups: vi.fn(async () => desiredGroups),
     findOpenSwapRequest: vi.fn(async () => false),
     createSwapRequest: vi.fn(async () => savedRequest),
+    enqueueMarketplaceRematch: vi.fn(async () => undefined),
     now: vi.fn(() => new Date("2026-10-08T12:00:00.000Z")),
     ...overrides,
   };
@@ -158,6 +159,7 @@ describe("REQ-35 whole-schedule swap request submission", () => {
       expect.objectContaining({ requester: profile._id, currentGroup: "1" }),
     );
     expect(deps.findOpenSwapRequest).toHaveBeenCalledWith(profile._id);
+    expect(deps.enqueueMarketplaceRematch).toHaveBeenCalledWith(schedule.schedule!.term.id);
   });
 
   it("rejects requests when a student already has an open request", async () => {

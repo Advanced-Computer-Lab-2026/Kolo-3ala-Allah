@@ -62,18 +62,18 @@ the code they verify.
 
 Create these as requirements are implemented, rather than as empty folders:
 
-| API domain      | Client page area | Ownership                                  |
-| --------------- | ---------------- | ------------------------------------------ |
-| `accounts`      | `accounts`       | User profiles and account administration   |
-| `terms`         | `terms`          | Academic terms and deadlines               |
-| `courses`       | `courses`        | Course catalogue and curriculum            |
-| `offerings`     | `offerings`      | Term offerings and teaching slots          |
-| `schedules`     | `schedules`      | Standard and advising schedules            |
-| `advising`      | `advising`       | Advisor assignment and advising workflow   |
-| `requests`      | `requests`       | Swap, slot-change, and approval requests   |
-| `finance`       | `finance`        | Extra hours, wallet, payments, and refunds |
-| `graduation`    | `graduation`     | Plans and exit exams                       |
-| `notifications` | `notifications`  | In-app and email notifications             |
+| API domain      | Client page area | Ownership                                                     |
+| --------------- | ---------------- | ------------------------------------------------------------- |
+| `accounts`      | `accounts`       | User profiles and account administration                      |
+| `terms`         | `terms`          | Academic terms and deadlines                                  |
+| `courses`       | `courses`        | Course catalogue and curriculum                               |
+| `offerings`     | `offerings`      | Term offerings and teaching slots                             |
+| `schedules`     | `schedules`      | Standard and advising schedules                               |
+| `advising`      | `advising`       | Advisor assignment and advising workflow                      |
+| `requests`      | `requests`       | Swap, slot-change, marketplace matches, and approval requests |
+| `finance`       | `finance`        | Extra hours, wallet, payments, and refunds                    |
+| `graduation`    | `graduation`     | Plans and exit exams                                          |
+| `notifications` | `notifications`  | In-app and email notifications                                |
 
 External calendar and payment providers belong behind integration adapters.
 Page folders remain organized around user navigation; role-specific pages can

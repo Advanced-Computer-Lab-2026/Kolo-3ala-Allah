@@ -4,13 +4,17 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceLayout, workspaceNavigation } from "./WorkspaceLayout";
 const account = vi.hoisted(() => ({ role: "administrator" }));
+const unread = vi.hoisted(() => ({ data: 2 as number | undefined }));
 vi.mock("../pages/accounts/session", () => ({
   useAccount: () => ({ data: { role: account.role, name: "Example" } }),
 }));
 vi.mock("../pages/accounts/LogoutButton", () => ({ LogoutButton: () => <button>Log out</button> }));
-vi.mock("../shared/api/notifications", () => ({ useUnreadNotificationCount: () => ({ data: 2 }) }));
+vi.mock("../shared/api/notifications", () => ({
+  useUnreadNotificationCount: () => ({ data: unread.data }),
+}));
 afterEach(cleanup);
 beforeEach(() => {
+  unread.data = 2;
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
 });
 
@@ -140,5 +144,28 @@ describe("role navigation", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("main"));
     expect(screen.getByRole("main").getAttribute("aria-label")).toBe("Courses");
+  });
+
+  it("keeps unique React keys when the unread badge remounts on repeated counts", () => {
+    // Regression: bell and badge previously both used key={unreadCount}, so counts like 3/4
+    // produced "Encountered two children with the same key" in every marketplace session.
+    const keyWarnings: string[] = [];
+    const consoleError = vi.spyOn(console, "error").mockImplementation((...args) => {
+      keyWarnings.push(args.map(String).join(" "));
+    });
+    account.role = "normal-student";
+    for (const count of [3, 3, 4, 5, 6, 7]) {
+      unread.data = count;
+      cleanup();
+      render(
+        <MemoryRouter>
+          <WorkspaceLayout />
+        </MemoryRouter>,
+      );
+      expect(screen.getByRole("link", { name: `Notifications, ${count} unread` })).toBeTruthy();
+      expect(screen.getByText(String(count))).toBeTruthy();
+    }
+    expect(keyWarnings.some((message) => /same key/i.test(message))).toBe(false);
+    consoleError.mockRestore();
   });
 });

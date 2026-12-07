@@ -98,3 +98,11 @@ export {
 } from "./account-status-service.js";
 
 export { findReminderRecipients } from "./reminder-query.js";
+
+export {
+  assertMarketplaceStudentEligibility,
+  filterMarketplaceEligibleProfiles,
+  syncStudentStudyGroup,
+  type MarketplaceStudentEligibility,
+  type MarketplaceEligibilityFailure,
+} from "./marketplace-eligibility-service.js";

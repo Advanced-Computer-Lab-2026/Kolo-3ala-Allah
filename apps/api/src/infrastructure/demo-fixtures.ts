@@ -20,6 +20,25 @@ export const demoUsers: DemoUser[] = [
   ...(process.env.CHRONOS_DEMO_SWAP_FIXTURES === "true"
     ? [{ key: "normal-student-2", role: "normal-student" as const, name: "Mina Youssef" }]
     : []),
+  ...(process.env.CHRONOS_DEMO_MARKETPLACE_FIXTURES === "true"
+    ? [
+        {
+          key: "marketplace-student-a",
+          role: "normal-student" as const,
+          name: "Layla Farouk",
+        },
+        {
+          key: "marketplace-student-b",
+          role: "normal-student" as const,
+          name: "Youssef Mansour",
+        },
+        {
+          key: "marketplace-student-c",
+          role: "normal-student" as const,
+          name: "Nour El-Din",
+        },
+      ]
+    : []),
   { key: "advising-student", role: "advising-student", name: "Mohamed Salah" },
   { key: "advisor", role: "advisor", name: "Dr. Nadia Hassan" },
   { key: "coordinator", role: "coordinator", name: "Dr. Karim Mostafa" },

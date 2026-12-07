@@ -59,9 +59,23 @@ const swapRequestSchema = new Schema(
       enum: ["Open", "Completed", "Withdrawn", "Expired"],
       default: "Open",
     },
+    /** Set when the request is completed; null for open/withdrawn/expired rows. */
+    completionSource: {
+      type: String,
+      enum: ["manual", "marketplace"],
+      default: null,
+    },
+    marketplaceMatchId: {
+      type: Schema.Types.ObjectId,
+      ref: "SwapMarketplaceMatch",
+      default: null,
+    },
   },
   { timestamps: true },
 );
+swapRequestSchema.index({ academicTermId: 1, status: 1, currentGroup: 1 });
+swapRequestSchema.index({ academicTermId: 1, status: 1, desiredGroups: 1 });
+swapRequestSchema.index({ status: 1, academicTermId: 1, createdAt: 1, _id: 1 });
 
 swapRequestSchema.index(
   { requester: 1 },
