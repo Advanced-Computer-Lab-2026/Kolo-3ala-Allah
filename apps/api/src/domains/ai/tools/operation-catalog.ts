@@ -57,6 +57,8 @@ const EXCLUDED_EXACT_PATHS = new Set([
   "/api/calendar/google/callback",
   // These workflows have no reviewed chatbot role mapping.
   "/api/rooms/availability",
+  "/api/rooms/reservations",
+  "/api/rooms/reservations/{reservationId}/cancel",
   "/api/advising/students/{id}/mandatory-course-removal-requests",
   "/api/advising/mandatory-course-removal-requests",
   "/api/advising/mandatory-course-removal-requests/pending",

@@ -18,6 +18,9 @@ function partsAt(instant: number) {
   };
 }
 export type TimeRange = { startsAt: Date; endsAt: Date };
+export function cairoLocalParts(instant: Date) {
+  return partsAt(instant.getTime());
+}
 export function nextCalendarDate(date: string) {
   const next = new Date(`${date}T12:00:00Z`);
   next.setUTCDate(next.getUTCDate() + 1);

@@ -19,6 +19,8 @@ import { graduationRouter } from "./domains/graduation/routes.js";
 import { aiRouter } from "./domains/ai/routes.js";
 import { roomsRouter } from "./domains/rooms/routes.js";
 import { roomAvailabilityRouter } from "./domains/rooms/availability-routes.js";
+import { roomReservationsRouter } from "./domains/rooms/reservation-routes.js";
+import { RoomReservationConflictError } from "./domains/rooms/timetable-protection.js";
 import { handleStripeCheckoutWebhook } from "./domains/finance/service.js";
 
 export function createApp(
@@ -45,6 +47,7 @@ export function createApp(
     ai?: Parameters<typeof aiRouter>[2];
     rooms?: Parameters<typeof roomsRouter>[1];
     roomAvailability?: Parameters<typeof roomAvailabilityRouter>[1];
+    roomReservations?: Parameters<typeof roomReservationsRouter>[1];
   } = {},
 ) {
   const app = express();
@@ -105,6 +108,7 @@ export function createApp(
   app.use("/api", notificationsRouter(auth, services.notifications));
   app.use("/api", offeringsRouter(auth, services.offerings));
   app.use("/api", roomAvailabilityRouter(auth, services.roomAvailability));
+  app.use("/api", roomReservationsRouter(auth, services.roomReservations));
   app.use("/api", roomsRouter(auth, services.rooms));
   app.use(
     "/api",
@@ -135,6 +139,13 @@ export function createApp(
 
   app.use(
     (error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+      if (error instanceof RoomReservationConflictError) {
+        const staff = ["administrator", "coordinator"].includes(res.locals.user?.role);
+        res
+          .status(409)
+          .json({ message: error.message, ...(staff ? { conflicts: error.conflicts } : {}) });
+        return;
+      }
       if (
         typeof error === "object" &&
         error !== null &&

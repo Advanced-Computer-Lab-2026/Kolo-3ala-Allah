@@ -1,5 +1,6 @@
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
+import { roomMutationErrorSchema } from "./conflict-contract.js";
 
 const label = z.string().trim().min(1).max(200);
 const time = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "Use HH:mm.");
@@ -136,7 +137,7 @@ export function registerRoomsOpenApi(registry: OpenAPIRegistry) {
     404: { description: "Room not found" },
     409: {
       description: "Room alias already claimed, or stale revision",
-      content: json(z.object({ message: z.string() })),
+      content: json(roomMutationErrorSchema),
     },
     500: { description: "Service unavailable" },
   };

@@ -1,5 +1,6 @@
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
+import { roomMutationErrorSchema } from "../rooms/conflict-contract.js";
 
 export const seasons = ["winter", "spring", "summer"] as const;
 const instant = z.iso.datetime({ offset: true });
@@ -68,7 +69,7 @@ export type AcademicTermView = z.infer<typeof academicTermSchema>;
 
 export function registerTermsOpenApi(registry: OpenAPIRegistry) {
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
-  const message = json(z.object({ message: z.string() }));
+  const message = json(roomMutationErrorSchema);
   registry.registerPath({
     method: "post",
     path: "/api/terms",

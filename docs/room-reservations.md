@@ -4,9 +4,10 @@
 
 This is an approved Sprint 3 extra-feature specification, separate from the
 [course workbook requirements](../.agent/requirements/requirements.md). Steps 1
-through 3 are implemented: specification/baseline, staff room catalogue, booking
-policy and student date-specific availability APIs. Reservations, closures and
-screens remain for Steps 4–8; availability search does not create a booking.
+through 4 are implemented: specification/baseline, staff room catalogue, booking
+policy, availability, student booking/cancellation and timetable protection APIs.
+Staff oversight, notifications, closure mutations and screens remain for Steps
+5–8. Availability search itself does not create a booking.
 
 Follow [contributor guidance](../AGENTS.md),
 [architecture](architecture.md), [UI decisions](ui-improvements.md) and
@@ -302,9 +303,9 @@ or reviewer details are returned. Availability is advisory and can become stale.
 It reports occupancy for a date, including historical dates; booking-window,
 past-time, personal-limit and atomic revalidation checks belong to Step 4.
 
-The new reservation/block collections currently contain only occupancy fields
-and timestamps; there are no creation, cancellation or management endpoints yet.
-Steps 4–5 will extend these records for their full mutation workflows. Existing
+Step 3 introduced reservation/block occupancy fields and read-side queries;
+Step 4 extends reservations with booking and cancellation metadata/endpoints.
+Block-management mutations remain for Step 5. Existing
 offering payloads and student/staff room contracts are unchanged. Regenerate
 OpenAPI and client types through `pnpm api:generate`; no client call sites need
 updating in this API-only step.
@@ -335,6 +336,110 @@ Step 3 verification on 7 December 2026:
 - No browser review was performed: no screens changed. Browser and accessibility
   checks remain for the UI steps. Booking mutations and their atomic revalidation
   remain for Step 4; block management remains for Step 5.
+
+## Step 4 safe bookings and timetable protection
+
+All reservation endpoints require an active normal or advising student. Writes
+also require a trusted origin. The service checks student access as well as the
+HTTP middleware; the organizer always comes from the authenticated account.
+Staff do not gain student booking access. These endpoints remain outside chatbot
+discovery/execution until those workflows are reviewed.
+
+| Method and path                                       | Behavior                                                                                                              |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/rooms/reservations`                        | Create an instantly confirmed reservation; 201 for a new record or 200 for an idempotent replay.                      |
+| `GET /api/rooms/reservations`                         | List own reservations only; `view=upcoming` (default), `history` or `all`, with existing `limit`/`offset` pagination. |
+| `POST /api/rooms/reservations/{reservationId}/cancel` | Cancel an own future reservation; accepts an optional reason and safely repeats the original cancellation.            |
+
+Creation requires `roomId`, UTC/offset-aware `startsAt` and `endsAt`, `purpose`
+(1–500 characters), integer `attendance` and a client-generated UUID `requestKey`.
+Unknown fields, including an organizer override, are rejected. The response
+contains room code/building snapshots, purpose, attendance, UTC timestamps, status
+and cancellation metadata. It does not expose organizer IDs, request keys/hashes
+or other users' bookings. Legacy occupancy records may have null metadata; new
+bookings always populate those fields. Completed display status is derived from
+the end instant, without rewriting the stored confirmed status.
+
+Booking checks execute under the existing catalogue mutation lock and MongoDB
+transaction. Reads use the same session and operations within that session are
+sequential. The backend rechecks:
+
+- A future start, the same Cairo date for both endpoints, whole-minute boundaries,
+  configured minute increments and maximum elapsed duration. The increment grid is
+  anchored at local midnight. Absolute instants distinguish repeated DST hours.
+- The advance window through the final Cairo date inclusively (today plus the
+  configured number of days), rather than a fixed UTC-hour duration.
+- An active, bookable, reviewed room, sufficient attendance capacity and continuous
+  opening time after subtracting teaching, confirmed reservations and active blocks.
+- No overlapping own reservation in any room and no excess of the configured
+  upcoming/ongoing booking count. Intervals remain half-open, so adjacent stays
+  are permitted. Cancelled and completed bookings do not consume that allowance.
+
+A unique partial `(organizerId, requestKey)` index deduplicates retries without
+rejecting older occupancy records that lack keys. A canonical payload hash treats
+equivalent offset timestamps identically. Reusing a key with changed booking data
+returns 409; retrying after cancellation returns the same cancelled record and
+never creates another booking. Failed attempts roll back the record and can retry
+the same key. Cancellation conditionally claims the confirmed, not-yet-started
+record, retains actor/time/reason and releases occupancy and allowance atomically.
+Another owner's reservation is reported as not found. Started bookings cannot be
+cancelled through the student endpoint.
+
+Offering creation, published slot changes and publication already run inside
+`withOfferingMutation`. Before commit, that wrapper now validates confirmed room
+reservations against the transaction's resulting teaching state. Conflicting
+changes roll back, including publication flags, revisions and term teaching dates.
+Real term persistence now uses the same global catalogue lock; existing injected
+model adapters retain their optimistic-write contract. Lock ordering stays
+catalogue before offering-term. Unpublished copies/drafts do not occupy rooms,
+and existing draft-only duplication behavior is preserved.
+
+Staff receive a 409 with affected reservation IDs, readable room codes and times
+when a teaching change would conflict. Organizer identities and purposes are not
+included. No automatic cancellation occurs. Student owners can explicitly cancel
+future bookings now; staff cancellation/oversight arrives in Step 5. Ongoing
+bookings require a different teaching room/time or waiting until the booking ends.
+As an interim safeguard, all room metadata edits with ongoing/future confirmed
+reservations are blocked; Step 5 will refine this into field-specific checks.
+
+Creation/cancellation expose internal transaction-participant hooks for durable
+notification writes in Step 5. They do not send notifications yet. Participants
+must use the supplied session and must not perform external side effects before
+commit. New tests verify rollback if a participant fails after the booking write.
+
+No destructive migration is required. New metadata fields are nullable for
+legacy occupancy; the unique index only covers records with string request keys.
+Regenerate both API artifacts after the new endpoints and optional staff conflict
+response fields; neither artifact is hand-edited. No frontend call sites change
+in this backend step.
+
+Step 4 baseline: HEAD `f190814`, clean working tree, 306 protected test-related
+files with digest
+`401C0505051C4B08E9D230CB2F2E42836E3E779D7E913831B7CF004D2E8D9B85`
+using the earlier procedure. All existing test files remain protected. Two new
+test files cover real replica-set transactions/concurrency and HTTP authorization,
+input validation and conflict responses. Focused verification passed 258 tests
+in 13 files, including unchanged room, term, offering and AI registry tests.
+Step 4 verification on 7 December 2026:
+
+- Added 50 tests in two new files; no existing tests, snapshots, fixtures or test
+  helpers were modified. The new database suite runs its own disposable replica
+  set and does not depend on `MONGODB_TEST_URI`.
+- `pnpm api:generate`: passed; endpoints and optional staff conflict details are
+  reflected in generated API artifacts.
+- `pnpm check`: formatting, lint, API generation and both application type checks
+  passed. Script type checking remains blocked by the pre-existing `DemoUser.email`
+  errors in `scripts/create-probation-demo.ts` at lines 33, 35, 41 and 47. That
+  script was not edited; tests and builds were run separately.
+- `pnpm test:all` with the installed MongoDB binary: API passed 155 files and 1,886
+  tests, with 60 files/380 tests skipped under existing conditions; web passed 78
+  files and 569 tests. Existing web localhost:3000 diagnostics did not fail tests.
+- `pnpm build`: passed for both applications.
+- Documentation formatting/links and `git diff --check`: passed. All 306 protected
+  existing test-related files still match the Step 4 baseline digest exactly.
+- No browser review was performed because no screens changed. Staff oversight,
+  notifications and closures remain for Step 5; UI/browser review remains for
+  Steps 6–8.
 
 ## Exclusions
 

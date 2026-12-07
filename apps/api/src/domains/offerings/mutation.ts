@@ -4,6 +4,7 @@ import {
   touchCourseCatalogueMutation,
 } from "../courses/mutation.js";
 import { reconcileTermScheduleSeats } from "./seat-accounting.js";
+import { assertRoomReservationsFitTeaching } from "../rooms/timetable-protection.js";
 
 const mutationSchema = new Schema({
   _id: { type: String, required: true },
@@ -57,6 +58,8 @@ export async function withOfferingMutation<T>(
     // Keep the global catalogue lock first so course rename/delete cannot race term writes.
     await acquireOfferingTermMutation(academicTermId, session);
     // Competing updates in one term retry with a fresh snapshot before checking clashes.
-    return mutate(session);
+    const result = await mutate(session);
+    await assertRoomReservationsFitTeaching(session);
+    return result;
   });
 }

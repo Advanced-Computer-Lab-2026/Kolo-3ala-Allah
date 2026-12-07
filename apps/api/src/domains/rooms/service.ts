@@ -1,4 +1,6 @@
 import type { InferSchemaType } from "mongoose";
+import type { ClientSession } from "mongoose";
+import { assertRoomHasNoActiveReservations } from "./timetable-protection.js";
 import { withCourseCatalogueMutation } from "../courses/mutation.js";
 import { listTeachingRoomLabels } from "../offerings/room-labels.js";
 import {
@@ -137,6 +139,7 @@ export function createRoomService() {
           const current = await Room.findById(id).session(session).lean();
           if (!current) return null;
           if (current.revision !== revision) throw stale();
+          await assertRoomHasNoActiveReservations(id, session);
           const merged = createRoomSchema.parse({
             code: current.code,
             building: current.building,
@@ -185,8 +188,8 @@ export function createRoomService() {
         return roomView(reviewed);
       });
     },
-    async getPolicy(): Promise<BookingPolicyView> {
-      const policy = await RoomBookingPolicy.findById("default").lean();
+    async getPolicy(session: ClientSession | null = null): Promise<BookingPolicyView> {
+      const policy = await RoomBookingPolicy.findById("default").session(session).lean();
       return policy
         ? {
             incrementMinutes: policy.incrementMinutes,
