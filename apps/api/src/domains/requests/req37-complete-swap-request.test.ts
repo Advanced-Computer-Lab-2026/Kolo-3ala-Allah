@@ -154,12 +154,20 @@ function setup(
   const publish = vi.spyOn(notifications, "publish").mockResolvedValue(undefined);
   const prepareOfferingMutation = vi.fn(async () => undefined);
   const acquireOfferingMutation = vi.fn(async () => undefined);
+  const syncStudyGroup = vi.fn(async () => undefined);
+  const enqueueMarketplaceRematch = vi.fn(async () => undefined);
   const service = createRequestsService({
     startSession: vi.fn(async () => session as never),
     prepareOfferingMutation,
     acquireOfferingMutation,
     getTerm: vi.fn(async () => ({ swapDeadline: termSwapDeadline }) as never),
     now: () => now,
+    invalidateMarketplaceMatchesForStudents: vi.fn(async () => ({
+      academicTermIds: [],
+      matchIds: [],
+    })),
+    syncStudyGroup,
+    enqueueMarketplaceRematch,
   });
   return {
     session,
@@ -171,6 +179,8 @@ function setup(
     publish,
     prepareOfferingMutation,
     acquireOfferingMutation,
+    syncStudyGroup,
+    enqueueMarketplaceRematch,
   };
 }
 
@@ -188,6 +198,8 @@ describe("REQ-37 complete an eligible whole-schedule swap", () => {
       publish,
       prepareOfferingMutation,
       acquireOfferingMutation,
+      syncStudyGroup,
+      enqueueMarketplaceRematch,
     } = setup();
 
     await expect(service.completeSwapRequest(viewer, requestId.toString())).resolves.toEqual({
@@ -195,6 +207,16 @@ describe("REQ-37 complete an eligible whole-schedule swap", () => {
       status: "Completed",
       newGroupNumber: "2",
     });
+    // Profile study groups follow the exchanged schedules inside the same transaction.
+    expect(syncStudyGroup.mock.calls).toEqual([
+      [viewerProfileId, "2", session],
+      [requesterProfileId, "1", session],
+    ]);
+    // Marketplace rematching is enqueued only after the swap commits.
+    expect(enqueueMarketplaceRematch).toHaveBeenCalledWith(termId);
+    expect(enqueueMarketplaceRematch.mock.invocationCallOrder[0]).toBeGreaterThan(
+      session.commitTransaction.mock.invocationCallOrder[0]!,
+    );
 
     expect(session.startTransaction).toHaveBeenCalledOnce();
     expect(prepareOfferingMutation).toHaveBeenCalledWith(termId);
@@ -236,7 +258,7 @@ describe("REQ-37 complete an eligible whole-schedule swap", () => {
     });
     expect(claimUpdate).toHaveBeenCalledWith(
       { _id: requestId, academicTermId: termId, status: "Open" },
-      { $set: { status: "Completed" } },
+      { $set: { status: "Completed", completionSource: "manual" } },
       { returnDocument: "after", runValidators: true, session },
     );
     expect(cleanupUpdate).toHaveBeenCalledWith(
@@ -279,7 +301,10 @@ describe("REQ-37 complete an eligible whole-schedule swap", () => {
   });
 
   it("aborts when the conditional Open-status claim loses a concurrency race", async () => {
-    const { session, service, scheduleUpdate, publish } = setup(undefined, false);
+    const { session, service, scheduleUpdate, publish, enqueueMarketplaceRematch } = setup(
+      undefined,
+      false,
+    );
 
     await expect(service.completeSwapRequest(viewer, requestId.toString())).rejects.toMatchObject({
       status: 409,
@@ -289,6 +314,7 @@ describe("REQ-37 complete an eligible whole-schedule swap", () => {
     expect(session.commitTransaction).not.toHaveBeenCalled();
     expect(scheduleUpdate).not.toHaveBeenCalled();
     expect(publish).not.toHaveBeenCalled();
+    expect(enqueueMarketplaceRematch).not.toHaveBeenCalled();
   });
 
   it("aborts the whole swap when publishing its notification fails (REQ-117)", async () => {

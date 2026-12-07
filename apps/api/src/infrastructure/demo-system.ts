@@ -2,6 +2,7 @@ import {
   deleteDemoSlotChangeRequests,
   provisionDemoSlotChangeRequests,
 } from "../domains/requests/demo-requests.js";
+import { provisionDemoMarketplace } from "../domains/requests/demo-marketplace.js";
 import type { Auth } from "./auth.js";
 import { provisionDemoReq117 } from "../domains/notifications/demo-req117.js";
 import { provisionDemoUsers } from "./demo-users.js";
@@ -57,6 +58,8 @@ export async function provisionDemoSystem(
   if (mode === "delete") await deleteDemoDeadlineReminderNotifications();
   // REQ-40 samples belong to a demo profile, so they are removed before profiles are deleted.
   if (mode === "delete") await deleteDemoSlotChangeRequests(auth);
+  // Marketplace matches reference demo swap preferences and schedules.
+  if (mode === "delete") await provisionDemoMarketplace(auth, mode);
   // REQ-118 history references demo terms, so it is removed before term cleanup below.
   if (mode === "delete") await provisionDemoProbation(auth, mode);
   // REQ-117 cleanup reads demo profiles, so it runs before profiles are removed.
@@ -79,6 +82,8 @@ export async function provisionDemoSystem(
     await initDemoReq119Notifications(auth);
     await provisionDemoReq117(auth, mode);
     await provisionDemoReq120(auth, mode);
+    // After schedules and open preferences exist, propose marketplace matches.
+    await provisionDemoMarketplace(auth, mode);
   } else {
     await provisionDemoSchedules(auth, mode);
     const protectedReferences = await getProtectedDemoReferences();

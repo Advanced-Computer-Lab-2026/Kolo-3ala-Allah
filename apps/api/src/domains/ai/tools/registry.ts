@@ -264,6 +264,15 @@ function buildAllToolDefinitions(deps: ToolRegistryDependencies): AiToolDefiniti
             summary: `Blocked: ${method} ${path} not permitted for ${context.caller.role}`,
           };
         }
+        // Defense in depth: catalog resolution already filters chatExecutable=false,
+        // but never dispatch marketplace (or other) non-chat mutations.
+        if (!matchedOp.chatExecutable) {
+          return {
+            ok: false,
+            error: `Operation ${method} ${path} cannot be executed through the chatbot. Use the Chronos application UI instead.`,
+            summary: `Blocked: ${method} ${path} is not chatbot-executable`,
+          };
+        }
 
         const query = asRecord(args.query);
         return callChronosApi(

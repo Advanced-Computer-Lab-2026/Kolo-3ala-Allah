@@ -2,7 +2,15 @@ import { Types } from "mongoose";
 import { SlotChangeRequest, SwapRequest } from "./model.js";
 
 export async function initRequestFixtureModels() {
-  await Promise.all([SwapRequest.init(), SlotChangeRequest.init()]);
+  const { SwapMarketplaceMatch, SwapMatchReservation, SwapMatchSuppression } =
+    await import("./match-model.js");
+  await Promise.all([
+    SwapRequest.init(),
+    SlotChangeRequest.init(),
+    SwapMarketplaceMatch.init(),
+    SwapMatchReservation.init(),
+    SwapMatchSuppression.init(),
+  ]);
 }
 
 function slotSnapshot(courseCode: string, slotId: string) {

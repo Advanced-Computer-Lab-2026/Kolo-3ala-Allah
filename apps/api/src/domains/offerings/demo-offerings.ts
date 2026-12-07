@@ -77,7 +77,15 @@ export async function provisionDemoOfferings(
       day: (slot.day + 2) % 7,
       room: `${slot.room} (G2)`,
     }));
+    const group3Slots = slots.map((slot) => ({
+      ...slot,
+      id: slot.id.replace(`-${slot.groupNumber}-`, "-3-"),
+      groupNumber: "3",
+      day: (slot.day + 4) % 7,
+      room: `${slot.room} (G3)`,
+    }));
     const firstAlternateSlotId = alternateGroupSlots[0]!.id;
+    const firstGroup3SlotId = group3Slots[0]!.id;
     await CourseOffering.updateOne(
       { academicTermId, courseCode: code },
       {
@@ -88,7 +96,7 @@ export async function provisionDemoOfferings(
           published: true,
           instructors: [`Demo instructor — ${code}`],
           eligibleGroups: course.majors.map((major) => ({ major, semester: 5 })),
-          slots: [...slots, ...alternateGroupSlots],
+          slots: [...slots, ...alternateGroupSlots, ...group3Slots],
           seedTag: demoSeedTag,
         },
       },
@@ -99,6 +107,13 @@ export async function provisionDemoOfferings(
     await CourseOffering.updateOne(
       { academicTermId, courseCode: code, "slots.id": { $ne: firstAlternateSlotId } },
       { $push: { slots: { $each: alternateGroupSlots } } },
+      { runValidators: true },
+    );
+    // Marketplace circular demos need Group 3; add missing slots without rewriting
+    // administrator-managed offering rows.
+    await CourseOffering.updateOne(
+      { academicTermId, courseCode: code, "slots.id": { $ne: firstGroup3SlotId } },
+      { $push: { slots: { $each: group3Slots } } },
       { runValidators: true },
     );
   }
@@ -112,6 +127,7 @@ export async function synchronizeDemoSlotCounts(
   }[],
   session: ClientSession,
 ) {
+  const fillMarketplaceGroups = process.env.CHRONOS_DEMO_MARKETPLACE_FIXTURES === "true";
   const offerings = await CourseOffering.find({ seedTag: demoSeedTag }).session(session);
   for (const offering of offerings) {
     for (const slot of offering.slots) {
@@ -122,6 +138,16 @@ export async function synchronizeDemoSlotCounts(
             (a) => a.courseCode === offering.courseCode && a.slotIds.includes(slot.id),
           ),
       ).length;
+      // Marketplace circular demos must exercise genuinely full groups (assigned === max).
+      // Cap maximumCapacity to the live assigned count for groups 1–3 so the exchange is a
+      // zero-net permutation of full seats rather than a claim that capacity remains free.
+      if (
+        fillMarketplaceGroups &&
+        (slot.groupNumber === "1" || slot.groupNumber === "2" || slot.groupNumber === "3") &&
+        slot.assignedStudentCount > 0
+      ) {
+        slot.maximumCapacity = slot.assignedStudentCount;
+      }
     }
     await offering.save({ session });
   }

@@ -120,9 +120,11 @@ export function useWithdrawSwapRequest() {
         ),
       );
       await queryClient.invalidateQueries({ queryKey: ["my-swap-requests"] });
+      await queryClient.invalidateQueries({ queryKey: ["marketplace-matches"] });
     },
     onError: async () => {
       await queryClient.invalidateQueries({ queryKey: ["my-swap-requests"] });
+      await queryClient.invalidateQueries({ queryKey: ["marketplace-matches"] });
     },
   });
 }
@@ -168,6 +170,7 @@ export function useSubmitSwapRequest() {
       await queryClient.invalidateQueries({ queryKey: ["swap-destinations"] });
       await queryClient.invalidateQueries({ queryKey: ["my-swap-requests"] });
       await queryClient.invalidateQueries({ queryKey: ["eligible-swap-requests"] });
+      await queryClient.invalidateQueries({ queryKey: ["marketplace-matches"] });
     },
   });
 }

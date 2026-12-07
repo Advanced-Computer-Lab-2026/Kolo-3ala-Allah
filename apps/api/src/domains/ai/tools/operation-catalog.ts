@@ -15,6 +15,12 @@ export interface ChronosOperation {
   allowedRoles: readonly AiRole[];
   requirementIds: readonly number[];
   mutatesData: boolean;
+  /**
+   * When false, the operation remains in the catalog for completeness/role mapping
+   * but must not be discovered, resolved or executed by chatbot tools.
+   * Ordinary HTTP API access is unaffected.
+   */
+  chatExecutable: boolean;
   parametersSchema: Record<string, unknown>;
   requestBodySchema?: Record<string, unknown>;
 }
@@ -22,6 +28,8 @@ export interface ChronosOperation {
 interface OperationMeta {
   allowedRoles: readonly AiRole[];
   requirementIds: readonly number[];
+  /** Defaults to true. Marketplace confirmation/decline/scan set false. */
+  chatExecutable?: boolean;
 }
 
 const ALL_ROLES: readonly AiRole[] = [
@@ -361,6 +369,35 @@ const OPERATION_METADATA: Record<string, OperationMeta> = {
   "PATCH /api/requests/slot-change-requests/{id}/review": {
     allowedRoles: ADVISOR_AND_COORDINATOR,
     requirementIds: [48],
+  },
+  "GET /api/requests/marketplace/matches/mine": {
+    allowedRoles: ["normal-student"],
+    requirementIds: [],
+  },
+  "GET /api/requests/marketplace/matches/{id}": {
+    allowedRoles: ["normal-student"],
+    requirementIds: [],
+  },
+  // Marketplace mutations stay role-mapped for catalogue completeness but are
+  // explicitly non-chat-executable. Confirm/decline/scan must use the ordinary UI/API.
+  "POST /api/requests/marketplace/matches/{id}/confirm": {
+    allowedRoles: ["normal-student"],
+    requirementIds: [],
+    chatExecutable: false,
+  },
+  "POST /api/requests/marketplace/matches/{id}/decline": {
+    allowedRoles: ["normal-student"],
+    requirementIds: [],
+    chatExecutable: false,
+  },
+  "POST /api/requests/marketplace/scan": {
+    allowedRoles: ["normal-student"],
+    requirementIds: [],
+    chatExecutable: false,
+  },
+  "GET /api/requests/marketplace/oversight": {
+    allowedRoles: ["coordinator"],
+    requirementIds: [],
   },
 
   // Advising
@@ -721,6 +758,7 @@ export function getChronosOperationCatalog(): ChronosOperation[] {
         allowedRoles: meta ? [...meta.allowedRoles] : [],
         requirementIds: meta ? [...meta.requirementIds] : [],
         mutatesData: method !== "GET",
+        chatExecutable: meta?.chatExecutable !== false,
         parametersSchema: buildParametersSchema(op.parameters, componentsSchemas),
         ...(requestBodySchema ? { requestBodySchema } : {}),
       });
@@ -729,6 +767,11 @@ export function getChronosOperationCatalog(): ChronosOperation[] {
 
   cachedCatalog = operations;
   return cachedCatalog;
+}
+
+/** Test helper: drop the cached OpenAPI-derived catalog. */
+export function clearChronosOperationCatalogCache() {
+  cachedCatalog = null;
 }
 
 function tokenize(text: string): string[] {
@@ -743,7 +786,9 @@ export function discoverOperationsForRole(
   options: { query?: string; requirementId?: number; limit?: number } = {},
 ): ChronosOperation[] {
   const limit = Math.max(1, Math.min(options.limit ?? 15, 50));
-  let candidates = getChronosOperationCatalog().filter((op) => op.allowedRoles.includes(role));
+  let candidates = getChronosOperationCatalog().filter(
+    (op) => op.chatExecutable && op.allowedRoles.includes(role),
+  );
 
   if (options.requirementId !== undefined) {
     candidates = candidates.filter((op) => op.requirementIds.includes(options.requirementId!));
@@ -833,6 +878,7 @@ export function findAllowedOperation(
   }
 
   if (!bestMatch) return null;
+  if (!bestMatch.op.chatExecutable) return null;
   if (!bestMatch.op.allowedRoles.includes(role)) return null;
   return bestMatch.op;
 }

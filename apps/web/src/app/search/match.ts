@@ -94,7 +94,8 @@ export function searchFeatures(entries: SearchEntry[], query: string): SearchRes
   results.sort((a, b) => b.score - a.score);
   return {
     pages: results.filter((result) => result.entry.kind === "page"),
-    requirements: results.filter((result) => result.entry.kind === "requirement"),
+    // Features outside the workbook are listed with the requirements, without a number.
+    requirements: results.filter((result) => result.entry.kind !== "page"),
     terms: [
       ...new Set(
         tokens.filter((token) => !requirementWords.has(token)).flatMap((token) => variants(token)),

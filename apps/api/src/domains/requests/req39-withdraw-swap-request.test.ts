@@ -26,6 +26,23 @@ function queryResult<T>(value: T) {
   return query;
 }
 
+function marketplaceDeps() {
+  return {
+    startSession: vi.fn(async () => ({
+      startTransaction: vi.fn(),
+      commitTransaction: vi.fn(async () => undefined),
+      abortTransaction: vi.fn(async () => undefined),
+      endSession: vi.fn(async () => undefined),
+      inTransaction: vi.fn(() => false),
+    })) as never,
+    invalidateMarketplaceMatchesForRequests: vi.fn(async () => ({
+      academicTermIds: [],
+      matchIds: [],
+    })),
+    enqueueMarketplaceRematch: vi.fn(async () => undefined),
+  };
+}
+
 describe("REQ-39 withdraw own open whole-schedule swap request", () => {
   let server: Server | undefined;
 
@@ -40,26 +57,31 @@ describe("REQ-39 withdraw own open whole-schedule swap request", () => {
   it("atomically changes only the owned open request to Withdrawn", async () => {
     const findOne = vi
       .spyOn(SwapRequest, "findOne")
-      .mockReturnValue(queryResult({ status: "Open" }) as never);
+      .mockReturnValue(
+        queryResult({ status: "Open", academicTermId: "507f1f77bcf86cd799439099" }) as never,
+      );
     const updatedId = new Types.ObjectId(requestId);
     const findOneAndUpdate = vi
       .spyOn(SwapRequest, "findOneAndUpdate")
       .mockReturnValue(queryResult({ _id: updatedId, status: "Withdrawn" }) as never);
+    const marketplace = marketplaceDeps();
     const service = createRequestsService({
       getStudentProfile: vi.fn(async () => ({ _id: profileId }) as never),
+      ...marketplace,
     });
 
     await expect(service.withdrawSwapRequest(normalStudent, requestId)).resolves.toEqual({
       id: requestId,
       status: "Withdrawn",
     });
+    expect(marketplace.enqueueMarketplaceRematch).toHaveBeenCalledWith("507f1f77bcf86cd799439099");
 
     const ownedFilter = { _id: new Types.ObjectId(requestId), requester: profileId };
     expect(findOne).toHaveBeenCalledWith(ownedFilter);
     expect(findOneAndUpdate).toHaveBeenCalledWith(
       { ...ownedFilter, status: "Open" },
       { $set: { status: "Withdrawn" } },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     );
   });
 
@@ -70,6 +92,7 @@ describe("REQ-39 withdraw own open whole-schedule swap request", () => {
       const update = vi.spyOn(SwapRequest, "findOneAndUpdate");
       const service = createRequestsService({
         getStudentProfile: vi.fn(async () => ({ _id: profileId }) as never),
+        ...marketplaceDeps(),
       });
 
       await expect(service.withdrawSwapRequest(normalStudent, requestId)).rejects.toMatchObject({

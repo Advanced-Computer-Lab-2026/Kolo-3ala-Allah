@@ -129,9 +129,23 @@ export async function provisionDemoProfiles(
       {
         $setOnInsert: {
           userId: user.id,
-          studentId: fixture.key === "normal-student-2" ? "64-10099" : `64-${10001 + index}`,
+          studentId:
+            fixture.key === "normal-student-2"
+              ? "64-10099"
+              : fixture.key === "marketplace-student-a"
+                ? "64-10191"
+                : fixture.key === "marketplace-student-b"
+                  ? "64-10192"
+                  : fixture.key === "marketplace-student-c"
+                    ? "64-10193"
+                    : `64-${10001 + index}`,
           faculty: "MET",
-          major: fixture.key === "advising-student-13" ? "CS" : index % 2 === 0 ? "CS" : "DMET",
+          major:
+            fixture.key === "advising-student-13" || fixture.key.startsWith("marketplace-student-")
+              ? "CS"
+              : index % 2 === 0
+                ? "CS"
+                : "DMET",
           currentSemester: 5,
           academicStanding:
             fixture.key === "advising-student-13"
@@ -141,13 +155,15 @@ export async function provisionDemoProfiles(
                 : "good-academic-standing",
           gpa: fixture.key === "advising-student-13" ? 1.9 : index % 3 === 1 ? 3.8 : 1.9,
           studyGroup:
-            fixture.key === "normal-student"
+            fixture.key === "normal-student" || fixture.key === "marketplace-student-a"
               ? "1"
-              : fixture.key === "normal-student-2"
+              : fixture.key === "normal-student-2" || fixture.key === "marketplace-student-b"
                 ? "2"
-                : role === "advising-student"
-                  ? `${Math.ceil(index / 2)}`
-                  : null,
+                : fixture.key === "marketplace-student-c"
+                  ? "3"
+                  : role === "advising-student"
+                    ? `${Math.ceil(index / 2)}`
+                    : null,
           enrollmentStatus: index === 5 ? "inactive" : "active",
           assignedAdvisorId: role === "advising-student" ? (advisor?.id ?? null) : null,
           advisingReasons:

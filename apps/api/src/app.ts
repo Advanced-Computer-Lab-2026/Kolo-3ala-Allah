@@ -33,6 +33,7 @@ export function createApp(
     courses?: Parameters<typeof coursesRouter>[1];
     transcripts?: Parameters<typeof transcriptsRouter>[1];
     requests?: Parameters<typeof requestsRouter>[1];
+    marketplace?: Parameters<typeof requestsRouter>[2];
     advising?: Parameters<typeof advisingRouter>[1];
     schedulingPreferences?: ReturnType<typeof createSchedulingPreferencesService>;
     finance?: Parameters<typeof financeRouter>[1];
@@ -60,7 +61,13 @@ export function createApp(
     next();
   });
 
-  app.all("/api/auth/*splat", toNodeHandler(auth));
+  const authHandler = toNodeHandler(auth);
+  // Replace any client-supplied value with the TCP peer address. Better Auth rate limits
+  // by this header only (see auth.ts advanced.ipAddress); never trust X-Forwarded-For here.
+  app.all("/api/auth/*splat", (req, res) => {
+    req.headers["x-chronos-client-ip"] = req.socket.remoteAddress ?? "";
+    return authHandler(req, res);
+  });
   app.post(
     "/api/finance/stripe/webhook",
     express.raw({ type: "application/json", limit: "64kb" }),
@@ -107,7 +114,7 @@ export function createApp(
   app.use("/api", termsRouter(auth, services.terms));
   app.use("/api", coursesRouter(auth, services.courses));
   app.use("/api", transcriptsRouter(auth, services.transcripts));
-  app.use("/api", requestsRouter(auth, services.requests));
+  app.use("/api", requestsRouter(auth, services.requests, services.marketplace));
   app.use("/api", advisingRouter(auth, services.advising));
   app.use("/api", schedulingPreferencesRouter(auth, services.schedulingPreferences));
   app.use("/api", financeRouter(auth, services.finance));

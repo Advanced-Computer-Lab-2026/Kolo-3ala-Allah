@@ -27,6 +27,11 @@ import { updateOfferingSchema } from "./contract.js";
 import mongoose, { Types, type ClientSession } from "mongoose";
 import { withOfferingMutation } from "./mutation.js";
 export { withOfferingMutation } from "./mutation.js";
+export {
+  assertMarketplaceOfferingSlots,
+  assertZeroNetOccupancy,
+  type MarketplaceSlotOccupancy,
+} from "./marketplace-validation-service.js";
 
 /** Optional runtime hooks for duplication; production uses CourseOffering.create. */
 export type DuplicateOfferingsRuntime = {

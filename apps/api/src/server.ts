@@ -14,6 +14,18 @@ import { Notification } from "./domains/notifications/model.js";
 import { startAdvisorNotificationWorker } from "./domains/accounts/advisor-service.js";
 import { initializeScheduleSeatAccounting } from "./domains/offerings/initialize-seat-accounting.js";
 import { startProbationWarningWorker } from "./domains/accounts/probation-notification-service.js";
+import {
+  startMarketplaceMatchExpiryWorker,
+  startMarketplaceRematchWorker,
+} from "./domains/requests/match-service.js";
+import {
+  SwapMarketplaceMatch,
+  SwapMarketplaceRematchJob,
+  SwapMarketplaceScanThrottle,
+  SwapMatchReservation,
+  SwapMatchSuppression,
+} from "./domains/requests/match-model.js";
+import { SwapRequest } from "./domains/requests/model.js";
 
 const connection = await connectDatabase();
 // Have the payment, installment and notification indexes ready before any settlement transaction.
@@ -25,12 +37,20 @@ await Promise.all([
   WalletAccount.init(),
   WalletTransaction.init(),
   Notification.init(),
+  SwapRequest.init(),
+  SwapMarketplaceMatch.init(),
+  SwapMatchReservation.init(),
+  SwapMatchSuppression.init(),
+  SwapMarketplaceRematchJob.init(),
+  SwapMarketplaceScanThrottle.init(),
 ]);
 await initializeScheduleSeatAccounting();
 
 startAdvisorNotificationWorker();
 startAdvisingDeadlineReminderWorker();
 startProbationWarningWorker();
+startMarketplaceMatchExpiryWorker();
+startMarketplaceRematchWorker();
 
 const port = Number(process.env.PORT ?? 4000);
 

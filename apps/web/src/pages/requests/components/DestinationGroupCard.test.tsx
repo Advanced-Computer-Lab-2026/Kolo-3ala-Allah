@@ -42,3 +42,35 @@ it("keeps selection and session details available while changing display modes",
   expect(screen.getByText("Database Systems")).toBeTruthy();
   expect(screen.getByText("Dr. Example")).toBeTruthy();
 });
+
+it("renders multiple destination cards that share a group number without duplicate React keys", () => {
+  const keyWarnings: string[] = [];
+  const consoleError = vi.spyOn(console, "error").mockImplementation((...args) => {
+    keyWarnings.push(args.map(String).join(" "));
+  });
+  const twin: DestinationGroupSchedule = {
+    ...group,
+    templateId: "template-2",
+    groupNumber: "3",
+    major: "DMET",
+    sessions: group.sessions.map((session) => ({
+      ...session,
+      id: "slot-2",
+      groupNumber: "3",
+    })),
+  };
+  const first: DestinationGroupSchedule = {
+    ...group,
+    templateId: "template-1",
+    groupNumber: "3",
+  };
+  render(
+    <div>
+      <DestinationGroupCard key={first.templateId} group={first} />
+      <DestinationGroupCard key={twin.templateId} group={twin} />
+    </div>,
+  );
+  expect(screen.getAllByRole("heading", { name: "Group 3" })).toHaveLength(2);
+  expect(keyWarnings.some((message) => /same key/i.test(message))).toBe(false);
+  consoleError.mockRestore();
+});

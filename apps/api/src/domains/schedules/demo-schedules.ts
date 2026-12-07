@@ -229,7 +229,14 @@ export async function provisionDemoSchedules(
             (fixture.role === "normal-student" ? "processed" : scenarios[number - 1]!);
           if (scenario === "not-started") continue;
           const normal = fixture.role === "normal-student";
-          const normalGroupNumber = fixture.key === "normal-student-2" ? "2" : normal ? "1" : null;
+          const normalGroupNumber =
+            fixture.key === "normal-student-2" || fixture.key === "marketplace-student-b"
+              ? "2"
+              : fixture.key === "marketplace-student-c"
+                ? "3"
+                : normal
+                  ? "1"
+                  : null;
           const majorCourse = profile.major === "DMET" ? "DMET 502" : "CSEN 502";
           const requiredCourseCodes =
             normal || profile.academicStanding === "good-academic-standing"
@@ -249,6 +256,11 @@ export async function provisionDemoSchedules(
             offeringRevision: o!.revision,
             slotIds: o!.slots.filter((s) => s.groupNumber === "2").map((s) => s.id),
           }));
+          const group3Assignments = selected.map((o) => ({
+            courseCode: o!.courseCode,
+            offeringRevision: o!.revision,
+            slotIds: o!.slots.filter((s) => s.groupNumber === "3").map((s) => s.id),
+          }));
           const assignments =
             fixture.scheduleScenario === "req76-slot-assignment"
               ? selected.map((offering) => ({
@@ -257,7 +269,11 @@ export async function provisionDemoSchedules(
                   slotIds: [],
                 }))
               : structuredClone(
-                  normalGroupNumber === "2" ? alternateGroupAssignments : completeAssignments,
+                  normalGroupNumber === "3"
+                    ? group3Assignments
+                    : normalGroupNumber === "2"
+                      ? alternateGroupAssignments
+                      : completeAssignments,
                 );
           if (scenario === "incomplete") assignments.at(-1)!.slotIds.pop();
           let standardTemplateId: string | null = null;
@@ -303,7 +319,30 @@ export async function provisionDemoSchedules(
               },
               { upsert: true, returnDocument: "after", session, runValidators: true },
             );
-            if (normalGroupNumber === "2") {
+            const group3Template = await StandardScheduleTemplate.findOneAndUpdate(
+              {
+                academicTermId: termId,
+                major: profile.major,
+                semester: profile.currentSemester,
+                groupNumber: "3",
+              },
+              {
+                $setOnInsert: {
+                  academicTermId: termId,
+                  major: profile.major,
+                  semester: profile.currentSemester,
+                  groupNumber: "3",
+                  published: true,
+                  assignments: group3Assignments,
+                  seedTag: demoSeedTag,
+                },
+              },
+              { upsert: true, returnDocument: "after", session, runValidators: true },
+            );
+            if (normalGroupNumber === "3") {
+              if (group3Template?.seedTag !== demoSeedTag) continue;
+              standardTemplateId = group3Template._id.toString();
+            } else if (normalGroupNumber === "2") {
               if (group2Template?.seedTag !== demoSeedTag) continue;
               standardTemplateId = group2Template._id.toString();
             } else {

@@ -11,8 +11,18 @@ vi.mock("../accounts/session", () => ({
 vi.mock("../../shared/api/schedules", () => ({
   useScheduleStudents: () => ({
     data: [
-      { id: "u1", fullName: "Mona Fictional", studentId: "61-1001", studentType: "normal-student" },
-      { id: "u2", fullName: "Karim Sample", studentId: "61-1002", studentType: "normal-student" },
+      {
+        id: "u1",
+        fullName: "Mona Fictional",
+        studentId: "61-1001",
+        studentType: "normal-student",
+      },
+      {
+        id: "u2",
+        fullName: "Karim Sample",
+        studentId: "61-1002",
+        studentType: "normal-student",
+      },
       {
         id: "u3",
         fullName: "Advising Only",
@@ -29,11 +39,38 @@ vi.mock("../../shared/api/requests", () => ({
   useMySwapRequests: () => ({ data: [] }),
   useSwapDestinations: (studentId: string | null, enabled: boolean) =>
     mocks.destinations(studentId, enabled),
-  useSubmitSwapRequest: () => ({ reset: vi.fn(), isPending: false, isError: false }),
-  useWithdrawSwapRequest: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false }),
+  useSubmitSwapRequest: () => ({
+    reset: vi.fn(),
+    isPending: false,
+    isError: false,
+  }),
+  useWithdrawSwapRequest: () => ({
+    mutate: vi.fn(),
+    reset: vi.fn(),
+    isPending: false,
+  }),
+}));
+vi.mock("../../shared/api/marketplace", () => ({
+  useCoordinatorMarketplaceMatches: () => ({
+    data: {
+      items: [],
+      page: 1,
+      pageSize: 25,
+      totalItems: 0,
+      totalPages: 0,
+      availableTerms: [],
+    },
+    isPending: false,
+    isError: false,
+    isPlaceholderData: false,
+  }),
 }));
 vi.mock("../../shared/api/swap-completion", () => ({
-  useCompleteSwapRequest: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false }),
+  useCompleteSwapRequest: () => ({
+    mutate: vi.fn(),
+    reset: vi.fn(),
+    isPending: false,
+  }),
 }));
 
 afterEach(() => {
@@ -88,4 +125,26 @@ it("lists normal students, filters them and opens a student's destinations", () 
   expect((screen.getByLabelText("Search by name or student ID") as HTMLInputElement).value).toBe(
     "1002",
   );
+});
+
+it("shows read-only paginated marketplace oversight with no scan control", () => {
+  render(
+    <MemoryRouter>
+      <RequestsPage />
+    </MemoryRouter>,
+  );
+
+  const section = screen.getByRole("region", {
+    name: "Smart Schedule Swap Marketplace",
+  });
+  expect(within(section).getByText("No marketplace matches yet")).toBeTruthy();
+  expect(within(section).getByText("0 matches")).toBeTruthy();
+  // Coordinators observe only; they cannot trigger matching or act on a match.
+  expect(within(section).queryByRole("button", { name: /check for matches/i })).toBeNull();
+  expect(within(section).queryByRole("button", { name: /confirm|decline/i })).toBeNull();
+  expect(
+    within(section).queryByRole("navigation", {
+      name: /marketplace match pages/i,
+    }),
+  ).toBeNull();
 });
