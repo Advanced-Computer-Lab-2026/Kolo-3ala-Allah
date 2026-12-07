@@ -17,6 +17,7 @@ import { advisingRouter } from "./domains/advising/routes.js";
 import { financeRouter } from "./domains/finance/routes.js";
 import { graduationRouter } from "./domains/graduation/routes.js";
 import { aiRouter } from "./domains/ai/routes.js";
+import { roomsRouter } from "./domains/rooms/routes.js";
 import { handleStripeCheckoutWebhook } from "./domains/finance/service.js";
 
 export function createApp(
@@ -41,6 +42,7 @@ export function createApp(
     graduation?: Parameters<typeof graduationRouter>[1];
     scheduleHelpers?: Parameters<typeof schedulesRouter>[5];
     ai?: Parameters<typeof aiRouter>[2];
+    rooms?: Parameters<typeof roomsRouter>[1];
   } = {},
 ) {
   const app = express();
@@ -100,6 +102,7 @@ export function createApp(
   app.use("/api", accountsRouter(auth, services.profiles));
   app.use("/api", notificationsRouter(auth, services.notifications));
   app.use("/api", offeringsRouter(auth, services.offerings));
+  app.use("/api", roomsRouter(auth, services.rooms));
   app.use(
     "/api",
     schedulesRouter(

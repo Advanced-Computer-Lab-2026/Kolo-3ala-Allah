@@ -207,6 +207,49 @@ const OPERATION_METADATA: Record<string, OperationMeta> = {
     requirementIds: [27],
   },
 
+  // Room catalogue: staff HTTP access only until chatbot workflows are reviewed.
+  // Sprint 3 extra feature; no workbook requirement IDs apply.
+  "GET /api/rooms": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+    chatExecutable: false,
+  },
+  "POST /api/rooms": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+    chatExecutable: false,
+  },
+  "GET /api/rooms/discovery": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+    chatExecutable: false,
+  },
+  "GET /api/rooms/policy": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+    chatExecutable: false,
+  },
+  "PUT /api/rooms/policy": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+    chatExecutable: false,
+  },
+  "GET /api/rooms/{roomId}": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+    chatExecutable: false,
+  },
+  "PATCH /api/rooms/{roomId}": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+    chatExecutable: false,
+  },
+  "POST /api/rooms/{roomId}/review": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+    chatExecutable: false,
+  },
+
   // Schedules
   "POST /api/schedules/standard-templates": {
     allowedRoles: ["coordinator"],
