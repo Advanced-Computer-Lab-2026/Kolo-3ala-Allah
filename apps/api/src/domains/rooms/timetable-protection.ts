@@ -1,5 +1,6 @@
 import type { ClientSession } from "mongoose";
-import { cairoLocalParts } from "../../infrastructure/cairo-time.js";
+import { cairoDay, cairoLocalParts } from "../../infrastructure/cairo-time.js";
+import { freeRoomIntervals } from "./intervals.js";
 import { getPublishedRoomOccupancy } from "../offerings/room-occupancy.js";
 import { Room } from "./model.js";
 import { RoomReservation } from "./occupancy-model.js";
@@ -12,7 +13,7 @@ export class RoomReservationConflictError extends Error {
     );
   }
 }
-const conflictView = (
+export const reservationConflictView = (
   reservation: { _id: { toString(): string }; roomId: string; startsAt: Date; endsAt: Date },
   code: string,
 ): TimetableConflict => ({
@@ -22,25 +23,56 @@ const conflictView = (
   startsAt: reservation.startsAt.toISOString(),
   endsAt: reservation.endsAt.toISOString(),
 });
-/** Conservative protection until Step 5 adds field-specific room-change checks. */
-export async function assertRoomHasNoActiveReservations(
-  roomId: string,
+/** Validate the candidate without writing; compatible metadata edits retain bookings. */
+export async function assertRoomChangePreservesReservations(
+  current: { _id: { toString(): string }; code: string; capacity: number },
+  candidate: {
+    code: string;
+    capacity: number;
+    active: boolean;
+    aliasKeys: string[];
+    openingHours: readonly { day: number; startTime: string; endTime: string }[];
+  },
   session: ClientSession,
   now = new Date(),
 ) {
   const reservations = await RoomReservation.find({
-    roomId,
+    roomId: current._id.toString(),
     status: "confirmed",
     endsAt: { $gt: now },
   })
     .session(session)
     .lean();
-  if (reservations.length) {
-    const room = await Room.findById(roomId).session(session).lean();
-    throw new RoomReservationConflictError(
-      reservations.map((reservation) => conflictView(reservation, room?.code ?? roomId)),
-    );
+  const teachingByDate = new Map<string, Awaited<ReturnType<typeof getPublishedRoomOccupancy>>>();
+  const openingByDate = new Map<string, ReturnType<typeof freeRoomIntervals>>();
+  const conflicts: TimetableConflict[] = [];
+  for (const reservation of reservations) {
+    const date = cairoLocalParts(reservation.startsAt).date;
+    if (!openingByDate.has(date)) {
+      const day = cairoDay(date);
+      const open = candidate.openingHours
+        .filter((hours) => hours.day === day.day)
+        .flatMap((hours) => day.wallRanges(hours.startTime, hours.endTime));
+      openingByDate.set(date, freeRoomIntervals(open, [], 0));
+    }
+    const fitsOpening = openingByDate
+      .get(date)!
+      .some(
+        (range) => range.startsAt <= reservation.startsAt && range.endsAt >= reservation.endsAt,
+      );
+    if (!teachingByDate.has(date))
+      teachingByDate.set(date, await getPublishedRoomOccupancy(date, candidate.aliasKeys, session));
+    const hasClash = teachingByDate
+      .get(date)!
+      .some((slot) => slot.startsAt < reservation.endsAt && slot.endsAt > reservation.startsAt);
+    const fitsCapacity =
+      reservation.attendance == null
+        ? candidate.capacity >= current.capacity
+        : candidate.capacity >= reservation.attendance;
+    if (!candidate.active || !fitsCapacity || !fitsOpening || hasClash)
+      conflicts.push(reservationConflictView(reservation, current.code));
   }
+  if (conflicts.length) throw new RoomReservationConflictError(conflicts);
 }
 /** Runs after teaching writes, before commit, under the shared catalogue lock. */
 export async function assertRoomReservationsFitTeaching(session: ClientSession, now = new Date()) {
@@ -77,7 +109,7 @@ export async function assertRoomReservationsFitTeaching(session: ClientSession, 
             slot.endsAt > reservation.startsAt,
         )
       )
-        conflicts.push(conflictView(reservation, room.code));
+        conflicts.push(reservationConflictView(reservation, room.code));
     }
   }
   if (conflicts.length) throw new RoomReservationConflictError(conflicts);

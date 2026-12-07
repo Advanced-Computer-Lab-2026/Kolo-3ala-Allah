@@ -4,10 +4,10 @@
 
 This is an approved Sprint 3 extra-feature specification, separate from the
 [course workbook requirements](../.agent/requirements/requirements.md). Steps 1
-through 4 are implemented: specification/baseline, staff room catalogue, booking
-policy, availability, student booking/cancellation and timetable protection APIs.
-Staff oversight, notifications, closure mutations and screens remain for Steps
-5–8. Availability search itself does not create a booking.
+through 5 are implemented: specification/baseline, staff room catalogue, booking
+policy, availability, student booking/cancellation, timetable protection, staff
+oversight, closures and transactional notifications. Screens and final workflow
+review remain for Steps 6–8. Availability search itself does not create a booking.
 
 Follow [contributor guidance](../AGENTS.md),
 [architecture](architecture.md), [UI decisions](ui-improvements.md) and
@@ -305,7 +305,7 @@ past-time, personal-limit and atomic revalidation checks belong to Step 4.
 
 Step 3 introduced reservation/block occupancy fields and read-side queries;
 Step 4 extends reservations with booking and cancellation metadata/endpoints.
-Block-management mutations remain for Step 5. Existing
+Step 5 adds block-management mutations and retained audit history. Existing
 offering payloads and student/staff room contracts are unchanged. Regenerate
 OpenAPI and client types through `pnpm api:generate`; no client call sites need
 updating in this API-only step.
@@ -402,10 +402,11 @@ bookings require a different teaching room/time or waiting until the booking end
 As an interim safeguard, all room metadata edits with ongoing/future confirmed
 reservations are blocked; Step 5 will refine this into field-specific checks.
 
-Creation/cancellation expose internal transaction-participant hooks for durable
-notification writes in Step 5. They do not send notifications yet. Participants
-must use the supplied session and must not perform external side effects before
-commit. New tests verify rollback if a participant fails after the booking write.
+Step 4 introduced internal transaction-participant hooks; Step 5 installs durable
+booking/cancellation notifications independently of these additional hooks.
+Participants must use the supplied session and must not perform external side
+effects before commit. Tests verify rollback even if a participant fails after
+both the booking and notification have been written.
 
 No destructive migration is required. New metadata fields are nullable for
 legacy occupancy; the unique index only covers records with string request keys.
@@ -440,6 +441,123 @@ Step 4 verification on 7 December 2026:
 - No browser review was performed because no screens changed. Staff oversight,
   notifications and closures remain for Step 5; UI/browser review remains for
   Steps 6–8.
+
+## Step 5 staff oversight, closures and notifications
+
+Active administrators and coordinators can use these staff-only endpoints. Writes
+require a trusted origin; service methods also enforce role/account checks. Normal
+students, advising students and advisors cannot read owner details or closure
+reasons through these endpoints. Student access to their own bookings is unchanged.
+
+| Method and path                                             | Behavior                                                                                  |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `GET /api/rooms/staff/reservations`                         | Filtered reservation oversight, including owner details and cancellation actor snapshots. |
+| `POST /api/rooms/staff/reservations/{reservationId}/cancel` | Explicitly cancel a future booking with a required reason.                                |
+| `GET /api/rooms/staff/blocks`                               | List closures and retained removal history.                                               |
+| `POST /api/rooms/staff/blocks`                              | Create a dated closure without preempting confirmed bookings.                             |
+| `POST /api/rooms/staff/blocks/{blockId}/remove`             | Remove a closure with a required reason; retain its record.                               |
+
+Reservation filters are optional `roomId`, `organizerId`, `dateFrom`, `dateTo` and
+`status=all|upcoming|ongoing|completed|cancelled` (default all), plus `limit`/`offset`.
+Closure filters are optional `roomId`, `dateFrom`, `dateTo` and
+`view=all|upcoming|history` (default all). Closure upcoming includes ongoing
+closures. Date filters select intervals overlapping the inclusive Cairo calendar
+dates, using DST-safe day boundaries. Status/completion is derived from stored
+times; no expiry scheduler rewrites records. Lists use stable start-time/ID order.
+
+Staff lists expose only necessary owner identity fields (ID, full name, email),
+booking details and audit metadata. New bookings snapshot the authenticated owner
+name/email; legacy rows use the public account identity lookup where available.
+Missing legacy identity/attendance metadata stays null, never fabricated. Student
+availability still returns no organizer, purpose, reviewer or closure-reason fields.
+Request keys/hashes are never included in staff or student views.
+
+Cancellation accepts `{ reason }` (1–500 characters). Staff can cancel only future
+bookings, and must explicitly cancel each affected booking before retrying a
+conflicting closure or room edit. Concurrent/repeated owner or staff cancellation
+retains the first actor/time/reason and sends only one cancellation notice. Ongoing
+bookings cannot be forcibly cancelled; choose a later closure or wait for the
+booking to end. Legacy ownerless occupancy can be cancelled with history retained,
+but there is no guessed notification recipient.
+
+Closure creation requires `roomId`, offset-aware `startsAt`/`endsAt` and `reason`.
+The room must exist and be active, and the end must be in the future. Closures can
+start immediately or span multiple dates; they are not recurring. Creation uses
+the shared catalogue-locked transaction, rejecting overlapping confirmed ongoing/
+future bookings with a 409 containing the affected reservation IDs, room codes and
+times. It also rejects overlap with another active closure; adjacent intervals are
+allowed. No booking is automatically cancelled. Removal conditionally deactivates
+the record and stores remover/time/reason; repeats retain the original history.
+Creation/removal snapshot staff name, email and role alongside the actor ID.
+Closures restrict student room bookings; they do not rewrite teaching schedules.
+
+Room edits now check each ongoing/future booking instead of rejecting every edit:
+
+- Archival is blocked while any confirmed booking remains affected.
+- Capacity reductions are allowed only if every affected booking still fits. For
+  legacy unknown attendance, reductions are blocked rather than guessing a size.
+- Changed opening hours must still contain each complete booking, including Cairo
+  DST transitions and adjacent opening intervals.
+- Candidate aliases are checked against published teaching, rejecting newly exposed
+  clashes before writing the room update.
+
+Compatible edits retain existing bookings. The established review workflow still
+pauses new bookings until the edited room is reviewed again. Completed and
+cancelled bookings do not block these edits. History keeps booking room snapshots.
+All related mutations use the same transaction lock, including closure-versus-
+booking and archival-versus-booking races.
+
+Booking confirmation and cancellation now enqueue in-app notices through the
+existing notification publisher in the same transaction as the reservation write.
+Recipients are only the reservation owner; staff receive no broadcast. Stable
+event IDs are `rooms:reservation:{id}:created` and `rooms:reservation:{id}:cancelled`.
+Notices include the room, Cairo times and cancellation reason when supplied, but
+not the private booking purpose. Failed publication rolls back reservation changes;
+later participant failures also roll back notices already queued. Request replay
+and repeated cancellation do not enqueue again. Legacy ownerless rows have no
+recipient; every new booking has an authenticated owner.
+
+Notices are visible in the existing inbox. Their action URL is null until Step 6
+provides the student reservation screen, avoiding a broken destination. No email
+delivery, closure broadcasts or external side effects were added. Staff endpoints
+remain excluded from unreviewed chatbot discovery/execution. New fields are
+nullable for legacy compatibility; no destructive migration is required.
+
+The pure interval helper moved to `intervals.ts` and is re-exported from its
+previous location, preserving existing imports while sharing logic with guards.
+API types must be regenerated; there are no frontend call-site changes in this step.
+
+Step 5 baseline: HEAD `58c0259`, initially clean working tree, 308 protected
+test-related files. Digest using the earlier procedure:
+`6350B38D41BB7CE797FE5CC396B99520E76848C7159CE045E826E38A821EF382`.
+Two new test files cover HTTP roles/origins/validation, closures, recovery,
+compatible/destructive edits, alias clashes, concurrency, notification deduplication
+and rollback. The focused room/AI regression run passed 188 tests in 12 files.
+The final focused staff suite passed 55 tests in its two new files, including
+creator/remover role snapshots and distinct UTC offsets for repeated Cairo times.
+
+Step 5 verification on 7 December 2026:
+
+- Added 55 tests in two new files; no existing tests, fixtures, snapshots or test
+  helpers were modified. The new integration suite starts its own disposable
+  replica set and does not rely on `MONGODB_TEST_URI`.
+- `pnpm api:generate`: passed; generated API artifacts include staff endpoints,
+  filters, owner details and closure audit fields.
+- `pnpm check`: formatting, lint, generation and both application type checks
+  passed. Script type checking remains blocked by pre-existing `DemoUser.email`
+  errors in `scripts/create-probation-demo.ts` at lines 33, 35, 41 and 47. That
+  script was not edited; tests and builds were therefore run separately.
+- Final `pnpm test:all` with the installed MongoDB binary: API passed 157 files
+  and 1,941 tests, with 60 files/380 tests skipped under existing conditions; web
+  passed 78 files and 569 tests. All new staff tests ran. Existing web
+  localhost:3000 diagnostics did not fail a test.
+- `pnpm build`: passed for both applications.
+- Documentation formatting/links and `git diff --check`: passed. All 308 protected
+  existing test-related files still reproduce the Step 5 baseline digest exactly.
+- No browser review was performed because no screens changed. The existing inbox
+  can display the new notices, with reservation navigation deferred to Step 6.
+  Student/staff screens and their browser/accessibility checks remain for Steps
+  6–8.
 
 ## Exclusions
 

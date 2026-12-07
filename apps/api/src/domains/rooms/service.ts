@@ -1,6 +1,6 @@
 import type { InferSchemaType } from "mongoose";
 import type { ClientSession } from "mongoose";
-import { assertRoomHasNoActiveReservations } from "./timetable-protection.js";
+import { assertRoomChangePreservesReservations } from "./timetable-protection.js";
 import { withCourseCatalogueMutation } from "../courses/mutation.js";
 import { listTeachingRoomLabels } from "../offerings/room-labels.js";
 import {
@@ -81,7 +81,7 @@ async function translateDuplicate<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-export function createRoomService() {
+export function createRoomService(runtime: { now?: () => Date } = {}) {
   return {
     async listRooms(query: RoomQuery) {
       const filter = query.status === "all" ? {} : { active: query.status === "active" };
@@ -139,7 +139,6 @@ export function createRoomService() {
           const current = await Room.findById(id).session(session).lean();
           if (!current) return null;
           if (current.revision !== revision) throw stale();
-          await assertRoomHasNoActiveReservations(id, session);
           const merged = createRoomSchema.parse({
             code: current.code,
             building: current.building,
@@ -154,10 +153,17 @@ export function createRoomService() {
             active: current.active,
             ...changes,
           });
+          const candidate = roomFields(merged);
+          await assertRoomChangePreservesReservations(
+            current,
+            candidate,
+            session,
+            runtime.now?.() ?? new Date(),
+          );
           const updated = await Room.findOneAndUpdate(
             { _id: id, revision },
             {
-              $set: { ...roomFields(merged), bookable: false, reviewedAt: null, reviewedBy: null },
+              $set: { ...candidate, bookable: false, reviewedAt: null, reviewedBy: null },
               $inc: { revision: 1 },
             },
             { session, returnDocument: "after", runValidators: true },

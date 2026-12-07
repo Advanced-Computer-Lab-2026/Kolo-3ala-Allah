@@ -4,10 +4,11 @@ import { canAuthenticate } from "../accounts/policy.js";
 import { withCourseCatalogueMutation } from "../courses/mutation.js";
 import { getPublishedRoomOccupancy } from "../offerings/room-occupancy.js";
 import { cairoDay, cairoLocalParts } from "../../infrastructure/cairo-time.js";
-import { freeRoomIntervals } from "./availability-service.js";
+import { freeRoomIntervals } from "./intervals.js";
 import { Room } from "./model.js";
 import { RoomBlock, RoomReservation } from "./occupancy-model.js";
 import { roomService } from "./service.js";
+import { notifyRoomReservation } from "./reservation-notifications.js";
 import {
   createReservationSchema,
   cancelReservationSchema,
@@ -17,7 +18,13 @@ import {
   type ReservationView,
 } from "./reservation-contract.js";
 
-export type ReservationActor = { id: string; email: string; role: string; active: boolean };
+export type ReservationActor = {
+  id: string;
+  email: string;
+  role: string;
+  active: boolean;
+  name?: string;
+};
 export class RoomBookingError extends Error {
   constructor(
     readonly status: 400 | 403 | 404 | 409,
@@ -37,7 +44,7 @@ function assertStudent(actor: ReservationActor) {
 type StoredReservation = InferSchemaType<typeof RoomReservation.schema> & {
   _id: { toString(): string };
 };
-function view(record: StoredReservation, now: Date): ReservationView {
+export function reservationView(record: StoredReservation, now: Date): ReservationView {
   return {
     id: record._id.toString(),
     roomId: record.roomId,
@@ -62,7 +69,7 @@ function view(record: StoredReservation, now: Date): ReservationView {
 }
 export type ReservationRuntime = {
   now?: () => Date;
-  // Transaction participants only: Step 5 will attach durable notification writes.
+  // Additional transaction participants; durable notifications always run before these hooks.
   onCreated?: (reservation: ReservationView, session: ClientSession) => Promise<void>;
   onCancelled?: (reservation: ReservationView, session: ClientSession) => Promise<void>;
 };
@@ -95,7 +102,7 @@ export function createRoomReservationService(runtime: ReservationRuntime = {}) {
               409,
               "This request key was already used for a different booking.",
             );
-          return { reservation: view(replay, now), created: false };
+          return { reservation: reservationView(replay, now), created: false };
         }
         const policy = await roomService.getPolicy(session);
         const start = cairoLocalParts(startsAt),
@@ -179,6 +186,8 @@ export function createRoomReservationService(runtime: ReservationRuntime = {}) {
               startsAt,
               endsAt,
               organizerId: actor.id,
+              organizerName: actor.name?.trim() || null,
+              organizerEmail: actor.email,
               requestKey,
               requestHash,
               roomCode: room.code,
@@ -188,7 +197,8 @@ export function createRoomReservationService(runtime: ReservationRuntime = {}) {
           ],
           { session },
         );
-        const reservation = view(created!.toObject(), now);
+        const reservation = reservationView(created!.toObject(), now);
+        await notifyRoomReservation("created", reservation, actor.id, now, session);
         await runtime.onCreated?.(reservation, session);
         return { reservation, created: true };
       });
@@ -213,7 +223,7 @@ export function createRoomReservationService(runtime: ReservationRuntime = {}) {
         RoomReservation.countDocuments(filter),
       ]);
       return {
-        items: records.map((record) => view(record, now)),
+        items: records.map((record) => reservationView(record, now)),
         total,
         limit: query.limit,
         offset: query.offset,
@@ -228,7 +238,7 @@ export function createRoomReservationService(runtime: ReservationRuntime = {}) {
           .session(session)
           .lean();
         if (!record) throw new RoomBookingError(404, "Reservation not found.");
-        if (record.status === "cancelled") return view(record, now);
+        if (record.status === "cancelled") return reservationView(record, now);
         if (record.startsAt <= now)
           throw new RoomBookingError(409, "Only future reservations can be cancelled.");
         const cancelled = await RoomReservation.findOneAndUpdate(
@@ -238,6 +248,9 @@ export function createRoomReservationService(runtime: ReservationRuntime = {}) {
               status: "cancelled",
               cancelledAt: now,
               cancelledBy: actor.id,
+              cancelledByName: actor.name?.trim() || null,
+              cancelledByEmail: actor.email,
+              cancelledByRole: actor.role,
               cancellationReason: cancellation.reason ?? null,
             },
           },
@@ -245,7 +258,8 @@ export function createRoomReservationService(runtime: ReservationRuntime = {}) {
         ).lean();
         if (!cancelled)
           throw new RoomBookingError(409, "Reservation changed. Reload it and retry.");
-        const result = view(cancelled, now);
+        const result = reservationView(cancelled, now);
+        await notifyRoomReservation("cancelled", result, record.organizerId, now, session);
         await runtime.onCancelled?.(result, session);
         return result;
       });
