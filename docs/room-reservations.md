@@ -4,9 +4,9 @@
 
 This is an approved Sprint 3 extra-feature specification, separate from the
 [course workbook requirements](../.agent/requirements/requirements.md). Steps 1
-and 2 are implemented: specification/baseline, staff room catalogue and booking
-policy APIs. Student availability, reservations, closures and screens remain for
-Steps 3–8; a room's bookable flag does not yet expose a booking workflow.
+through 3 are implemented: specification/baseline, staff room catalogue, booking
+policy and student date-specific availability APIs. Reservations, closures and
+screens remain for Steps 4–8; availability search does not create a booking.
 
 Follow [contributor guidance](../AGENTS.md),
 [architecture](architecture.md), [UI decisions](ui-improvements.md) and
@@ -249,6 +249,92 @@ No frontend call sites need updating in this backend-only step. The existing AI
 operation catalogue maps the eight room endpoints to administrator/coordinator
 roles for completeness, without assigning workbook requirement numbers. Chatbot
 execution stays disabled until those workflows are explicitly reviewed.
+
+## Step 3 student availability API
+
+`GET /api/rooms/availability` is available to active normal and advising students.
+It is registered before the staff room router, so student access to this search
+does not grant access to the staff catalogue. Advisors and other staff do not have
+student search access in this version. The endpoint is excluded from chatbot
+discovery/execution until a chatbot workflow is reviewed.
+
+| Query parameter   | Meaning                                                                                                                            |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `date`            | Required Cairo calendar date, `YYYY-MM-DD`, between 2000 and 2100 inclusive.                                                       |
+| `durationMinutes` | Minimum usable free interval, default 30. Must respect the current booking increment and maximum duration.                         |
+| `attendance`      | Required capacity, default 1.                                                                                                      |
+| `facilities`      | Optional facility name; repeat the parameter to require multiple facilities. All must match, ignoring case and surrounding spaces. |
+| `limit`, `offset` | Page size (default 50, maximum 100) and offset (default zero).                                                                     |
+
+For example:
+`/api/rooms/availability?date=2026-12-06&durationMinutes=60&attendance=5&facilities=Whiteboard`.
+
+The response contains the requested date, `Africa/Cairo` timezone, duration,
+pagination and public room details (`id`, `code`, `building`, `capacity`,
+`facilities`). Each room has free `intervals` with `startsAt` and `endsAt` as UTC
+ISO instants. Rooms without a sufficiently long interval are omitted; `total`
+counts suitable rooms before pagination. Sorting is by room code and ID.
+
+Availability requires an active, bookable, reviewed room with sufficient capacity,
+the requested facilities and opening hours for that weekday. It subtracts:
+
+- Published teaching slots from every overlapping teaching term, matching the
+  catalogue's normalized aliases. Drafts, other weekdays and terms outside the
+  date do not occupy rooms. No student assignment is needed for a class to count.
+- Confirmed reservation intervals, ignoring cancelled reservations.
+- Active dated blocks, ignoring inactive blocks.
+
+The terms domain exposes a teaching-window query and the offerings domain exposes
+`getPublishedRoomOccupancy`; the rooms domain does not read their private models.
+Teaching occurrences start within the term's inclusive teaching-start/end instants,
+matching existing weekly calendar recurrence semantics. An included occurrence
+occupies its full session interval.
+
+Cairo day boundaries are computed using timezone data, including 23-hour and
+25-hour days. Nonexistent wall-clock minutes occupy no time. For ambiguous repeated
+teaching/opening times, both real occurrences are considered. Results use UTC
+instants to distinguish repeated times. Opening intervals and occupancy are merged
+and subtracted with half-open bounds; gaps shorter than the requested elapsed
+duration are removed. Adjacent opening intervals can accommodate one longer stay.
+
+No organizer, private purpose, block reason, teaching identity, internal alias key
+or reviewer details are returned. Availability is advisory and can become stale.
+It reports occupancy for a date, including historical dates; booking-window,
+past-time, personal-limit and atomic revalidation checks belong to Step 4.
+
+The new reservation/block collections currently contain only occupancy fields
+and timestamps; there are no creation, cancellation or management endpoints yet.
+Steps 4–5 will extend these records for their full mutation workflows. Existing
+offering payloads and student/staff room contracts are unchanged. Regenerate
+OpenAPI and client types through `pnpm api:generate`; no client call sites need
+updating in this API-only step.
+
+Step 3 baseline: HEAD `7c035c8`, initially clean working tree, 302 protected
+test-related files. The digest using the Step 1 procedure is
+`91E392AA03887A6567F2BF81B946DC7F8F7B5BE591279874B1E703EE52A185A8`.
+All existing test files, including the Step 2 tests, must remain unchanged.
+Four new test files cover Cairo transitions, interval/filter validation,
+database occupancy/privacy and student HTTP access. The focused run passed 92
+tests in nine files, including existing room and AI registry regressions.
+
+Step 3 verification on 7 December 2026:
+
+- Added 49 tests in four new files; no existing test files were changed.
+- `pnpm api:generate`: passed; OpenAPI and client types include the new endpoint.
+- `pnpm check`: formatting, lint, generation and both application type checks
+  passed after formatting the new route. Script type checking remains blocked by
+  the same pre-existing `DemoUser.email` errors in `scripts/create-probation-demo.ts`.
+  The unrelated script was not edited. Tests/build were therefore run separately.
+- `pnpm test:all` with the installed MongoDB binary: API passed 153 files and 1,836
+  tests, with 60 files/380 tests skipped under existing conditions; web passed 78
+  files and 569 tests. All new availability tests ran, including isolated database
+  tests. Existing web localhost:3000 diagnostics did not fail a test.
+- `pnpm build`: passed for both applications.
+- Documentation formatting/links and `git diff --check`: passed. All 302 protected
+  existing test-related files still reproduce the Step 3 baseline digest exactly.
+- No browser review was performed: no screens changed. Browser and accessibility
+  checks remain for the UI steps. Booking mutations and their atomic revalidation
+  remain for Step 4; block management remains for Step 5.
 
 ## Exclusions
 
