@@ -16,6 +16,14 @@ const SchedulingPreferencesPage = lazy(() =>
 const HomePage = lazy(() =>
   import("../pages/home/HomePage").then((m) => ({ default: m.HomePage })),
 );
+const ReserveRoomPage = lazy(() =>
+  import("../pages/rooms/ReserveRoomPage").then((module) => ({ default: module.ReserveRoomPage })),
+);
+const MyReservationsPage = lazy(() =>
+  import("../pages/rooms/MyReservationsPage").then((module) => ({
+    default: module.MyReservationsPage,
+  })),
+);
 const AuthPage = lazy(() =>
   import("../pages/accounts/AuthPage").then((m) => ({ default: m.AuthPage })),
 );
@@ -168,6 +176,8 @@ export function App() {
                 <Route path="/" element={<HomePage />} />
                 <Route path="/profile" element={<ProfilePage />} />
                 <Route path="/notifications" element={<NotificationsPage />} />
+                <Route path="/rooms" element={<ReserveRoomPage />} />
+                <Route path="/rooms/reservations" element={<MyReservationsPage />} />
                 <Route path="/roster" element={<RosterPage />} />
                 <Route path="/pending-work" element={<PendingWorkPage />} />
                 <Route path="/schedule-history" element={<ScheduleHistoryPage />} />

@@ -21,6 +21,7 @@ import { roomsRouter } from "./domains/rooms/routes.js";
 import { roomAvailabilityRouter } from "./domains/rooms/availability-routes.js";
 import { roomReservationsRouter } from "./domains/rooms/reservation-routes.js";
 import { roomStaffRouter } from "./domains/rooms/staff-routes.js";
+import { studentRoomPolicyRouter } from "./domains/rooms/student-policy-routes.js";
 import { RoomReservationConflictError } from "./domains/rooms/timetable-protection.js";
 import { handleStripeCheckoutWebhook } from "./domains/finance/service.js";
 
@@ -50,6 +51,7 @@ export function createApp(
     roomAvailability?: Parameters<typeof roomAvailabilityRouter>[1];
     roomReservations?: Parameters<typeof roomReservationsRouter>[1];
     roomStaff?: Parameters<typeof roomStaffRouter>[1];
+    studentRoomPolicy?: Parameters<typeof studentRoomPolicyRouter>[1];
   } = {},
 ) {
   const app = express();
@@ -112,6 +114,7 @@ export function createApp(
   app.use("/api", roomAvailabilityRouter(auth, services.roomAvailability));
   app.use("/api", roomReservationsRouter(auth, services.roomReservations));
   app.use("/api", roomStaffRouter(auth, services.roomStaff));
+  app.use("/api", studentRoomPolicyRouter(auth, services.studentRoomPolicy));
   app.use("/api", roomsRouter(auth, services.rooms));
   app.use(
     "/api",

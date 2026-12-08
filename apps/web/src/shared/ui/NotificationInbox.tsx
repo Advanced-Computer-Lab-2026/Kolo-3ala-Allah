@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { useMarkNotificationRead, useNotificationInbox } from "../api/notifications";
 import { formatInstant } from "./labels";
+import { notificationDestination } from "./notification-destination";
 import { QueryState } from "./QueryState";
 import { badge, glassPanel, glassButton, pressable, textLink } from "./styles";
 
@@ -85,9 +86,9 @@ export function NotificationInbox({ compact = false }: { compact?: boolean }) {
                 {formatInstant(item.createdAt)} · Cairo
               </time>
               <div className="mt-2 flex flex-wrap items-center gap-x-5">
-                {item.actionUrl && (
+                {notificationDestination(item) && (
                   <Link
-                    to={item.actionUrl}
+                    to={notificationDestination(item)!}
                     className={textLink}
                     aria-label={`View details for ${item.title}`}
                   >

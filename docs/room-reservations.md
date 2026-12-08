@@ -4,10 +4,11 @@
 
 This is an approved Sprint 3 extra-feature specification, separate from the
 [course workbook requirements](../.agent/requirements/requirements.md). Steps 1
-through 5 are implemented: specification/baseline, staff room catalogue, booking
+through 6 are implemented: specification/baseline, staff room catalogue, booking
 policy, availability, student booking/cancellation, timetable protection, staff
-oversight, closures and transactional notifications. Screens and final workflow
-review remain for Steps 6–8. Availability search itself does not create a booking.
+oversight, closures, transactional notifications and the student reservation
+screens. Staff screens and final workflow review remain for Steps 7–8.
+Availability search itself does not create a booking.
 
 Follow [contributor guidance](../AGENTS.md),
 [architecture](architecture.md), [UI decisions](ui-improvements.md) and
@@ -517,8 +518,9 @@ later participant failures also roll back notices already queued. Request replay
 and repeated cancellation do not enqueue again. Legacy ownerless rows have no
 recipient; every new booking has an authenticated owner.
 
-Notices are visible in the existing inbox. Their action URL is null until Step 6
-provides the student reservation screen, avoiding a broken destination. No email
+Notices are visible in the existing inbox. Their stored action URL remains null;
+Step 6 resolves these room notices to My reservations in the client, including
+previously queued notices without changing their audit events. No email
 delivery, closure broadcasts or external side effects were added. Staff endpoints
 remain excluded from unreviewed chatbot discovery/execution. New fields are
 nullable for legacy compatibility; no destructive migration is required.
@@ -558,6 +560,128 @@ Step 5 verification on 7 December 2026:
   can display the new notices, with reservation navigation deferred to Step 6.
   Student/staff screens and their browser/accessibility checks remain for Steps
   6–8.
+
+## Step 6 — Student reservation screens
+
+Both student types now have **Reserve a room** (`/rooms`) and **My reservations**
+(`/rooms/reservations`) in Campus navigation and workspace search. Direct visits
+by staff return to Home. Backend authorization continues to enforce access.
+
+The search form loads current limits rather than assuming the defaults. A new
+student-only `GET /api/rooms/booking-policy` returns the four configurable limits
+without staff revision, actor or update metadata. It reuses the existing policy
+schema/service, is mounted before the staff room catalogue router and remains
+outside unreviewed chatbot operations. OpenAPI and client types are generated.
+
+Students select a Cairo date, duration, attendance and optional facilities (one
+per line). Results show room capacity, building, facilities and free intervals.
+Choosing a start time opens a purpose/attendance/time confirmation dialog; search
+never submits a booking. Start options use absolute instants with visible UTC
+offsets, preserving distinct repeated Cairo times and excluding passed starts,
+unavailable gaps and overnight bookings. Editing filters disables booking from
+the old results until the new filters are applied.
+
+Confirmation suppresses rapid duplicate submits. An unchanged retry reuses the
+same UUID request key; after a lost response, purpose editing is frozen to keep
+the retry payload identical. Students can retry safely or check My reservations.
+An HTTP conflict refreshes availability, preserves the purpose and asks the
+student to choose another time. Writes have a 20-second response timeout; a
+timeout is an unknown result, never a success. Closing/reloading the dialog ends
+its in-memory retry state; My reservations remains the recovery destination.
+The backend still rechecks all rules in its transaction.
+
+My reservations has paginated Upcoming, History and All views. Rows show room,
+building, Cairo date/time, purpose and status, with honest fallbacks for legacy
+missing fields. Only the selected future booking can be cancelled after a
+confirmation; the student reason is optional. Cancelled bookings and staff
+cancellation reasons remain in History. Completion is derived from end time.
+Successful mutations refresh room queries and notification caches. Logout uses
+the existing full query-cache clear, preventing another account inheriting data.
+
+The workflow uses the existing Tailwind theme, shared dialogs, fields and
+buttons. Pending submits retain keyboard focus using `aria-disabled` plus a
+synchronous submission guard. Errors receive focus; closing restores the trigger,
+and successful changes focus the results/history heading when its old row moves.
+No new visual direction or external design source was introduced.
+
+Step 6 baseline: HEAD `b2fc22b`, initially clean working tree, 310 protected
+existing test-related files. Their SHA-256 manifest is
+`2139A30B180394B19B925A5570CCD2D086593EDDF1F765A950F3AF0273D99F1C`.
+All existing tests, fixtures, snapshots and helpers remain unchanged. Separate new
+test files cover student policy permissions/privacy, actual page interactions,
+retry deduplication, focus, cancellation, policy recovery, pagination, navigation
+and Cairo timezone boundaries.
+
+Actual Step 6 source changes (paths relative to the repository root):
+
+| File                                                       | Change                                                                           |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `apps/api/src/domains/rooms/student-policy-contract.ts`    | Added public limits schema and OpenAPI declaration.                              |
+| `apps/api/src/domains/rooms/student-policy-routes.ts`      | Added active-student policy access with audit metadata excluded.                 |
+| `apps/api/src/domains/rooms/student-policy-routes.test.ts` | Added 10 permission, metadata and contract tests.                                |
+| `apps/api/src/app.ts`                                      | Mounted the policy router and its injectable service.                            |
+| `apps/api/src/openapi.ts`                                  | Registered the student policy contract.                                          |
+| `apps/api/src/domains/ai/tools/operation-catalog.ts`       | Excluded the new endpoint from unreviewed chatbot operations.                    |
+| `apps/web/src/shared/api/rooms.ts`                         | Added generated API types, typed requests, errors and mutation timeouts.         |
+| `apps/web/src/pages/rooms/queries.ts`                      | Added query/mutation hooks and cache invalidation.                               |
+| `apps/web/src/pages/rooms/time.ts`                         | Added Cairo date/time formatting, valid start options and live status helpers.   |
+| `apps/web/src/pages/rooms/ReserveRoomPage.tsx`             | Added policy-aware search, result selection, confirmation and conflict recovery. |
+| `apps/web/src/pages/rooms/MyReservationsPage.tsx`          | Added own-booking views, history and targeted cancellation.                      |
+| `apps/web/src/pages/rooms/components/StudentRoomsOnly.tsx` | Added student page access and session recovery states.                           |
+| `apps/web/src/pages/rooms/components/RoomResult.tsx`       | Added room intervals, configured start choices and room-specific action.         |
+| `apps/web/src/pages/rooms/components/BookingDialog.tsx`    | Added purpose confirmation, guarded submits and idempotent retries.              |
+| `apps/web/src/pages/rooms/components/CancelRoomDialog.tsx` | Added selected-booking cancellation, pending focus and safe failure recovery.    |
+| `apps/web/src/pages/rooms/components/RoomPagination.tsx`   | Added accessible, shared result paging.                                          |
+| `apps/web/src/pages/rooms/student-workflow.test.tsx`       | Added 17 interaction, access, cache and navigation scenarios.                    |
+| `apps/web/src/pages/rooms/time.test.ts`                    | Added six date, DST, interval and status tests.                                  |
+| `apps/web/src/app/App.tsx`                                 | Added lazy student routes.                                                       |
+| `apps/web/src/app/WorkspaceLayout.tsx`                     | Added both student destinations to Campus navigation.                            |
+| `apps/web/src/app/RouteMetadata.tsx`                       | Added document titles and recent-place metadata.                                 |
+| `apps/web/src/app/search/feature-index.ts`                 | Added searchable room page descriptions and keywords.                            |
+| `apps/web/src/shared/ui/notification-destination.ts`       | Added destinations for existing room notices.                                    |
+| `apps/web/src/shared/ui/NotificationInbox.tsx`             | Used the shared notice destination resolver.                                     |
+| `docs/room-reservations.md`                                | Updated status, behavior, changed files and verification evidence.               |
+
+`apps/api/openapi.json` and `apps/web/src/shared/api/schema.d.ts` were regenerated
+through the project command; they remain generated, ignored artifacts.
+
+Final Step 6 verification on 8 December 2026:
+
+- `pnpm api:generate`: passed; generated policy access and client declarations.
+- `pnpm --filter @chronos/api exec vitest run --maxWorkers=1 src/domains/rooms/student-policy-routes.test.ts`:
+  10 tests passed.
+- `pnpm --filter @chronos/web exec vitest run src/pages/rooms/student-workflow.test.tsx src/pages/rooms/time.test.ts`:
+  23 tests passed. All 33 new tests ran without skips.
+- `pnpm check`: passed formatting, lint, contract generation, API/web/script type
+  checks, regression tests and both builds. API: 1,951 passed in 158 files;
+  380 tests in 60 files skipped under existing environment conditions. Web:
+  592 passed in 80 files. Self-contained room integration tests used
+  `MONGOMS_SYSTEM_BINARY=C:/Program Files/MongoDB/Server/8.2/bin/mongod.exe` and
+  `MONGOMS_RUNTIME_DOWNLOAD=false`; `MONGODB_TEST_URI` was not configured.
+  Existing localhost:3000 diagnostics did not fail web tests. The previous
+  script type-check blocker was already fixed in the user's baseline commit.
+- Explicit focused TypeScript checks, `oxlint apps`, the web production build,
+  documentation formatting/link validation and `git diff --check` passed.
+- All 310 protected test-related files reproduced the baseline digest after
+  implementation. Root `README.md` was not changed. No branches or commits were
+  created. An unrelated concurrent edit to `.github/workflows/check.yml` was
+  left untouched.
+
+Browser review on 8 December 2026 used the built application and an isolated
+fictional, in-memory API, not university records. Reviewed at 320 × 568,
+390 × 844, 768 × 1024 and 1440 × 900, plus 1000/1024-pixel sidebar breakpoints;
+native Brave also verified actual 200% zoom on search and reservation screens.
+Reviewed loading, empty, error, conflict, pending, selected, success and cancelled
+states, long room/purpose text, short-screen dialog scrolling, keyboard Tab
+containment, close focus restoration and expanded/compact navigation. The local
+server required execution outside sandbox network isolation before browsers
+could reach it. No firewall or security setting was changed.
+
+Live reduced-motion emulation, screen-reader testing, other browser engines,
+physical mobile devices and the complete browser-to-real-backend workflow remain
+unrun. Existing shared components provide reduced-motion styles; this is not a
+claim of live reduced-motion verification. Staff management screens remain Step 7;
+the complete end-to-end acceptance/demo data review remains Step 8.
 
 ## Exclusions
 

@@ -27,6 +27,23 @@ type PageDetails = { description: string; keywords: string[] };
 
 /** Descriptions and synonyms for every page a role can reach. Keyed by path. */
 const pageDetails: Record<string, PageDetails> = {
+  "/rooms": {
+    description: "Find and reserve a room by date, capacity and facilities.",
+    keywords: [
+      "room",
+      "study room",
+      "classroom",
+      "reservation",
+      "booking",
+      "project meeting",
+      "facilities",
+      "availability",
+    ],
+  },
+  "/rooms/reservations": {
+    description: "View your room bookings and cancel future reservations.",
+    keywords: ["room", "booking", "reservation", "cancel", "history"],
+  },
   "/": {
     description: "Today's classes, open work and term dates.",
     keywords: ["dashboard", "overview", "today", "start"],
