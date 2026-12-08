@@ -15,7 +15,8 @@ Availability search itself does not create a booking.
 Subsequent changes are tracked in [room reservation improvements](room-reservation-improvements.md):
 shared facility dropdowns and staff catalogue/discovery searches are implemented;
 advisor booking, automatic closure cancellation and personal booking calendars are
-implemented; staff calendars and navigation cleanup remain subsequent stages.
+implemented. Staff calendars and navigation cleanup are also implemented;
+the combined final review remains in the subsequent Step 6.
 
 Personal pages use Saturday-first monthly calendars and Cairo dates. Reserve a
 room lets users select a permitted day before searching; My reservations shows
@@ -24,6 +25,14 @@ Upcoming, History and All filters also apply to those counts. The requested
 header links and My reservations refresh button are removed; sidebar navigation,
 automatic refresh and error recovery remain available. See the
 [Step 4 report](room-reservation-improvements.md#step-4--personal-booking-calendars).
+
+Staff open Room reservations from Campus navigation to use a Cairo month calendar
+and selected-day agenda, filtered by room, status and optional date range. Organizer
+details and cancellation remain restricted to administrators/coordinators. Rooms
+contains only Rooms, Closures and Booking limits navigation; Room reservations
+has no management tab strip. Direct conflict-review links retain their targeted
+reservation independently of calendar dates. See the
+[Step 5 report](room-reservation-improvements.md#step-5--staff-calendar-and-navigation-cleanup).
 
 Follow [contributor guidance](../AGENTS.md),
 [architecture](architecture.md), [UI decisions](ui-improvements.md) and

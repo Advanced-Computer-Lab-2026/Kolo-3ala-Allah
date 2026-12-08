@@ -402,6 +402,7 @@ describe("staff room management workflows", () => {
   it("keeps cancellation failures actionable without claiming success", async () => {
     vi.mocked(apiClient.POST).mockRejectedValueOnce(new TypeError("Network lost"));
     mount("/room-management/reservations");
+    fireEvent.click(await screen.findByRole("button", { name: /^Wednesday, 9 December 2026/ }));
     fireEvent.click(
       await screen.findByRole("button", { name: /Cancel reservation for Study 101/ }),
     );
@@ -417,6 +418,7 @@ describe("staff room management workflows", () => {
   });
   it("filters staff reservations by room, status and Cairo date range", async () => {
     mount("/room-management/reservations");
+    fireEvent.click(await screen.findByRole("button", { name: /^Wednesday, 9 December 2026/ }));
     await screen.findByText("Fictional private project");
     fireEvent.change(screen.getByLabelText("Room", { selector: "select" }), {
       target: { value: fictionalRoom.id },

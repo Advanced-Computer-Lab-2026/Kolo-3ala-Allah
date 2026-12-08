@@ -137,6 +137,7 @@ function Navigation({
   onNavigate?: () => void;
   collapsed?: boolean;
 }) {
+  const { pathname } = useLocation();
   return (
     <nav aria-label="Main navigation" className="space-y-6">
       {[...new Set(items.map((item) => item.group))].map((group) => (
@@ -166,7 +167,10 @@ function Navigation({
                     // Match exactly when another destination lives under this path,
                     // so /extra-hours stays inactive on /extra-hours/financial-records.
                     end={
-                      item.to === "/" || items.some((other) => other.to.startsWith(`${item.to}/`))
+                      item.to === "/room-management"
+                        ? pathname.startsWith("/room-management/reservations")
+                        : item.to === "/" ||
+                          items.some((other) => other.to.startsWith(`${item.to}/`))
                     }
                     onClick={onNavigate}
                     title={collapsed ? item.label : undefined}

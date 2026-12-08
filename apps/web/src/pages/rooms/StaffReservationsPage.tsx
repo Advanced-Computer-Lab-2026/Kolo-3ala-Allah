@@ -10,12 +10,26 @@ import {
   glassButton,
   pageTitle,
 } from "../../shared/ui/styles";
-import { useCancelStaffReservation, useStaffReservations } from "./staff-queries";
-import { StaffRoomsOnly, StaffRoomNavigation } from "./components/StaffRoomsOnly";
+import {
+  useCancelStaffReservation,
+  useStaffReservations,
+  useStaffReservationMonth,
+} from "./staff-queries";
+import { StaffRoomsOnly } from "./components/StaffRoomsOnly";
+import { RoomMonthCalendar } from "./components/RoomMonthCalendar";
+import { calendarDateLabel, monthCells, reservationsOnDate } from "./month";
 import { StaffRoomPicker } from "./components/StaffRoomPicker";
 import { StaffReasonDialog } from "./components/StaffReasonDialog";
 import { RoomPagination } from "./components/RoomPagination";
-import { roomDate, roomTime, useRoomNow, reservationStatus, canCancelReservation } from "./time";
+import {
+  cairoDate,
+  validDate,
+  roomDate,
+  roomTime,
+  useRoomNow,
+  reservationStatus,
+  canCancelReservation,
+} from "./time";
 
 export function StaffReservationsPage() {
   return (
@@ -25,6 +39,9 @@ export function StaffReservationsPage() {
   );
 }
 function ReservationsContent() {
+  const now = useRoomNow(),
+    today = cairoDate(now);
+  const [date, setDate] = useState(today);
   const [params, setParams] = useSearchParams(),
     target = params.get("reservation"),
     validTarget = target && /^[a-f\d]{24}$/i.test(target) ? target : null;
@@ -37,16 +54,46 @@ function ReservationsContent() {
     [selected, setSelected] = useState<StaffReservation | null>(null),
     [notice, setNotice] = useState(""),
     [error, setError] = useState("");
-  const query = useStaffReservations(
-      validTarget
-        ? { reservationId: validTarget, status: "all", limit: 10, offset: 0 }
-        : { ...filters, limit: 10, offset },
+  const targetQuery = useStaffReservations(
+      {
+        ...(validTarget ? { reservationId: validTarget } : {}),
+        status: "all",
+        limit: 10,
+        offset: 0,
+      },
+      Boolean(validTarget),
     ),
+    monthQuery = useStaffReservationMonth(date, filters, !validTarget),
+    query = validTarget ? targetQuery : monthQuery,
     cancel = useCancelStaffReservation(),
-    now = useRoomNow(),
     heading = useRef<HTMLHeadingElement>(null);
+  const dayRecords = validTarget
+    ? (query.data?.items ?? [])
+    : reservationsOnDate(query.data?.items ?? [], date);
+  const pageOffset = Math.min(offset, Math.max(0, Math.floor((dayRecords.length - 1) / 10) * 10));
+  const items = dayRecords.slice(pageOffset, pageOffset + 10);
+  const counts =
+    !validTarget && query.data && !query.isError
+      ? Object.fromEntries(
+          monthCells(date)
+            .filter((day): day is string => day !== null)
+            .map((day) => [day, reservationsOnDate(query.data.items, day).length]),
+        )
+      : undefined;
+  function chooseDate(value: string) {
+    setDate(value);
+    setOffset(0);
+  }
   function search(event: FormEvent) {
     event.preventDefault();
+    if (
+      [dateFrom, dateTo].some(
+        (value) => value && (!validDate(value) || value < "2000-01-01" || value > "2100-12-31"),
+      )
+    ) {
+      setError("Choose valid Cairo dates between 2000 and 2100.");
+      return;
+    }
     if (dateFrom && dateTo && dateFrom > dateTo) {
       setError("Start date must not follow end date.");
       return;
@@ -54,6 +101,8 @@ function ReservationsContent() {
     setError("");
     setOffset(0);
     setParams({});
+    if (dateFrom && date < dateFrom) setDate(dateFrom);
+    else if (dateTo && date > dateTo) setDate(dateTo);
     setFilters({
       status,
       ...(roomId ? { roomId } : {}),
@@ -66,7 +115,6 @@ function ReservationsContent() {
       <h1 className={`${pageTitle} mb-6`} ref={heading} tabIndex={-1}>
         Room reservations
       </h1>
-      <StaffRoomNavigation />
       {target && !validTarget && (
         <p role="alert" className="mb-4 text-sm text-red-800">
           This reservation link is invalid. Use the filters below.
@@ -86,7 +134,7 @@ function ReservationsContent() {
               setOffset(0);
             }}
           >
-            Show all reservations
+            Back to reservation calendar
           </button>
         </div>
       )}
@@ -129,6 +177,8 @@ function ReservationsContent() {
                 id="reservation-from"
                 className={fieldInput}
                 type="date"
+                min="2000-01-01"
+                max="2100-12-31"
                 value={dateFrom}
                 onChange={(event) => setDateFrom(event.target.value)}
               />
@@ -141,6 +191,8 @@ function ReservationsContent() {
                 id="reservation-to"
                 className={fieldInput}
                 type="date"
+                min="2000-01-01"
+                max="2100-12-31"
                 value={dateTo}
                 onChange={(event) => setDateTo(event.target.value)}
               />
@@ -166,20 +218,49 @@ function ReservationsContent() {
           </div>
         </form>
       )}
+      {!validTarget && (
+        <>
+          <div className="mb-6 max-w-lg">
+            <RoomMonthCalendar
+              value={date}
+              onChange={chooseDate}
+              today={today}
+              min={filters.dateFrom || "2000-01-01"}
+              max={filters.dateTo || "2100-12-31"}
+              counts={counts}
+              busy={query.isFetching}
+            />
+          </div>
+          <h2 className="mb-3 text-lg font-semibold" aria-live="polite">
+            {calendarDateLabel(date)}
+          </h2>
+        </>
+      )}
       {notice && (
         <p role="status" className="mb-4 rounded-lg border border-line bg-wash p-4 text-sm">
           {notice}
         </p>
       )}
-      <QueryState pending={query.isPending} error={query.isError} retry={() => query.refetch()} />
+      <QueryState
+        pending={query.isPending}
+        error={query.isError}
+        retry={() => query.refetch()}
+        pendingMessage="Loading room reservations…"
+        errorMessage="Could not load room reservations. Please try again."
+      />
+      {query.isFetching && !query.isPending && (
+        <p role="status" className="mb-3 text-sm text-muted">
+          Refreshing room reservations…
+        </p>
+      )}
       {query.data && !query.isError && (
         <section aria-label="Staff reservation records" aria-busy={query.isFetching}>
           <p className="text-sm text-muted">
-            {query.data.total} {query.data.total === 1 ? "reservation" : "reservations"} · Cairo
+            {dayRecords.length} {dayRecords.length === 1 ? "reservation" : "reservations"} · Cairo
             times
           </p>
           <ul className="mt-3 divide-y divide-line border-y border-line">
-            {query.data.items.map((record) => {
+            {items.map((record) => {
               const label = reservationStatus(record, now);
               return (
                 <li
@@ -260,18 +341,18 @@ function ReservationsContent() {
               );
             })}
           </ul>
-          {!query.data.items.length && (
+          {!dayRecords.length && (
             <p className="py-7 text-sm text-muted">
               {validTarget
                 ? "This reservation was not found. Refresh or use the reservation filters."
-                : "No reservations match these filters."}
+                : "No reservations match these filters on this day."}
             </p>
           )}
           {!validTarget && (
             <RoomPagination
-              offset={offset}
-              count={query.data.items.length}
-              total={query.data.total}
+              offset={pageOffset}
+              count={items.length}
+              total={dayRecords.length}
               limit={10}
               pending={query.isFetching}
               onPage={setOffset}
@@ -284,9 +365,9 @@ function ReservationsContent() {
           title={`Cancel reservation for ${selected.roomCode ?? "this room"}?`}
           description={
             <>
-              {selected.organizer?.fullName ?? "Student"} · {roomDate(selected.startsAt)}{" "}
-              {roomTime(selected.startsAt)} – {roomTime(selected.endsAt)} · Cairo. The student will
-              receive the reason. History is retained.
+              {selected.organizer?.fullName ?? "Organizer"} · {roomDate(selected.startsAt)}{" "}
+              {roomTime(selected.startsAt)} – {roomTime(selected.endsAt)} · Cairo. The organizer
+              will receive the reason. History is retained.
             </>
           }
           actionLabel="Cancel reservation"

@@ -13,7 +13,7 @@ the following steps describe its subsequent improvements.
 | 2    | Personal advisor booking with student-equivalent limits and ownership                                                          | Implemented and checked |
 | 3    | Transactional closure creation cancels overlapping future bookings and notifies organizers; ongoing bookings block the closure | Implemented and checked |
 | 4    | Main monthly calendar and daily agenda for booking and personal reservations; remove specified page buttons                    | Implemented and checked |
-| 5    | Staff reservation calendar and navigation cleanup                                                                              | Pending                 |
+| 5    | Staff reservation calendar and navigation cleanup                                                                              | Implemented and checked |
 | 6    | Updated fictional workflows and complete final verification                                                                    | Pending                 |
 
 Calendars will use Cairo dates and Saturday-first months, with a selected-day
@@ -369,3 +369,97 @@ visual state matrix remains for Step 6. No core Step 4 blocker remains. Step 5
 staff calendars/navigation and Step 6 final review remain pending.
 
 ![Fictional personal booking calendar](screenshots/rooms/personal-calendar-mobile.jpg)
+
+## Step 5 — Staff calendar and navigation cleanup
+
+Administrators and coordinators now have a Saturday-first Cairo month calendar in
+Room reservations, with counts for all records matching the applied room, status
+and date-range filters. Selecting a day shows a chronological agenda, locally
+paginated by ten records. Counts load the entire matching month, including pages
+beyond the first hundred, before being displayed. Range filters intersect the
+month; applying a range clamps selection to it and disables outside dates. Month
+and day changes reset paging, and background changes clamp an obsolete page.
+The existing 30-second refresh, manual staff refresh and failure retry remain.
+
+The agenda retains organizer identity, purpose, attendance, status, cancellation
+history and target-specific cancellation with a required reason. Mutation
+invalidation refreshes counts and history. It uses only existing staff APIs behind
+the existing role guard; students and advisors cannot fetch the staff calendar.
+Direct conflict-review links still load their exact reservation with status All,
+independently of the displayed month. Back to reservation calendar restores the
+normal view. Invalid targets retain the existing warning and recovery filters.
+
+Rooms management now contains only Rooms, Closures and Booking limits. Its
+Reservations tab is removed. Room reservations has no management navigation strip
+or redundant Reservations tab. Both destinations remain in the staff sidebar/search.
+Rooms stays selected on closure/policy subpages, while Room reservations alone is
+selected on its own route. Shared personal calendars and their booking rules are
+unchanged; the day-grouping helper now preserves staff record types.
+
+### Files actually added or changed
+
+| File                                                     | Explanation                                                                                                                                                                        |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/pages/rooms/StaffReservationsPage.tsx`     | Staff month counts, selected-day agenda, filter/range handling, local paging, retained direct-target recovery and navigation strip removal.                                        |
+| `apps/web/src/pages/rooms/staff-queries.ts`              | Complete month loading, optional target-query enablement, deduplication, progress guard and periodic refresh.                                                                      |
+| `apps/web/src/pages/rooms/month.ts`                      | Generic day grouping preserves organizer/audit fields on staff records.                                                                                                            |
+| `apps/web/src/pages/rooms/components/StaffRoomsOnly.tsx` | Removes Reservations from room-management navigation while retaining its role guard.                                                                                               |
+| `apps/web/src/app/WorkspaceLayout.tsx`                   | Correct staff Rooms versus Room reservations active state on management subpages.                                                                                                  |
+| `apps/web/src/pages/rooms/staff-calendar.test.tsx`       | Ten new interaction cases for both staff roles, 101-record month loading, day paging, filters, month changes, errors/retry, direct targets, cancellation, privacy and tab cleanup. |
+| `apps/web/src/pages/rooms/staff-workflows.test.tsx`      | Two authorized added day-selection actions before existing cancellation-failure and filtering assertions; no assertions removed or weakened.                                       |
+| `docs/room-reservations.md`                              | Current staff calendar and navigation behavior.                                                                                                                                    |
+| `docs/room-reservations-delivery.md`                     | Staff calendar, filtering, cancellation/history and conflict-link operation.                                                                                                       |
+| `docs/room-reservation-improvements.md`                  | Stage status and this implementation/verification report.                                                                                                                          |
+| `docs/screenshots/rooms/staff-calendar-mobile.jpg`       | Fictional filtered calendar and retained cancellation details at 390 × 844.                                                                                                        |
+| `docs/screenshots/rooms/staff-calendar-cancellation.jpg` | Fictional required-reason staff confirmation dialog at 390 × 844.                                                                                                                  |
+
+No API contract, backend rules or dependencies changed. The full check regenerated
+API artifacts normally; none were hand-edited. No branches, commits or pushes were
+created. The team-owned root README is unchanged.
+
+### Verification
+
+Starting working tree was clean at `131b9e0`. The manifest recorded 327 tracked
+test-related files. Only the authorized existing workflow file above differs;
+the other 326 match their SHA-256 baseline, including existing fixtures, helpers
+and snapshots. No test was removed, disabled or skipped for this feature.
+
+- `pnpm --filter @chronos/web exec vitest run src/pages/rooms src/app/WorkspaceLayout.test.tsx`:
+  91 passed in 11 files, including all ten new cases and existing shell coverage.
+- Focused web `tsc --noEmit -p tsconfig.json` initially found an explicit-undefined
+  optional-property error and unsupported test query options. These were corrected
+  before full validation; the final full type check passed.
+- `pnpm check`: exit 0. Formatting, lint, generation, API/web/script type checks,
+  regression suites and both builds passed. API: 2,004 passed in 164 files, with
+  380 existing environment-gated tests skipped in 60 files. Web: 647 passed in
+  88 files. Total: 2,651 passed. All ten new tests ran without skips.
+- MongoDB tests used the installed 8.2 binary with runtime downloads disabled.
+  `MONGODB_TEST_URI` was unset, so its gated suites did not run. Existing
+  localhost:3000 connection diagnostics were non-fatal.
+- Real-backend in-app browser review used disposable fictional data and isolated
+  ports 4188/4189. The coordinator reviewed Rooms' three remaining tabs, selected
+  Room reservations and saw no management strip. Verified Rooms' active sidebar
+  state on Closures and Room reservations' separate active state, plus compact
+  sidebar navigation. Selecting 9 December 2026 exposed the DEMO-202 12:00–13:00
+  Cairo booking with organizer and purpose. Room/status/single-day filters clamped
+  the selected date and disabled outside dates. Required-reason cancellation
+  retained the record with actor, time and reason in All/Cancelled. Clearing the
+  range restored month navigation; January showed an honest empty agenda.
+- Reviewed affected calendar/agenda views at 320 × 568, 390 × 844, 768 × 1024 and
+  1440 × 900. At 320, measured date targets were 44 × 44 and page width stayed
+  within the viewport; overflow stayed inside the named calendar region. Keyboard
+  Arrow Right moved focus, selected date and agenda together. The cancellation
+  dialog was exercised at 390. Temporary review servers stopped, the tab closed
+  and viewport overrides reset. Existing development servers were preserved.
+- Documentation formatting/local links and `git diff --check`: passed.
+
+Not run: intermediate-breakpoint sweep, 200% zoom, reduced-motion emulation,
+screen readers, physical touch devices, Firefox/WebKit or the complete visual-state
+matrix at each viewport. Administrator behavior has automated coverage; the manual
+walkthrough used a coordinator. Direct-target and failed-load recovery have
+automated coverage. No core Step 5 blocker remains. The combined Step 6 review
+and updated demonstration scenarios remain pending.
+
+![Fictional staff reservation calendar](screenshots/rooms/staff-calendar-mobile.jpg)
+
+![Fictional staff cancellation confirmation](screenshots/rooms/staff-calendar-cancellation.jpg)

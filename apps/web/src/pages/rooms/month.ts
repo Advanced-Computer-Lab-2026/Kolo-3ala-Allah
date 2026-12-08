@@ -35,7 +35,7 @@ export function monthCells(date: string) {
     return day < 1 || day > Number(last.slice(-2)) ? null : shiftDate(first, day - 1);
   });
 }
-export function reservationsOnDate(records: readonly RoomReservation[], date: string) {
+export function reservationsOnDate<T extends RoomReservation>(records: readonly T[], date: string) {
   return records
     .filter(
       (record) =>

@@ -126,6 +126,18 @@ its contextual View My reservations link; the redundant page header buttons and
 My reservations refresh button have been removed. Lists refresh automatically
 and offer retry on failure.
 
+Staff use **Room reservations** in Campus navigation for reservation oversight.
+Choose a day in the Saturday-first Cairo calendar to see its agenda, including
+organizer, purpose, status and cancellation history. Month counts include all
+matching pages. Room/status/date-range filters apply to both counts and the agenda;
+applying a range moves an out-of-range selected day to its nearest boundary.
+Days outside that range are disabled until filters are changed. Staff cancellation
+requires a reason, notifies the organizer and refreshes the calendar. Use Cancelled
+or All to review retained history. A conflict-review link opens its exact reservation
+without applying the current month; **Back to reservation calendar** restores the
+calendar. Rooms retains **Rooms**, **Closures** and **Booking limits**; reservations
+are reached through their separate sidebar destination, without another tab strip.
+
 The same recovery applies to conflicting offering creation/edits, term teaching
 dates, room archival, reduced opening hours/capacity and alias changes that expose
 teaching occupancy. These changes still require explicit cancellation first.

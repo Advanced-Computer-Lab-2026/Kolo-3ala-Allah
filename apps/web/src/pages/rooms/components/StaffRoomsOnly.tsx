@@ -24,7 +24,6 @@ export function StaffRoomNavigation() {
     <nav aria-label="Room management" className="mb-6 flex flex-wrap gap-2">
       {[
         ["/room-management", "Rooms"],
-        ["/room-management/reservations", "Reservations"],
         ["/room-management/closures", "Closures"],
         ["/room-management/policy", "Booking limits"],
       ].map(([to, label]) => (
