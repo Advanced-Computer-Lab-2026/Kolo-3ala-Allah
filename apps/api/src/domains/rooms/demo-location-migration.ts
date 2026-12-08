@@ -5,7 +5,10 @@ import {
   writeDemoLocations,
 } from "../offerings/demo-location-records.js";
 import { readDemoLocationTerms } from "../terms/demo-location-records.js";
-import { advanceLocationOfferingReferences } from "../schedules/demo-location-references.js";
+import {
+  advanceLocationOfferingReferences,
+  assertInitialLocationOfferingUnused,
+} from "../schedules/demo-location-references.js";
 import {
   acquireOfferingLocationMutation,
   prepareOfferingTermMutation,
@@ -54,6 +57,7 @@ export async function previewDemoLocationChanges(reviewedRoomIds: readonly strin
 export async function applyDemoLocationChanges(
   expectedFingerprint: string,
   reviewedRoomIds: readonly string[] = [],
+  initialOfferingIds: readonly string[] = [],
 ) {
   if (process.env.NODE_ENV === "production")
     throw new Error("Demo location migration cannot run in production.");
@@ -115,20 +119,29 @@ export async function applyDemoLocationChanges(
         (change) => change.offeringId === offering._id.toString(),
       );
       if (!changes.length) continue;
+      const initialize = initialOfferingIds.includes(offering._id.toString());
+      if (initialize)
+        await assertInitialLocationOfferingUnused(
+          offering.academicTermId,
+          offering.courseCode,
+          session,
+        );
       if (
         await writeDemoLocations(
           offering,
           new Map(changes.map((change) => [change.slotId, change.after])),
           session,
+          initialize,
         )
       ) {
         updatedOfferings++;
-        updatedScheduleReferences += await advanceLocationOfferingReferences(
-          offering.academicTermId,
-          offering.courseCode,
-          offering.revision,
-          session,
-        );
+        if (!initialize)
+          updatedScheduleReferences += await advanceLocationOfferingReferences(
+            offering.academicTermId,
+            offering.courseCode,
+            offering.revision,
+            session,
+          );
       }
     }
     // Historical bookings/blocks are preserved. The planner checks their recorded

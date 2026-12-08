@@ -86,13 +86,16 @@ export async function provisionDemoSystem(
     // The REQ-121 reminder student's current term must be set before the timetable loop.
     await provisionDemoReminderTerm(mode);
     await provisionDemoCourses(mode);
-    const seededOfferings = await provisionDemoOfferings(mode, term?._id.toString());
+    const initialOfferingIds: string[] = [];
+    const seededOfferings = await provisionDemoOfferings(mode, term?._id.toString(), [], (id) =>
+      initialOfferingIds.push(id),
+    );
     await provisionDemoTranscripts(auth);
     // Finish physical locations before schedules, immutable requests and matches
     // snapshot them. Historical transcript teaching has now also been seeded.
     await provisionDemoLectureHalls();
     const locations = await previewDemoLocationChanges();
-    await applyDemoLocationChanges(locations.fingerprint);
+    await applyDemoLocationChanges(locations.fingerprint, [], initialOfferingIds);
     const offerings = term
       ? await getTermOfferings(
           term._id.toString(),

@@ -11,7 +11,14 @@ export async function writeDemoLocations(
   offering: DemoLocationOffering,
   locations: ReadonlyMap<string, string>,
   session: ClientSession,
+  initialize = false,
 ) {
+  // Only the initializer's newly inserted, unused offering can retain revision 1.
+  if (
+    initialize &&
+    (offering.revision !== 1 || offering.slots.some((slot) => slot.assignedStudentCount))
+  )
+    throw new Error("Initial demo locations require a new, unused offering.");
   const slots = offering.slots.map((slot) => ({
     ...slot,
     room: locations.get(slot.id) ?? slot.room,
@@ -19,7 +26,7 @@ export async function writeDemoLocations(
   if (!slots.some((slot, index) => slot.room !== offering.slots[index]!.room)) return false;
   const result = await CourseOffering.updateOne(
     { _id: offering._id, seedTag: demoSeedTag, revision: offering.revision, slots: offering.slots },
-    { $set: { slots }, $inc: { revision: 1 } },
+    { $set: { slots }, ...(initialize ? {} : { $inc: { revision: 1 } }) },
     { session, runValidators: true },
   );
   if (result.matchedCount !== 1) throw new Error("Demo offering changed; preview again.");
