@@ -4,7 +4,11 @@ import {
   getTaggedDemoUsers,
   provisionDemoUsers,
 } from "../apps/api/src/infrastructure/demo-users.js";
-import { demoSeedTag, type DemoUser } from "../apps/api/src/infrastructure/demo-fixtures.js";
+import {
+  demoEmail,
+  demoSeedTag,
+  type DemoUser,
+} from "../apps/api/src/infrastructure/demo-fixtures.js";
 import { StudentProfile } from "../apps/api/src/domains/accounts/model.js";
 import { AcademicTerm } from "../apps/api/src/domains/terms/model.js";
 import { recordSemesterAcademicStanding } from "../apps/api/src/domains/accounts/probation-service.js";
@@ -30,21 +34,21 @@ try {
       key: "omar-probation",
       role: "advising-student",
       name: "Omar Metwally",
-      email: "omar.metwally@student.guc.edu.eg",
     },
-    { key: "noha-advisor", role: "advisor", name: "Noha Hamid", email: "noha.hamid@guc.edu.eg" },
+    { key: "noha-advisor", role: "advisor", name: "Noha Hamid" },
   ];
   const auth = createAuth(connection);
   const context = await auth.$context;
   // Never adopt or modify existing non-demo identities at these addresses.
   for (const fixture of fixtures) {
-    const existing = await context.internalAdapter.findUserByEmail(fixture.email!);
+    const email = demoEmail(fixture);
+    const existing = await context.internalAdapter.findUserByEmail(email);
     if (
       existing &&
       ((existing.user as { seedTag?: string }).seedTag !== demoSeedTag ||
         (existing.user as { role?: string }).role !== fixture.role)
     ) {
-      throw new Error(`Existing account ${fixture.email} is not a matching demo account.`);
+      throw new Error(`Existing account ${email} is not a matching demo account.`);
     }
   }
   await provisionDemoUsers(auth, "create", process.env.SEED_USER_PASSWORD, fixtures);
