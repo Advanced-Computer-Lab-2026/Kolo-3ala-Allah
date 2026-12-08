@@ -9,7 +9,9 @@ export async function manageUsers(mode: "create" | "delete") {
   const connection = await connectDatabase();
   try {
     const auth = createAuth(connection);
-    await provisionDemoSystem(auth, mode, process.env.SEED_USER_PASSWORD);
+    await provisionDemoSystem(auth, mode, process.env.SEED_USER_PASSWORD, {
+      includeTimetableBuilder: true,
+    });
     console.log(
       mode === "create"
         ? "Demo initialization complete: accounts, profiles, notifications, curriculum, offerings, weekly schedules and sample transcripts. Existing records were preserved."

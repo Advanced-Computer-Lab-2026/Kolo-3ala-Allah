@@ -1,4 +1,5 @@
 import { AssignDraftCourseSlots } from "./components/AssignDraftCourseSlots";
+import { DraftTimetableBuilder } from "./components/DraftTimetableBuilder";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useAccount } from "../accounts/session";
@@ -548,6 +549,19 @@ export function SchedulesPage() {
                       aria-label="View course slots"
                     >
                       <h2 className="text-sm font-semibold">View course slots</h2>
+                      {studentId && schedule.courses.length > 0 && (
+                        <div className="mt-3">
+                          <DraftTimetableBuilder
+                            key={studentId}
+                            studentId={studentId}
+                            revision={schedule.revision}
+                            disabled={Boolean(
+                              schedule.term.advisingDeadline &&
+                              Date.parse(schedule.term.advisingDeadline) < Date.now(),
+                            )}
+                          />
+                        </div>
+                      )}
                       <p className="mt-1 text-xs text-muted">
                         Published lecture, tutorial and lab groups for courses on this draft.
                         Viewing slots does not assign a group or reserve a seat.

@@ -40,11 +40,17 @@ import {
   provisionDemoAdvisingRecords,
 } from "../domains/advising/demo-records.js";
 import { provisionDemoReq120 } from "../domains/notifications/demo-req120.js";
+import {
+  deleteTimetableBuilderDemoAccounts,
+  deleteTimetableBuilderDemoTerm,
+  provisionTimetableBuilderDemo,
+} from "./demo-timetable-builder.js";
 
 export async function provisionDemoSystem(
   auth: Auth,
   mode: "create" | "delete",
   password?: string,
+  { includeTimetableBuilder = false } = {},
 ) {
   if (process.env.NODE_ENV === "production")
     throw new Error("Demo initialization cannot run in production.");
@@ -64,6 +70,7 @@ export async function provisionDemoSystem(
   if (mode === "delete") await provisionDemoProbation(auth, mode);
   // REQ-117 cleanup reads demo profiles, so it runs before profiles are removed.
   if (mode === "delete") await provisionDemoReq117(auth, mode);
+  if (mode === "delete" && includeTimetableBuilder) await deleteTimetableBuilderDemoAccounts(auth);
   await provisionDemoAdvisingRecords(auth, mode);
   await provisionDemoProfiles(auth, mode);
   await provisionDemoNotifications(auth, mode);
@@ -84,6 +91,7 @@ export async function provisionDemoSystem(
     await provisionDemoReq120(auth, mode);
     // After schedules and open preferences exist, propose marketplace matches.
     await provisionDemoMarketplace(auth, mode);
+    if (includeTimetableBuilder) await provisionTimetableBuilderDemo(auth, password);
   } else {
     await provisionDemoSchedules(auth, mode);
     const protectedReferences = await getProtectedDemoReferences();
@@ -99,6 +107,7 @@ export async function provisionDemoSystem(
     await deleteDemoTranscriptTerms(termIds);
     await provisionDemoTerm(mode, termIds);
     await provisionDemoReminderTerm(mode, termIds);
+    if (includeTimetableBuilder) await deleteTimetableBuilderDemoTerm(termIds);
     await provisionDemoCourses(mode, [
       ...protectedReferences.courseCodes,
       ...transcriptReferences.courseCodes,

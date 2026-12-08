@@ -3,6 +3,7 @@ import { getCoursesByCodes } from "../courses/service.js";
 import { components } from "./contract.js";
 import { demoSeedTag } from "../../infrastructure/demo-fixtures.js";
 import type { ClientSession } from "mongoose";
+import { demoTermId } from "../terms/demo-terms.js";
 
 export const demoCourseCodes = [
   "MATH 501",
@@ -143,6 +144,7 @@ export async function synchronizeDemoSlotCounts(
       // zero-net permutation of full seats rather than a claim that capacity remains free.
       if (
         fillMarketplaceGroups &&
+        offering.academicTermId === demoTermId &&
         (slot.groupNumber === "1" || slot.groupNumber === "2" || slot.groupNumber === "3") &&
         slot.assignedStudentCount > 0
       ) {

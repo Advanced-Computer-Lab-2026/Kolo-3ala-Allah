@@ -491,6 +491,57 @@ export function useAssignAdvisingDraftCourseSlots(studentId: string | null, cour
   });
 }
 
+const timetableBuilderPath = "/api/schedules/students/{studentId}/draft-timetable-builder";
+type TimetableBuilderPath = paths[typeof timetableBuilderPath];
+type ApplyTimetable = TimetableBuilderPath["post"]["requestBody"]["content"]["application/json"];
+
+export function useTimetableBuilderPreview(studentId: string, revision: number, open: boolean) {
+  return useQuery({
+    queryKey: ["timetable-builder-preview", studentId, revision],
+    enabled: open,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
+      const { data, error } = await apiClient.GET(timetableBuilderPath, {
+        params: { path: { studentId } },
+        signal,
+        cache: "no-store",
+      });
+      if (!data)
+        throw new Error(
+          error && "message" in error ? error.message : "Could not build a timetable.",
+        );
+      return data;
+    },
+  });
+}
+
+export function useApplyTimetableBuilder(studentId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: ApplyTimetable) => {
+      const { data, error } = await apiClient.POST(timetableBuilderPath, {
+        params: { path: { studentId } },
+        body,
+      });
+      if (!data)
+        throw new Error(
+          error && "message" in error ? error.message : "Could not apply the timetable.",
+        );
+      return data;
+    },
+    onSuccess: (schedule) => {
+      client.setQueryData(["weekly-schedule", studentId], schedule);
+      void client.invalidateQueries({ queryKey: ["advising-draft-course-slots", studentId] });
+    },
+    onError: () => {
+      void client.invalidateQueries({ queryKey: ["weekly-schedule", studentId] });
+    },
+  });
+}
+
 export function useChangeAdvisingDraftCourseSlots(studentId: string | null, courseCode: string) {
   const client = useQueryClient();
   return useMutation({

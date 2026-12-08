@@ -7,6 +7,7 @@ import { registerNotificationsOpenApi } from "./domains/notifications/contract.j
 import { registerOfferingsOpenApi } from "./domains/offerings/contract.js";
 import { registerSchedulesOpenApi as registerCalendarSchedulesOpenApi } from "./domains/schedules/calendar-contract.js";
 import { registerSchedulesOpenApi } from "./domains/schedules/contract.js";
+import { registerTimetableBuilderOpenApi } from "./domains/schedules/timetable-builder-contract.js";
 import { registerTermsOpenApi } from "./domains/terms/contract.js";
 import { registerCoursesOpenApi } from "./domains/courses/contract.js";
 import { registerTranscriptsOpenApi } from "./domains/transcripts/contract.js";
@@ -27,6 +28,7 @@ registerNotificationsOpenApi(registry);
 registerOfferingsOpenApi(registry);
 registerCalendarSchedulesOpenApi(registry);
 registerSchedulesOpenApi(registry);
+registerTimetableBuilderOpenApi(registry);
 registerActivityOpenApi(registry);
 registerTermsOpenApi(registry);
 registerCoursesOpenApi(registry);
