@@ -72,7 +72,7 @@ export function registerRoomReservationsOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "post",
     path: "/api/rooms/reservations",
-    summary: "Instant student room booking; requestKey deduplicates retries",
+    summary: "Instant student/advisor room booking; requestKey deduplicates retries",
     request: { body: { required: true, content: json(createReservationSchema) } },
     responses: {
       201: { description: "New confirmed reservation", content: json(reservationSchema) },

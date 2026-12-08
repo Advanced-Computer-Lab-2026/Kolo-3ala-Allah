@@ -45,7 +45,7 @@ async function get(role: string | null, active = true) {
   return { response, read };
 }
 describe("student booking policy", () => {
-  it.each(["normal-student", "advising-student"])(
+  it.each(["normal-student", "advising-student", "advisor"])(
     "exposes current configured limits to %s",
     async (role) => {
       const { response, read } = await get(role);
@@ -54,14 +54,11 @@ describe("student booking policy", () => {
       expect(read).toHaveBeenCalledOnce();
     },
   );
-  it.each(["advisor", "administrator", "coordinator"])(
-    "does not grant student access to %s",
-    async (role) => {
-      const { response, read } = await get(role);
-      expect(response.status).toBe(403);
-      expect(read).not.toHaveBeenCalled();
-    },
-  );
+  it.each(["administrator", "coordinator"])("does not grant student access to %s", async (role) => {
+    const { response, read } = await get(role);
+    expect(response.status).toBe(403);
+    expect(read).not.toHaveBeenCalled();
+  });
   it.each([
     [null, true],
     ["normal-student", false],

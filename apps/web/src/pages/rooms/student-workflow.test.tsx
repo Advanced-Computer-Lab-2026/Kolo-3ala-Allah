@@ -185,7 +185,7 @@ describe("student reservation workflow", () => {
       params: { query: { view: "history", offset: 0, limit: 10 } },
     });
   });
-  it.each(["normal-student", "advising-student"])(
+  it.each(["normal-student", "advising-student", "advisor"])(
     "lets %s search configured limits and confirms only after submission",
     async (role) => {
       account.role = role;
@@ -405,7 +405,7 @@ describe("student reservation workflow", () => {
     expect(screen.getByText("Cancelled")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Cancel reservation for/ })).toBeNull();
   });
-  it.each(["advisor", "coordinator", "administrator"])(
+  it.each(["coordinator", "administrator"])(
     "keeps student room pages and navigation unavailable to %s",
     async (role) => {
       account.role = role;
@@ -417,7 +417,7 @@ describe("student reservation workflow", () => {
       expect(workspaceNavigation(role).some((item) => item.to.startsWith("/rooms"))).toBe(false);
     },
   );
-  it.each(["normal-student", "advising-student"])(
+  it.each(["normal-student", "advising-student", "advisor"])(
     "makes both destinations reachable for %s",
     (role) => {
       expect(

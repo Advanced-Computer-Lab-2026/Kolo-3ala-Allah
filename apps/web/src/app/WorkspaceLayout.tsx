@@ -42,7 +42,7 @@ export function workspaceNavigation(role?: string): NavigationItem[] {
     icon: "calendar",
     group: student ? "My studies" : "Academic work",
   });
-  if (student)
+  if (student || role === "advisor")
     items.push(
       { to: "/rooms", label: "Reserve a room", icon: "location", group: "Campus" },
       { to: "/rooms/reservations", label: "My reservations", icon: "calendar", group: "Campus" },

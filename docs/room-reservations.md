@@ -14,7 +14,7 @@ Availability search itself does not create a booking.
 
 Subsequent changes are tracked in [room reservation improvements](room-reservation-improvements.md):
 shared facility dropdowns and staff catalogue/discovery searches are implemented;
-advisor booking, calendars and automatic closure cancellation are subsequent stages.
+advisor booking is implemented; calendars and automatic closure cancellation remain subsequent stages.
 
 Follow [contributor guidance](../AGENTS.md),
 [architecture](architecture.md), [UI decisions](ui-improvements.md) and
@@ -24,11 +24,11 @@ Follow [contributor guidance](../AGENTS.md),
 
 ## Users and permissions
 
-| User                              | Access in this version                                                                                                  |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Active normal or advising student | Search availability, instantly book, view own reservations and cancel own future reservations.                          |
-| Administrator or coordinator      | Review and manage rooms, configure policy, manage closures, view reservations and cancel future bookings with a reason. |
-| Advisor                           | No room booking or management access.                                                                                   |
+| User                                      | Access in this version                                                                                                  |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Active normal/advising student or advisor | Search availability, instantly book, view own reservations and cancel own future reservations.                          |
+| Administrator or coordinator              | Review and manage rooms, configure policy, manage closures, view reservations and cancel future bookings with a reason. |
+| Advisor                                   | Personal booking, own history and cancellation; no staff management access.                                             |
 
 Authentication, active-account checks, authorization and booking rules belong on
 the backend. Students must not see other organizers' identities or private purposes.

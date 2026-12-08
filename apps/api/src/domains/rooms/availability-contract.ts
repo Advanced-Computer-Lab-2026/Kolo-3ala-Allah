@@ -52,7 +52,7 @@ export function registerRoomAvailabilityOpenApi(registry: OpenAPIRegistry) {
         content: message,
       },
       401: { description: "Unauthenticated or inactive account", content: message },
-      403: { description: "Normal or advising student role required", content: message },
+      403: { description: "Student or advisor role required", content: message },
       500: { description: "Service unavailable", content: message },
     },
   });

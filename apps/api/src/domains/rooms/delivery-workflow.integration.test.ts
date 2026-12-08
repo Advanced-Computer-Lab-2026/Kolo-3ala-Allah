@@ -238,7 +238,7 @@ describe("room delivery: real authenticated HTTP workflow on a disposable replic
     ).toBe(404);
     for (const role of ["normal-student", "advising-student", "advisor"])
       expect((await request(role, "/rooms/staff/reservations")).status).toBe(403);
-    for (const role of ["administrator", "coordinator", "advisor"])
+    for (const role of ["administrator", "coordinator"])
       expect((await request(role, "/rooms/reservations", "POST", input)).status).toBe(403);
     expect((await request("anonymous", "/rooms/availability?date=" + data.date)).status).toBe(401);
     const untrusted = await fetch(`${base}/api/rooms/reservations`, {
@@ -254,6 +254,33 @@ describe("room delivery: real authenticated HTTP workflow on a disposable replic
     expect(
       (await ok("advising-student", `/rooms/reservations/${booking.id}/cancel`, "POST", {})).status,
     ).toBe("cancelled");
+  });
+  it("supports real advisor sign-in for personal booking without staff oversight", async () => {
+    const booking = await ok(
+      "advisor",
+      "/rooms/reservations",
+      "POST",
+      {
+        roomId: data.enabled.id,
+        ...range("09:00", "10:00"),
+        purpose: "Fictional advisor meeting",
+        attendance: 2,
+        requestKey: randomUUID(),
+      },
+      201,
+    );
+    expect((await ok("advisor", "/rooms/booking-policy")).maxUpcomingBookings).toBe(3);
+    expect((await ok("advisor", "/rooms/reservations?view=all")).items[0].id).toBe(booking.id);
+    expect((await request("advisor", "/rooms/staff/reservations")).status).toBe(403);
+    expect(
+      (await request("normal-student", `/rooms/reservations/${booking.id}/cancel`, "POST", {}))
+        .status,
+    ).toBe(404);
+    expect(
+      (await ok("advisor", `/rooms/reservations/${booking.id}/cancel`, "POST", {})).status,
+    ).toBe("cancelled");
+    const notices = await ok("advisor", "/notifications");
+    expect(notices.items).toHaveLength(2);
   });
   it("refuses to reseed an existing demonstration database", async () => {
     const auth = createAuth(mongoose.connection, async () => {});

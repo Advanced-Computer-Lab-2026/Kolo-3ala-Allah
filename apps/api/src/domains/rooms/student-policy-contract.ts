@@ -13,7 +13,7 @@ export function registerStudentRoomPolicyOpenApi(registry: OpenAPIRegistry) {
         content: { "application/json": { schema: studentRoomPolicySchema } },
       },
       401: { description: "Unauthenticated or inactive account" },
-      403: { description: "Normal or advising student role required" },
+      403: { description: "Student or advisor role required" },
       500: { description: "Service unavailable" },
     },
   });

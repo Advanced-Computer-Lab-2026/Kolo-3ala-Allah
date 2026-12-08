@@ -15,8 +15,8 @@ export function roomAvailabilityRouter(
 ) {
   const router = Router();
   router.get("/rooms/availability", requireAuth(auth), async (req, res, next) => {
-    if (!["normal-student", "advising-student"].includes(res.locals.user.role)) {
-      res.status(403).json({ message: "Normal or advising student role required." });
+    if (!["normal-student", "advising-student", "advisor"].includes(res.locals.user.role)) {
+      res.status(403).json({ message: "Student or advisor role required." });
       return;
     }
     try {
