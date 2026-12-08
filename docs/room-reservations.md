@@ -21,6 +21,12 @@ are complete, with browser/device verification limits recorded in the
 Use the [five-role demonstration workflows](room-reservation-workflows.md) for
 current navigation, fictional examples and expected results.
 
+New room naming, demo hall inventory, weekly-permission automation and hall
+approval work is tracked separately in [room location automation](room-location-automation.md).
+Its first three stages prepare clean demo names and closed lecture-hall inventory,
+then apply database label cleanup and conflict-free demo relocation together.
+Hall reservation permissions and approval are separate later stages of that work.
+
 Personal pages use Saturday-first monthly calendars and Cairo dates. Reserve a
 room lets users select a permitted day before searching; My reservations shows
 counts for the entire displayed month and a paginated selected-day agenda.

@@ -26,6 +26,7 @@ export async function provisionDemoOfferings(
   mode: "create" | "delete",
   academicTermId?: string,
   protectedTermIds: readonly string[] = [],
+  onInserted?: (offeringId: string) => void,
 ) {
   if (mode === "delete") {
     await CourseOffering.deleteMany({
@@ -76,18 +77,18 @@ export async function provisionDemoOfferings(
       id: slot.id.replace(`-${slot.groupNumber}-`, "-2-"),
       groupNumber: "2",
       day: (slot.day + 2) % 7,
-      room: `${slot.room} (G2)`,
+      room: slot.room,
     }));
     const group3Slots = slots.map((slot) => ({
       ...slot,
       id: slot.id.replace(`-${slot.groupNumber}-`, "-3-"),
       groupNumber: "3",
       day: (slot.day + 4) % 7,
-      room: `${slot.room} (G3)`,
+      room: slot.room,
     }));
     const firstAlternateSlotId = alternateGroupSlots[0]!.id;
     const firstGroup3SlotId = group3Slots[0]!.id;
-    await CourseOffering.updateOne(
+    const inserted = await CourseOffering.updateOne(
       { academicTermId, courseCode: code },
       {
         $setOnInsert: {
@@ -103,6 +104,7 @@ export async function provisionDemoOfferings(
       },
       { upsert: true, runValidators: true },
     );
+    if (inserted.upsertedId) onInserted?.(inserted.upsertedId.toString());
     // Existing demo installations predate Group 2. Add its missing slots on
     // rerun without replacing administrator-managed offering data.
     await CourseOffering.updateOne(

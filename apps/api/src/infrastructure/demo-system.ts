@@ -40,6 +40,12 @@ import {
   provisionDemoAdvisingRecords,
 } from "../domains/advising/demo-records.js";
 import { provisionDemoReq120 } from "../domains/notifications/demo-req120.js";
+import { provisionDemoLectureHalls } from "../domains/rooms/demo-lecture-halls.js";
+import { getTermOfferings } from "../domains/offerings/service.js";
+import {
+  previewDemoLocationChanges,
+  applyDemoLocationChanges,
+} from "../domains/rooms/demo-location-migration.js";
 import {
   deleteTimetableBuilderDemoAccounts,
   deleteTimetableBuilderDemoTerm,
@@ -80,8 +86,22 @@ export async function provisionDemoSystem(
     // The REQ-121 reminder student's current term must be set before the timetable loop.
     await provisionDemoReminderTerm(mode);
     await provisionDemoCourses(mode);
-    const offerings = await provisionDemoOfferings(mode, term?._id.toString());
+    const initialOfferingIds: string[] = [];
+    const seededOfferings = await provisionDemoOfferings(mode, term?._id.toString(), [], (id) =>
+      initialOfferingIds.push(id),
+    );
     await provisionDemoTranscripts(auth);
+    // Finish physical locations before schedules, immutable requests and matches
+    // snapshot them. Historical transcript teaching has now also been seeded.
+    await provisionDemoLectureHalls();
+    const locations = await previewDemoLocationChanges();
+    await applyDemoLocationChanges(locations.fingerprint, [], initialOfferingIds);
+    const offerings = term
+      ? await getTermOfferings(
+          term._id.toString(),
+          seededOfferings.map((offering) => offering.courseCode),
+        )
+      : [];
     // Needs the historical terms that the transcript demo creates.
     await provisionDemoProbation(auth, mode);
     await provisionDemoSchedules(auth, mode, term?._id.toString(), offerings);

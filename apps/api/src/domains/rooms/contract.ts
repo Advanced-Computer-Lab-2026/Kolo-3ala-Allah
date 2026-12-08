@@ -78,6 +78,7 @@ export const roomDiscoveryQuerySchema = pageQuerySchema.extend({
   q: z.string().trim().max(200).optional(),
 });
 export const roomSchema = roomFields.extend({
+  locationType: z.enum(["room", "lecture-hall"]).optional(),
   id: z.string(),
   revision: z.number().int(),
   bookable: z.boolean(),
