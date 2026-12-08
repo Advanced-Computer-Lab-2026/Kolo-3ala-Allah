@@ -15,8 +15,11 @@ Availability search itself does not create a booking.
 Subsequent changes are tracked in [room reservation improvements](room-reservation-improvements.md):
 shared facility dropdowns and staff catalogue/discovery searches are implemented;
 advisor booking, automatic closure cancellation and personal booking calendars are
-implemented. Staff calendars and navigation cleanup are also implemented;
-the combined final review remains in the subsequent Step 6.
+implemented. Staff calendars, navigation cleanup and the combined final review
+are complete, with browser/device verification limits recorded in the
+[Step 6 report](room-reservation-improvements.md#step-6--complete-verification-and-documentation).
+Use the [five-role demonstration workflows](room-reservation-workflows.md) for
+current navigation, fictional examples and expected results.
 
 Personal pages use Saturday-first monthly calendars and Cairo dates. Reserve a
 room lets users select a permitted day before searching; My reservations shows

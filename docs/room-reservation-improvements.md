@@ -7,14 +7,14 @@ the following steps describe its subsequent improvements.
 
 ## Agreed stages
 
-| Step | Change                                                                                                                         | State                   |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------- |
-| 1    | Shared facility multi-selects and searchable staff catalogue/discovery                                                         | Implemented and checked |
-| 2    | Personal advisor booking with student-equivalent limits and ownership                                                          | Implemented and checked |
-| 3    | Transactional closure creation cancels overlapping future bookings and notifies organizers; ongoing bookings block the closure | Implemented and checked |
-| 4    | Main monthly calendar and daily agenda for booking and personal reservations; remove specified page buttons                    | Implemented and checked |
-| 5    | Staff reservation calendar and navigation cleanup                                                                              | Implemented and checked |
-| 6    | Updated fictional workflows and complete final verification                                                                    | Pending                 |
+| Step | Change                                                                                                                         | State                      |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
+| 1    | Shared facility multi-selects and searchable staff catalogue/discovery                                                         | Implemented and checked    |
+| 2    | Personal advisor booking with student-equivalent limits and ownership                                                          | Implemented and checked    |
+| 3    | Transactional closure creation cancels overlapping future bookings and notifies organizers; ongoing bookings block the closure | Implemented and checked    |
+| 4    | Main monthly calendar and daily agenda for booking and personal reservations; remove specified page buttons                    | Implemented and checked    |
+| 5    | Staff reservation calendar and navigation cleanup                                                                              | Implemented and checked    |
+| 6    | Updated fictional workflows and complete final verification                                                                    | Completed; limits recorded |
 
 Calendars will use Cairo dates and Saturday-first months, with a selected-day
 agenda as the main view. Rooms will retain Rooms/Closures/Booking limits navigation;
@@ -463,3 +463,141 @@ and updated demonstration scenarios remain pending.
 ![Fictional staff reservation calendar](screenshots/rooms/staff-calendar-mobile.jpg)
 
 ![Fictional staff cancellation confirmation](screenshots/rooms/staff-calendar-cancellation.jpg)
+
+## Step 6 — Complete verification and documentation
+
+All six approved improvement stages are delivered. This final step adds combined
+verification and a repeatable [five-role walkthrough](room-reservation-workflows.md).
+No production implementation, API contract, dependency or demonstration fixture
+needed changing. The isolated runner still creates fresh fictional accounts and
+data; the guide distinguishes those room codes from discovered labels in the
+team's normal database. Use its printed date and temporary password, not fixed
+credentials or an assumed university inventory.
+
+### Combined acceptance results
+
+The new integration scenario uses real Better Auth sign-in, HTTP routes, production
+domain services and a disposable MongoDB replica set. It does not inject sessions
+or mock services. All five roles participate in one connected workflow:
+
+| Role             | New combined HTTP evidence                                                                                            | New browser evidence in this step                                                                                   |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Administrator    | Review/enable room; facility lookup; teaching-publication conflict; closure cancellation/removal.                     | Edit DEMO-101 facilities, save, explicitly review/enable; staff calendar and organizer details.                     |
+| Coordinator      | Create keyed closure over two bookings; replay without duplicate effects; staff cancellation history; remove closure. | Existing Step 5 walkthrough is historical; not repeated manually here.                                              |
+| Normal student   | Book/replay; own date-filtered history; closure reason and exactly one cancellation notice; staff access denied.      | Covered through real HTTP and current regression suites; not manually repeated here.                                |
+| Advising student | Book; retain adjacent seeded booking; own date-filtered history/notice; staff access denied.                          | Covered through real HTTP and current regression suites; not manually repeated here.                                |
+| Advisor          | Book/replay with existing rules; own history/notice following closure; staff access denied.                           | Facility-filtered availability, confirmation, personal calendar, cancellation, updated counts and retained history. |
+
+The scenario also verifies all of the following together: draft teaching leaves
+the room available; publication over a booking returns an actionable conflict;
+closures cancel only future overlapping bookings across personal roles; repeated
+closure requests preserve one record and two total notices per affected booking;
+private histories stay scoped; removing closures restores availability without
+reinstating cancelled reservations. The full check reruns existing room permission,
+policy, concurrency, ongoing-booking, rollback, privacy and interface tests unchanged.
+
+Five new UI tests add later-page load-failure recovery and interrupted month-request
+handling for personal and staff queries, plus repeated reduced-motion dialog
+dismissal with trigger-focus restoration and no cancellation side effect. Partial
+results must never be reported as a complete month, and obsolete month requests
+must be aborted when navigation changes.
+
+### Files actually added or changed
+
+| File                                                                   | Explanation                                                                                                                                                                           |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/api/src/domains/rooms/improvements-workflow.integration.test.ts` | New isolated real-auth HTTP scenario joining room review, all personal roles, timetable protection, closures, deduplicated notifications, privacy, history and restored availability. |
+| `apps/web/src/pages/rooms/final-verification.test.tsx`                 | Five new request interruption, partial-page recovery and reduced-motion dismissal/focus tests.                                                                                        |
+| `docs/room-reservation-workflows.md`                                   | Current five-role fictional demonstration, setup reference, exact navigation, reservation examples and recovery guidance.                                                             |
+| `docs/room-reservation-improvements.md`                                | Final stage status, acceptance evidence, commands, integrity audit and explicit verification limits.                                                                                  |
+| `docs/room-reservations.md`                                            | Current completion status and links to final workflows/report.                                                                                                                        |
+| `docs/room-reservations-delivery.md`                                   | Routes readers to current workflows and separates historical delivery evidence.                                                                                                       |
+| `docs/screenshots/rooms/final-advisor-desktop.jpg`                     | Fictional advisor confirmed booking and desktop calendar.                                                                                                                             |
+| `docs/screenshots/rooms/final-advisor-history-mobile.jpg`              | Fictional advisor cancellation history and calendar at 390 × 844.                                                                                                                     |
+
+### Commands and automated checks
+
+Starting point: clean working tree at `36304bd`. The path/SHA-256 baseline contains
+328 tracked test-related files. **All 328 remain unchanged**, including existing
+tests, fixtures, snapshots, helpers and testing instructions. Only the two new test
+files were added. Root README is unchanged; no branches, commits or pushes were
+created. Generated API artifacts were regenerated normally and not hand-edited.
+
+- `pnpm --filter @chronos/api exec vitest run --maxWorkers=1 src/domains/rooms/improvements-workflow.integration.test.ts`:
+  one combined workflow passed, including real sign-in for all five roles.
+- `pnpm --filter @chronos/web exec vitest run src/pages/rooms/final-verification.test.tsx`:
+  five passed.
+- Final `pnpm check`: **exit 0**. Formatting, lint, API generation, API/web/script
+  type checks, regression tests and both builds passed. API: **2,005 passed** in
+  165 files; **380 existing environment-gated tests skipped** in 60 files. Web:
+  **652 passed** in 89 files. Total: **2,657 passed**. All six new tests ran.
+- Tests used the installed MongoDB 8.2 binary with runtime downloads disabled.
+  `MONGODB_TEST_URI` was unset; its gated suites were not run. Existing
+  localhost:3000 diagnostics were non-fatal. The runtime noted installed MongoDB
+  8.2.1 versus the memory-server default 8.2.6; the configured system binary ran.
+- Documentation formatting/local links and `git diff --check`: passed after the
+  final report updates. The successful application check precedes these final
+  documentation-only edits; no implementation or test changed afterward.
+
+### Browser, keyboard and responsive evidence
+
+New manual evidence used the in-app browser against production services on the
+isolated fictional demo, ports 4188/4189. Automatic permission review initially
+timed out starting the review servers; one retry succeeded. No unsafe-action
+finding was reported. Normal development servers and their configuration were
+preserved. Review servers stopped, the temporary tab closed and viewport overrides
+were reset afterward.
+
+- Administrator saved Whiteboard + Projector for DEMO-101, then explicitly reviewed
+  and enabled it. Saving and enabling showed pending/disabled feedback. At
+  **320 × 568**, the long room editor scrolled internally. Escape closed the
+  facility picker, restored its trigger focus and preserved the parent dialog.
+  Verified enabled state and facility details afterward. Staff calendar/owner
+  details were reviewed at **768 × 1024**.
+- Advisor searched the printed **9 December 2026** Cairo date with both required
+  facilities. Only DEMO-101 matched; published teaching excluded 14:00–15:00.
+  The **390 × 844** confirmation showed 11:00–12:00 correctly. Tab from its last
+  action wrapped to Purpose inside the dialog. Escape closed the confirmation
+  and restored Reserve DEMO-101 focus; reopening retained the entered purpose.
+  Confirmation produced one booking/notice and removed its interval from options.
+- My reservations showed the confirmed record, selected-day count and original
+  purpose. Rapid next/previous-month changes retained the correct December day
+  and booking. At **1440 × 900**, inspected the settled desktop view and captured
+  the fictional calendar. At **320 × 568**, the cancellation dialog fit vertically
+  (approximately y=36–532 within 568 pixels) with both actions reachable and no
+  horizontal page overflow. Cancellation updated Upcoming to zero and History
+  to one, retained the reason and produced a second unread notice. Captured final
+  history at **390 × 844**. No error logs were reported on the final reviewed page.
+- Sampled widths **639, 640, 767, 768, 1023, 1024 and 1280** on the personal calendar.
+  Measured document width stayed within each viewport and selected date remained
+  correct. These are intermediate layout/state measurements, not an exhaustive
+  visual-state review at every width. Settled mobile/tablet/desktop screenshots
+  and interaction observations above are the visual evidence.
+- Reused the approved Chronos theme, components and motion conventions. No new
+  external design sources or assets were introduced. All captures use fictional data.
+
+### Verification limits
+
+**Not certified:** actual browser 200% zoom, actual browser/OS reduced-motion mode,
+screen readers, physical touch devices, Firefox/WebKit, or every loading/error/
+dialog state at every viewport. The browser exposed only visibility/viewport
+controls, with no media-emulation control. Its Ctrl-plus action produced no
+measurable zoom change (1440 CSS pixels and device-pixel ratio about 1 before and
+after), so it is not counted as a zoom test. The observed browser motion preference
+was normal; reduced-motion dismissal was exercised in the automated UI harness.
+No OS settings were changed to simulate these checks.
+
+Automated coverage includes pending, empty, failed/retried, stale, duplicate-submit,
+privacy and mutation-rollback cases; that does not certify visual or assistive-device
+behavior universally. The complete manual five-role sequence was not repeated in
+this step; the new combined HTTP scenario covers all five, and the manual review
+targets administrator/advisor and the remaining keyboard/responsive gaps.
+
+No core approved feature behavior is incomplete or blocked, so no new product
+follow-up entry was needed. These browser/device limits remain explicit delivery
+limits, rather than being reported as successful checks. The original stage reports
+above remain historical evidence with their original scope and limitations.
+
+![Fictional final advisor calendar](screenshots/rooms/final-advisor-desktop.jpg)
+
+![Fictional final advisor history](screenshots/rooms/final-advisor-history-mobile.jpg)

@@ -2,6 +2,11 @@
 
 This guide accompanies the [feature specification](room-reservations.md). Room
 reservations are a Sprint 3 extra feature, separate from workbook requirements.
+For the current complete walkthrough, use the
+[five-role demonstration workflows](room-reservation-workflows.md). The original
+Step 8 evidence below is historical; subsequent facilities, advisor access,
+automatic closure cancellation and calendars are covered by the
+[final improvements verification](room-reservation-improvements.md#step-6--complete-verification-and-documentation).
 
 ## Setup
 
