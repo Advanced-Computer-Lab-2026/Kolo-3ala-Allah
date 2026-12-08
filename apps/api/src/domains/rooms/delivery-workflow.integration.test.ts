@@ -175,7 +175,7 @@ describe("room delivery: real authenticated HTTP workflow on a disposable replic
     });
     expect((await ok("administrator", `/offerings/${data.draft.id}`)).published).toBe(false);
     const closure = { roomId: id, ...range("10:00", "11:00"), reason: "Fictional maintenance" };
-    expect((await request("coordinator", "/rooms/staff/blocks", "POST", closure)).status).toBe(409);
+    // Offering changes still require explicit cancellation; closure override is tested separately.
     const staff = await ok("coordinator", `/rooms/staff/reservations?reservationId=${created.id}`);
     expect(staff.items[0].organizer.fullName).toBe("Fictional Normal Student");
     expect(

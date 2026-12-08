@@ -14,7 +14,7 @@ Availability search itself does not create a booking.
 
 Subsequent changes are tracked in [room reservation improvements](room-reservation-improvements.md):
 shared facility dropdowns and staff catalogue/discovery searches are implemented;
-advisor booking is implemented; calendars and automatic closure cancellation remain subsequent stages.
+advisor booking and automatic closure cancellation are implemented; calendars remain subsequent stages.
 
 Follow [contributor guidance](../AGENTS.md),
 [architecture](architecture.md), [UI decisions](ui-improvements.md) and
@@ -77,11 +77,16 @@ the backend. Students must not see other organizers' identities or private purpo
 
 ## Teaching changes, closures and consistency
 
-- Reject a timetable change or closure that conflicts with confirmed reservations.
+- Reject a timetable change that conflicts with confirmed reservations.
   Return actionable conflicts; staff explicitly cancel affected reservations with
   a reason, then retry. Do not cancel automatically.
+- A staff closure automatically cancels overlapping future reservations and sends
+  each recorded organizer the closure reason. Closure creation, cancellations and
+  notifications commit together; an ongoing reservation blocks the whole operation.
+  Removing a closure does not reinstate cancelled bookings. Unchanged keyed retries
+  return the original closure without repeating cancellations or notifications.
 - Apply protection to published offering creation/edits/publication, term teaching
-  date changes, blocks, opening-hour reductions, capacity reductions and archival.
+  date changes, opening-hour reductions, capacity reductions and archival.
   Alias changes must not introduce previously unrecognized teaching conflicts.
 - Preserve draft-only offering duplication. Revalidate room bookings when an
   offering is published rather than reserving rooms for unpublished drafts.

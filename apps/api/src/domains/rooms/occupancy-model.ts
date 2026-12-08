@@ -44,6 +44,9 @@ export const RoomReservation = mongoose.model("RoomReservation", reservationSche
 
 const blockSchema = new Schema(
   {
+    requestKey: String,
+    requestHash: String,
+    cancelledReservationCount: { type: Number, default: 0 },
     roomId: { type: String, required: true },
     roomCode: { type: String, default: null },
     building: { type: String, default: null },
@@ -69,4 +72,8 @@ blockSchema.pre("validate", function () {
     this.invalidate("endsAt", "End must follow start.");
 });
 blockSchema.index({ roomId: 1, active: 1, startsAt: 1, endsAt: 1 });
+blockSchema.index(
+  { createdBy: 1, requestKey: 1 },
+  { unique: true, partialFilterExpression: { requestKey: { $type: "string" } } },
+);
 export const RoomBlock = mongoose.model("RoomBlock", blockSchema);

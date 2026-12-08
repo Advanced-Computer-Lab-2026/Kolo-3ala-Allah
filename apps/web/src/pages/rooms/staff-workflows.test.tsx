@@ -179,9 +179,29 @@ beforeEach(() => {
       return response(reservations.find((record) => record.id === id));
     }
     if (path === "/api/rooms/staff/blocks") {
-      if (blockEdit && reservations.some((record) => record.status === "confirmed"))
+      if (
+        blockEdit &&
+        reservations.some(
+          (record) => record.status === "confirmed" && Date.parse(record.startsAt) <= Date.now(),
+        )
+      )
         return conflict();
-      const created = { ...fictionalBlock, ...body } as RoomBlock;
+      const affected = reservations.filter(
+        (record) =>
+          record.status === "confirmed" &&
+          Date.parse(record.startsAt) < Date.parse(String(body.endsAt)) &&
+          Date.parse(record.endsAt) > Date.parse(String(body.startsAt)),
+      );
+      reservations = reservations.map((record) =>
+        affected.includes(record)
+          ? { ...record, status: "cancelled", cancellationReason: String(body.reason) }
+          : record,
+      );
+      const created = {
+        ...fictionalBlock,
+        ...body,
+        cancelledReservationCount: affected.length,
+      } as RoomBlock;
       blocks.push(created);
       return response(created, 201);
     }
@@ -456,8 +476,8 @@ describe("staff room management workflows", () => {
     fireEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", { name: "Create closure" }),
     );
-    await screen.findByText("Closure for Study 101 created.");
-    expect(calls(vi.mocked(apiClient.POST))[0]?.[1]?.body).toEqual({
+    await screen.findByText(/Closure for Study 101 created/);
+    expect(calls(vi.mocked(apiClient.POST))[0]?.[1]?.body).toMatchObject({
       roomId: fictionalRoom.id,
       startsAt: "2026-12-09T10:00:00.000Z",
       endsAt: "2026-12-09T11:00:00.000Z",
@@ -476,8 +496,11 @@ describe("staff room management workflows", () => {
     await screen.findByText("Removed");
     expect(screen.getByText(/Repairs complete/)).toBeTruthy();
   });
-  it("preserves a closure form when confirmed reservations block it", async () => {
+  it("preserves a closure form when an ongoing reservation blocks it", async () => {
     blockEdit = true;
+    reservations = [
+      { ...fictionalReservation, startsAt: "2026-12-08T05:00:00Z", endsAt: "2026-12-09T12:00:00Z" },
+    ];
     mount(`/room-management/closures?room=${fictionalRoom.id}`);
     fireEvent.click(await screen.findByRole("button", { name: "Create closure" }));
     fireEvent.change(screen.getByLabelText("Closure starts (Cairo)"), {

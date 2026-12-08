@@ -35,6 +35,7 @@ export const createRoomBlockSchema = z
     startsAt: z.iso.datetime({ offset: true }),
     endsAt: z.iso.datetime({ offset: true }),
     reason: staffReasonSchema.shape.reason,
+    requestKey: z.uuid().optional(),
   })
   .strict()
   .refine(
@@ -57,6 +58,7 @@ export const staffReservationPageSchema = z.object({
   offset: z.number().int(),
 });
 export const roomBlockSchema = z.object({
+  cancelledReservationCount: z.number().int().nonnegative().optional(),
   id: z.string(),
   roomId: z.string(),
   roomCode: z.string().nullable(),

@@ -11,7 +11,7 @@ the following steps describe its subsequent improvements.
 | ---- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------- |
 | 1    | Shared facility multi-selects and searchable staff catalogue/discovery                                                         | Implemented and checked |
 | 2    | Personal advisor booking with student-equivalent limits and ownership                                                          | Implemented and checked |
-| 3    | Transactional closure creation cancels overlapping future bookings and notifies organizers; ongoing bookings block the closure | Pending                 |
+| 3    | Transactional closure creation cancels overlapping future bookings and notifies organizers; ongoing bookings block the closure | Implemented and checked |
 | 4    | Main monthly calendar and daily agenda for booking and personal reservations; remove specified page buttons                    | Pending                 |
 | 5    | Staff reservation calendar and navigation cleanup                                                                              | Pending                 |
 | 6    | Updated fictional workflows and complete final verification                                                                    | Pending                 |
@@ -176,3 +176,90 @@ No core Step 2 blocker remains. Mobile/tablet resizing, zoom, reduced motion,
 screen readers, physical devices and other browser engines were not rerun for
 this permission change. Steps 3–6 remain pending; calendars and closure behavior
 are unchanged.
+
+## Step 3 — Automatic closure cancellation and notifications
+
+Administrators and coordinators can now create a closure over future reservations.
+The service cancels each overlapping confirmed future booking with the staff
+actor and closure reason recorded, and sends the recorded organizer an in-app
+cancellation notification. This applies to both student types and advisors.
+Closure creation, cancellations and notifications share the catalogue lock and
+transaction: a failure rolls everything back. An overlapping ongoing booking or
+existing active closure rejects the operation before any cancellation. Adjacent
+bookings remain intact. Removing a closure does not reinstate cancelled bookings.
+Timetable changes and protected room edits still require explicit cancellation.
+
+The closure request accepts an optional UUID `requestKey`; legacy callers remain
+compatible. The creator/key pair is unique. An unchanged retry returns the original
+closure and cancellation count without repeating side effects; a different payload
+with that key returns 409. Replaying a removed closure does not recreate it.
+Responses include `cancelledReservationCount` (zero for legacy closures).
+Legacy reservations without an organizer retain history but cannot receive a notice.
+
+The dialog explains automatic cancellation before submission. Its success message
+reports the cancellation count. After an uncertain network/server failure, fields
+are preserved and disabled so the unchanged request can be retried with its original
+key. Definitive client errors allow correction. The existing repeated-submit guard
+remains in place.
+
+### Files actually added or changed
+
+| File                                                                  | Explanation                                                                                                                  |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `apps/api/src/domains/rooms/occupancy-model.ts`                       | Closure request key/hash, cancellation count and partial unique creator/key index.                                           |
+| `apps/api/src/domains/rooms/staff-contract.ts`                        | Optional deduplication key and backward-compatible cancellation count contract.                                              |
+| `apps/api/src/domains/rooms/staff-service.ts`                         | Transactional cancellation/notification, ongoing-booking guard and keyed replay.                                             |
+| `apps/api/src/domains/rooms/closure-cancellation.integration.test.ts` | Seven new replica-set cases for cancellation, adjacency, ongoing/closure conflicts, rollback, replay and concurrent booking. |
+| `apps/api/src/domains/rooms/staff.integration.test.ts`                | Authorized replacement of superseded closure rejection/race expectations with automatic cancellation invariants.             |
+| `apps/api/src/domains/rooms/delivery-workflow.integration.test.ts`    | Removes the superseded future-closure rejection assertion; retains explicit offering-conflict recovery coverage.             |
+| `apps/web/src/pages/rooms/components/RoomBlockDialog.tsx`             | Cancellation warning, stable request key and unchanged retry after uncertain failure.                                        |
+| `apps/web/src/pages/rooms/RoomClosuresPage.tsx`                       | Success notice includes the number of cancelled reservations.                                                                |
+| `apps/web/src/pages/rooms/closure-retry.test.tsx`                     | New interaction test for warning, preserved/disabled fields and identical retry payload/key.                                 |
+| `apps/web/src/pages/rooms/staff-workflows.test.tsx`                   | Authorized mock/expectation updates for future cancellation, ongoing rejection and request keys.                             |
+| `docs/room-reservation-improvements.md`                               | Stage status, behavior, actual changes and verification report.                                                              |
+| `docs/room-reservations.md`                                           | Current consistency rules and improvement status; original stage evidence retained.                                          |
+| `docs/room-reservations-delivery.md`                                  | Current advisor access and separate automatic-closure/manual-timetable recovery demonstrations.                              |
+| `docs/screenshots/rooms/closure-cancelled-history.jpg`                | Fictional student cancellation history showing the closure reason.                                                           |
+
+OpenAPI and client types were regenerated, remain ignored artifacts and were not
+hand-edited. No dependencies, branches, commits or pushes were added.
+
+### Verification
+
+Starting point: clean working tree at `90d329a`. The starting SHA-256 manifest
+contains 323 tracked test-related files. Only the three authorized existing-test
+updates listed above differ; the other 320 files, including existing fixtures,
+helpers and snapshots, remain unchanged. The root README is unchanged. No tests
+were disabled or weakened to bypass failures; obsolete closure expectations now
+assert the approved behavior.
+
+- `pnpm api:generate`: passed. Focused API/web `tsc --noEmit`: passed.
+- `pnpm --filter @chronos/api exec vitest run --maxWorkers=1 src/domains/rooms`:
+  237 passed in 17 files, including all seven new integration cases.
+- `pnpm --filter @chronos/web exec vitest run src/pages/rooms`:
+  60 passed in eight files, including the new uncertain-retry case.
+- Final `pnpm check`: exit 0; formatting, lint, generation, type checks, regression
+  tests and both builds passed. API: 1,999 passed in 163 files, with 380 existing
+  environment-gated tests skipped in 60 files. Web: 629 passed in 86 files.
+  Total: 2,628 passed. All eight new cases ran without skips.
+- MongoDB tests used the installed 8.2 binary with runtime downloads disabled.
+  `MONGODB_TEST_URI` was unset, so its gated suites were not run. Existing
+  localhost:3000 connection diagnostics were non-fatal.
+- Initial UI checks exposed an encoding error in the edited test files; original
+  Unicode strings were restored before the final focused and full successful runs.
+- Real-backend in-app browser walkthrough used disposable fictional data and
+  isolated ports 4188/4189. A coordinator created a DEMO-202 closure over the
+  9 December 2026, 12:00–13:00 Cairo booking. The UI reported one cancellation.
+  The advising student saw Cancelled history and a cancellation notification,
+  both containing “Fictional maintenance: projector replacement”. The compact
+  view was captured below; review servers stopped and the temporary tab closed.
+  Existing development servers were preserved.
+- Documentation formatting/local links and `git diff --check`: passed.
+
+Not rerun in this step: the complete four-viewport/intermediate-breakpoint matrix,
+200% zoom, reduced-motion emulation, keyboard focus review, screen readers,
+physical devices or other browser engines. Prior stage reviews are historical,
+not new evidence for this change. No core Step 3 blocker remains. Calendars and
+navigation/button cleanup remain in Steps 4–6.
+
+![Fictional closure cancellation history](screenshots/rooms/closure-cancelled-history.jpg)

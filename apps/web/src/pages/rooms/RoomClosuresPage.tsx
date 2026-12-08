@@ -239,7 +239,11 @@ function ClosuresContent() {
         <RoomBlockDialog
           roomId={roomId}
           onClose={() => setCreating(false)}
-          onDone={(block) => done(`Closure for ${block.roomCode ?? "the room"} created.`)}
+          onDone={(block) =>
+            done(
+              `Closure for ${block.roomCode ?? "the room"} created.${block.cancelledReservationCount ? ` ${block.cancelledReservationCount} reservation${block.cancelledReservationCount === 1 ? "" : "s"} cancelled; organizers notified where recorded.` : ""}`,
+            )
+          }
         />
       )}{" "}
       {selected && (

@@ -302,38 +302,26 @@ describe("room staff oversight, closures and transactional notifications", () =>
     expect(await Notification.countDocuments()).toBe(0);
   });
 
-  it("rejects a conflicting closure without preempting the booking, then supports explicit recovery", async () => {
+  it("applies a conflicting future closure and cancels its booking", async () => {
     const room = await makeRoom(),
       created = await bookings.createReservation(student, request(room.id));
-    try {
-      await staff.createBlock(coordinator, closure(room.id));
-      throw new Error("Expected conflict");
-    } catch (error) {
-      expect(error).toBeInstanceOf(RoomReservationConflictError);
-      expect((error as RoomReservationConflictError).conflicts).toMatchObject([
-        { reservationId: created.reservation.id, roomCode: room.code },
-      ]);
-    }
-    expect(await RoomBlock.countDocuments()).toBe(0);
-    expect((await RoomReservation.findById(created.reservation.id).lean())!.status).toBe(
-      "confirmed",
+    expect((await staff.createBlock(coordinator, closure(room.id))).cancelledReservationCount).toBe(
+      1,
     );
-    await staff.cancelReservation(coordinator, created.reservation.id, "Maintenance");
-    expect((await staff.createBlock(coordinator, closure(room.id))).active).toBe(true);
+    expect((await RoomReservation.findById(created.reservation.id).lean())!.status).toBe(
+      "cancelled",
+    );
     expect(await Notification.countDocuments()).toBe(2);
   });
-
-  it("serializes closure creation against booking so only one can claim an interval", async () => {
+  it("serializes closure creation against booking without leaving an active overlap", async () => {
     const room = await makeRoom();
-    const results = await Promise.allSettled([
+    await Promise.allSettled([
       bookings.createReservation(student, request(room.id)),
       staff.createBlock(coordinator, closure(room.id)),
     ]);
-    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
-    const bookingCount = await RoomReservation.countDocuments({ status: "confirmed" }),
-      blockCount = await RoomBlock.countDocuments({ active: true });
-    expect(bookingCount + blockCount).toBe(1);
-    expect(await Notification.countDocuments()).toBe(bookingCount);
+    expect(await RoomBlock.countDocuments({ active: true })).toBe(1);
+    expect(await RoomReservation.countDocuments({ status: "confirmed" })).toBe(0);
+    expect(await Notification.countDocuments()).toBe(2 * (await RoomReservation.countDocuments()));
   });
 
   it("prevents duplicate overlapping closures but permits adjacent intervals", async () => {
