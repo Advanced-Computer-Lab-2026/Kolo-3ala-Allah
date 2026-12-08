@@ -10,7 +10,7 @@ jobs:
     # Keep CI on Ubuntu 22.04 until the MongoDB/kernel compatibility issue is resolved.
     runs-on: ubuntu-22.04
     env:
-      MONGOMS_DOWNLOAD_DIR: ${{ runner.temp }}/chronos-mongodb-binaries
+      MONGOMS_DOWNLOAD_DIR: ${{ github.workspace }}/.cache/mongodb-binaries
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
