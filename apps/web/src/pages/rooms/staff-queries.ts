@@ -27,11 +27,11 @@ export function useRoomChoices(status: "active" | "all") {
     retry: false,
   });
 }
-export function useRoomDiscovery(offset: number, enabled: boolean) {
+export function useRoomDiscovery(offset: number, enabled: boolean, q = "") {
   return useQuery({
-    queryKey: ["rooms", "staff", "discovery", offset],
+    queryKey: ["rooms", "staff", "discovery", offset, q],
     enabled,
-    queryFn: ({ signal }) => api.getRoomCandidates(offset, signal),
+    queryFn: ({ signal }) => api.getRoomCandidates(offset, signal, q),
     retry: false,
   });
 }

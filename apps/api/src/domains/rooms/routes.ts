@@ -10,7 +10,7 @@ import {
   reviewRoomSchema,
   roomParamsSchema,
   roomQuerySchema,
-  pageQuerySchema,
+  roomDiscoveryQuerySchema,
   updateBookingPolicySchema,
 } from "./contract.js";
 import {
@@ -43,7 +43,7 @@ export function roomsRouter(
     res.json(await service.listRooms(roomQuerySchema.parse(req.query)));
   });
   router.get("/rooms/discovery", async (req, res) => {
-    res.json(await service.discoverRooms(pageQuerySchema.parse(req.query)));
+    res.json(await service.discoverRooms(roomDiscoveryQuerySchema.parse(req.query)));
   });
   router.get("/rooms/policy", async (_req, res) => {
     res.json(await service.getPolicy());

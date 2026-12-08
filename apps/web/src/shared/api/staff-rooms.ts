@@ -63,10 +63,10 @@ export const getStaffRoom = async (roomId: string, signal?: AbortSignal) =>
     }),
     "Could not load this room.",
   );
-export const getRoomCandidates = async (offset: number, signal?: AbortSignal) =>
+export const getRoomCandidates = async (offset: number, signal?: AbortSignal, q?: string) =>
   result(
     await apiClient.GET("/api/rooms/discovery", {
-      params: { query: { limit: 10, offset } },
+      params: { query: { limit: 10, offset, ...(q ? { q } : {}) } },
       ...(signal ? { signal } : {}),
     }),
     "Could not discover teaching rooms.",

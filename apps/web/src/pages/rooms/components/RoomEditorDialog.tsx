@@ -13,6 +13,7 @@ import {
 import { useCreateStaffRoom, useEditStaffRoom } from "../staff-queries";
 import { roomLines, weekDays } from "../staff-time";
 import { StaffRoomError } from "./StaffRoomError";
+import { RoomFacilityPicker } from "./RoomFacilityPicker";
 
 export function RoomEditorDialog({
   room,
@@ -41,7 +42,7 @@ export function RoomEditorDialog({
     [code, setCode] = useState(initial.code),
     [building, setBuilding] = useState(initial.building),
     [capacity, setCapacity] = useState(String(initial.capacity)),
-    [facilities, setFacilities] = useState(initial.facilities.join("\n")),
+    [facilities, setFacilities] = useState<string[]>(initial.facilities),
     [aliases, setAliases] = useState(
       [...new Set([...initial.aliases, ...(candidate?.aliases ?? [])])].join("\n"),
     ),
@@ -65,7 +66,7 @@ export function RoomEditorDialog({
       setCode(current.code);
       setBuilding(current.building);
       setCapacity(String(current.capacity));
-      setFacilities(current.facilities.join("\n"));
+      setFacilities(current.facilities);
       setAliases(current.aliases.join("\n"));
       setActive(current.active);
       setHours(current.openingHours.map((hour) => ({ ...hour, key: nextKey.current++ })));
@@ -111,7 +112,7 @@ export function RoomEditorDialog({
       code: code.trim(),
       building: building.trim(),
       capacity: Number(capacity),
-      facilities: roomLines(facilities),
+      facilities,
       aliases: roomLines(aliases),
       active,
       openingHours: hours.map(({ day, startTime, endTime }) => ({ day, startTime, endTime })),
@@ -191,15 +192,11 @@ export function RoomEditorDialog({
             />
           </div>
           <div>
-            <label htmlFor={`${formId}-facilities`} className={detailLabel}>
-              Facilities (one per line)
-            </label>
-            <textarea
-              id={`${formId}-facilities`}
-              rows={3}
-              className={fieldInput}
+            <RoomFacilityPicker
+              label="Facilities"
               value={facilities}
-              onChange={(event) => setFacilities(event.target.value)}
+              onChange={setFacilities}
+              disabled={pending}
             />
           </div>
           <div>

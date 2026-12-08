@@ -31,6 +31,7 @@ import { StudentRoomsOnly } from "./components/StudentRoomsOnly";
 import { BookingDialog, type RoomSelection } from "./components/BookingDialog";
 import { RoomResult } from "./components/RoomResult";
 import { RoomPagination } from "./components/RoomPagination";
+import { RoomFacilityPicker } from "./components/RoomFacilityPicker";
 
 export function ReserveRoomPage() {
   return (
@@ -70,7 +71,7 @@ export function RoomSearchForm({ policy }: { policy: RoomPolicy }) {
   const [date, setDate] = useState(today),
     [duration, setDuration] = useState(policy.incrementMinutes),
     [attendance, setAttendance] = useState("1"),
-    [facilities, setFacilities] = useState("");
+    [facilities, setFacilities] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState<RoomSearch | null>(null),
     [offset, setOffset] = useState(0),
     [error, setError] = useState("");
@@ -80,10 +81,7 @@ export function RoomSearchForm({ policy }: { policy: RoomPolicy }) {
   const resultsHeading = useRef<HTMLHeadingElement>(null);
   const focusResults = useRef(false);
   const query = useRoomAvailability(submitted ? { ...submitted, limit: 10, offset } : null, true);
-  const requiredFacilities = facilities
-    .split(/\r?\n/)
-    .map((value) => value.trim())
-    .filter(Boolean);
+  const requiredFacilities = facilities;
   const dirty =
     submitted !== null &&
     (submitted.date !== date ||
@@ -218,16 +216,10 @@ export function RoomSearchForm({ policy }: { policy: RoomPolicy }) {
           </div>
         </div>
         <div className="mt-4">
-          <label htmlFor="room-facilities" className={detailLabel}>
-            Required facilities (one per line, optional)
-          </label>
-          <textarea
-            id="room-facilities"
-            rows={2}
-            className={fieldInput}
+          <RoomFacilityPicker
+            label="Required facilities (optional)"
             value={facilities}
-            onChange={(event) => setFacilities(event.target.value)}
-            placeholder="Whiteboard&#10;Projector"
+            onChange={setFacilities}
           />
         </div>
         {error && (

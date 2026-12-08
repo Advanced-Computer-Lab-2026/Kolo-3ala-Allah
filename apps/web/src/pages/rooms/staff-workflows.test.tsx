@@ -83,6 +83,8 @@ beforeEach(() => {
   failList = false;
   vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-08T06:00:00Z"));
   vi.spyOn(apiClient, "GET").mockImplementation(async (path, options) => {
+    if (path === "/api/rooms/facilities")
+      return { data: { options: ["Whiteboard", "Projector"] }, response: new Response() } as never;
     const args = options as {
         params?: { query?: Record<string, unknown>; path?: { roomId: string } };
       },

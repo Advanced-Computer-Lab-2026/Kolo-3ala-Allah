@@ -66,6 +66,8 @@ beforeEach(() => {
   failSearch = false;
   vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-08T06:00:00Z"));
   vi.spyOn(apiClient, "GET").mockImplementation(async (path, options) => {
+    if (path === "/api/rooms/facilities")
+      return { data: { options: ["Whiteboard", "Projector"] }, response: new Response() } as never;
     if (path === "/api/rooms/booking-policy")
       return { data: policy, response: new Response() } as never;
     if (path === "/api/rooms/availability") {
@@ -221,9 +223,9 @@ describe("student reservation workflow", () => {
     mount();
     await screen.findByLabelText("Number of people");
     fireEvent.change(screen.getByLabelText("Number of people"), { target: { value: "6" } });
-    fireEvent.change(screen.getByLabelText(/Required facilities/), {
-      target: { value: "Whiteboard\nProjector" },
-    });
+    fireEvent.click(await screen.findByLabelText(/Required facilities/));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Whiteboard" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Projector" }));
     await search();
     await screen.findByRole("heading", { name: room.code });
     expect(

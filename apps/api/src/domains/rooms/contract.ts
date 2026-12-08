@@ -72,6 +72,10 @@ export const pageQuerySchema = z
   .strict();
 export const roomQuerySchema = pageQuerySchema.extend({
   status: z.enum(["active", "archived", "all"]).default("active"),
+  q: z.string().trim().max(200).optional(),
+});
+export const roomDiscoveryQuerySchema = pageQuerySchema.extend({
+  q: z.string().trim().max(200).optional(),
 });
 export const roomSchema = roomFields.extend({
   id: z.string(),
@@ -122,6 +126,7 @@ export type UpdateRoomInput = z.infer<typeof updateRoomSchema>;
 export type RoomView = z.infer<typeof roomSchema>;
 export type RoomQuery = z.infer<typeof roomQuerySchema>;
 export type PageQuery = z.infer<typeof pageQuerySchema>;
+export type RoomDiscoveryQuery = z.infer<typeof roomDiscoveryQuerySchema>;
 export type BookingPolicyView = z.infer<typeof bookingPolicySchema>;
 export type UpdateBookingPolicyInput = z.infer<typeof updateBookingPolicySchema>;
 
@@ -159,7 +164,7 @@ export function registerRoomsOpenApi(registry: OpenAPIRegistry) {
     method: "get",
     path: "/api/rooms/discovery",
     summary: "Unmapped teaching-room labels for staff review; does not create rooms",
-    request: { query: pageQuerySchema },
+    request: { query: roomDiscoveryQuerySchema },
     responses: {
       200: { description: "Candidate page", content: json(discoveryPageSchema) },
       ...errors,

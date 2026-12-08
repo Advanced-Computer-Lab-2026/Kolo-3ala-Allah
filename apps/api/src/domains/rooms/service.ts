@@ -11,7 +11,7 @@ import {
   type UpdateRoomInput,
   type RoomView,
   type RoomQuery,
-  type PageQuery,
+  type RoomDiscoveryQuery,
   type UpdateBookingPolicyInput,
   type BookingPolicyView,
 } from "./contract.js";
@@ -84,7 +84,12 @@ async function translateDuplicate<T>(work: () => Promise<T>): Promise<T> {
 export function createRoomService(runtime: { now?: () => Date } = {}) {
   return {
     async listRooms(query: RoomQuery) {
-      const filter = query.status === "all" ? {} : { active: query.status === "active" };
+      const text = query.q?.trim();
+      const match = text ? new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") : null;
+      const filter = {
+        ...(query.status === "all" ? {} : { active: query.status === "active" }),
+        ...(match ? { $or: [{ code: match }, { building: match }, { aliases: match }] } : {}),
+      };
       const [items, total] = await Promise.all([
         Room.find(filter).sort({ code: 1, _id: 1 }).skip(query.offset).limit(query.limit).lean(),
         Room.countDocuments(filter),
@@ -95,7 +100,7 @@ export function createRoomService(runtime: { now?: () => Date } = {}) {
       const room = await Room.findById(id).lean();
       return room ? roomView(room) : null;
     },
-    async discoverRooms(query: PageQuery) {
+    async discoverRooms(query: RoomDiscoveryQuery) {
       const [labels, claimed] = await Promise.all([
         listTeachingRoomLabels(),
         Room.distinct("aliasKeys"),
@@ -105,6 +110,7 @@ export function createRoomService(runtime: { now?: () => Date } = {}) {
       for (const label of [...labels].sort()) {
         const key = normalizeRoomLabel(label);
         if (!key || mapped.has(key)) continue;
+        if (query.q?.trim() && !key.includes(normalizeRoomLabel(query.q))) continue;
         const aliases = grouped.get(key) ?? [];
         if (!aliases.includes(label.trim())) aliases.push(label.trim());
         grouped.set(key, aliases);
@@ -115,7 +121,8 @@ export function createRoomService(runtime: { now?: () => Date } = {}) {
       return {
         items: candidates.slice(query.offset, query.offset + query.limit),
         total: candidates.length,
-        ...query,
+        limit: query.limit,
+        offset: query.offset,
       };
     },
     async createRoom(input: CreateRoomInput) {

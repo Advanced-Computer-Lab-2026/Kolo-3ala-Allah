@@ -33,9 +33,16 @@ export function RoomManagementPage() {
 function RoomCatalogue() {
   const [tab, setTab] = useState<"catalogue" | "discovery">("catalogue"),
     [status, setStatus] = useState<"active" | "archived" | "all">("active"),
-    [offset, setOffset] = useState(0);
-  const rooms = useStaffRooms({ status, offset, limit: 10 }),
-    candidates = useRoomDiscovery(offset, tab === "discovery");
+    [offset, setOffset] = useState(0),
+    [searchText, setSearchText] = useState({ catalogue: "", discovery: "" }),
+    [searchQuery, setSearchQuery] = useState({ catalogue: "", discovery: "" });
+  const rooms = useStaffRooms({
+      status,
+      offset,
+      limit: 10,
+      ...(searchQuery.catalogue ? { q: searchQuery.catalogue } : {}),
+    }),
+    candidates = useRoomDiscovery(offset, tab === "discovery", searchQuery.discovery);
   const [editor, setEditor] = useState<{
       room: StaffRoom | null;
       candidate?: RoomCandidate;
@@ -83,7 +90,19 @@ function RoomCatalogue() {
           </button>
         ))}
       </div>
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+      <form
+        aria-label={
+          tab === "catalogue" ? "Search room catalogue" : "Search discovered teaching rooms"
+        }
+        className="mb-5 flex flex-wrap items-end gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const next = searchText[tab].trim();
+          if (next === searchQuery[tab] && offset === 0) void query.refetch();
+          setSearchQuery((current) => ({ ...current, [tab]: next }));
+          setOffset(0);
+        }}
+      >
         {tab === "catalogue" ? (
           <div className="w-full sm:w-60">
             <label htmlFor="room-catalogue-status" className={detailLabel}>
@@ -109,15 +128,28 @@ function RoomCatalogue() {
             before enabling a room, or assign the labels to an existing room.
           </p>
         )}
-        <button
-          className={glassButton}
-          type="button"
-          disabled={query.isFetching}
-          onClick={() => void query.refetch()}
-        >
-          Refresh {tab === "catalogue" ? "rooms" : "discovery"}
+        <div className="min-w-0 flex-1 basis-60">
+          <label htmlFor="room-catalogue-search" className={detailLabel}>
+            {tab === "catalogue" ? "Search rooms" : "Search teaching-room labels"}
+          </label>
+          <input
+            id="room-catalogue-search"
+            type="search"
+            className={fieldInput}
+            maxLength={200}
+            value={searchText[tab]}
+            onChange={(event) =>
+              setSearchText((current) => ({ ...current, [tab]: event.target.value }))
+            }
+            placeholder={
+              tab === "catalogue" ? "Room code, building or teaching label" : "Teaching-room label"
+            }
+          />
+        </div>
+        <button className={glassButton} type="submit" disabled={query.isFetching}>
+          Search
         </button>
-      </div>
+      </form>
       {notice && (
         <p role="status" className="mb-4 rounded-lg border border-line bg-wash p-4 text-sm">
           {notice}

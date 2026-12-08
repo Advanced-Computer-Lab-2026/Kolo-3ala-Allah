@@ -12,6 +12,10 @@ verification. See the [delivery guide](room-reservations-delivery.md) for isolat
 demo setup, operational recovery, screenshots and the final verification limits.
 Availability search itself does not create a booking.
 
+Subsequent changes are tracked in [room reservation improvements](room-reservation-improvements.md):
+shared facility dropdowns and staff catalogue/discovery searches are implemented;
+advisor booking, calendars and automatic closure cancellation are subsequent stages.
+
 Follow [contributor guidance](../AGENTS.md),
 [architecture](architecture.md), [UI decisions](ui-improvements.md) and
 [known follow-ups](../.agent/follow-ups/sprint2-integration.md). Use the
