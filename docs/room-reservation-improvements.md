@@ -12,7 +12,7 @@ the following steps describe its subsequent improvements.
 | 1    | Shared facility multi-selects and searchable staff catalogue/discovery                                                         | Implemented and checked |
 | 2    | Personal advisor booking with student-equivalent limits and ownership                                                          | Implemented and checked |
 | 3    | Transactional closure creation cancels overlapping future bookings and notifies organizers; ongoing bookings block the closure | Implemented and checked |
-| 4    | Main monthly calendar and daily agenda for booking and personal reservations; remove specified page buttons                    | Pending                 |
+| 4    | Main monthly calendar and daily agenda for booking and personal reservations; remove specified page buttons                    | Implemented and checked |
 | 5    | Staff reservation calendar and navigation cleanup                                                                              | Pending                 |
 | 6    | Updated fictional workflows and complete final verification                                                                    | Pending                 |
 
@@ -263,3 +263,109 @@ not new evidence for this change. No core Step 3 blocker remains. Calendars and
 navigation/button cleanup remain in Steps 4–6.
 
 ![Fictional closure cancellation history](screenshots/rooms/closure-cancelled-history.jpg)
+
+## Step 4 — Personal booking calendars
+
+Normal students, advising students and advisors now use the same Saturday-first
+monthly calendars. Reserve a room synchronizes calendar selection with its Cairo
+date input, disables dates outside the current policy window and searches that
+day using the existing duration, attendance and facility filters. Changing a date
+still requires applying the search; stale results cannot be booked while filters
+are unapplied. The header My reservations button is removed. The contextual
+View My reservations link after a successful booking remains available.
+
+My reservations opens on today's Cairo date. Its calendar shows reservation
+counts for the displayed month under Upcoming, History or All. Selecting a date
+shows a chronological daily agenda, paginated locally in groups of ten. Each
+record retains its room, purpose, attendance, time, status and cancellation action
+where permitted. Month/day or view changes reset paging; background removals
+clamp paging to an existing page. Cancellation invalidates room queries and updates
+counts/history. The page's Reserve a room link and Refresh reservations button
+are removed. Sidebar navigation, 30-second refresh and error retry remain.
+
+The existing own-reservation endpoint accepts optional inclusive Cairo calendar
+dates `dateFrom` and `dateTo` (2000–2100, ordered when both supplied). Filtering
+uses half-open overlap, including legacy overnight bookings on each affected day.
+Ownership, view/status scope and pagination remain enforced server-side. Callers
+omitting the new filters retain existing behavior. The client loads all result
+pages for the displayed month before reporting counts, deduplicates IDs and fails
+recoverably if pagination stops making progress. Month changes have separate cache
+keys and abort obsolete requests. Private records are never requested from staff
+endpoints.
+
+Calendar controls support Today, previous/next month, arrow keys, Home/End and
+Page Up/Down, with a single date in the Tab sequence and visible selected/today
+states. Dates use full accessible names and counts. All date targets are at least
+44 × 44 pixels. Narrow calendars use a named, keyboard-scrollable region with
+scroll guidance; the page itself does not overflow. New color transitions honor
+reduced-motion preferences. No new dependencies or external design sources were used.
+
+### Files actually added or changed
+
+| File                                                               | Explanation                                                                                                                                                                                                               |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/api/src/domains/rooms/reservation-contract.ts`               | Optional validated personal date-range filters; existing response and permissions retained.                                                                                                                               |
+| `apps/api/src/domains/rooms/reservation-service.ts`                | Cairo overlap filtering combined with ownership and existing view scope.                                                                                                                                                  |
+| `apps/api/src/domains/rooms/personal-calendar.integration.test.ts` | Five new cases for DST boundaries, adjacency, legacy overnight intervals, privacy, paging, view scope and date validation.                                                                                                |
+| `apps/web/src/pages/rooms/month.ts`                                | Saturday-first month arithmetic, labels and Cairo reservation/day grouping.                                                                                                                                               |
+| `apps/web/src/pages/rooms/components/RoomMonthCalendar.tsx`        | Reusable bounded monthly date control, counts, keyboard behavior and touch targets.                                                                                                                                       |
+| `apps/web/src/pages/rooms/queries.ts`                              | Complete month loading with cancellation, pagination, deduplication and periodic refresh.                                                                                                                                 |
+| `apps/web/src/pages/rooms/ReserveRoomPage.tsx`                     | Booking calendar, selected search-day heading and header button removal.                                                                                                                                                  |
+| `apps/web/src/pages/rooms/MyReservationsPage.tsx`                  | Personal calendar/counts, selected-day agenda, safe local paging and specified button removals.                                                                                                                           |
+| `apps/web/src/pages/rooms/personal-calendar.test.tsx`              | Eight new tests for leap/year boundaries, Cairo grouping, keyboard/bounds, all three roles, complete counts beyond 100 records, retry and calendar-driven search.                                                         |
+| `apps/web/src/pages/rooms/student-workflow.test.tsx`               | Authorized adaptation: select the booking day before existing lifecycle assertions; verify month request fields and day-specific empty copy. All booking, cancellation, retry, permission and paging assertions retained. |
+| `docs/room-reservations.md`                                        | Current personal calendar behavior and stage status.                                                                                                                                                                      |
+| `docs/room-reservations-delivery.md`                               | Calendar-based demonstration and navigation instructions.                                                                                                                                                                 |
+| `docs/room-reservation-improvements.md`                            | This implementation and verification report.                                                                                                                                                                              |
+| `docs/screenshots/rooms/personal-calendar-mobile.jpg`              | Fictional monthly counts and two-booking daily agenda at 390 × 844.                                                                                                                                                       |
+
+OpenAPI and client declarations were generated, remain ignored artifacts and were
+not hand-edited. README, existing fixtures/helpers/snapshots and staff screens
+remain unchanged. No branches, commits or pushes were created.
+
+### Verification
+
+Starting working tree was clean at `2d7167c`. The baseline recorded 325 tracked
+test-related files. Only the authorized existing workflow test above changed;
+the other 324 match their SHA-256 baseline. No existing tests were removed,
+disabled or skipped to accommodate this feature.
+
+- `pnpm api:generate` and `pnpm typecheck` were run. Initial type checking exposed
+  a test mock-call typing error; it was corrected before the successful full check.
+- `pnpm --filter @chronos/api exec vitest run --maxWorkers=1 src/domains/rooms/personal-calendar.integration.test.ts`:
+  five passed, including Cairo DST start/end days and half-open midnight boundaries.
+- `pnpm --filter @chronos/web exec vitest run src/pages/rooms`: final focused run
+  passed 68 tests in nine files. The initial run's obsolete whole-list expectations
+  were adapted to selected-day agendas while preserving their lifecycle coverage.
+- Final `pnpm check`: exit 0 after touch-target/paging refinements. Formatting,
+  lint, generation, API/web/script type checking, regressions and both builds passed.
+  API: 2,004 passed in 164 files, with 380 existing environment-gated tests skipped
+  in 60 files. Web: 637 passed in 87 files. Total: 2,641 passed. All 13 new tests ran.
+- Tests used the installed MongoDB 8.2 binary with runtime downloads disabled.
+  `MONGODB_TEST_URI` was unset; its gated suites were not run. Existing localhost:3000
+  diagnostics were non-fatal. An initial sandbox pnpm invocation produced no output;
+  the generator/checks completed using the approved runtime outside the sandbox.
+- Real-backend in-app browser review used the isolated fictional demo on ports
+  4188/4189. The advising student selected 9 December 2026, searched, booked DEMO-202
+  at 08:00–09:00 Cairo and saw that interval removed from availability. My reservations
+  counted two bookings that day. Targeted cancellation reduced Upcoming to one and
+  preserved the new booking/reason in History. January navigation showed an empty
+  day. Keyboard arrows moved selection, focus and agenda together. The existing
+  cancellation dialog opened and dismissed with Escape; its unchanged focus-restoration
+  behavior was not separately certified after the exit transition.
+- Inspected the personal calendar at 320 × 568, 390 × 844, 768 × 1024 and
+  1440 × 900 during review. At the final narrow layout, measured date targets were
+  44 × 44, document width stayed within the viewport and overflow remained inside
+  the named calendar region. At 390, the final month fit without internal overflow.
+  The booking form/search and confirmation were exercised at tablet/phone sizes.
+  The screenshot records fictional data. Review servers stopped, the temporary tab
+  closed and the viewport override was reset; existing development servers remained.
+- Documentation formatting/local links and `git diff --check`: passed.
+
+Not run: intermediate-breakpoint sweep, actual 200% zoom, reduced-motion emulation,
+screen readers, physical touch devices, Firefox/WebKit, or every state at every
+viewport. Loading/error and retry behavior have automated coverage; the complete
+visual state matrix remains for Step 6. No core Step 4 blocker remains. Step 5
+staff calendars/navigation and Step 6 final review remain pending.
+
+![Fictional personal booking calendar](screenshots/rooms/personal-calendar-mobile.jpg)

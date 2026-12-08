@@ -1,11 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router";
 import { QueryState } from "../../shared/ui/QueryState";
 import { notify } from "../../shared/ui/messages";
 import { badge, glassButton, pageIntro, pageTitle } from "../../shared/ui/styles";
 import { roomErrorMessage, type RoomReservation } from "../../shared/api/rooms";
-import { useMyRoomReservations } from "./queries";
-import { canCancelReservation, reservationStatus, roomDate, roomTime, useRoomNow } from "./time";
+import { useMyRoomMonth } from "./queries";
+import { RoomMonthCalendar } from "./components/RoomMonthCalendar";
+import { calendarDateLabel, monthCells, reservationsOnDate } from "./month";
+import {
+  cairoDate,
+  canCancelReservation,
+  reservationStatus,
+  roomDate,
+  roomTime,
+  useRoomNow,
+} from "./time";
 import { StudentRoomsOnly } from "./components/StudentRoomsOnly";
 import { CancelRoomDialog } from "./components/CancelRoomDialog";
 import { RoomPagination } from "./components/RoomPagination";
@@ -18,13 +26,30 @@ export function MyReservationsPage() {
   );
 }
 function MyReservationsContent() {
+  const now = useRoomNow(),
+    today = cairoDate(now);
+  const [date, setDate] = useState(today);
   const [view, setView] = useState<"upcoming" | "history" | "all">("upcoming"),
     [offset, setOffset] = useState(0),
     [selected, setSelected] = useState<RoomReservation | null>(null),
     [cancelled, setCancelled] = useState<RoomReservation | null>(null);
-  const now = useRoomNow(),
-    heading = useRef<HTMLHeadingElement>(null);
-  const query = useMyRoomReservations({ view, limit: 10, offset }, true);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const query = useMyRoomMonth(date, view);
+  const dayRecords = reservationsOnDate(query.data ?? [], date);
+  const pageOffset = Math.min(offset, Math.max(0, Math.floor((dayRecords.length - 1) / 10) * 10));
+  const items = dayRecords.slice(pageOffset, pageOffset + 10);
+  const counts =
+    query.data && !query.isError
+      ? Object.fromEntries(
+          monthCells(date)
+            .filter((day): day is string => day !== null)
+            .map((day) => [day, reservationsOnDate(query.data, day).length]),
+        )
+      : undefined;
+  function chooseDate(value: string) {
+    setDate(value);
+    setOffset(0);
+  }
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
   }, []);
@@ -41,9 +66,6 @@ function MyReservationsContent() {
         <h1 className={pageTitle} ref={heading} tabIndex={-1}>
           My reservations
         </h1>
-        <Link to="/rooms" className={glassButton}>
-          Reserve a room
-        </Link>
       </header>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div role="group" aria-label="Filter reservations" className="flex flex-wrap gap-2">
@@ -68,14 +90,6 @@ function MyReservationsContent() {
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          className={glassButton}
-          onClick={() => void query.refetch()}
-          disabled={query.isFetching}
-        >
-          Refresh reservations
-        </button>
       </div>
       <p className="mb-4 text-sm text-muted">
         All times are in Cairo. Only future reservations can be cancelled.
@@ -85,6 +99,18 @@ function MyReservationsContent() {
           Reservation for {cancelled.roomCode ?? "the room"} cancelled. It remains in History.
         </p>
       )}
+      <div className="mb-6 max-w-lg">
+        <RoomMonthCalendar
+          value={date}
+          onChange={chooseDate}
+          today={today}
+          counts={counts}
+          busy={query.isFetching}
+        />
+      </div>
+      <h2 className="mb-3 text-lg font-semibold" aria-live="polite">
+        {calendarDateLabel(date)}
+      </h2>
       <QueryState
         pending={query.isPending}
         error={query.isError}
@@ -103,29 +129,23 @@ function MyReservationsContent() {
       {query.data && !query.isError && (
         <section aria-label="Your room reservations" aria-busy={query.isFetching}>
           <p role="status" className="text-sm text-muted">
-            {query.data.total}{" "}
+            {dayRecords.length}{" "}
             {view === "upcoming"
               ? "upcoming or ongoing"
               : view === "history"
                 ? "past or cancelled"
                 : "total"}{" "}
-            {query.data.total === 1 ? "reservation" : "reservations"}
+            {dayRecords.length === 1 ? "reservation" : "reservations"}
           </p>
-          {query.data.items.length === 0 && (
+          {dayRecords.length === 0 && (
             <p className="py-8 text-sm text-muted">
               {view === "upcoming"
-                ? "You have no upcoming reservations."
-                : "No reservations in this view."}{" "}
-              <Link
-                className="inline-flex min-h-11 items-center font-semibold text-secondary underline"
-                to="/rooms"
-              >
-                Find an available room
-              </Link>
+                ? "You have no upcoming reservations on this day."
+                : "No reservations in this view on this day."}{" "}
             </p>
           )}
           <ul className="mt-3 divide-y divide-line border-y border-line">
-            {query.data.items.map((reservation) => {
+            {items.map((reservation) => {
               const status = reservationStatus(reservation, now);
               return (
                 <li
@@ -195,9 +215,9 @@ function MyReservationsContent() {
             })}
           </ul>
           <RoomPagination
-            offset={offset}
-            count={query.data.items.length}
-            total={query.data.total}
+            offset={pageOffset}
+            count={items.length}
+            total={dayRecords.length}
             limit={10}
             pending={query.isFetching}
             onPage={setOffset}

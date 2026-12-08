@@ -213,7 +213,16 @@ export function createRoomReservationService(runtime: ReservationRuntime = {}) {
           : query.view === "history"
             ? { $or: [{ status: "cancelled" as const }, { endsAt: { $lte: now } }] }
             : {};
-      const filter = { organizerId: actor.id, ...scope };
+      const filter = {
+        organizerId: actor.id,
+        $and: [
+          scope,
+          {
+            ...(query.dateFrom ? { endsAt: { $gt: cairoDay(query.dateFrom).startsAt } } : {}),
+            ...(query.dateTo ? { startsAt: { $lt: cairoDay(query.dateTo).endsAt } } : {}),
+          },
+        ],
+      };
       const [records, total] = await Promise.all([
         RoomReservation.find(filter)
           .sort({ startsAt: query.view === "upcoming" ? 1 : -1, _id: 1 })

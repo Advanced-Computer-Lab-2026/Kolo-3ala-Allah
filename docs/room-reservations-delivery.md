@@ -92,7 +92,8 @@ removes its temporary database. Restarting creates entirely new data and credent
    or review the pre-created DEMO-101. Explicitly enable booking.
 2. Sign in as either student type. Search the printed date for one hour and four
    people. DEMO-101's 10:00 start is available; its 14:00 teaching period is absent.
-3. Reserve 10:00–11:00 with a purpose. My reservations shows one confirmed record;
+3. Select the printed date in the Reserve a room calendar and reserve 10:00–11:00
+   with a purpose. In My reservations, select that day to see the confirmed record;
    the inbox contains its confirmation. Repeated submission/retry must not create
    another booking. Availability now excludes the reserved interval.
 4. As Administrator, publish the DEMO 101 draft from Offerings. The operation
@@ -112,6 +113,18 @@ removes its temporary database. Restarting creates entirely new data and credent
    the cancellation reason. Advisors receive the same treatment for their bookings.
    Removing the closure requires a reason and restores availability where no other
    occupancy exists; it does not reinstate cancelled reservations.
+
+Personal calendars start with today's Cairo date. In My reservations, numbers on
+days count the selected Upcoming/History/All view across the displayed month,
+including records beyond the first API page. Select a day to view its agenda;
+use previous/next month or Today to navigate. Cancellation updates the agenda
+and counts; History retains the cancelled record on its original booking date.
+Arrow keys move by day/week, Home/End by week edge and Page Up/Down by month.
+Very narrow calendars scroll internally to retain 44-pixel date targets.
+Use Campus navigation to switch personal pages. Successful booking still provides
+its contextual View My reservations link; the redundant page header buttons and
+My reservations refresh button have been removed. Lists refresh automatically
+and offer retry on failure.
 
 The same recovery applies to conflicting offering creation/edits, term teaching
 dates, room archival, reduced opening hours/capacity and alias changes that expose

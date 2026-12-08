@@ -32,6 +32,8 @@ import { BookingDialog, type RoomSelection } from "./components/BookingDialog";
 import { RoomResult } from "./components/RoomResult";
 import { RoomPagination } from "./components/RoomPagination";
 import { RoomFacilityPicker } from "./components/RoomFacilityPicker";
+import { RoomMonthCalendar } from "./components/RoomMonthCalendar";
+import { calendarDateLabel } from "./month";
 
 export function ReserveRoomPage() {
   return (
@@ -46,9 +48,6 @@ function ReserveRoomContent() {
     <div className="mx-auto max-w-6xl">
       <header className={pageIntro}>
         <h1 className={pageTitle}>Reserve a room</h1>
-        <Link to="/rooms/reservations" className={glassButton}>
-          My reservations
-        </Link>
       </header>
       <QueryState
         pending={policy.isPending}
@@ -159,6 +158,15 @@ export function RoomSearchForm({ policy }: { policy: RoomPolicy }) {
         className="border-b border-line pb-6"
         aria-label="Find available rooms"
       >
+        <div className="mb-5 max-w-lg">
+          <RoomMonthCalendar
+            value={date || today}
+            onChange={setDate}
+            today={today}
+            min={today}
+            max={lastDate}
+          />
+        </div>
         <div className={filterGrid}>
           <div>
             <label htmlFor="room-date" className={detailLabel}>
@@ -290,6 +298,7 @@ export function RoomSearchForm({ policy }: { policy: RoomPolicy }) {
               </p>
             )}
           </div>
+          <p className="mt-2 text-sm font-medium">{calendarDateLabel(submitted.date)}</p>
           {dirty && (
             <p role="status" className="mt-3 text-sm text-amber-900">
               Apply the updated filters to see availability.
