@@ -4,11 +4,12 @@
 
 This is an approved Sprint 3 extra-feature specification, separate from the
 [course workbook requirements](../.agent/requirements/requirements.md). Steps 1
-through 7 are implemented: specification/baseline, staff room catalogue, booking
+through 8 are implemented: specification/baseline, staff room catalogue, booking
 policy, availability, student booking/cancellation, timetable protection, staff
 oversight, closures, transactional notifications and the student reservation
-screens, staff management screens and actionable conflict recovery. The final
-workflow/demo review remains Step 8.
+screens, staff management screens, actionable conflict recovery and delivery
+verification. See the [delivery guide](room-reservations-delivery.md) for isolated
+demo setup, operational recovery, screenshots and the final verification limits.
 Availability search itself does not create a booking.
 
 Follow [contributor guidance](../AGENTS.md),

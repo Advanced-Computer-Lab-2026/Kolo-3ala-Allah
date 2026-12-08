@@ -63,7 +63,9 @@ export function RoomResult({
           <option value="">Choose a start time</option>
           {start && !available && (
             <option value={start} disabled>
-              Selected time has passed
+              {Date.parse(start) <= now
+                ? "Selected time has passed"
+                : "Selected time is no longer available"}
             </option>
           )}
           {options.map((value) => (
