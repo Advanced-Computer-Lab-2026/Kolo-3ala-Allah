@@ -119,13 +119,22 @@ describe("advising timetable search", () => {
   it("reports a concrete clash and distinguishes search limits from infeasibility", () => {
     const input = {
       ...base,
-      offerings: [{ ...base.offerings[0]!, slots: [group("current", "1", 2)] }, base.offerings[1]!],
+      courses: [
+        { ...base.courses[0]!, requiredSessions: { lecture: 1, tutorial: 0, lab: 0 } },
+        base.courses[1]!,
+      ],
+      offerings: [
+        { ...base.offerings[0]!, slots: [group("current", "1", 2, { component: "lecture" })] },
+        base.offerings[1]!,
+      ],
       preferences: [],
     };
     expect(searchAdvisingTimetable(input)).toMatchObject({
       assignments: null,
       limited: false,
-      issues: ["CSEN 302 tutorial: available groups clash with CSEN 301 Networks."],
+      issues: [
+        "CSEN 302 Databases (tutorial): available groups clash with CSEN 301 Networks (lecture).",
+      ],
     });
     expect(searchAdvisingTimetable({ ...input, searchLimit: 1 })).toMatchObject({
       assignments: null,
@@ -161,7 +170,7 @@ describe("advising timetable search", () => {
       preferences: [],
     });
     expect(result.issues).toEqual([
-      "CSEN 303 tutorial: available groups clash with CSEN 301 Networks and CSEN 302 Databases.",
+      "CSEN 303 Algorithms (tutorial): available groups clash with CSEN 301 Networks (tutorial) and CSEN 302 Databases (tutorial).",
     ]);
   });
 });

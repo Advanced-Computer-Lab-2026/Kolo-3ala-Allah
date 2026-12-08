@@ -48,13 +48,13 @@ Running init by itself preserves existing demo passwords and progress. Use
 delete and init together when upgrading the older fixtures, after changing
 the password, or before repeating the presentation.
 
-If Docker cannot bind Mailpit to port 1025, set
-`CHRONOS_MAILPIT_SMTP_PORT=1026` in the repository-root `.env` and
-`SMTP_PORT=1026` in `apps/api/.env`, or use another free port in both places.
-Run `docker compose up -d mailpit` and restart the API. The Mailpit inbox
-stays on port 8025. For password sign-in and the timetable demo, you can
-start only MongoDB with `docker compose up -d mongo mongo-init` and wait
-with `docker compose wait mongo-init`.
+For password sign-in and the timetable demo, you can start only MongoDB with
+`docker compose up -d mongo mongo-init` and wait with
+`docker compose wait mongo-init`.
+
+Open `http://localhost:5173`. The API trusts this local web origin for sign-in.
+If the port is already in use, reuse the running Chronos session or stop the
+previous `pnpm dev` with Ctrl+C before starting it again.
 
 ## Use two logins at the same time
 
@@ -90,8 +90,9 @@ Thursday-off preference.
 | CSEN 533 · Algorithms               | Monday lecture 10:00–12:00. Wednesday tutorial 14:00–16:00                                                       | Course selected                                 |
 | CSEN 534 · Software Engineering Lab | Tuesday lab 10:00–12:00 (group 1)                                                                                | Add for the blocking clash                      |
 | CSEN 535 · Systems Programming Lab  | Tuesday lab 10:00–12:00 (group 1) or Monday lab 12:00–14:00 (group 2)                                            | Add for the alternate group                     |
+| CSEN 536 · Distributed Systems Lab  | Tuesday 10:00–12:00 (group 1), Thursday 12:00–14:00 (group 2), or Monday 12:00–14:00 (group 3)                   | Add to compare two valid alternatives           |
 
-## Three scenarios in one draft
+## Four scenarios in one draft
 
 Sign in as Dalia or Adel and open **Timetable**. Find Mariam by name or by
 `64-80101`. Keep her own **Timetable** open in the student window.
@@ -102,20 +103,25 @@ Sign in as Dalia or Adel and open **Timetable**. Find Mariam by name or by
    contains its original selected groups.
 2. **No valid group.** From the eligible courses, select
    **CSEN 534 Software Engineering Lab** and click **Add course**. Build the
-   timetable again. Chronos should name **CSEN 532 Database Systems** as the
-   course that clashes with the only Software Engineering lab. The preview
+   timetable again. Chronos names **CSEN 534 Software Engineering Lab (lab)**
+   and **CSEN 532 Database Systems (lab)** as the clash pair. The preview
    offers no Apply action. Close it and remove CSEN 534 from the draft.
 3. **An alternate group fits.** Add **CSEN 535 Systems Programming Lab**.
    Group 1 overlaps the Tuesday Database lab. Build the timetable and check
    that it picks **Group 2, Monday 12:00–14:00**. The preview contains seven
-   meetings and keeps the Tuesday Database lab and Thursday off. Click
-   **Apply timetable**. Mariam’s timetable is still awaiting release.
+   meetings and keeps the Tuesday Database lab and Thursday off. Close the
+   preview and remove CSEN 535.
+4. **Several alternate groups fit.** Add **CSEN 536 Distributed Systems Lab**.
+   Group 1 overlaps the Tuesday Database lab. Groups 2 (Thursday) and 3
+   (Monday) both fit. Build and confirm that Chronos picks **Group 3, Monday
+   12:00–14:00** to honor **Thursday off**. Click **Apply timetable**.
+   Mariam’s timetable is still awaiting release.
    Click **Mark Ready for Student Review**, then refresh Mariam’s timetable to
    see the released week.
 
 ## Before committing and merging
 
-- Repeat the three scenarios from a fresh seed with either staff role. Check
+- Repeat the four scenarios from a fresh seed with either staff role. Check
   that the student has no builder control, and verify the other staff role
   can preview and apply while Mariam’s draft is open.
 - To test a stale preview, use a fresh reset and open Mariam’s draft in
@@ -141,10 +147,10 @@ pnpm check
 
 ## Presentation walkthrough
 
-Start with a clean seed and keep the two windows signed in. Show the three
+Start with a clean seed and keep the two windows signed in. Show all four
 scenarios in order with the same staff account and Mariam throughout. In the
-third case, select CSEN 535 in the **Chosen course** dropdown under
-**View course slots**. Show both published lab groups, point out the Tuesday
-clash, and let Chronos choose Monday. Release the timetable and switch to
-Mariam’s window. The university gets an explainable group assignment using
+fourth case, select CSEN 536 in the **Chosen course** dropdown under
+**View course slots**. Show the three published lab groups, point out the
+Tuesday clash, and explain why Chronos picks Monday over Thursday. Release
+the timetable and switch to Mariam’s window. The university gets an explainable group assignment using
 the published teaching schedule, and staff control when the student sees it.

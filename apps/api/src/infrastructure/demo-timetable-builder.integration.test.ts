@@ -83,7 +83,9 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("timetable builder demo lifecycle
     );
     expect(await previewAdvisingTimetable(coordinator, mariamId)).toEqual({
       status: "blocked",
-      issues: ["CSEN 534 lab: available groups clash with CSEN 532 Database Systems."],
+      issues: [
+        "CSEN 534 Software Engineering Lab (lab): available groups clash with CSEN 532 Database Systems (lab).",
+      ],
     });
     const restored = await removeAdvisingDraftCourse(
       coordinator,
@@ -92,16 +94,50 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("timetable builder demo lifecycle
       withClash.schedule!.revision,
     );
     await addAdvisingDraftCourse(coordinator, mariamId, "CSEN 535", restored.schedule!.revision);
-    const preview = await previewAdvisingTimetable(coordinator, mariamId);
-    if (preview.status !== "ready") throw new Error(preview.issues.join(" "));
-    expect(preview.sessions).toHaveLength(7);
-    expect(preview.sessions.find(({ courseCode }) => courseCode === "CSEN 535")).toMatchObject({
+    const alternate = await previewAdvisingTimetable(coordinator, mariamId);
+    if (alternate.status !== "ready") throw new Error(alternate.issues.join(" "));
+    expect(alternate.sessions).toHaveLength(7);
+    expect(alternate.sessions.find(({ courseCode }) => courseCode === "CSEN 535")).toMatchObject({
       day: 1,
       groupNumber: "2",
       startTime: "12:00",
     });
+    const withAlternatives = await removeAdvisingDraftCourse(
+      coordinator,
+      mariamId,
+      "CSEN 535",
+      alternate.apply.expectedRevision,
+    );
+    await addAdvisingDraftCourse(
+      coordinator,
+      mariamId,
+      "CSEN 536",
+      withAlternatives.schedule!.revision,
+    );
+    const preview = await previewAdvisingTimetable(coordinator, mariamId);
+    if (preview.status !== "ready") throw new Error(preview.issues.join(" "));
+    expect(preview.sessions).toHaveLength(7);
+    expect(preview.sessions.find(({ courseCode }) => courseCode === "CSEN 536")).toMatchObject({
+      day: 1,
+      groupNumber: "3",
+      startTime: "12:00",
+    });
     expect(preview.preferences).toEqual([{ label: "Thursday off", met: true }]);
     expect(await previewAdvisingTimetable(advisor, mariamId)).toEqual(preview);
+    const preferenceFilter = { studentUserId: mariamId, academicTermId };
+    await SchedulingPreferences.updateOne(preferenceFilter, {
+      $set: { preferences: [{ kind: "day", direction: "preferred", day: 4 }] },
+    });
+    expect(await previewAdvisingTimetable(advisor, mariamId)).toMatchObject({
+      status: "ready",
+      sessions: expect.arrayContaining([
+        expect.objectContaining({ courseCode: "CSEN 536", day: 4, groupNumber: "2" }),
+      ]),
+      preferences: [{ label: "Prefer Thursday", met: true }],
+    });
+    await SchedulingPreferences.updateOne(preferenceFilter, {
+      $set: { preferences: [{ kind: "day-off", day: 4 }] },
+    });
     await applyAdvisingTimetable(coordinator, mariamId, preview.apply);
     await markAdvisingScheduleReady(coordinator, mariamId, preview.apply.expectedRevision + 1);
     const accountIds = [advisor.id, coordinator.id, mariamId];
@@ -161,7 +197,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("timetable builder demo lifecycle
     expect(await SchedulingPreferences.countDocuments({ academicTermId })).toBe(0);
     expect(await Notification.countDocuments({ recipientUserId: { $in: accountIds } })).toBe(0);
     expect(await CourseOffering.countDocuments({ academicTermId })).toBe(0);
-    expect(await Course.countDocuments({ code: /^CSEN 53[1-5]$/ })).toBe(0);
+    expect(await Course.countDocuments({ code: /^CSEN 53[1-6]$/ })).toBe(0);
     expect(await AcademicTerm.findById(academicTermId)).toBeNull();
     expect(await Course.exists({ _id: unrelated._id })).not.toBeNull();
     expect(await StudentSchedule.exists({ _id: legacySchedule._id })).not.toBeNull();

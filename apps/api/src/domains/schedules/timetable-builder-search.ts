@@ -11,7 +11,12 @@ type Offering = CalendarOffering & { offeringId: string };
 type Slot = Offering["slots"][number];
 type Preference = SchedulingPreferencesView["preferences"][number];
 type Choice = { courseCode: string; slots: Slot[]; changes: number };
-type Constraint = { label: string; options: Choice[] };
+type Constraint = {
+  courseCode: string;
+  component: (typeof components)[number];
+  label: string;
+  options: Choice[];
+};
 type PreferenceRule = { label: string; matches: (choices: readonly Choice[]) => boolean };
 const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const defaultSearchLimit = 50_000;
@@ -155,7 +160,7 @@ export function searchAdvisingTimetable({
       const label = `${assignment.courseCode} ${component}`;
       const options = componentGroups(offering, assignment, component, required[component]);
       if (!options.length) issues.push(`${label}: no complete group has an available seat.`);
-      else constraints.push({ label, options });
+      else constraints.push({ courseCode: assignment.courseCode, component, label, options });
     }
   }
   if (issues.length) return { assignments: null, issues, limited: false };
@@ -166,7 +171,7 @@ export function searchAdvisingTimetable({
   const rules = preferenceRules(preferences, offerings);
   const maxScore = 2 ** rules.length - 1;
   const chosen: Choice[] = [];
-  const blockers = new Map<string, Set<string>>();
+  const blockers = new Map<Constraint, Set<Constraint>>();
   let remaining = searchLimit;
   let limited = false;
   let best: { choices: Choice[]; changes: number; score: number; outcomes: boolean[] } | undefined;
@@ -183,15 +188,17 @@ export function searchAdvisingTimetable({
     }
     const constraint = constraints[index]!;
     let fits = false;
-    const conflicts = new Set<string>();
+    const conflicts = new Set<Constraint>();
     for (const option of constraint.options) {
       if (remaining-- <= 0) {
         limited = true;
         return;
       }
-      const overlappingChoices = chosen.filter((choice) => !compatible(option.slots, choice.slots));
-      if (overlappingChoices.length) {
-        for (const { courseCode } of overlappingChoices) conflicts.add(courseCode);
+      const overlappingConstraints = chosen.flatMap((choice, choiceIndex) =>
+        compatible(option.slots, choice.slots) ? [] : [constraints[choiceIndex]!],
+      );
+      if (overlappingConstraints.length) {
+        for (const conflict of overlappingConstraints) conflicts.add(conflict);
         continue;
       }
       fits = true;
@@ -201,9 +208,9 @@ export function searchAdvisingTimetable({
       if (limited || (best?.changes === 0 && best.score === maxScore)) return;
     }
     if (!fits) {
-      const existing = blockers.get(constraint.label) ?? new Set<string>();
-      for (const courseCode of conflicts) existing.add(courseCode);
-      blockers.set(constraint.label, existing);
+      const existing = blockers.get(constraint) ?? new Set<Constraint>();
+      for (const conflict of conflicts) existing.add(conflict);
+      blockers.set(constraint, existing);
     }
   }
 
@@ -211,20 +218,19 @@ export function searchAdvisingTimetable({
   if (!best) {
     const courseNames = new Map(courses.map(({ code, name }) => [code, name]));
     const list = new Intl.ListFormat("en", { type: "conjunction" });
+    const describe = ({ courseCode, component }: Constraint) =>
+      `${[courseCode, courseNames.get(courseCode)].filter(Boolean).join(" ")} (${component})`;
     return {
       assignments: null,
       limited,
       issues: limited
         ? ["The search reached its limit. Assign a group manually and try again."]
         : [...blockers.entries()]
-            .sort(([left], [right]) => left.localeCompare(right))
-            .map(([label, codes]) => {
-              const names = [...codes].sort().map((code) => {
-                const name = courseNames.get(code);
-                return name ? `${code} ${name}` : code;
-              });
-              return `${label}: available groups clash with ${list.format(names)}.`;
-            }),
+            .sort(([left], [right]) => left.label.localeCompare(right.label))
+            .map(
+              ([constraint, conflicts]) =>
+                `${describe(constraint)}: available groups clash with ${list.format([...conflicts].map(describe).sort())}.`,
+            ),
     };
   }
   const { choices, outcomes } = best;

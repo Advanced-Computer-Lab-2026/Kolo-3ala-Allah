@@ -110,6 +110,16 @@ const courses = [
       slot("lab-2", "lab", "2", 1, "12:00", "14:00", "Lab E"),
     ],
   },
+  {
+    code: "CSEN 536",
+    name: "Distributed Systems Lab",
+    requiredSessions: { lecture: 0, tutorial: 0, lab: 1 },
+    slots: [
+      slot("lab-1", "lab", "1", 2, "10:00", "12:00", "Lab F"),
+      slot("lab-2", "lab", "2", 4, "12:00", "14:00", "Lab F"),
+      slot("lab-3", "lab", "3", 1, "12:00", "14:00", "Lab F"),
+    ],
+  },
 ];
 
 async function getOrCreateBuilderTerm() {
