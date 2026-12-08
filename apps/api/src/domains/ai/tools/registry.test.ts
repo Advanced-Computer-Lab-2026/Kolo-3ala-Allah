@@ -161,6 +161,23 @@ describe("operation-catalog", () => {
     }
   });
 
+  it("keeps the timetable builder preview and confirmation in the advising UI", () => {
+    const path = "/api/schedules/students/{studentId}/draft-timetable-builder";
+    const operations = getChronosOperationCatalog().filter((operation) => operation.path === path);
+    expect(operations.map(({ method }) => method).sort()).toEqual(["GET", "POST"]);
+    for (const operation of operations) {
+      expect(operation.allowedRoles).toEqual(["advisor", "coordinator"]);
+      expect(operation.chatExecutable).toBe(false);
+      expect(
+        findAllowedOperation(
+          "advisor",
+          operation.method,
+          path.replace("{studentId}", "507f1f77bcf86cd799439011"),
+        ),
+      ).toBeNull();
+    }
+  });
+
   it("keeps marketplace mutations role-mapped but not chatbot-executable", () => {
     const catalog = getChronosOperationCatalog();
     const confirm = catalog.find(

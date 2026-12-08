@@ -260,6 +260,16 @@ const OPERATION_METADATA: Record<string, OperationMeta> = {
     allowedRoles: ADVISOR_AND_COORDINATOR,
     requirementIds: [74],
   },
+  "GET /api/schedules/students/{studentId}/draft-timetable-builder": {
+    allowedRoles: ADVISOR_AND_COORDINATOR,
+    requirementIds: [],
+    chatExecutable: false,
+  },
+  "POST /api/schedules/students/{studentId}/draft-timetable-builder": {
+    allowedRoles: ADVISOR_AND_COORDINATOR,
+    requirementIds: [],
+    chatExecutable: false,
+  },
   "GET /api/schedules/students/{studentId}/eligible-draft-courses": {
     allowedRoles: ADVISOR_AND_COORDINATOR,
     requirementIds: [70, 73],

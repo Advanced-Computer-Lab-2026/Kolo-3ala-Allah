@@ -1,7 +1,4 @@
-import { getScheduleStudent, getStudentProfile } from "../accounts/service.js";
-import { getMandatoryCourseCandidates } from "../advising/service.js";
-import { calculateCreditHourAllowance } from "../accounts/academic-policy.js";
-import { getActivatedExtraCreditHours } from "../finance/credit-hour-summary.js";
+import { getScheduleStudent } from "../accounts/service.js";
 import { getCoursesByCodes } from "../courses/service.js";
 import { getTermOfferings, withOfferingMutation } from "../offerings/service.js";
 import { calendarService } from "./calendar-service.js";
@@ -9,6 +6,7 @@ import { ScheduleWorkflow, StudentSchedule } from "./model.js";
 import { canViewScheduleStudent, scheduleStage } from "./visibility.js";
 import { inspectAssignments } from "./validation.js";
 import type { WeeklySchedule } from "./calendar-contract.js";
+import { getDraftAcademicRules } from "./draft-academic-rules.js";
 
 export class DraftScheduleSaveError extends Error {
   constructor(
@@ -94,33 +92,9 @@ export async function saveAdvisingDraftSchedule(
     const now = new Date();
 
     const codes = schedule.assignments.map((a) => a.courseCode);
-    const [courses, offerings, candidates, profile, extraHours] = await Promise.all([
-      deps.getCourses(codes, session),
-      deps.getOfferings(academicTermId, codes, session),
-      getMandatoryCourseCandidates(student.id),
-      getStudentProfile(student.id),
-      getActivatedExtraCreditHours(student.id, academicTermId),
-    ]);
-
-    const mandatoryCourseCodes = candidates?.candidates.map((c) => c.courseCode);
-    const completedCourseCodes = profile
-      ? (profile.completedCourses ?? []).map((c) => c.courseCode)
-      : undefined;
-    const allowance = calculateCreditHourAllowance(
-      student.currentSemester,
-      profile?.academicStanding,
-    );
-    const maxCreditHours =
-      allowance?.allowedHours !== null && allowance?.allowedHours !== undefined
-        ? allowance.allowedHours + extraHours
-        : undefined;
-    const ruleDataIssues = [
-      ...(candidates ? [] : ["Mandatory course requirements could not be verified."]),
-      ...(profile ? [] : ["Completed course history could not be verified."]),
-      ...(!allowance && student.currentSemester !== 1 && student.currentSemester !== 2
-        ? ["Allowed credit-hour limit could not be verified."]
-        : []),
-    ];
+    const courses = await deps.getCourses(codes, session);
+    const offerings = await deps.getOfferings(academicTermId, codes, session);
+    const academicRules = await getDraftAcademicRules(student, academicTermId);
 
     const inspected = inspectAssignments(
       academicTermId,
@@ -128,11 +102,7 @@ export async function saveAdvisingDraftSchedule(
       schedule.assignments,
       courses,
       offerings,
-      {
-        ...(mandatoryCourseCodes ? { mandatoryCourseCodes } : {}),
-        ...(completedCourseCodes ? { completedCourseCodes } : {}),
-        ...(maxCreditHours !== undefined ? { maxCreditHours } : {}),
-      },
+      academicRules.options,
     );
 
     const updated = await StudentSchedule.findOneAndUpdate(
@@ -144,7 +114,7 @@ export async function saveAdvisingDraftSchedule(
             revision: nextRevision,
             checkedAt: now,
             checkedBy: actor.id,
-            blockingIssues: [...inspected.issues, ...ruleDataIssues],
+            blockingIssues: [...inspected.issues, ...academicRules.issues],
           },
         },
       },
