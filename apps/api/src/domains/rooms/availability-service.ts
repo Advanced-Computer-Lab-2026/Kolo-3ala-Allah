@@ -31,6 +31,7 @@ export function createRoomAvailabilityService() {
       const rooms = (
         await Room.find({
           active: true,
+          locationType: { $ne: "lecture-hall" },
           bookable: true,
           reviewedAt: { $ne: null },
           capacity: { $gte: query.attendance },

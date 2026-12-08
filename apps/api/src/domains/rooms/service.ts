@@ -41,6 +41,7 @@ function roomView(room: StoredRoom): RoomView {
   return {
     id: room._id.toString(),
     code: room.code,
+    locationType: room.locationType ?? "room",
     building: room.building,
     capacity: room.capacity,
     facilities: room.facilities,
@@ -185,6 +186,10 @@ export function createRoomService(runtime: { now?: () => Date } = {}) {
         const current = await Room.findById(id).session(session).lean();
         if (!current) return null;
         if (current.revision !== revision) throw stale();
+        if (current.locationType === "lecture-hall")
+          throw new InvalidRoomError(
+            "Lecture halls cannot be enabled through instant room-booking review.",
+          );
         if (!current.active || current.openingHours.length === 0)
           throw new InvalidRoomError(
             "An active room with verified opening hours is required before enabling booking.",

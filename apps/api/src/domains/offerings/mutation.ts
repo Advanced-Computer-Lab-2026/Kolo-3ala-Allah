@@ -13,6 +13,19 @@ const mutationSchema = new Schema({
 });
 const OfferingTermMutation = mongoose.model("OfferingTermMutation", mutationSchema);
 
+/** Offline location correction must not reconcile seats or rewrite enrollment. */
+export async function acquireOfferingLocationMutation(
+  academicTermId: string,
+  session: ClientSession,
+) {
+  await touchCourseCatalogueMutation(session);
+  await OfferingTermMutation.updateOne(
+    { _id: academicTermId },
+    { $inc: { version: 1 } },
+    { session },
+  );
+}
+
 export async function prepareOfferingTermMutation(academicTermId: string): Promise<void> {
   await ensureCourseCatalogueMutation();
   try {

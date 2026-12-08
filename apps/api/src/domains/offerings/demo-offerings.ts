@@ -75,14 +75,14 @@ export async function provisionDemoOfferings(
       id: slot.id.replace(`-${slot.groupNumber}-`, "-2-"),
       groupNumber: "2",
       day: (slot.day + 2) % 7,
-      room: `${slot.room} (G2)`,
+      room: slot.room,
     }));
     const group3Slots = slots.map((slot) => ({
       ...slot,
       id: slot.id.replace(`-${slot.groupNumber}-`, "-3-"),
       groupNumber: "3",
       day: (slot.day + 4) % 7,
-      room: `${slot.room} (G3)`,
+      room: slot.room,
     }));
     const firstAlternateSlotId = alternateGroupSlots[0]!.id;
     const firstGroup3SlotId = group3Slots[0]!.id;

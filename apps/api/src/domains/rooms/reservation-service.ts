@@ -134,6 +134,8 @@ export function createRoomReservationService(runtime: ReservationRuntime = {}) {
           );
         const room = await Room.findById(canonical.roomId).session(session).lean();
         if (!room) throw new RoomBookingError(404, "Room not found.");
+        if (room.locationType === "lecture-hall")
+          throw new RoomBookingError(403, "Lecture-hall reservation requests are not enabled yet.");
         if (!room.active || !room.bookable || !room.reviewedAt || room.capacity < parsed.attendance)
           throw new RoomBookingError(
             409,

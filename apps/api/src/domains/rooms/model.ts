@@ -11,6 +11,8 @@ const hoursSchema = new Schema(
 const roomSchema = new Schema(
   {
     code: { type: String, required: true },
+    locationType: { type: String, enum: ["room", "lecture-hall"], default: "room" },
+    seedTag: { type: String, default: null },
     building: { type: String, required: true },
     capacity: { type: Number, required: true, min: 1 },
     facilities: { type: [String], default: [] },
