@@ -4,6 +4,7 @@ import type { AcademicTerm } from "../../terms/term-form";
 import { humanize } from "../../../shared/ui/labels";
 import { Icon } from "../../../shared/ui/Icon";
 import { QueryState } from "../../../shared/ui/QueryState";
+import { RoomConflictNotice } from "../../../shared/ui/RoomConflictNotice";
 import {
   detailLabel,
   eyebrow,
@@ -498,6 +499,7 @@ export function CreateOfferingForm({
           {pending ? "Creating offering…" : "Create offering"}
         </button>
       </div>
+      <RoomConflictNotice error={create.error} />
     </form>
   );
 }

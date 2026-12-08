@@ -17,6 +17,12 @@ import { advisingRouter } from "./domains/advising/routes.js";
 import { financeRouter } from "./domains/finance/routes.js";
 import { graduationRouter } from "./domains/graduation/routes.js";
 import { aiRouter } from "./domains/ai/routes.js";
+import { roomsRouter } from "./domains/rooms/routes.js";
+import { roomAvailabilityRouter } from "./domains/rooms/availability-routes.js";
+import { roomReservationsRouter } from "./domains/rooms/reservation-routes.js";
+import { roomStaffRouter } from "./domains/rooms/staff-routes.js";
+import { studentRoomPolicyRouter } from "./domains/rooms/student-policy-routes.js";
+import { RoomReservationConflictError } from "./domains/rooms/timetable-protection.js";
 import { handleStripeCheckoutWebhook } from "./domains/finance/service.js";
 
 export function createApp(
@@ -41,6 +47,11 @@ export function createApp(
     graduation?: Parameters<typeof graduationRouter>[1];
     scheduleHelpers?: Parameters<typeof schedulesRouter>[5];
     ai?: Parameters<typeof aiRouter>[2];
+    rooms?: Parameters<typeof roomsRouter>[1];
+    roomAvailability?: Parameters<typeof roomAvailabilityRouter>[1];
+    roomReservations?: Parameters<typeof roomReservationsRouter>[1];
+    roomStaff?: Parameters<typeof roomStaffRouter>[1];
+    studentRoomPolicy?: Parameters<typeof studentRoomPolicyRouter>[1];
   } = {},
 ) {
   const app = express();
@@ -100,6 +111,11 @@ export function createApp(
   app.use("/api", accountsRouter(auth, services.profiles));
   app.use("/api", notificationsRouter(auth, services.notifications));
   app.use("/api", offeringsRouter(auth, services.offerings));
+  app.use("/api", roomAvailabilityRouter(auth, services.roomAvailability));
+  app.use("/api", roomReservationsRouter(auth, services.roomReservations));
+  app.use("/api", roomStaffRouter(auth, services.roomStaff));
+  app.use("/api", studentRoomPolicyRouter(auth, services.studentRoomPolicy));
+  app.use("/api", roomsRouter(auth, services.rooms));
   app.use(
     "/api",
     schedulesRouter(
@@ -129,6 +145,13 @@ export function createApp(
 
   app.use(
     (error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+      if (error instanceof RoomReservationConflictError) {
+        const staff = ["administrator", "coordinator"].includes(res.locals.user?.role);
+        res
+          .status(409)
+          .json({ message: error.message, ...(staff ? { conflicts: error.conflicts } : {}) });
+        return;
+      }
       if (
         typeof error === "object" &&
         error !== null &&

@@ -27,6 +27,39 @@ type PageDetails = { description: string; keywords: string[] };
 
 /** Descriptions and synonyms for every page a role can reach. Keyed by path. */
 const pageDetails: Record<string, PageDetails> = {
+  "/room-management": {
+    description: "Review teaching-room labels, edit room details and enable booking.",
+    keywords: ["room", "capacity", "opening hours", "archive", "discovery", "review"],
+  },
+  "/room-management/reservations": {
+    description: "Review student room bookings and explicitly cancel future reservations.",
+    keywords: ["room", "booking", "cancel", "organizer", "conflict"],
+  },
+  "/room-management/closures": {
+    description: "Create dated closures and retain room-block history.",
+    keywords: ["room", "closure", "block", "maintenance"],
+  },
+  "/room-management/policy": {
+    description: "Configure booking increments, duration, horizon and student limits.",
+    keywords: ["room", "policy", "booking limits"],
+  },
+  "/rooms": {
+    description: "Find and reserve a room by date, capacity and facilities.",
+    keywords: [
+      "room",
+      "study room",
+      "classroom",
+      "reservation",
+      "booking",
+      "project meeting",
+      "facilities",
+      "availability",
+    ],
+  },
+  "/rooms/reservations": {
+    description: "View your room bookings and cancel future reservations.",
+    keywords: ["room", "booking", "reservation", "cancel", "history"],
+  },
   "/": {
     description: "Today's classes, open work and term dates.",
     keywords: ["dashboard", "overview", "today", "start"],
@@ -147,6 +180,11 @@ function extraPages(role: string | undefined): PageLink[] {
     { to: "/profile", label: "My profile", icon: "person" },
     { to: "/notifications", label: "Notifications", icon: "bell" },
   ];
+  if (role === "administrator" || role === "coordinator")
+    pages.push(
+      { to: "/room-management/closures", label: "Room closures", icon: "location" },
+      { to: "/room-management/policy", label: "Room booking limits", icon: "sliders" },
+    );
   // Linked from Students and Home for the two roles the page serves.
   if (role === "advisor" || role === "coordinator")
     pages.push({ to: "/slot-change-requests", label: "Slot-change requests", icon: "swap" });

@@ -1,0 +1,246 @@
+import type { InferSchemaType } from "mongoose";
+import type { ClientSession } from "mongoose";
+import { assertRoomChangePreservesReservations } from "./timetable-protection.js";
+import { withCourseCatalogueMutation } from "../courses/mutation.js";
+import { listTeachingRoomLabels } from "../offerings/room-labels.js";
+import {
+  createRoomSchema,
+  updateRoomSchema,
+  updateBookingPolicySchema,
+  type CreateRoomInput,
+  type UpdateRoomInput,
+  type RoomView,
+  type RoomQuery,
+  type PageQuery,
+  type UpdateBookingPolicyInput,
+  type BookingPolicyView,
+} from "./contract.js";
+import { Room, RoomBookingPolicy } from "./model.js";
+
+export class RoomConflictError extends Error {}
+export class InvalidRoomError extends Error {}
+export const normalizeRoomLabel = (value: string) => value.trim().toLowerCase();
+export const defaultBookingPolicy = Object.freeze({
+  incrementMinutes: 30,
+  maxDurationMinutes: 120,
+  advanceDays: 14,
+  maxUpcomingBookings: 3,
+});
+const stale = () => new RoomConflictError("This record changed. Reload it and try again.");
+function uniqueLabels(labels: readonly string[]) {
+  const unique = new Map<string, string>();
+  for (const label of labels) {
+    const trimmed = label.trim();
+    if (trimmed && !unique.has(normalizeRoomLabel(trimmed)))
+      unique.set(normalizeRoomLabel(trimmed), trimmed);
+  }
+  return [...unique.values()];
+}
+type StoredRoom = InferSchemaType<typeof Room.schema> & { _id: { toString(): string } };
+function roomView(room: StoredRoom): RoomView {
+  return {
+    id: room._id.toString(),
+    code: room.code,
+    building: room.building,
+    capacity: room.capacity,
+    facilities: room.facilities,
+    aliases: room.aliases,
+    openingHours: room.openingHours.map(({ day, startTime, endTime }) => ({
+      day,
+      startTime,
+      endTime,
+    })),
+    active: room.active,
+    bookable: room.bookable,
+    revision: room.revision,
+    reviewedAt: room.reviewedAt?.toISOString() ?? null,
+    reviewedBy: room.reviewedBy ?? null,
+    createdAt: room.createdAt.toISOString(),
+    updatedAt: room.updatedAt.toISOString(),
+    timezone: "Africa/Cairo",
+  };
+}
+function roomFields(input: CreateRoomInput) {
+  const aliases = uniqueLabels([input.code, ...input.aliases]);
+  return {
+    ...input,
+    facilities: uniqueLabels(input.facilities),
+    aliases,
+    aliasKeys: aliases.map(normalizeRoomLabel),
+  };
+}
+async function translateDuplicate<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === 11000)
+      throw new RoomConflictError(
+        "A room code or teaching-room alias is already claimed, including by an archived room.",
+      );
+    throw error;
+  }
+}
+
+export function createRoomService(runtime: { now?: () => Date } = {}) {
+  return {
+    async listRooms(query: RoomQuery) {
+      const filter = query.status === "all" ? {} : { active: query.status === "active" };
+      const [items, total] = await Promise.all([
+        Room.find(filter).sort({ code: 1, _id: 1 }).skip(query.offset).limit(query.limit).lean(),
+        Room.countDocuments(filter),
+      ]);
+      return { items: items.map(roomView), total, limit: query.limit, offset: query.offset };
+    },
+    async getRoom(id: string) {
+      const room = await Room.findById(id).lean();
+      return room ? roomView(room) : null;
+    },
+    async discoverRooms(query: PageQuery) {
+      const [labels, claimed] = await Promise.all([
+        listTeachingRoomLabels(),
+        Room.distinct("aliasKeys"),
+      ]);
+      const mapped = new Set(claimed);
+      const grouped = new Map<string, string[]>();
+      for (const label of [...labels].sort()) {
+        const key = normalizeRoomLabel(label);
+        if (!key || mapped.has(key)) continue;
+        const aliases = grouped.get(key) ?? [];
+        if (!aliases.includes(label.trim())) aliases.push(label.trim());
+        grouped.set(key, aliases);
+      }
+      const candidates = [...grouped]
+        .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+        .map(([, aliases]) => ({ label: aliases[0]!, aliases }));
+      return {
+        items: candidates.slice(query.offset, query.offset + query.limit),
+        total: candidates.length,
+        ...query,
+      };
+    },
+    async createRoom(input: CreateRoomInput) {
+      const parsed = createRoomSchema.parse(input);
+      await Room.init();
+      return translateDuplicate(() =>
+        withCourseCatalogueMutation(async (session) => {
+          const [created] = await Room.create(
+            [{ ...roomFields(parsed), bookable: false, reviewedAt: null, reviewedBy: null }],
+            { session },
+          );
+          return roomView(created!.toObject());
+        }),
+      );
+    },
+    async updateRoom(id: string, input: UpdateRoomInput) {
+      const { revision, ...changes } = updateRoomSchema.parse(input);
+      await Room.init();
+      return translateDuplicate(() =>
+        withCourseCatalogueMutation(async (session) => {
+          const current = await Room.findById(id).session(session).lean();
+          if (!current) return null;
+          if (current.revision !== revision) throw stale();
+          const merged = createRoomSchema.parse({
+            code: current.code,
+            building: current.building,
+            capacity: current.capacity,
+            facilities: current.facilities,
+            aliases: current.aliases,
+            openingHours: current.openingHours.map(({ day, startTime, endTime }) => ({
+              day,
+              startTime,
+              endTime,
+            })),
+            active: current.active,
+            ...changes,
+          });
+          const candidate = roomFields(merged);
+          await assertRoomChangePreservesReservations(
+            current,
+            candidate,
+            session,
+            runtime.now?.() ?? new Date(),
+          );
+          const updated = await Room.findOneAndUpdate(
+            { _id: id, revision },
+            {
+              $set: { ...candidate, bookable: false, reviewedAt: null, reviewedBy: null },
+              $inc: { revision: 1 },
+            },
+            { session, returnDocument: "after", runValidators: true },
+          ).lean();
+          if (!updated) throw stale();
+          return roomView(updated);
+        }),
+      );
+    },
+    async reviewRoom(id: string, revision: number, actorId: string) {
+      return withCourseCatalogueMutation(async (session) => {
+        const current = await Room.findById(id).session(session).lean();
+        if (!current) return null;
+        if (current.revision !== revision) throw stale();
+        if (!current.active || current.openingHours.length === 0)
+          throw new InvalidRoomError(
+            "An active room with verified opening hours is required before enabling booking.",
+          );
+        const reviewed = await Room.findOneAndUpdate(
+          { _id: id, revision },
+          {
+            $set: { reviewedAt: new Date(), reviewedBy: actorId, bookable: true },
+            $inc: { revision: 1 },
+          },
+          { session, returnDocument: "after", runValidators: true },
+        ).lean();
+        if (!reviewed) throw stale();
+        return roomView(reviewed);
+      });
+    },
+    async getPolicy(session: ClientSession | null = null): Promise<BookingPolicyView> {
+      const policy = await RoomBookingPolicy.findById("default").session(session).lean();
+      return policy
+        ? {
+            incrementMinutes: policy.incrementMinutes,
+            maxDurationMinutes: policy.maxDurationMinutes,
+            advanceDays: policy.advanceDays,
+            maxUpcomingBookings: policy.maxUpcomingBookings,
+            revision: policy.revision,
+            updatedAt: policy.updatedAt.toISOString(),
+            updatedBy: policy.updatedBy,
+          }
+        : { ...defaultBookingPolicy, revision: 0, updatedAt: null, updatedBy: null };
+    },
+    async updatePolicy(
+      input: UpdateBookingPolicyInput,
+      actorId: string,
+    ): Promise<BookingPolicyView> {
+      const { revision, ...fields } = updateBookingPolicySchema.parse(input);
+      return withCourseCatalogueMutation(async (session) => {
+        const current = await RoomBookingPolicy.findById("default").session(session).lean();
+        if ((current?.revision ?? 0) !== revision) throw stale();
+        const updatedAt = new Date();
+        if (!current) {
+          await RoomBookingPolicy.create(
+            [{ _id: "default", ...fields, revision: 1, updatedAt, updatedBy: actorId }],
+            { session },
+          );
+        } else {
+          const updated = await RoomBookingPolicy.updateOne(
+            { _id: "default", revision },
+            {
+              $set: { ...fields, updatedAt, updatedBy: actorId },
+              $inc: { revision: 1 },
+            },
+            { session, runValidators: true },
+          );
+          if (updated.modifiedCount !== 1) throw stale();
+        }
+        return {
+          ...fields,
+          revision: revision + 1,
+          updatedAt: updatedAt.toISOString(),
+          updatedBy: actorId,
+        };
+      });
+    },
+  };
+}
+export const roomService = createRoomService();

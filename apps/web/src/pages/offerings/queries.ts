@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { apiClient } from "../../shared/api/client";
+import { roomReservationError } from "../../shared/api/room-conflicts";
 import { notify } from "../../shared/ui/messages";
 import type { paths } from "../../shared/api/schema";
 import { createOfferingErrorMessage, type CreateOfferingBody } from "./offering-form";
@@ -36,8 +37,11 @@ export function useOfferings(academicTermId: string | null) {
 export async function createOffering(body: CreateOfferingBody): Promise<OfferingDetail> {
   const { data, error, response } = await apiClient.POST("/api/offerings", { body });
   if (!data || !response.ok)
-    throw new Error(
-      createOfferingErrorMessage(response.status, (error as { message?: string })?.message),
+    throw (
+      roomReservationError(response.status, error) ??
+      new Error(
+        createOfferingErrorMessage(response.status, (error as { message?: string })?.message),
+      )
     );
   return data;
 }
@@ -149,8 +153,11 @@ export async function updateOffering({
       throw new Error("Could not reach the server. Check your connection and try saving again.");
     });
   if (!data || !response.ok)
-    throw new Error(
-      updateOfferingErrorMessage(response.status, (error as { message?: string })?.message),
+    throw (
+      roomReservationError(response.status, error) ??
+      new Error(
+        updateOfferingErrorMessage(response.status, (error as { message?: string })?.message),
+      )
     );
   return data;
 }
@@ -187,8 +194,9 @@ export async function setOfferingPublication({
       throw new Error("Could not reach the server. Check your connection and try again.");
     });
   if (!data || !response.ok)
-    throw new Error(
-      publicationErrorMessage(response.status, (error as { message?: string })?.message),
+    throw (
+      roomReservationError(response.status, error) ??
+      new Error(publicationErrorMessage(response.status, (error as { message?: string })?.message))
     );
   return data;
 }

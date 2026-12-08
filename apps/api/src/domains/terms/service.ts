@@ -1,4 +1,6 @@
 import { Types, type ClientSession } from "mongoose";
+import { withCourseCatalogueMutation } from "../courses/mutation.js";
+import { assertRoomReservationsFitTeaching } from "../rooms/timetable-protection.js";
 import { AcademicTerm } from "./model.js";
 import {
   createTermSchema,
@@ -113,26 +115,33 @@ export function createTermService(
     },
     async updateTerm(id: string, changes: UpdateTermInput): Promise<AcademicTermView | null> {
       if (!Types.ObjectId.isValid(id)) return null;
-      const current = await model.findById(id).lean();
-      if (!current) return null;
-      const { id: _id, timezone: _timezone, ...stored } = toView(current);
-      const merged = createTermSchema.safeParse({ ...stored, ...changes });
-      if (!merged.success)
-        throw new InvalidTermError(merged.error.issues[0]?.message ?? "Invalid term data.");
-      try {
-        const updated = await model
-          .findOneAndUpdate(
-            { _id: id, updatedAt: current.updatedAt },
-            { $set: toRecord(merged.data) },
-            { returnDocument: "after", runValidators: true },
-          )
-          .lean();
-        if (!updated) throw new TermChangedError();
-        return toView(updated);
-      } catch (error) {
-        if (isDuplicateKey(error)) throw new DuplicateTermError();
-        throw error;
-      }
+      const update = async (session: ClientSession | null): Promise<AcademicTermView | null> => {
+        const query = model.findById(id);
+        const current = await (session ? query.session(session) : query).lean();
+        if (!current) return null;
+        const { id: _id, timezone: _timezone, ...stored } = toView(current);
+        const merged = createTermSchema.safeParse({ ...stored, ...changes });
+        if (!merged.success)
+          throw new InvalidTermError(merged.error.issues[0]?.message ?? "Invalid term data.");
+        try {
+          const updated = await model
+            .findOneAndUpdate(
+              { _id: id, updatedAt: current.updatedAt },
+              { $set: toRecord(merged.data) },
+              { returnDocument: "after", runValidators: true, ...(session ? { session } : {}) },
+            )
+            .lean();
+          if (!updated) throw new TermChangedError();
+          if (session) await assertRoomReservationsFitTeaching(session);
+          return toView(updated);
+        } catch (error) {
+          if (isDuplicateKey(error)) throw new DuplicateTermError();
+          throw error;
+        }
+      };
+      // Real persistence uses the shared transaction; injected model adapters retain
+      // their existing optimistic-write contract and own their persistence behavior.
+      return model === AcademicTerm ? withCourseCatalogueMutation(update) : update(null);
     },
   };
 }

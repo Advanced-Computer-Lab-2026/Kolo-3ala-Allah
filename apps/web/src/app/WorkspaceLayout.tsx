@@ -43,6 +43,11 @@ export function workspaceNavigation(role?: string): NavigationItem[] {
     group: student ? "My studies" : "Academic work",
   });
   if (student)
+    items.push(
+      { to: "/rooms", label: "Reserve a room", icon: "location", group: "Campus" },
+      { to: "/rooms/reservations", label: "My reservations", icon: "calendar", group: "Campus" },
+    );
+  if (student)
     items.push({
       to: "/schedule",
       label: "Registered schedule",
@@ -74,6 +79,16 @@ export function workspaceNavigation(role?: string): NavigationItem[] {
       icon: "list",
       group: "Academic work",
     });
+  if (role === "coordinator" || role === "administrator")
+    items.push(
+      { to: "/room-management", label: "Rooms", icon: "location", group: "Campus" },
+      {
+        to: "/room-management/reservations",
+        label: "Room reservations",
+        icon: "calendar",
+        group: "Campus",
+      },
+    );
   if (role === "coordinator" || role === "administrator")
     items.push({
       to: "/schedule-history",

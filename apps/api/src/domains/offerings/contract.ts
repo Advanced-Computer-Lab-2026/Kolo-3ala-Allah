@@ -1,5 +1,6 @@
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
+import { roomMutationErrorSchema } from "../rooms/conflict-contract.js";
 import { academicYearSchema, seasons } from "../terms/contract.js";
 
 export const components = ["lecture", "tutorial", "lab"] as const;
@@ -232,7 +233,7 @@ export type DuplicateOfferingsResult = z.infer<typeof duplicateOfferingsResultSc
 
 export function registerOfferingsOpenApi(registry: OpenAPIRegistry) {
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
-  const message = json(z.object({ message: z.string() }));
+  const message = json(roomMutationErrorSchema);
   const readErrors = {
     400: { description: "Invalid offering identifier or query", content: message },
     401: { description: "Unauthenticated or inactive account" },

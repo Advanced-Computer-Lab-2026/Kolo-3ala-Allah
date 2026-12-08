@@ -9,6 +9,8 @@ jobs:
     # MongoDB 8.0 refuses to start on kernels 6.19 through 7.0.13.
     # Keep CI on Ubuntu 22.04 until the MongoDB/kernel compatibility issue is resolved.
     runs-on: ubuntu-22.04
+    env:
+      MONGOMS_DOWNLOAD_DIR: ${{ runner.temp }}/chronos-mongodb-binaries
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -19,6 +21,24 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # These suites create their own MongoDB processes instead of using the Docker URI.
+      # Download and verify the binary before their timed setup hooks begin.
+      - name: Prepare MongoDB for self-contained integration tests
+        timeout-minutes: 5
+        env:
+          MONGOMS_DEBUG: "true"
+        run: |
+          node --input-type=module -e '
+            import { MongoMemoryReplSet } from "mongodb-memory-server";
+            const mongo = await MongoMemoryReplSet.create({
+              replSet: { count: 1, storageEngine: "wiredTiger" },
+            });
+            try {
+              console.log("Self-contained test replica set is ready.");
+            } finally {
+              await mongo.stop();
+            }
+          '
       - name: Start disposable MongoDB replica set
         run: |
           echo "GitHub runner kernel: $(uname -r)"
@@ -50,6 +70,7 @@ jobs:
           exit 1
       - run: pnpm check
         env:
+          MONGOMS_RUNTIME_DOWNLOAD: "false"
           MONGODB_TEST_URI: mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true
       - run: docker compose config --quiet
       - name: Show failed MongoDB startup diagnostics

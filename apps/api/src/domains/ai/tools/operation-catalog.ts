@@ -56,6 +56,14 @@ const EXCLUDED_EXACT_PATHS = new Set([
   "/api/finance/stripe/webhook",
   "/api/calendar/google/callback",
   // These workflows have no reviewed chatbot role mapping.
+  "/api/rooms/availability",
+  "/api/rooms/booking-policy",
+  "/api/rooms/reservations",
+  "/api/rooms/reservations/{reservationId}/cancel",
+  "/api/rooms/staff/reservations",
+  "/api/rooms/staff/reservations/{reservationId}/cancel",
+  "/api/rooms/staff/blocks",
+  "/api/rooms/staff/blocks/{blockId}/remove",
   "/api/advising/students/{id}/mandatory-course-removal-requests",
   "/api/advising/mandatory-course-removal-requests",
   "/api/advising/mandatory-course-removal-requests/pending",
@@ -205,6 +213,49 @@ const OPERATION_METADATA: Record<string, OperationMeta> = {
   "PATCH /api/offerings/{offeringId}/publication": {
     allowedRoles: ["administrator"],
     requirementIds: [27],
+  },
+
+  // Room catalogue: staff HTTP access only until chatbot workflows are reviewed.
+  // Sprint 3 extra feature; no workbook requirement IDs apply.
+  "GET /api/rooms": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+    chatExecutable: false,
+  },
+  "POST /api/rooms": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+    chatExecutable: false,
+  },
+  "GET /api/rooms/discovery": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+    chatExecutable: false,
+  },
+  "GET /api/rooms/policy": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+    chatExecutable: false,
+  },
+  "PUT /api/rooms/policy": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+    chatExecutable: false,
+  },
+  "GET /api/rooms/{roomId}": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+    chatExecutable: false,
+  },
+  "PATCH /api/rooms/{roomId}": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+    chatExecutable: false,
+  },
+  "POST /api/rooms/{roomId}/review": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+    chatExecutable: false,
   },
 
   // Schedules
