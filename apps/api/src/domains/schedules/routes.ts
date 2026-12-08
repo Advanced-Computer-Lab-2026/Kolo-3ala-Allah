@@ -75,6 +75,12 @@ import { addBachelorProjectToAdvisingSchedule, BachelorProjectError } from "./ba
 import { markAdvisingScheduleReady, ScheduleReviewReadyError } from "./review-ready.js";
 import { processAdvisingSchedule, ScheduleProcessingError } from "./process-advising-schedule.js";
 import { reopenAdvisingSchedule, ScheduleReopeningError } from "./reopen-advising-schedule.js";
+import { applyTimetableBuilderSchema } from "./timetable-builder-contract.js";
+import {
+  applyAdvisingTimetable,
+  previewAdvisingTimetable,
+  TimetableBuilderError,
+} from "./timetable-builder-service.js";
 
 export function schedulesRouter(
   auth: Auth,
@@ -103,6 +109,8 @@ export function schedulesRouter(
     markAdvisingScheduleReady?: typeof markAdvisingScheduleReady;
     processAdvisingSchedule?: typeof processAdvisingSchedule;
     reopenAdvisingSchedule?: typeof reopenAdvisingSchedule;
+    previewAdvisingTimetable?: typeof previewAdvisingTimetable;
+    applyAdvisingTimetable?: typeof applyAdvisingTimetable;
   } = {},
 ) {
   const resolvedTemplates = {
@@ -143,6 +151,40 @@ export function schedulesRouter(
 
   const router = Router();
   router.use("/schedules", requireAuth(auth));
+
+  router
+    .route("/schedules/students/:studentId/draft-timetable-builder")
+    .all((req, res, next) => {
+      if (res.locals.user.role !== "advisor" && res.locals.user.role !== "coordinator") {
+        res.status(403).json({ message: "Advisor or Coordinator access required." });
+        return;
+      }
+      const params = studentParameterSchema.safeParse(req.params);
+      if (!params.success) {
+        res.status(400).json({ message: "Invalid student identifier." });
+        return;
+      }
+      res.locals.builderStudentId = params.data.studentId;
+      next();
+    })
+    .get(async (_req, res) => {
+      const preview = scheduleHelpers.previewAdvisingTimetable ?? previewAdvisingTimetable;
+      res.set("Cache-Control", "no-store");
+      res.json(await preview(res.locals.user, res.locals.builderStudentId));
+    })
+    .post(async (req, res) => {
+      if (!isTrustedRequestOrigin(req.get("origin"))) {
+        res.status(403).json({ message: "Untrusted request origin." });
+        return;
+      }
+      const input = applyTimetableBuilderSchema.safeParse(req.body);
+      if (!input.success) {
+        res.status(400).json({ message: "A complete timetable preview is required." });
+        return;
+      }
+      const apply = scheduleHelpers.applyAdvisingTimetable ?? applyAdvisingTimetable;
+      res.json(await apply(res.locals.user, res.locals.builderStudentId, input.data));
+    });
 
   router.get("/schedules/pending-work", async (_req, res) => {
     if (res.locals.user.role !== "coordinator") {
@@ -881,7 +923,8 @@ export function schedulesRouter(
         error instanceof DraftScheduleCreationError ||
         error instanceof DraftScheduleSaveError ||
         error instanceof DraftCourseAdditionError ||
-        error instanceof BachelorProjectError
+        error instanceof BachelorProjectError ||
+        error instanceof TimetableBuilderError
       ) {
         res.status(error.status).json({ message: error.message });
         return;
