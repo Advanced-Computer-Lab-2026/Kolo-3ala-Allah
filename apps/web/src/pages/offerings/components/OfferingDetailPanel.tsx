@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { humanize } from "../../../shared/ui/labels";
 import { notify } from "../../../shared/ui/messages";
+import { RoomConflictNotice } from "../../../shared/ui/RoomConflictNotice";
 import {
   detailLabel,
   eyebrow,
@@ -19,7 +20,7 @@ import { type OfferingDetail, type UpdateOfferingBody } from "../queries";
 const components = ["lecture", "tutorial", "lab"] as const;
 const labelClass = "mb-2 block text-xs font-semibold";
 const inputClass = fieldInput;
-export type OfferingFeedback = { kind: "error" | "info"; text: string };
+export type OfferingFeedback = { kind: "error" | "info"; text: string; error?: Error };
 
 export function CapacityMeter({
   assignedStudentCount,
@@ -229,6 +230,7 @@ export function OfferingDetailView({
           role={feedback.kind === "error" ? "alert" : "status"}
         >
           {feedback.text}
+          <RoomConflictNotice error={feedback.error} />
         </div>
       )}
 

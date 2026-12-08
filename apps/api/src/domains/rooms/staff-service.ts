@@ -94,6 +94,7 @@ export function createRoomStaffService(runtime: { now?: () => Date } = {}) {
       const query = staffReservationQuerySchema.parse(input),
         now = clock();
       const conditions: Record<string, unknown>[] = [dateFilter(query)];
+      if (query.reservationId) conditions.push({ _id: query.reservationId.toLowerCase() });
       if (query.roomId) conditions.push({ roomId: query.roomId.toLowerCase() });
       if (query.organizerId) conditions.push({ organizerId: query.organizerId });
       if (query.status === "upcoming")

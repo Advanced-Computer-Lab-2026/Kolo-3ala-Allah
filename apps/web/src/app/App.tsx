@@ -19,6 +19,20 @@ const HomePage = lazy(() =>
 const ReserveRoomPage = lazy(() =>
   import("../pages/rooms/ReserveRoomPage").then((module) => ({ default: module.ReserveRoomPage })),
 );
+const RoomManagementPage = lazy(() =>
+  import("../pages/rooms/RoomManagementPage").then((m) => ({ default: m.RoomManagementPage })),
+);
+const StaffReservationsPage = lazy(() =>
+  import("../pages/rooms/StaffReservationsPage").then((m) => ({
+    default: m.StaffReservationsPage,
+  })),
+);
+const RoomClosuresPage = lazy(() =>
+  import("../pages/rooms/RoomClosuresPage").then((m) => ({ default: m.RoomClosuresPage })),
+);
+const RoomPolicyPage = lazy(() =>
+  import("../pages/rooms/RoomPolicyPage").then((m) => ({ default: m.RoomPolicyPage })),
+);
 const MyReservationsPage = lazy(() =>
   import("../pages/rooms/MyReservationsPage").then((module) => ({
     default: module.MyReservationsPage,
@@ -177,6 +191,10 @@ export function App() {
                 <Route path="/profile" element={<ProfilePage />} />
                 <Route path="/notifications" element={<NotificationsPage />} />
                 <Route path="/rooms" element={<ReserveRoomPage />} />
+                <Route path="/room-management" element={<RoomManagementPage />} />
+                <Route path="/room-management/reservations" element={<StaffReservationsPage />} />
+                <Route path="/room-management/closures" element={<RoomClosuresPage />} />
+                <Route path="/room-management/policy" element={<RoomPolicyPage />} />
                 <Route path="/rooms/reservations" element={<MyReservationsPage />} />
                 <Route path="/roster" element={<RosterPage />} />
                 <Route path="/pending-work" element={<PendingWorkPage />} />

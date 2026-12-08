@@ -4,6 +4,7 @@ import { useAccount } from "../accounts/session";
 import { notify } from "../../shared/ui/messages";
 import { formatInstant, humanize } from "../../shared/ui/labels";
 import { QueryState } from "../../shared/ui/QueryState";
+import { RoomConflictNotice } from "../../shared/ui/RoomConflictNotice";
 import {
   eyebrow,
   fieldInput,
@@ -282,6 +283,15 @@ export function TermsPage() {
                 : "Create term"}
           </button>
         </div>
+        <RoomConflictNotice
+          error={
+            editing
+              ? update.variables?.termId === editing.id
+                ? update.error
+                : undefined
+              : create.error
+          }
+        />
       </form>
     </div>
   );

@@ -4,10 +4,11 @@
 
 This is an approved Sprint 3 extra-feature specification, separate from the
 [course workbook requirements](../.agent/requirements/requirements.md). Steps 1
-through 6 are implemented: specification/baseline, staff room catalogue, booking
+through 7 are implemented: specification/baseline, staff room catalogue, booking
 policy, availability, student booking/cancellation, timetable protection, staff
 oversight, closures, transactional notifications and the student reservation
-screens. Staff screens and final workflow review remain for Steps 7–8.
+screens, staff management screens and actionable conflict recovery. The final
+workflow/demo review remains Step 8.
 Availability search itself does not create a booking.
 
 Follow [contributor guidance](../AGENTS.md),
@@ -682,6 +683,162 @@ physical mobile devices and the complete browser-to-real-backend workflow remain
 unrun. Existing shared components provide reduced-motion styles; this is not a
 claim of live reduced-motion verification. Staff management screens remain Step 7;
 the complete end-to-end acceptance/demo data review remains Step 8.
+
+## Step 7 — Staff room and reservation management
+
+Active administrators and coordinators now have **Rooms** and **Room reservations**
+in Campus navigation, with closures and booking limits reachable from the room
+management navigation and workspace search. Advisors and both student types cannot
+open these screens or fetch their staff data. Student destinations remain `/rooms`
+and `/rooms/reservations`; the separate staff workflow uses:
+
+| Destination                            | Route                           |
+| -------------------------------------- | ------------------------------- |
+| Room catalogue and discovered labels   | `/room-management`              |
+| Reservation oversight and cancellation | `/room-management/reservations` |
+| Dated closures and removal history     | `/room-management/closures`     |
+| Booking policy configuration           | `/room-management/policy`       |
+
+Staff can create rooms using verified details, assign discovered teaching labels
+to an existing physical room, edit capacity/facilities/aliases and weekly Cairo
+opening intervals, and archive rooms without deleting their historical references.
+Discovery never invents capacities. Opening intervals are validated for order and
+overlap in the form and again by the backend. Saving still pauses new bookings;
+the separate review dialog requires explicit verification before enabling booking.
+Case-insensitive duplicate label spellings are condensed only for display; the
+backend remains responsible for alias uniqueness and occupancy matching.
+
+Room selectors load additional catalogue pages so rooms beyond the first page
+remain reachable. Staff reservation filters include room, status and inclusive
+Cairo date range. Owner names, email and private purposes are shown only on the
+protected staff page. Future cancellation requires a nonblank reason and explicit
+confirmation; repeated clicks are guarded synchronously. Unknown responses never
+produce a success notice, and cancellation/removal retries retain the target and
+reason. Started bookings have no cancellation action.
+
+Closures use Cairo local date/time inputs with explicit UTC-offset selection for
+repeated autumn times and rejection of skipped spring times. End times must follow
+start times and be in the future. Creation does not displace reservations. Removing
+a future or ongoing closure requires a reason and retains creator/remover history.
+Booking-limit edits use the current policy revision; explicit reload replaces
+unsaved values after a stale-revision conflict. Existing bookings are retained.
+
+Protected room edits, closures, offering creation/editing/publication and term
+changes preserve structured reservation conflicts in the client. The focused error
+panel lists room and Cairo times, with a target-specific reservation link opening
+in a new tab. This preserves the original unsaved form. Staff review and explicitly
+cancel each future booking, then return and retry the original operation. No bulk
+or automatic cancellation was added. Ongoing reservations require a compatible
+change or waiting until they end. General list filters are hidden while reviewing
+one linked reservation, with a separate action to return to the full list.
+
+For reliable conflict links, the existing staff reservation endpoint now accepts
+an optional `reservationId` filter. It combines with the existing filters, validates
+the hexadecimal identifier and preserves administrator/coordinator authorization.
+It does not expose a student lookup endpoint or add an AI operation. OpenAPI and
+client declarations were regenerated from the backend schema.
+
+Step 7 baseline: HEAD `0a9786d`, clean working tree, 313 protected existing
+test-related files. Their SHA-256 manifest is
+`B061A94913F4E4AFDD955BD7F5A510A424285BE576BF49ABA47B2CD8C4CFEA14`.
+Existing tests, snapshots, fixtures and helpers remain unchanged. Forty new tests
+in four separate files cover MongoDB-backed exact lookup, permissions/privacy,
+discovery/activation, alias assignment, protected archival with cancellation and
+retry, cancellation reasons/deduplication, closure history, room-choice paging,
+policy revision recovery, timetable conflict propagation and Cairo DST conversion.
+A separate fictional feature fixture supplies the new UI tests.
+
+Actual Step 7 source changes (paths relative to the repository root):
+
+| File                                                              | Change                                                                              |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `apps/api/src/domains/rooms/staff-contract.ts`                    | Added the optional exact reservation filter.                                        |
+| `apps/api/src/domains/rooms/staff-service.ts`                     | Applied the filter with the existing authorization and list predicates.             |
+| `apps/api/src/domains/rooms/staff-reservation-lookup.test.ts`     | Added 13 isolated replica-set and HTTP permission/lookup tests.                     |
+| `apps/web/src/shared/api/staff-rooms.ts`                          | Added generated staff types, typed requests, mutation timeouts and errors.          |
+| `apps/web/src/shared/api/room-conflicts.ts`                       | Preserved and validated structured booking conflicts.                               |
+| `apps/web/src/shared/ui/RoomConflictNotice.tsx`                   | Added focused, target-specific conflict recovery links without owner details.       |
+| `apps/web/src/pages/rooms/staff-queries.ts`                       | Added staff queries, paginated room choices and mutation cache invalidation.        |
+| `apps/web/src/pages/rooms/staff-time.ts`                          | Added Cairo wall-time resolution, weekday labels and display label deduplication.   |
+| `apps/web/src/pages/rooms/RoomManagementPage.tsx`                 | Added catalogue, discovery, label assignment, review and archival workflow.         |
+| `apps/web/src/pages/rooms/StaffReservationsPage.tsx`              | Added staff filters, exact linked-booking review, private details and cancellation. |
+| `apps/web/src/pages/rooms/RoomClosuresPage.tsx`                   | Added closure filters, creation/removal and retained history.                       |
+| `apps/web/src/pages/rooms/RoomPolicyPage.tsx`                     | Added configurable booking limits and explicit stale-data reload.                   |
+| `apps/web/src/pages/rooms/components/StaffRoomsOnly.tsx`          | Added staff page access and shared room navigation.                                 |
+| `apps/web/src/pages/rooms/components/StaffRoomPicker.tsx`         | Added paginated room selection with current/archived labels and error recovery.     |
+| `apps/web/src/pages/rooms/components/StaffRoomError.tsx`          | Added focused operation feedback and conflict presentation.                         |
+| `apps/web/src/pages/rooms/components/StaffReasonDialog.tsx`       | Added required-reason cancellation/removal confirmation and guarded retries.        |
+| `apps/web/src/pages/rooms/components/RoomEditorDialog.tsx`        | Added verified room details, weekly intervals, archive state and revision reload.   |
+| `apps/web/src/pages/rooms/components/ReviewRoomDialog.tsx`        | Added explicit verification before enabling bookings.                               |
+| `apps/web/src/pages/rooms/components/RoomBlockDialog.tsx`         | Added dated closures with explicit Cairo DST occurrence selection.                  |
+| `apps/web/src/pages/rooms/staff-room-fixtures.ts`                 | Added fictional feature-specific UI fixtures.                                       |
+| `apps/web/src/pages/rooms/staff-workflows.test.tsx`               | Added 18 staff interaction, recovery, pagination and access tests.                  |
+| `apps/web/src/pages/rooms/staff-time.test.ts`                     | Added three Cairo wall-time and DST conversion tests.                               |
+| `apps/web/src/pages/rooms/staff-conflict-recovery.test.tsx`       | Added six offering/term propagation and safe-link tests.                            |
+| `apps/web/src/app/App.tsx`                                        | Added lazy staff routes.                                                            |
+| `apps/web/src/app/WorkspaceLayout.tsx`                            | Added staff Campus destinations without changing student navigation.                |
+| `apps/web/src/app/RouteMetadata.tsx`                              | Added staff document titles and recent-place names.                                 |
+| `apps/web/src/app/search/feature-index.ts`                        | Added role-aware staff room destinations and search descriptions.                   |
+| `apps/web/src/pages/offerings/queries.ts`                         | Retained conflict details from create, edit and publication operations.             |
+| `apps/web/src/pages/offerings/OfferingsPage.tsx`                  | Forwarded structured errors to the selected offering.                               |
+| `apps/web/src/pages/offerings/components/CreateOfferingForm.tsx`  | Presented creation conflict recovery without discarding the form.                   |
+| `apps/web/src/pages/offerings/components/OfferingDetailPanel.tsx` | Presented selected-offering conflict recovery.                                      |
+| `apps/web/src/pages/terms/queries.ts`                             | Retained reservation conflicts from term mutations.                                 |
+| `apps/web/src/pages/terms/TermsPage.tsx`                          | Presented conflict recovery only for the targeted term.                             |
+| `docs/room-reservations.md`                                       | Recorded Step 7 behavior, file changes and verification evidence.                   |
+
+Generated `apps/api/openapi.json` and `apps/web/src/shared/api/schema.d.ts` remain
+ignored artifacts; neither was hand-edited. No dependency, README, branch or commit
+change was needed.
+
+Browser review on 8 December 2026 used the built application and an isolated
+fictional API, without connecting to university data. Reviewed catalogue,
+discovery, room editor/opening intervals, verification, reservations, policy,
+closures and cancellation/removal dialogs at 320 × 568, 390 × 844, 768 × 1024 and
+1440 × 900, plus 1000/1024-pixel sidebar breakpoints. Exercised discovery → creation
+→ explicit activation; blocked archival → targeted cancellation with a reason →
+retry of the preserved original form; policy saving; closure creation/removal and
+history; offering-publication and term-teaching-date conflict links. Reviewed
+loading, empty, validation/conflict, selected, pending, disabled and success states.
+Network-failure and stale-revision recovery are additionally covered by the new
+interaction tests.
+
+Keyboard review included dialog containment, reverse-Tab access to final actions,
+close focus restoration and focus on conflicts. Native Brave verified actual 200%
+zoom on the catalogue and a scrollable room editor with reachable bottom actions.
+DevTools confirmed `prefers-reduced-motion: reduce`, with matching global animation
+and transition durations reduced to 0.01 ms; opening and closing a staff dialog
+remained functional. Rendering emulation and zoom were restored afterward.
+The final pass also inspected desktop room editing/verification, label assignment,
+cancellation and closure forms, plus phone closure and policy forms. Review sizes
+cover the combined workflow; every state was not exercised at every size.
+The in-app browser and native Brave are Chromium surfaces; other browser engines,
+physical devices and screen readers remain untested. The complete real-backend
+browser demonstration and delivery screenshots remain Step 8. No new external
+design references were used.
+
+Final Step 7 verification on 8 December 2026:
+
+- `pnpm api:generate`: passed after adding the staff lookup filter.
+- Focused staff API/regression run: 40 tests passed in three files before the
+  additional missing-booking case. All 13 new lookup tests subsequently ran in
+  the complete checks.
+- `pnpm --filter @chronos/web exec vitest run src/pages/rooms src/pages/offerings src/pages/terms`:
+  128 tests passed in 12 files, including existing student/offering/term regressions.
+- Final `pnpm check`: passed formatting, lint, generation, API/web/script type
+  checks, regression tests and both builds. API: 1,964 passed in 159 files;
+  380 tests in 60 files skipped under existing environment conditions. Web:
+  619 passed in 83 files. All 40 new tests ran without skips.
+- Disposable MongoDB tests used the installed
+  `MONGOMS_SYSTEM_BINARY=C:/Program Files/MongoDB/Server/8.2/bin/mongod.exe` with
+  `MONGOMS_RUNTIME_DOWNLOAD=false`. `MONGODB_TEST_URI` was not configured.
+  Existing web localhost:3000 diagnostics did not fail tests.
+- Focused TypeScript checks, `oxlint apps`, web builds, documentation formatting,
+  local-link validation and `git diff --check` passed.
+- All 313 protected test-related files reproduced the baseline manifest exactly.
+  Root `README.md` remains unchanged. No branches or commits were created.
+- No core Step 7 workflow remains blocked. Step 8's real-backend end-to-end
+  demonstration, delivery screenshots and final cross-device review remain.
 
 ## Exclusions
 

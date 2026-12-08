@@ -20,6 +20,7 @@ const ordered = (value: { dateFrom?: string | undefined; dateTo?: string | undef
   !value.dateFrom || !value.dateTo || value.dateFrom <= value.dateTo;
 export const staffReservationQuerySchema = filters
   .extend({
+    reservationId: id.optional(),
     organizerId: z.string().trim().min(1).max(200).optional(),
     status: z.enum(["all", "upcoming", "ongoing", "completed", "cancelled"]).default("all"),
   })

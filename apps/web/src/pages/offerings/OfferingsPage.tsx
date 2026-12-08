@@ -209,7 +209,7 @@ export function OfferingsPage() {
                     onError: (error) =>
                       setOperationMessage({
                         offeringId,
-                        feedback: { kind: "error", text: error.message },
+                        feedback: { kind: "error", text: error.message, error },
                       }),
                   },
                 );
@@ -233,7 +233,7 @@ export function OfferingsPage() {
                     onError: (error) =>
                       setOperationMessage({
                         offeringId: selectedDetail.id,
-                        feedback: { kind: "error", text: error.message },
+                        feedback: { kind: "error", text: error.message, error },
                       }),
                   },
                 )
@@ -267,7 +267,7 @@ export function OfferingsPage() {
                     onError: (error) =>
                       setOperationMessage({
                         offeringId: deletedOfferingId,
-                        feedback: { kind: "error", text: error.message },
+                        feedback: { kind: "error", text: error.message, error },
                       }),
                   },
                 );
@@ -291,7 +291,7 @@ export function OfferingsPage() {
                     onError: (error) =>
                       setOperationMessage({
                         offeringId: selectedDetail.id,
-                        feedback: { kind: "error", text: error.message },
+                        feedback: { kind: "error", text: error.message, error },
                       }),
                   },
                 );

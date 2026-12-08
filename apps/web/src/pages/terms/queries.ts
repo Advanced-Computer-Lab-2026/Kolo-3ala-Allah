@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../../shared/api/client";
+import { roomReservationError } from "../../shared/api/room-conflicts";
 import { notify } from "../../shared/ui/messages";
 import {
   createTermErrorMessage,
@@ -11,8 +12,9 @@ import {
 export async function createTerm(body: CreateTermBody) {
   const { data, error, response } = await apiClient.POST("/api/terms", { body });
   if (!data || !response.ok)
-    throw new Error(
-      createTermErrorMessage(response.status, (error as { message?: string })?.message),
+    throw (
+      roomReservationError(response.status, error) ??
+      new Error(createTermErrorMessage(response.status, (error as { message?: string })?.message))
     );
   return data;
 }
@@ -48,8 +50,9 @@ export async function updateTerm({ termId, body }: { termId: string; body: Updat
     body,
   });
   if (!data || !response.ok)
-    throw new Error(
-      updateTermErrorMessage(response.status, (error as { message?: string })?.message),
+    throw (
+      roomReservationError(response.status, error) ??
+      new Error(updateTermErrorMessage(response.status, (error as { message?: string })?.message))
     );
   return data;
 }
