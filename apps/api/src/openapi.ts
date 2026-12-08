@@ -24,6 +24,7 @@ import { registerRoomAvailabilityOpenApi } from "./domains/rooms/availability-co
 import { registerRoomReservationsOpenApi } from "./domains/rooms/reservation-contract.js";
 import { registerRoomStaffOpenApi } from "./domains/rooms/staff-contract.js";
 import { registerStudentRoomPolicyOpenApi } from "./domains/rooms/student-policy-contract.js";
+import { registerRoomFacilitiesOpenApi } from "./domains/rooms/facilities-contract.js";
 
 const registry = new OpenAPIRegistry();
 registerSystemOpenApi(registry);
@@ -50,6 +51,7 @@ registerRoomAvailabilityOpenApi(registry);
 registerRoomReservationsOpenApi(registry);
 registerRoomStaffOpenApi(registry);
 registerStudentRoomPolicyOpenApi(registry);
+registerRoomFacilitiesOpenApi(registry);
 
 export function generateOpenApiDocument() {
   return new OpenApiGeneratorV31(registry.definitions).generateDocument({

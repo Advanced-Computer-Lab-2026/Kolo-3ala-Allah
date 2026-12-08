@@ -22,8 +22,8 @@ export function roomReservationsRouter(
 ) {
   const router = Router();
   router.use("/rooms/reservations", requireAuth(auth), (req, res, next) => {
-    if (!["normal-student", "advising-student"].includes(res.locals.user.role)) {
-      res.status(403).json({ message: "Student access required." });
+    if (!["normal-student", "advising-student", "advisor"].includes(res.locals.user.role)) {
+      res.status(403).json({ message: "Student or advisor access required." });
       return;
     }
     if (

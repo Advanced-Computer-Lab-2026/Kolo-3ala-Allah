@@ -77,7 +77,7 @@ async function start(sessionUser: unknown, extras: Parameters<typeof createApp>[
   return { roomReservations, send };
 }
 describe("student reservation HTTP contract", () => {
-  it.each(["normal-student", "advising-student"])(
+  it.each(["normal-student", "advising-student", "advisor"])(
     "allows %s to create, list and cancel own reservations",
     async (role) => {
       const caller = user(role),
@@ -111,7 +111,7 @@ describe("student reservation HTTP contract", () => {
       for (const mock of Object.values(roomReservations)) expect(mock).not.toHaveBeenCalled();
     },
   );
-  it.each(["advisor", "coordinator", "administrator"])(
+  it.each(["coordinator", "administrator"])(
     "does not grant student reservation access to %s",
     async (role) => {
       const { roomReservations, send } = await start(user(role));

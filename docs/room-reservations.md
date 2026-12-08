@@ -12,6 +12,31 @@ verification. See the [delivery guide](room-reservations-delivery.md) for isolat
 demo setup, operational recovery, screenshots and the final verification limits.
 Availability search itself does not create a booking.
 
+Subsequent changes are tracked in [room reservation improvements](room-reservation-improvements.md):
+shared facility dropdowns and staff catalogue/discovery searches are implemented;
+advisor booking, automatic closure cancellation and personal booking calendars are
+implemented. Staff calendars, navigation cleanup and the combined final review
+are complete, with browser/device verification limits recorded in the
+[Step 6 report](room-reservation-improvements.md#step-6--complete-verification-and-documentation).
+Use the [five-role demonstration workflows](room-reservation-workflows.md) for
+current navigation, fictional examples and expected results.
+
+Personal pages use Saturday-first monthly calendars and Cairo dates. Reserve a
+room lets users select a permitted day before searching; My reservations shows
+counts for the entire displayed month and a paginated selected-day agenda.
+Upcoming, History and All filters also apply to those counts. The requested
+header links and My reservations refresh button are removed; sidebar navigation,
+automatic refresh and error recovery remain available. See the
+[Step 4 report](room-reservation-improvements.md#step-4--personal-booking-calendars).
+
+Staff open Room reservations from Campus navigation to use a Cairo month calendar
+and selected-day agenda, filtered by room, status and optional date range. Organizer
+details and cancellation remain restricted to administrators/coordinators. Rooms
+contains only Rooms, Closures and Booking limits navigation; Room reservations
+has no management tab strip. Direct conflict-review links retain their targeted
+reservation independently of calendar dates. See the
+[Step 5 report](room-reservation-improvements.md#step-5--staff-calendar-and-navigation-cleanup).
+
 Follow [contributor guidance](../AGENTS.md),
 [architecture](architecture.md), [UI decisions](ui-improvements.md) and
 [known follow-ups](../.agent/follow-ups/sprint2-integration.md). Use the
@@ -20,11 +45,11 @@ Follow [contributor guidance](../AGENTS.md),
 
 ## Users and permissions
 
-| User                              | Access in this version                                                                                                  |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Active normal or advising student | Search availability, instantly book, view own reservations and cancel own future reservations.                          |
-| Administrator or coordinator      | Review and manage rooms, configure policy, manage closures, view reservations and cancel future bookings with a reason. |
-| Advisor                           | No room booking or management access.                                                                                   |
+| User                                      | Access in this version                                                                                                  |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Active normal/advising student or advisor | Search availability, instantly book, view own reservations and cancel own future reservations.                          |
+| Administrator or coordinator              | Review and manage rooms, configure policy, manage closures, view reservations and cancel future bookings with a reason. |
+| Advisor                                   | Personal booking, own history and cancellation; no staff management access.                                             |
 
 Authentication, active-account checks, authorization and booking rules belong on
 the backend. Students must not see other organizers' identities or private purposes.
@@ -73,11 +98,16 @@ the backend. Students must not see other organizers' identities or private purpo
 
 ## Teaching changes, closures and consistency
 
-- Reject a timetable change or closure that conflicts with confirmed reservations.
+- Reject a timetable change that conflicts with confirmed reservations.
   Return actionable conflicts; staff explicitly cancel affected reservations with
   a reason, then retry. Do not cancel automatically.
+- A staff closure automatically cancels overlapping future reservations and sends
+  each recorded organizer the closure reason. Closure creation, cancellations and
+  notifications commit together; an ongoing reservation blocks the whole operation.
+  Removing a closure does not reinstate cancelled bookings. Unchanged keyed retries
+  return the original closure without repeating cancellations or notifications.
 - Apply protection to published offering creation/edits/publication, term teaching
-  date changes, blocks, opening-hour reductions, capacity reductions and archival.
+  date changes, opening-hour reductions, capacity reductions and archival.
   Alias changes must not introduce previously unrecognized teaching conflicts.
 - Preserve draft-only offering duplication. Revalidate room bookings when an
   offering is published rather than reserving rooms for unpublished drafts.

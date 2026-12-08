@@ -391,7 +391,7 @@ describe("safe student room reservations and timetable transactions", () => {
     ).toBe(true);
   });
 
-  it.each([actor("advisor", "advisor"), { ...first, active: false }])(
+  it.each([actor("staff", "coordinator"), { ...first, active: false }])(
     "checks student access in the service as well as HTTP",
     async (caller) => {
       await expect(

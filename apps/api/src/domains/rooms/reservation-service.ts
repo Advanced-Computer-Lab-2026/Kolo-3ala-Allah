@@ -33,13 +33,13 @@ export class RoomBookingError extends Error {
     super(message);
   }
 }
-function assertStudent(actor: ReservationActor) {
+function assertRoomBooker(actor: ReservationActor) {
   if (
     !actor.id ||
     !canAuthenticate(actor) ||
-    !["normal-student", "advising-student"].includes(actor.role)
+    !["normal-student", "advising-student", "advisor"].includes(actor.role)
   )
-    throw new RoomBookingError(403, "Active student access required.");
+    throw new RoomBookingError(403, "Active student or advisor access required.");
 }
 type StoredReservation = InferSchemaType<typeof RoomReservation.schema> & {
   _id: { toString(): string };
@@ -77,7 +77,7 @@ export function createRoomReservationService(runtime: ReservationRuntime = {}) {
   const clock = () => runtime.now?.() ?? new Date();
   return {
     async createReservation(actor: ReservationActor, input: CreateReservationInput) {
-      assertStudent(actor);
+      assertRoomBooker(actor);
       const parsed = createReservationSchema.parse(input);
       const startsAt = new Date(parsed.startsAt),
         endsAt = new Date(parsed.endsAt);
@@ -204,7 +204,7 @@ export function createRoomReservationService(runtime: ReservationRuntime = {}) {
       });
     },
     async listOwn(actor: ReservationActor, input: ReservationQuery) {
-      assertStudent(actor);
+      assertRoomBooker(actor);
       const query = reservationQuerySchema.parse(input);
       const now = clock();
       const scope =
@@ -213,7 +213,16 @@ export function createRoomReservationService(runtime: ReservationRuntime = {}) {
           : query.view === "history"
             ? { $or: [{ status: "cancelled" as const }, { endsAt: { $lte: now } }] }
             : {};
-      const filter = { organizerId: actor.id, ...scope };
+      const filter = {
+        organizerId: actor.id,
+        $and: [
+          scope,
+          {
+            ...(query.dateFrom ? { endsAt: { $gt: cairoDay(query.dateFrom).startsAt } } : {}),
+            ...(query.dateTo ? { startsAt: { $lt: cairoDay(query.dateTo).endsAt } } : {}),
+          },
+        ],
+      };
       const [records, total] = await Promise.all([
         RoomReservation.find(filter)
           .sort({ startsAt: query.view === "upcoming" ? 1 : -1, _id: 1 })
@@ -230,7 +239,7 @@ export function createRoomReservationService(runtime: ReservationRuntime = {}) {
       };
     },
     async cancelOwn(actor: ReservationActor, id: string, reason?: string) {
-      assertStudent(actor);
+      assertRoomBooker(actor);
       const cancellation = cancelReservationSchema.parse(reason === undefined ? {} : { reason });
       return withCourseCatalogueMutation(async (session) => {
         const now = clock();

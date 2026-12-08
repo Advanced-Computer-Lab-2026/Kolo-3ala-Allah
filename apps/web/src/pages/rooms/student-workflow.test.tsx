@@ -66,6 +66,8 @@ beforeEach(() => {
   failSearch = false;
   vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-08T06:00:00Z"));
   vi.spyOn(apiClient, "GET").mockImplementation(async (path, options) => {
+    if (path === "/api/rooms/facilities")
+      return { data: { options: ["Whiteboard", "Projector"] }, response: new Response() } as never;
     if (path === "/api/rooms/booking-policy")
       return { data: policy, response: new Response() } as never;
     if (path === "/api/rooms/availability") {
@@ -125,6 +127,9 @@ function mount(path = "/rooms") {
   );
   return client;
 }
+async function chooseBookingDay() {
+  fireEvent.click(await screen.findByRole("button", { name: /^Wednesday, 9 December 2026/ }));
+}
 async function search() {
   await screen.findByLabelText("Date (Cairo)");
   fireEvent.change(screen.getByLabelText("Date (Cairo)"), { target: { value: "2026-12-09" } });
@@ -171,6 +176,7 @@ describe("student reservation workflow", () => {
       roomCode: `Study ${index + 1}`,
     }));
     mount("/rooms/reservations");
+    await chooseBookingDay();
     await screen.findByRole("heading", { name: "Study 1" });
     expect(screen.queryByRole("heading", { name: "Study 11" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
@@ -178,12 +184,20 @@ describe("student reservation workflow", () => {
     expect(screen.queryByRole("heading", { name: "Study 1" })).toBeNull();
     expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "History" }));
-    await screen.findByText("No reservations in this view.", { exact: false });
+    await screen.findByText("No reservations in this view on this day.", { exact: false });
     expect(calls(vi.mocked(apiClient.GET)).at(-1)?.[1]).toMatchObject({
-      params: { query: { view: "history", offset: 0, limit: 10 } },
+      params: {
+        query: {
+          view: "history",
+          dateFrom: "2026-12-01",
+          dateTo: "2026-12-31",
+          offset: 0,
+          limit: 100,
+        },
+      },
     });
   });
-  it.each(["normal-student", "advising-student"])(
+  it.each(["normal-student", "advising-student", "advisor"])(
     "lets %s search configured limits and confirms only after submission",
     async (role) => {
       account.role = role;
@@ -213,6 +227,7 @@ describe("student reservation workflow", () => {
       expect(client.getQueryState(["notifications"])?.isInvalidated).toBe(true);
       expect(client.getQueryState(["notification-unread-count"])?.isInvalidated).toBe(true);
       fireEvent.click(screen.getByRole("link", { name: "View My reservations" }));
+      await chooseBookingDay();
       await screen.findByText("Project discussion");
       expect(screen.getByText("Confirmed")).toBeTruthy();
     },
@@ -221,9 +236,9 @@ describe("student reservation workflow", () => {
     mount();
     await screen.findByLabelText("Number of people");
     fireEvent.change(screen.getByLabelText("Number of people"), { target: { value: "6" } });
-    fireEvent.change(screen.getByLabelText(/Required facilities/), {
-      target: { value: "Whiteboard\nProjector" },
-    });
+    fireEvent.click(await screen.findByLabelText(/Required facilities/));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Whiteboard" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Projector" }));
     await search();
     await screen.findByRole("heading", { name: room.code });
     expect(
@@ -332,6 +347,7 @@ describe("student reservation workflow", () => {
       return { data: cancelled, response: new Response() } as never;
     });
     mount("/rooms/reservations");
+    await chooseBookingDay();
     fireEvent.click(
       await screen.findByRole("button", { name: /Cancel reservation for Study 101/ }),
     );
@@ -363,6 +379,7 @@ describe("student reservation workflow", () => {
         response: new Response(),
       } as never);
     mount("/rooms/reservations");
+    await chooseBookingDay();
     fireEvent.click(
       await screen.findByRole("button", { name: /Cancel reservation for Study 101/ }),
     );
@@ -399,11 +416,13 @@ describe("student reservation workflow", () => {
     mount("/rooms/reservations");
     await screen.findByText("In progress");
     fireEvent.click(screen.getByRole("button", { name: "All" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Monday, 7 December 2026/ }));
     await screen.findByText("Completed");
-    expect(screen.getByText("Cancelled")).toBeTruthy();
+    await chooseBookingDay();
+    expect(await screen.findByText("Cancelled")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Cancel reservation for/ })).toBeNull();
   });
-  it.each(["advisor", "coordinator", "administrator"])(
+  it.each(["coordinator", "administrator"])(
     "keeps student room pages and navigation unavailable to %s",
     async (role) => {
       account.role = role;
@@ -415,7 +434,7 @@ describe("student reservation workflow", () => {
       expect(workspaceNavigation(role).some((item) => item.to.startsWith("/rooms"))).toBe(false);
     },
   );
-  it.each(["normal-student", "advising-student"])(
+  it.each(["normal-student", "advising-student", "advisor"])(
     "makes both destinations reachable for %s",
     (role) => {
       expect(

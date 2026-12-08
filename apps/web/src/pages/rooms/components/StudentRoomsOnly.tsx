@@ -14,7 +14,7 @@ export function StudentRoomsOnly({ children }: { children: ReactNode }) {
       />
     );
   if (!account.data) return <Navigate to="/login" replace />;
-  if (!["normal-student", "advising-student"].includes(account.data.role))
+  if (!["normal-student", "advising-student", "advisor"].includes(account.data.role))
     return <Navigate to="/" replace />;
   return children;
 }

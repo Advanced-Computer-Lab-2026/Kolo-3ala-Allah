@@ -43,7 +43,7 @@ async function start(sessionUser: unknown) {
   };
 }
 describe("student room availability API", () => {
-  it.each(["normal-student", "advising-student"])(
+  it.each(["normal-student", "advising-student", "advisor"])(
     "allows %s to search without granting staff catalogue access",
     async (role) => {
       const { roomAvailability, get, getStaffCatalogue } = await start(user(role));
@@ -79,7 +79,7 @@ describe("student room availability API", () => {
       offset: 2,
     });
   });
-  it.each(["administrator", "coordinator", "advisor"])(
+  it.each(["administrator", "coordinator"])(
     "does not enable student booking access for %s",
     async (role) => {
       const { roomAvailability, get } = await start(user(role));

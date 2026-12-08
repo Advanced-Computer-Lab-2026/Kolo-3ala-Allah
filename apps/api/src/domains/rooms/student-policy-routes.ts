@@ -16,8 +16,8 @@ export async function getStudentRoomPolicy() {
 export function studentRoomPolicyRouter(auth: Auth, readPolicy = getStudentRoomPolicy) {
   const router = Router();
   router.get("/rooms/booking-policy", requireAuth(auth), async (_req, res) => {
-    if (!["normal-student", "advising-student"].includes(res.locals.user.role)) {
-      res.status(403).json({ message: "Student access required." });
+    if (!["normal-student", "advising-student", "advisor"].includes(res.locals.user.role)) {
+      res.status(403).json({ message: "Student or advisor access required." });
       return;
     }
     res.json(await readPolicy());

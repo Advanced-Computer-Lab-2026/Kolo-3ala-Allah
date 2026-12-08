@@ -2,6 +2,11 @@
 
 This guide accompanies the [feature specification](room-reservations.md). Room
 reservations are a Sprint 3 extra feature, separate from workbook requirements.
+For the current complete walkthrough, use the
+[five-role demonstration workflows](room-reservation-workflows.md). The original
+Step 8 evidence below is historical; subsequent facilities, advisor access,
+automatic closure cancellation and calendars are covered by the
+[final improvements verification](room-reservation-improvements.md#step-6--complete-verification-and-documentation).
 
 ## Setup
 
@@ -23,7 +28,7 @@ Archive rooms rather than deleting their historical references.
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Active normal/advising student   | `/rooms`: availability and instant booking; `/rooms/reservations`: own future cancellations and history.                                                                                 |
 | Active administrator/coordinator | `/room-management`: catalogue/discovery; `/room-management/reservations`: private staff oversight; `/room-management/closures`: dated blocks; `/room-management/policy`: booking limits. |
-| Advisor                          | Cannot book or manage rooms in this version.                                                                                                                                             |
+| Active advisor                   | `/rooms` and `/rooms/reservations`: personal booking, history and cancellation with the same limits as students; no staff management access.                                             |
 
 Initial policy is 30-minute increments, a maximum two-hour duration, fourteen days
 ahead and three upcoming/ongoing bookings per student. Staff can configure these
@@ -63,13 +68,13 @@ pnpm --filter @chronos/web dev --host 127.0.0.1
 Open `http://localhost:5173`. Use the temporary password printed by the launcher
 with one of these fictional accounts:
 
-| Role                                       | Email                               |
-| ------------------------------------------ | ----------------------------------- |
-| Administrator                              | `rooms.admin@guc.edu.eg`            |
-| Coordinator                                | `rooms.coordinator@guc.edu.eg`      |
-| Normal student                             | `rooms.normal@student.guc.edu.eg`   |
-| Advising student                           | `rooms.advising@student.guc.edu.eg` |
-| Advisor (access restriction demonstration) | `rooms.advisor@guc.edu.eg`          |
+| Role             | Email                               |
+| ---------------- | ----------------------------------- |
+| Administrator    | `rooms.admin@guc.edu.eg`            |
+| Coordinator      | `rooms.coordinator@guc.edu.eg`      |
+| Normal student   | `rooms.normal@student.guc.edu.eg`   |
+| Advising student | `rooms.advising@student.guc.edu.eg` |
+| Advisor          | `rooms.advisor@guc.edu.eg`          |
 
 Use the **Cairo demonstration date printed by the launcher**, which is tomorrow
 relative to startup. DEMO-101 needs review; DEMO-202 is enabled and has a fictional
@@ -92,30 +97,74 @@ removes its temporary database. Restarting creates entirely new data and credent
    or review the pre-created DEMO-101. Explicitly enable booking.
 2. Sign in as either student type. Search the printed date for one hour and four
    people. DEMO-101's 10:00 start is available; its 14:00 teaching period is absent.
-3. Reserve 10:00–11:00 with a purpose. My reservations shows one confirmed record;
+3. Select the printed date in the Reserve a room calendar and reserve 10:00–11:00
+   with a purpose. In My reservations, select that day to see the confirmed record;
    the inbox contains its confirmation. Repeated submission/retry must not create
    another booking. Availability now excludes the reserved interval.
-4. As Administrator, publish the DEMO 101 draft from Offerings; or as either staff
-   role, create a closure for DEMO-101 at 10:00–11:00. The operation returns a
-   conflict and preserves the booking. Nothing is cancelled automatically.
+4. As Administrator, publish the DEMO 101 draft from Offerings. The operation
+   returns a conflict and preserves the booking.
 5. Follow **Review reservation (new tab)**. Review the exact booking, explicitly
    cancel it with a required reason, then return to the original tab. The original
    form remains available for retry. The student receives the cancellation reason
    and retains the cancelled record in History.
 6. Before retrying the blocked change, student availability includes 10:00 again.
-   If publication or the closure is retried successfully, that interval becomes
-   unavailable for that reason. Unpublish the unassigned demonstration offering,
-   or explicitly remove the closure with a reason, to restore it again.
+   If publication is retried successfully, that interval becomes unavailable.
+   Unpublish the unassigned demonstration offering to restore it again.
+7. To demonstrate automatic closure cancellation separately, use either staff
+   account to create a DEMO-202 closure on the printed date from 12:00–13:00.
+   Enter a reason, for example “Fictional maintenance: projector replacement”.
+   Creation cancels the seeded future advising-student reservation and reports
+   one cancellation. As that student, check History and Notifications: both retain
+   the cancellation reason. Advisors receive the same treatment for their bookings.
+   Removing the closure requires a reason and restores availability where no other
+   occupancy exists; it does not reinstate cancelled reservations.
+
+Personal calendars start with today's Cairo date. In My reservations, numbers on
+days count the selected Upcoming/History/All view across the displayed month,
+including records beyond the first API page. Select a day to view its agenda;
+use previous/next month or Today to navigate. Cancellation updates the agenda
+and counts; History retains the cancelled record on its original booking date.
+Arrow keys move by day/week, Home/End by week edge and Page Up/Down by month.
+Very narrow calendars scroll internally to retain 44-pixel date targets.
+Use Campus navigation to switch personal pages. Successful booking still provides
+its contextual View My reservations link; the redundant page header buttons and
+My reservations refresh button have been removed. Lists refresh automatically
+and offer retry on failure.
+
+Staff use **Room reservations** in Campus navigation for reservation oversight.
+Choose a day in the Saturday-first Cairo calendar to see its agenda, including
+organizer, purpose, status and cancellation history. Month counts include all
+matching pages. Room/status/date-range filters apply to both counts and the agenda;
+applying a range moves an out-of-range selected day to its nearest boundary.
+Days outside that range are disabled until filters are changed. Staff cancellation
+requires a reason, notifies the organizer and refreshes the calendar. Use Cancelled
+or All to review retained history. A conflict-review link opens its exact reservation
+without applying the current month; **Back to reservation calendar** restores the
+calendar. Rooms retains **Rooms**, **Closures** and **Booking limits**; reservations
+are reached through their separate sidebar destination, without another tab strip.
 
 The same recovery applies to conflicting offering creation/edits, term teaching
 dates, room archival, reduced opening hours/capacity and alias changes that expose
-teaching occupancy. Started reservations cannot be cancelled: choose a compatible
+teaching occupancy. These changes still require explicit cancellation first.
+Closures instead cancel future overlaps automatically in the same transaction as
+the closure and in-app notifications. An overlapping ongoing reservation rejects
+the entire closure without cancelling any future booking. Started reservations
+cannot be cancelled: choose a compatible
 change or wait until they end. Never edit database records to bypass the guard.
 An outdated room/policy revision requires reloading current data before retrying;
 explicit reload can replace unsaved edits. A network timeout does not prove a
 write failed: retry the unchanged request as offered by the interface, then
 refresh the relevant list. Stable booking request keys and conditional cancellation
 writes prevent duplicate effects. History and notifications remain transactional.
+Closure creation also accepts an optional request key. After an uncertain network
+failure, the dialog preserves the original payload and key for an unchanged retry;
+review the closure list before starting a different request. Notification failure
+rolls back the closure and all its cancellations. Legacy bookings without a recorded
+organizer retain cancellation history but have no notification recipient.
+
+The Step 8 verification below records the original delivery. The subsequent
+[Step 3 improvements report](room-reservation-improvements.md#step-3--automatic-closure-cancellation-and-notifications)
+records the new automatic-closure behavior and its checks.
 
 ## Step 8 files and verification
 

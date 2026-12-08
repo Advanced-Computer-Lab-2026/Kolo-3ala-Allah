@@ -23,9 +23,22 @@ export const cancelReservationSchema = z
 export const reservationParamsSchema = z.object({
   reservationId: z.string().regex(/^[a-f\d]{24}$/i),
 });
-export const reservationQuerySchema = pageQuerySchema.extend({
-  view: z.enum(["upcoming", "history", "all"]).default("upcoming"),
-});
+const reservationDate = z.iso
+  .date()
+  .refine(
+    (date) => date >= "2000-01-01" && date <= "2100-12-31",
+    "Choose a date between 2000 and 2100.",
+  );
+export const reservationQuerySchema = pageQuerySchema
+  .extend({
+    view: z.enum(["upcoming", "history", "all"]).default("upcoming"),
+    dateFrom: reservationDate.optional(),
+    dateTo: reservationDate.optional(),
+  })
+  .refine(
+    (value) => !value.dateFrom || !value.dateTo || value.dateFrom <= value.dateTo,
+    "Start date must not follow end date.",
+  );
 export const reservationSchema = z.object({
   id: z.string(),
   roomId: z.string(),
@@ -72,7 +85,7 @@ export function registerRoomReservationsOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "post",
     path: "/api/rooms/reservations",
-    summary: "Instant student room booking; requestKey deduplicates retries",
+    summary: "Instant student/advisor room booking; requestKey deduplicates retries",
     request: { body: { required: true, content: json(createReservationSchema) } },
     responses: {
       201: { description: "New confirmed reservation", content: json(reservationSchema) },

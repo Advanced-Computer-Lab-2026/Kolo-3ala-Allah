@@ -14,6 +14,7 @@ import { cairoWallInstants } from "../staff-time";
 import { roomDate, roomTime } from "../time";
 import { StaffRoomPicker } from "./StaffRoomPicker";
 import { StaffRoomError } from "./StaffRoomError";
+import { RoomManagementError } from "../../../shared/api/room-conflicts";
 
 export function RoomBlockDialog({
   roomId,
@@ -32,6 +33,8 @@ export function RoomBlockDialog({
     [reason, setReason] = useState(""),
     [pending, setPending] = useState(false),
     [error, setError] = useState<unknown>(null);
+  const [uncertain, setUncertain] = useState(false);
+  const request = useRef<{ fingerprint: string; key: string } | null>(null);
   const starts = useMemo(() => cairoWallInstants(start), [start]),
     ends = useMemo(() => cairoWallInstants(end), [end]);
   const startsAt =
@@ -55,9 +58,16 @@ export function RoomBlockDialog({
     busy.current = true;
     setPending(true);
     setError(null);
+    const body = { roomId: room, startsAt, endsAt, reason: reason.trim() };
+    const fingerprint = JSON.stringify(body);
+    if (request.current?.fingerprint !== fingerprint)
+      request.current = { fingerprint, key: crypto.randomUUID() };
     try {
-      onDone(await mutation.mutateAsync({ roomId: room, startsAt, endsAt, reason: reason.trim() }));
+      onDone(await mutation.mutateAsync({ ...body, requestKey: request.current.key }));
     } catch (failure) {
+      setUncertain(
+        !(failure instanceof RoomManagementError && failure.status >= 400 && failure.status < 500),
+      );
       setError(failure);
     } finally {
       busy.current = false;
@@ -75,8 +85,9 @@ export function RoomBlockDialog({
         Create a room closure
       </h2>
       <p className="mt-2 text-sm text-muted">
-        Blocks student bookings for the selected period. Confirmed reservations must be explicitly
-        cancelled first. All times are in Cairo.
+        Creating this closure automatically cancels overlapping future reservations and sends each
+        organizer the closure reason. An ongoing reservation blocks the closure. All times are in
+        Cairo.
       </p>
       <form onSubmit={(event) => void submit(event)} className="mt-5 space-y-4">
         <StaffRoomPicker
@@ -86,9 +97,9 @@ export function RoomBlockDialog({
           allOption="Choose an active room"
           activeOnly
           required
-          disabled={pending}
+          disabled={pending || uncertain}
         />
-        <fieldset className={filterGrid} disabled={pending}>
+        <fieldset className={filterGrid} disabled={pending || uncertain}>
           <div>
             <label htmlFor="block-start" className={detailLabel}>
               Closure starts (Cairo)
@@ -194,10 +205,16 @@ export function RoomBlockDialog({
           maxLength={500}
           required
           value={reason}
-          disabled={pending}
+          disabled={pending || uncertain}
           onChange={(event) => setReason(event.target.value)}
         />
         <StaffRoomError error={error} />
+        {uncertain && (
+          <p role="status" className="text-sm text-muted">
+            The result is uncertain. Retry this unchanged request to recover its result, or close
+            and review the closure list before making another change.
+          </p>
+        )}
         <div className="flex flex-wrap justify-end gap-3 border-t border-line pt-4">
           <DialogClose className={glassButton} disabled={pending}>
             Close

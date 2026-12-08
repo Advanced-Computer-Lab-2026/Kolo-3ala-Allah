@@ -1,4 +1,5 @@
 import type { InferSchemaType } from "mongoose";
+import { createHash } from "node:crypto";
 import { canAuthenticate } from "../accounts/policy.js";
 import { getAccountIdentity } from "../accounts/identity-service.js";
 import { withCourseCatalogueMutation } from "../courses/mutation.js";
@@ -51,6 +52,7 @@ async function staffView(record: Booking, now: Date): Promise<StaffReservationVi
 }
 function blockView(record: Block, now: Date): RoomBlockView {
   return {
+    cancelledReservationCount: record.cancelledReservationCount ?? 0,
     id: record._id.toString(),
     roomId: record.roomId,
     roomCode: record.roomCode ?? null,
@@ -190,6 +192,32 @@ export function createRoomStaffService(runtime: { now?: () => Date } = {}) {
         const now = clock(),
           startsAt = new Date(parsed.startsAt),
           endsAt = new Date(parsed.endsAt);
+        const requestHash = createHash("sha256")
+          .update(
+            JSON.stringify({
+              roomId: parsed.roomId.toLowerCase(),
+              startsAt: startsAt.toISOString(),
+              endsAt: endsAt.toISOString(),
+              reason: parsed.reason,
+            }),
+          )
+          .digest("hex");
+        if (parsed.requestKey) {
+          const replay = await RoomBlock.findOne({
+            createdBy: actor.id,
+            requestKey: parsed.requestKey,
+          })
+            .session(session)
+            .lean();
+          if (replay) {
+            if (replay.requestHash !== requestHash)
+              throw new RoomBookingError(
+                409,
+                "This request key was already used for a different closure.",
+              );
+            return blockView(replay, now);
+          }
+        }
         if (endsAt <= now)
           throw new RoomBookingError(400, "Choose a closure that ends in the future.");
         const room = await Room.findById(parsed.roomId).session(session).lean();
@@ -207,19 +235,48 @@ export function createRoomStaffService(runtime: { now?: () => Date } = {}) {
         })
           .session(session)
           .lean();
-        if (bookings.length)
+        const ongoing = bookings.filter((booking) => booking.startsAt <= now);
+        if (ongoing.length)
           throw new RoomReservationConflictError(
-            bookings.map((booking) => reservationConflictView(booking, room.code)),
+            ongoing.map((booking) => reservationConflictView(booking, room.code)),
           );
         if (await RoomBlock.exists({ ...window, active: true }).session(session))
           throw new RoomBookingError(
             409,
             "An active closure overlaps this interval. Remove it before replacing it.",
           );
+        for (const booking of bookings) {
+          const cancelled = await RoomReservation.findOneAndUpdate(
+            { _id: booking._id, status: "confirmed", startsAt: { $gt: now } },
+            {
+              $set: {
+                status: "cancelled",
+                cancelledAt: now,
+                cancelledBy: actor.id,
+                cancelledByName: actor.name?.trim() || null,
+                cancelledByEmail: actor.email,
+                cancelledByRole: actor.role,
+                cancellationReason: parsed.reason,
+              },
+            },
+            { session, returnDocument: "after", runValidators: true },
+          ).lean();
+          if (!cancelled)
+            throw new RoomBookingError(409, "Reservation changed. Reload and retry the closure.");
+          await notifyRoomReservation(
+            "cancelled",
+            reservationView(cancelled, now),
+            booking.organizerId,
+            now,
+            session,
+          );
+        }
         const [created] = await RoomBlock.create(
           [
             {
               roomId: room._id.toString(),
+              ...(parsed.requestKey ? { requestKey: parsed.requestKey, requestHash } : {}),
+              cancelledReservationCount: bookings.length,
               roomCode: room.code,
               building: room.building,
               startsAt,
