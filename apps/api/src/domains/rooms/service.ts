@@ -205,10 +205,52 @@ export function createRoomService(runtime: { now?: () => Date } = {}) {
         const current = await Room.findById(id).session(session).lean();
         if (!current) return null;
         if (current.revision !== parsed.revision) throw stale();
+        let permissionOpeningHours = current.openingHours.map(({ day, startTime, endTime }) => ({
+          day,
+          startTime,
+          endTime,
+        }));
+        if (parsed.scheduleDerived && parsed.mode !== "closed") {
+          const { roomAvailabilityService } = await import("./availability-service.js");
+          const preview = await roomAvailabilityService.inspectWeeklyAvailability(
+            id,
+            runtime.now?.() ?? new Date(),
+            session,
+          );
+          if (!preview) return null;
+          if (
+            parsed.mode === "selected-weekly" &&
+            parsed.hours.some(
+              (hour) =>
+                !preview.intervals.some(
+                  (free) =>
+                    free.day === hour.day &&
+                    free.startTime <= hour.startTime &&
+                    free.endTime >= hour.endTime,
+                ),
+            )
+          )
+            throw new InvalidRoomError(
+              "Selected periods must fit the calculated free times. Reload availability.",
+            );
+          const openingHours = Array.from({ length: 7 }, (_, day) => ({
+            day,
+            startTime: "08:00",
+            endTime: "18:00",
+          }));
+          await assertRoomChangePreservesReservations(
+            current,
+            { ...current, openingHours },
+            session,
+            runtime.now?.() ?? new Date(),
+          );
+          await Room.updateOne({ _id: id }, { $set: { openingHours } }, { session });
+          permissionOpeningHours = openingHours;
+        }
         if (
           parsed.mode !== "closed" &&
           (!current.active ||
-            !current.openingHours.length ||
+            !permissionOpeningHours.length ||
             !current.building.trim() ||
             current.capacity < 1)
         )
@@ -218,7 +260,7 @@ export function createRoomService(runtime: { now?: () => Date } = {}) {
         if (
           parsed.hours.some(
             (hour) =>
-              !current.openingHours.some(
+              !permissionOpeningHours.some(
                 (open) =>
                   open.day === hour.day &&
                   open.startTime <= hour.startTime &&

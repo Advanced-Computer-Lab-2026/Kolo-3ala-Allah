@@ -67,6 +67,7 @@ export const reservationPermissionSchema = z
     revision: z.number().int().min(1),
     mode: z.enum(["closed", "all-free", "selected-weekly"]),
     hours: openingHoursSchema,
+    scheduleDerived: z.boolean().optional(),
   })
   .strict()
   .superRefine((value, context) => {
@@ -82,6 +83,11 @@ export const calculatedAvailabilitySchema = z.object({
   date: z.iso.date(),
   timezone: z.literal("Africa/Cairo"),
   intervals: z.array(z.object({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime() })),
+});
+export const weeklyCalculatedAvailabilitySchema = z.object({
+  timezone: z.literal("Africa/Cairo"),
+  window: z.object({ startTime: time, endTime: time }),
+  intervals: openingHoursSchema,
 });
 export const reviewRoomSchema = z.object({ revision: z.number().int().min(1) }).strict();
 export const roomParamsSchema = z.object({ roomId: z.string().regex(/^[a-f\d]{24}$/i) });
@@ -191,6 +197,21 @@ export function registerRoomsOpenApi(registry: OpenAPIRegistry) {
         content: json(calculatedAvailabilitySchema),
       },
       ...errors,
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/rooms/{roomId}/weekly-availability",
+    summary: "Staff preview of weekly free periods derived from published teaching",
+    request: { params: roomParamsSchema },
+    responses: {
+      200: {
+        description: "Weekly free periods within 08:00–18:00 Cairo",
+        content: json(weeklyCalculatedAvailabilitySchema),
+      },
+      401: { description: "Unauthenticated or inactive account" },
+      403: { description: "Administrator or coordinator access required" },
+      404: { description: "Room not found" },
     },
   });
   registry.registerPath({

@@ -166,3 +166,13 @@ export async function inspectRoomAvailability(id: string, date: string, signal?:
     "Could not calculate free time.",
   );
 }
+
+export async function inspectWeeklyRoomAvailability(id: string, signal?: AbortSignal) {
+  return result(
+    await apiClient.GET("/api/rooms/{roomId}/weekly-availability", {
+      params: { path: { roomId: id } },
+      ...(signal ? { signal } : {}),
+    }),
+    "Could not calculate weekly free time.",
+  );
+}

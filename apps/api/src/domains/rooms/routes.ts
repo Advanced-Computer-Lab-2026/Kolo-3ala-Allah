@@ -88,6 +88,15 @@ export function roomsRouter(
     }
     res.json(result);
   });
+  router.get("/rooms/:roomId/weekly-availability", async (req, res) => {
+    const { roomId } = roomParamsSchema.parse(req.params);
+    const result = await roomAvailabilityService.inspectWeeklyAvailability(roomId);
+    if (!result) {
+      res.status(404).json({ message: "Room not found." });
+      return;
+    }
+    res.json(result);
+  });
   router.put("/rooms/:roomId/permissions", async (req, res) => {
     const { roomId } = roomParamsSchema.parse(req.params);
     const result = await (

@@ -21,3 +21,12 @@ The remaining items are verification limits, not deferred hall eligibility featu
 Use the isolated runner in the guide, fictional data and the approved Chronos
 design. Update this entry with actual evidence as each gap is closed; remove it
 when no manual checks remain. Do not edit root README.
+
+## Schedule-derived setup follow-up
+
+The new staff setup is documented in
+[the schedule-derived delivery notes](../../docs/schedule-derived-room-availability.md).
+It still needs live browser review at the required viewports, keyboard focus,
+reduced motion and 200% zoom. Three preserved tests in staff-workflows.test.tsx
+assert the retired manual-hours/review interface; the current user instruction
+prohibits changing them. New tests cover the replacement behavior.
