@@ -1194,6 +1194,7 @@ export async function mapExtraHoursFinancialRecords(
         ? charge!.status
         : null;
     if (!settlementStatus) continue;
+    if (!isExactExtraHoursDeferredChargeLineage(charge, requestId, request.totalCost)) continue;
     records.push({
       requestId,
       student,

@@ -176,7 +176,7 @@ async function provisionBulkFinanceDemoRecord(
       {
         $set: {
           paymentMethod: "gateway",
-          gatewayPaymentReference: `chronos-demo-bulk-refund-${index}`,
+          gatewayPaymentReference: `chronos-demo-bulk-refund-${studentUserId}-${index}`,
           activatedAt: savedRequest.activatedAt ?? savedRequest.createdAt ?? new Date(),
         },
       },
