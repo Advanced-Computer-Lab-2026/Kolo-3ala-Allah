@@ -11,7 +11,7 @@ import {
   spinner,
 } from "../../../shared/ui/styles";
 import { useCreateStaffRoom, useEditStaffRoom } from "../staff-queries";
-import { roomLines, weekDays } from "../staff-time";
+import { roomLines } from "../staff-time";
 import { StaffRoomError } from "./StaffRoomError";
 import { RoomFacilityPicker } from "./RoomFacilityPicker";
 
@@ -26,8 +26,7 @@ export function RoomEditorDialog({
   onClose: () => void;
   onDone: (room: StaffRoom) => void;
 }) {
-  const formId = useId(),
-    nextKey = useRef(100);
+  const formId = useId();
   const initial = room ?? {
     code: candidate?.label ?? "",
     building: "",
@@ -47,10 +46,10 @@ export function RoomEditorDialog({
       [...new Set([...initial.aliases, ...(candidate?.aliases ?? [])])].join("\n"),
     ),
     [active, setActive] = useState(initial.active);
-  const [hours, setHours] = useState(
-      initial.openingHours.map((hour, index) => ({ ...hour, key: index })),
-    ),
-    [pending, setPending] = useState(false),
+  const [hours] = useState(
+    Array.from({ length: 7 }, (_, day) => ({ day, startTime: "08:00", endTime: "18:00" })),
+  );
+  const [pending, setPending] = useState(false),
     [error, setError] = useState<unknown>(null);
   const create = useCreateStaffRoom(),
     edit = useEditStaffRoom(),
@@ -69,7 +68,6 @@ export function RoomEditorDialog({
       setFacilities(current.facilities);
       setAliases(current.aliases.join("\n"));
       setActive(current.active);
-      setHours(current.openingHours.map((hour) => ({ ...hour, key: nextKey.current++ })));
     } catch (failure) {
       setError(failure);
     } finally {
@@ -144,8 +142,8 @@ export function RoomEditorDialog({
         {room ? `Edit ${room.code}` : "Add a room"}
       </h2>
       <p className="mt-2 text-sm text-muted">
-        Use verified university details. Saving pauses new bookings until staff review and enable
-        this room. Existing reservations are protected.
+        Use verified university details. Continue to calculated availability to enable booking.
+        Existing reservations are protected.
       </p>
       <form onSubmit={(event) => void submit(event)} className="mt-5 space-y-5">
         <fieldset disabled={pending} className={`${filterGrid} min-w-0`}>
@@ -217,107 +215,9 @@ export function RoomEditorDialog({
             </p>
           </div>
         </fieldset>
-        <fieldset disabled={pending} className="min-w-0 border-t border-line pt-4">
-          <legend className="pr-3 text-sm font-semibold">Weekly opening hours · Cairo</legend>
-          {hours.length === 0 && (
-            <p className="mt-2 text-sm text-muted">
-              No opening hours recorded. Booking cannot be enabled yet.
-            </p>
-          )}
-          <div className="mt-3 space-y-4">
-            {hours.map((hour, index) => (
-              <div
-                key={hour.key}
-                className="grid min-w-0 items-end gap-3 border-b border-line pb-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
-              >
-                <div>
-                  <label className={detailLabel} htmlFor={`${formId}-day-${hour.key}`}>
-                    Day {index + 1}
-                  </label>
-                  <select
-                    id={`${formId}-day-${hour.key}`}
-                    className={fieldInput}
-                    value={hour.day}
-                    onChange={(event) =>
-                      setHours((current) =>
-                        current.map((row) =>
-                          row.key === hour.key ? { ...row, day: Number(event.target.value) } : row,
-                        ),
-                      )
-                    }
-                  >
-                    {weekDays.map((day, value) => (
-                      <option key={day} value={value}>
-                        {day}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className={detailLabel} htmlFor={`${formId}-start-${hour.key}`}>
-                    Opens {index + 1}
-                  </label>
-                  <input
-                    id={`${formId}-start-${hour.key}`}
-                    className={fieldInput}
-                    type="time"
-                    value={hour.startTime}
-                    required
-                    onChange={(event) =>
-                      setHours((current) =>
-                        current.map((row) =>
-                          row.key === hour.key ? { ...row, startTime: event.target.value } : row,
-                        ),
-                      )
-                    }
-                  />
-                </div>
-                <div>
-                  <label className={detailLabel} htmlFor={`${formId}-end-${hour.key}`}>
-                    Closes {index + 1}
-                  </label>
-                  <input
-                    id={`${formId}-end-${hour.key}`}
-                    className={fieldInput}
-                    type="time"
-                    value={hour.endTime}
-                    required
-                    onChange={(event) =>
-                      setHours((current) =>
-                        current.map((row) =>
-                          row.key === hour.key ? { ...row, endTime: event.target.value } : row,
-                        ),
-                      )
-                    }
-                  />
-                </div>
-                <button
-                  type="button"
-                  className={glassButton}
-                  aria-label={`Remove opening interval ${index + 1}`}
-                  onClick={() =>
-                    setHours((current) => current.filter((row) => row.key !== hour.key))
-                  }
-                >
-                  Remove
-                </button>
-              </div>
-            ))}
-          </div>
-          <button
-            type="button"
-            className={`${glassButton} mt-3`}
-            disabled={hours.length >= 70}
-            onClick={() =>
-              setHours((current) => [
-                ...current,
-                { key: nextKey.current++, day: 0, startTime: "", endTime: "" },
-              ])
-            }
-          >
-            Add opening interval
-          </button>
-        </fieldset>
+        <p className="border-t border-line pt-4 text-sm text-muted">
+          Daily booking window: 08:00–18:00 Cairo. Published lessons determine free periods.
+        </p>
         <label className="flex min-h-11 items-center gap-3 text-sm">
           <input
             type="checkbox"
@@ -361,7 +261,7 @@ export function RoomEditorDialog({
             aria-disabled={pending}
           >
             {pending && <span aria-hidden="true" className={spinner} />}{" "}
-            {pending ? "Saving…" : room ? "Save room" : "Create unreviewed room"}
+            {pending ? "Saving…" : room ? "Save room" : "Continue to availability"}
           </button>
         </div>
       </form>

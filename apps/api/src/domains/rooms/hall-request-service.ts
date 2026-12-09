@@ -10,6 +10,7 @@ import {
 import { canAuthenticate } from "../accounts/policy.js";
 import { withCourseCatalogueMutation } from "../courses/mutation.js";
 import { notifications } from "../notifications/service.js";
+import { clubService } from "../clubs/service.js";
 import { RoomReservation } from "./occupancy-model.js";
 import { HallRequest } from "./hall-request-model.js";
 import {
@@ -54,7 +55,9 @@ function assertActor(actor: ReservationActor, staff = false) {
   if (
     !actor.id ||
     !canAuthenticate(actor) ||
-    !(staff ? ["coordinator", "administrator"] : ["advisor"]).includes(actor.role)
+    !(
+      staff ? ["coordinator", "administrator"] : ["advisor", "normal-student", "advising-student"]
+    ).includes(actor.role)
   )
     throw new RoomBookingError(
       403,
@@ -88,6 +91,9 @@ async function notice(
 export function createHallRequestService(runtime: { now?: () => Date } = {}) {
   const clock = () => runtime.now?.() ?? new Date();
   return {
+    async isClubHead(userId: string) {
+      return Boolean(await clubService.myClub(userId));
+    },
     async submit(actor: ReservationActor, input: z.infer<typeof createHallRequestSchema>) {
       assertActor(actor);
       const parsed = createHallRequestSchema.parse(input);
@@ -103,9 +109,12 @@ export function createHallRequestService(runtime: { now?: () => Date } = {}) {
       await HallRequest.init();
       return withCourseCatalogueMutation(async (session) => {
         const now = clock();
-        const organizer = await claimHallAdvisor(actor.id, session);
+        const organizer =
+          actor.role === "advisor"
+            ? await claimHallAdvisor(actor.id, session)
+            : await clubService.claimHead(actor.id, session);
         if (!organizer)
-          throw new RoomBookingError(403, "The organizer is no longer an active advisor.");
+          throw new RoomBookingError(403, "An active advisor or assigned club head is required.");
         const existing = await HallRequest.findOne({ organizerId: actor.id, requestKey })
           .session(session)
           .lean();
@@ -144,6 +153,8 @@ export function createHallRequestService(runtime: { now?: () => Date } = {}) {
     async list(actor: ReservationActor, input: z.infer<typeof hallRequestQuerySchema>) {
       const staff = ["administrator", "coordinator"].includes(actor.role);
       assertActor(actor, staff);
+      if (!staff && actor.role !== "advisor" && !(await clubService.myClub(actor.id)))
+        throw new RoomBookingError(403, "An active club head assignment is required.");
       const query = hallRequestQuerySchema.parse(input),
         now = clock();
       const filter = {
@@ -209,9 +220,16 @@ export function createHallRequestService(runtime: { now?: () => Date } = {}) {
           throw new RoomBookingError(409, "Request changed or expired. Reload it before deciding.");
         let reservationId: string | null = null;
         if (parsed.decision === "approve") {
-          const organizer = await claimHallAdvisor(record.organizerId, session);
+          const identity = await getAccountIdentity(record.organizerId);
+          const organizer =
+            identity?.role === "advisor"
+              ? await claimHallAdvisor(record.organizerId, session)
+              : await clubService.claimHead(record.organizerId, session);
           if (!organizer)
-            throw new RoomBookingError(403, "The organizer is no longer an active advisor.");
+            throw new RoomBookingError(
+              403,
+              "The organizer is no longer an active advisor or club head.",
+            );
           const input = {
             roomId: record.roomId,
             startsAt: record.startsAt.toISOString(),
@@ -273,6 +291,8 @@ export function createHallRequestService(runtime: { now?: () => Date } = {}) {
       input: z.infer<typeof withdrawHallRequestSchema>,
     ) {
       assertActor(actor);
+      if (actor.role !== "advisor" && !(await clubService.myClub(actor.id)))
+        throw new RoomBookingError(403, "An active club head assignment is required.");
       const parsed = withdrawHallRequestSchema.parse(input);
       return withCourseCatalogueMutation(async (session) => {
         const now = clock();

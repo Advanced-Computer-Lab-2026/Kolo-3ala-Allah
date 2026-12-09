@@ -73,6 +73,7 @@ Create these as requirements are implemented, rather than as empty folders:
 | `requests`      | `requests`       | Swap, slot-change, marketplace matches, and approval requests |
 | `finance`       | `finance`        | Extra hours, wallet, payments, and refunds                    |
 | `graduation`    | `graduation`     | Plans and exit exams                                          |
+| `clubs`         | `clubs`          | Club records, student club-head assignment and access context |
 | `notifications` | `notifications`  | In-app and email notifications                                |
 
 External calendar and payment providers belong behind integration adapters.

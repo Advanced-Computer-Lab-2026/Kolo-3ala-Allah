@@ -1,5 +1,10 @@
 # Room location and hall workflow: remaining manual review
 
+Club records and administrator-managed student club-head assignments now use the hall-request
+approval workflow. Club heads are labeled in their profile and workspace, can submit lecture-hall
+requests, and coordinators or administrators can approve them. Include a club-head submission and
+staff approval in the remaining live browser review below.
+
 The functional implementation and real authenticated verification are recorded in
 [the delivery guide](../../docs/room-location-delivery.md). Existing tests are
 protected; do not change them to accommodate a review failure.
@@ -21,3 +26,13 @@ The remaining items are verification limits, not deferred hall eligibility featu
 Use the isolated runner in the guide, fictional data and the approved Chronos
 design. Update this entry with actual evidence as each gap is closed; remove it
 when no manual checks remain. Do not edit root README.
+
+## Schedule-derived setup follow-up
+
+The new staff setup is documented in
+[the schedule-derived delivery notes](../../docs/schedule-derived-room-availability.md).
+It still needs live browser review at the required viewports, keyboard focus,
+reduced motion and 200% zoom. With explicit user authorization, the three tests in
+staff-workflows.test.tsx that asserted the retired manual-hours/review interface
+now cover calculated availability, direct activation and selected weekly permissions.
+The web suite passes all 664 tests.

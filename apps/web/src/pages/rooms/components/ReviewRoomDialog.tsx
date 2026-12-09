@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  inspectRoomAvailability,
+  inspectWeeklyRoomAvailability,
   setRoomReservationPermissions,
   type ReservationPermissionInput,
 } from "../../../shared/api/staff-rooms";
@@ -9,12 +9,12 @@ import { useRef, useState, type FormEvent } from "react";
 import type { StaffRoom } from "../../../shared/api/staff-rooms";
 import { Dialog, DialogClose } from "../../../shared/ui/Dialog";
 import { glassButton, primaryButton, spinner } from "../../../shared/ui/styles";
-import { useReviewStaffRoom } from "../staff-queries";
+
 import { distinctRoomLabels, weekDays } from "../staff-time";
 import { StaffRoomError } from "./StaffRoomError";
 export function ReviewRoomDialog({
   room,
-  initialDate,
+
   onClose,
   onDone,
 }: {
@@ -23,46 +23,32 @@ export function ReviewRoomDialog({
   onClose: () => void;
   onDone: (mode: ReservationPermissionInput["mode"]) => void;
 }) {
-  const mutation = useReviewStaffRoom(),
-    busy = useRef(false),
-    [verified, setVerified] = useState(Boolean(room.reviewedAt)),
+  const busy = useRef(false),
     [pending, setPending] = useState(false),
     [error, setError] = useState<unknown>(null);
   const cache = useQueryClient();
   const [mode, setMode] = useState<ReservationPermissionInput["mode"]>(
-    room.reservationMode ?? "all-free",
+    room.bookable ? (room.reservationMode ?? "all-free") : "all-free",
   );
   const [hours, setHours] = useState(room.reservationHours ?? []);
-  const [date, setDate] = useState(
-    initialDate ??
-      new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Africa/Cairo",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }).format(new Date()),
-  );
   const availability = useQuery({
-    queryKey: ["rooms", "inspection", room.id, date],
-    queryFn: ({ signal }) => inspectRoomAvailability(room.id, date, signal),
-    enabled: Boolean(date),
+    queryKey: ["rooms", "weekly-inspection", room.id],
+    queryFn: ({ signal }) => inspectWeeklyRoomAvailability(room.id, signal),
     retry: false,
   });
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy.current || !verified) return;
+    if (busy.current || !availability.data) return;
     busy.current = true;
     setPending(true);
     setError(null);
     try {
-      if (mode === "all-free" && room.locationType !== "lecture-hall")
-        await mutation.mutateAsync({ id: room.id, revision: room.revision });
-      else
-        await setRoomReservationPermissions(room.id, {
-          revision: room.revision,
-          mode,
-          hours: mode === "selected-weekly" ? hours : [],
-        });
+      await setRoomReservationPermissions(room.id, {
+        revision: room.revision,
+        mode,
+        scheduleDerived: true,
+        hours: mode === "selected-weekly" ? hours : [],
+      });
       await cache.invalidateQueries({ queryKey: ["rooms"] });
       onDone(mode);
     } catch (failure) {
@@ -97,34 +83,13 @@ export function ReviewRoomDialog({
           <dt className="text-muted">Teaching-room labels</dt>
           <dd className="break-words">{distinctRoomLabels(room).join(" · ")}</dd>
         </div>
-        <div>
-          <dt className="text-muted">Opening hours · Cairo</dt>
-          <dd>
-            <ul>
-              {room.openingHours.map((hour, index) => (
-                <li key={index}>
-                  {weekDays[hour.day]} {hour.startTime}–{hour.endTime}
-                </li>
-              ))}
-            </ul>
-          </dd>
-        </div>
       </dl>
-      <section className="mt-4 space-y-3" aria-label="Calculated availability">
-        <label className="block text-sm">
-          Inspect a Cairo date
-          <input
-            type="date"
-            className={fieldInput}
-            value={date}
-            onChange={(event) => setDate(event.target.value)}
-          />
-        </label>
+      <section className="mt-4 space-y-3" aria-label="Calculated weekly availability">
         <p className="text-sm text-muted">
-          Physical opening hours minus published teaching, confirmed bookings and closures. Free
-          time can change before booking.
+          Weekly free periods within 08:00–18:00 Cairo, excluding published lessons in the booking
+          window. Each booking also checks its date for lessons, reservations and closures.
         </p>
-        {date && availability.isPending && <p role="status">Calculating free time…</p>}
+        {availability.isPending && <p role="status">Calculating free time…</p>}
         <StaffRoomError error={availability.error} />
         {availability.isError && (
           <button type="button" className={glassButton} onClick={() => void availability.refetch()}>
@@ -132,25 +97,16 @@ export function ReviewRoomDialog({
           </button>
         )}
         {availability.data && (
-          <ul className="text-sm">
-            {availability.data.intervals.length ? (
-              availability.data.intervals.map((range) => (
-                <li key={range.startsAt}>
-                  {[range.startsAt, range.endsAt]
-                    .map((instant) =>
-                      new Intl.DateTimeFormat("en-GB", {
-                        timeZone: "Africa/Cairo",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      }).format(new Date(instant)),
-                    )
-                    .join("–")}{" "}
-                  · Cairo
-                </li>
-              ))
-            ) : (
-              <li>No free time on this date.</li>
-            )}
+          <ul className="space-y-2 text-sm">
+            {weekDays.map((day, index) => (
+              <li key={day}>
+                <span className="font-semibold">{day}: </span>
+                {availability.data.intervals
+                  .filter((free) => free.day === index)
+                  .map((free) => `${free.startTime}–${free.endTime}`)
+                  .join(", ") || "No free time"}
+              </li>
+            ))}
           </ul>
         )}
       </section>
@@ -170,68 +126,60 @@ export function ReviewRoomDialog({
         </label>
         {mode === "selected-weekly" && (
           <fieldset className="space-y-3">
-            <legend className="text-sm">Repeats weekly in Africa/Cairo</legend>
-            {hours.map((hour, index) => (
-              <div key={index} className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
-                <label className="text-sm">
-                  Day
-                  <select
-                    disabled={pending}
-                    className={fieldInput}
-                    value={hour.day}
-                    onChange={(event) =>
-                      setHours(
-                        hours.map((value, i) =>
-                          i === index ? { ...value, day: Number(event.target.value) } : value,
-                        ),
-                      )
-                    }
-                  >
-                    {weekDays.map((day, i) => (
-                      <option key={i} value={i}>
-                        {day}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {(["startTime", "endTime"] as const).map((key) => (
-                  <label key={key} className="text-sm">
-                    {key === "startTime" ? "From" : "Until"}
+            <legend className="text-sm">Select free periods; shorten their times if needed</legend>
+            {availability.data?.intervals.map((free, index) => {
+              const selected = hours.find(
+                (hour) =>
+                  hour.day === free.day &&
+                  hour.startTime >= free.startTime &&
+                  hour.endTime <= free.endTime,
+              );
+              return (
+                <div key={index} className="space-y-2 border-b border-line pb-3">
+                  <label className="flex min-h-11 items-center gap-3 text-sm">
                     <input
-                      required
+                      type="checkbox"
+                      className="size-5"
                       disabled={pending}
-                      type="time"
-                      className={fieldInput}
-                      value={hour[key]}
+                      checked={Boolean(selected)}
                       onChange={(event) =>
                         setHours(
-                          hours.map((value, i) =>
-                            i === index ? { ...value, [key]: event.target.value } : value,
-                          ),
+                          event.target.checked
+                            ? [...hours, free]
+                            : hours.filter((hour) => hour !== selected),
                         )
                       }
                     />
+                    {weekDays[free.day]} {free.startTime}–{free.endTime}
                   </label>
-                ))}
-                <button
-                  type="button"
-                  className={glassButton}
-                  disabled={pending}
-                  aria-label={`Remove interval ${index + 1}`}
-                  onClick={() => setHours(hours.filter((_, i) => i !== index))}
-                >
-                  Remove
-                </button>
-              </div>
-            ))}
-            <button
-              type="button"
-              className={glassButton}
-              disabled={pending || hours.length >= 70}
-              onClick={() => setHours([...hours, { day: 0, startTime: "09:00", endTime: "17:00" }])}
-            >
-              Add weekly interval
-            </button>
+                  {selected && (
+                    <div className="grid grid-cols-2 gap-3">
+                      {(["startTime", "endTime"] as const).map((key) => (
+                        <label key={key} className="text-sm">
+                          {key === "startTime" ? "From" : "Until"}
+                          <input
+                            className={fieldInput}
+                            type="time"
+                            required
+                            min={free.startTime}
+                            max={free.endTime}
+                            disabled={pending}
+                            value={selected[key]}
+                            onChange={(event) =>
+                              setHours(
+                                hours.map((hour) =>
+                                  hour === selected ? { ...hour, [key]: event.target.value } : hour,
+                                ),
+                              )
+                            }
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </fieldset>
         )}
         {room.locationType === "lecture-hall" && (
@@ -239,17 +187,6 @@ export function ReviewRoomDialog({
             Hall requests require an active advisor and staff approval.
           </p>
         )}
-        <label className="flex min-h-11 items-start gap-3 text-sm">
-          <input
-            type="checkbox"
-            required
-            checked={verified}
-            disabled={pending}
-            onChange={(event) => setVerified(event.target.checked)}
-            className="mt-1 size-5 shrink-0 accent-accent"
-          />
-          I verified these details and physical opening hours.
-        </label>
         <StaffRoomError error={error} />
         <div className="flex flex-wrap justify-end gap-3 border-t border-line pt-4">
           <DialogClose className={glassButton} disabled={pending}>
@@ -258,7 +195,9 @@ export function ReviewRoomDialog({
           <button
             type="submit"
             className={`${primaryButton} aria-disabled:opacity-60`}
-            disabled={!verified}
+            disabled={
+              pending || !availability.data || (mode === "selected-weekly" && !hours.length)
+            }
             aria-disabled={pending}
           >
             {pending && <span className={spinner} aria-hidden="true" />}

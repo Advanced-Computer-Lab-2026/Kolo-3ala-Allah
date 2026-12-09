@@ -19,6 +19,13 @@ beforeEach(() => {
 });
 
 describe("role navigation", () => {
+  it("adds hall request destinations only for a club head", () => {
+    const ordinary = workspaceNavigation("normal-student").map((item) => item.to);
+    const head = workspaceNavigation("normal-student", true).map((item) => item.to);
+    expect(ordinary).not.toContain("/rooms/halls");
+    expect(head).toContain("/rooms/halls");
+    expect(head).toContain("/rooms/hall-requests");
+  });
   it("collapses the sidebar without losing destinations and keeps sign out in account options", () => {
     account.role = "administrator";
     render(

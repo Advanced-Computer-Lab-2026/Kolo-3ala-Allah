@@ -1,3 +1,4 @@
+import type { ClientSession } from "mongoose";
 import { reservationOpeningHours } from "./reservation-hours.js";
 import { freeRoomIntervals } from "./intervals.js";
 import { getPublishedRoomOccupancy } from "../offerings/room-occupancy.js";
@@ -5,6 +6,7 @@ import { cairoDay, type TimeRange } from "../../infrastructure/cairo-time.js";
 import { Room } from "./model.js";
 import { RoomBlock, RoomReservation } from "./occupancy-model.js";
 import { roomService, normalizeRoomLabel, InvalidRoomError } from "./service.js";
+import { deriveWeeklyFreeTime, type WeeklyInterval } from "./weekly-availability.js";
 import {
   roomAvailabilityQuerySchema,
   type RoomAvailabilityQuery,
@@ -39,6 +41,55 @@ export function createRoomAvailabilityService() {
             endsAt: range.endsAt.toISOString(),
           }),
         ),
+      };
+    },
+    async inspectWeeklyAvailability(
+      id: string,
+      now = new Date(),
+      session: ClientSession | null = null,
+    ) {
+      const room = await Room.findById(id).session(session).lean();
+      if (!room) return null;
+      const today = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Africa/Cairo",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(now);
+      const anchor = new Date(`${today}T12:00:00Z`);
+      const policy = await roomService.getPolicy(session);
+      const dates = Array.from({ length: Math.max(7, policy.advanceDays + 1) }, (_, index) => {
+        const date = new Date(anchor);
+        date.setUTCDate(date.getUTCDate() + index);
+        return date.toISOString().slice(0, 10);
+      });
+      const occurrences = [];
+      for (const date of dates) {
+        occurrences.push({
+          date,
+          day: cairoDay(date).day,
+          ranges: await getPublishedRoomOccupancy(date, room.aliasKeys, session),
+        });
+      }
+      const occupied: WeeklyInterval[] = occurrences.flatMap(({ day, ranges }) =>
+        ranges.map((range) => {
+          const parts = new Intl.DateTimeFormat("en-GB", {
+            timeZone: "Africa/Cairo",
+            hour: "2-digit",
+            minute: "2-digit",
+            hourCycle: "h23",
+          });
+          return {
+            day,
+            startTime: parts.format(range.startsAt),
+            endTime: parts.format(range.endsAt),
+          };
+        }),
+      );
+      return {
+        timezone: "Africa/Cairo" as const,
+        window: { startTime: "08:00", endTime: "18:00" },
+        intervals: room.active ? deriveWeeklyFreeTime(occupied) : [],
       };
     },
     async findAvailability(

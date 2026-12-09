@@ -10,7 +10,13 @@ export { roles } from "./policy.js";
 export { emailSchema, loginSchema, resetSchema } from "./auth-contract.js";
 
 export const sessionSchema = z.object({
-  user: z.object({ id: z.string(), name: z.string(), email: z.email(), role: z.enum(roles) }),
+  user: z.object({
+    id: z.string(),
+    name: z.string(),
+    email: z.email(),
+    role: z.enum(roles),
+    clubHead: z.object({ clubName: z.string(), clubId: z.string() }).nullable().optional(),
+  }),
 });
 export const advisingReasons = [
   "probation",

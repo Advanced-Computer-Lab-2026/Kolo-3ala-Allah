@@ -1,4 +1,5 @@
 import { hallRequestsRouter } from "./domains/rooms/hall-request-routes.js";
+import { clubsRouter } from "./domains/clubs/routes.js";
 import { calendarRouter } from "./domains/calendar/routes.js";
 import express from "express";
 import { schedulingPreferencesRouter } from "./domains/advising/preferences-routes.js";
@@ -112,6 +113,7 @@ export function createApp(
   app.use(express.json());
 
   app.use("/api", accountsRouter(auth, services.profiles));
+  app.use("/api", clubsRouter(auth));
   app.use("/api", notificationsRouter(auth, services.notifications));
   app.use("/api", offeringsRouter(auth, services.offerings));
   app.use("/api", hallRequestsRouter(auth));

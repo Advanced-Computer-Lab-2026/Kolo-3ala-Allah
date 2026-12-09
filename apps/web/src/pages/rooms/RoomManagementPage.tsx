@@ -53,6 +53,7 @@ function RoomCatalogue() {
   const heading = useRef<HTMLHeadingElement>(null);
   function saved(room: StaffRoom) {
     setEditor(null);
+    if (room.active) setReview(room);
     setNotice(
       `${room.code} saved. ${room.active ? "Choose booking permissions after checking calculated availability." : "The room is archived."}`,
     );
@@ -124,7 +125,7 @@ function RoomCatalogue() {
           </div>
         ) : (
           <p className="max-w-3xl text-sm text-muted">
-            Unmapped labels from teaching schedules. Supply verified capacity and opening hours
+            Unmapped labels from teaching schedules. Supply verified capacity and room details
             before enabling a room, or assign the labels to an existing room.
           </p>
         )}
@@ -212,7 +213,7 @@ function RoomCatalogue() {
                     <button
                       type="button"
                       className={glassButton}
-                      disabled={!room.openingHours.length || query.isFetching}
+                      disabled={query.isFetching}
                       onClick={() => setReview(room)}
                       aria-label={`Review ${room.code}`}
                     >

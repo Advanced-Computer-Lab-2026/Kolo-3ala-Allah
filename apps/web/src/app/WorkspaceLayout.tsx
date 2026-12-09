@@ -33,7 +33,7 @@ type NavigationItem = {
   icon: Parameters<typeof Icon>[0]["name"];
   group: string;
 };
-export function workspaceNavigation(role?: string): NavigationItem[] {
+export function workspaceNavigation(role?: string, clubHead = false): NavigationItem[] {
   const items: NavigationItem[] = [{ to: "/", label: "Home", icon: "home", group: "Workspace" }];
   const student = role === "normal-student" || role === "advising-student";
   items.push({
@@ -46,6 +46,11 @@ export function workspaceNavigation(role?: string): NavigationItem[] {
     items.push(
       { to: "/rooms", label: "Reserve a room", icon: "location", group: "Campus" },
       { to: "/rooms/reservations", label: "My reservations", icon: "calendar", group: "Campus" },
+    );
+  if (clubHead)
+    items.push(
+      { to: "/rooms/halls", label: "Request a hall", icon: "location", group: "Campus" },
+      { to: "/rooms/hall-requests", label: "My hall requests", icon: "calendar", group: "Campus" },
     );
   if (student)
     items.push({
@@ -113,6 +118,7 @@ export function workspaceNavigation(role?: string): NavigationItem[] {
     });
   if (role === "administrator")
     items.push(
+      { to: "/clubs", label: "Clubs", icon: "users", group: "Administration" },
       { to: "/courses", label: "Courses", icon: "book", group: "Administration" },
       { to: "/offerings", label: "Offerings", icon: "layers", group: "Administration" },
       { to: "/terms", label: "Terms", icon: "calendar", group: "Administration" },
@@ -307,7 +313,8 @@ export function WorkspaceLayout() {
   const page = useRef<HTMLDivElement>(null);
   usePageEntrance(page, location.pathname);
   const firstLoad = useRef(true);
-  const items = workspaceNavigation(account.data?.role);
+  const clubHead = Boolean(account.data?.clubHead);
+  const items = workspaceNavigation(account.data?.role, clubHead);
   const current = items.find((item) => item.to === location.pathname);
   useEffect(() => {
     setMenuOpen(false);
@@ -458,7 +465,10 @@ export function WorkspaceLayout() {
                 </span>
               )}
             </NavLink>
-            <AccountMenu name={account.data?.name} role={account.data?.role} />
+            <AccountMenu
+              name={account.data?.name}
+              role={clubHead ? "club head" : account.data?.role}
+            />
           </div>
         </header>
         <main
@@ -511,7 +521,7 @@ export function WorkspaceLayout() {
             <div className="min-w-0">
               <p className="text-sm font-semibold wrap-anywhere">{account.data?.name}</p>
               <p className="mt-1 text-xs text-muted">
-                {account.data && humanize(account.data.role)}
+                {account.data && (clubHead ? "Club head" : humanize(account.data.role))}
               </p>
             </div>
             <LogoutButton />

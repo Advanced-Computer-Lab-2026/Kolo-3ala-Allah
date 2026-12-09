@@ -42,6 +42,9 @@ const RoomClosuresPage = lazy(() =>
 const RoomPolicyPage = lazy(() =>
   import("../pages/rooms/RoomPolicyPage").then((m) => ({ default: m.RoomPolicyPage })),
 );
+const ClubsPage = lazy(() =>
+  import("../pages/clubs/ClubsPage").then((m) => ({ default: m.ClubsPage })),
+);
 const MyReservationsPage = lazy(() =>
   import("../pages/rooms/MyReservationsPage").then((module) => ({
     default: module.MyReservationsPage,
@@ -205,6 +208,7 @@ export function App() {
                 <Route path="/profile" element={<ProfilePage />} />
                 <Route path="/notifications" element={<NotificationsPage />} />
                 <Route path="/rooms/halls" element={<RequestHallPage />} />
+                <Route path="/clubs" element={<ClubsPage />} />
                 <Route path="/rooms/hall-requests" element={<HallRequestsPage />} />
                 <Route path="/room-management/hall-requests" element={<StaffHallRequestsPage />} />
                 <Route path="/rooms" element={<ReserveRoomPage />} />

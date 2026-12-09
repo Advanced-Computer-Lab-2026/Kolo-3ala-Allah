@@ -151,8 +151,19 @@ export function accountsRouter(
   });
 
   router.get("/accounts/session", requireAuth(auth), (_req, res) => {
-    const { id, name, email, role } = res.locals.user;
-    res.json({ user: { id, name, email, role } });
+    const { id, name, email, role, clubHeadClubId, clubHeadClubName } = res.locals.user;
+    res.json({
+      user: {
+        id,
+        name,
+        email,
+        role,
+        clubHead:
+          clubHeadClubId && clubHeadClubName
+            ? { clubName: clubHeadClubName, clubId: clubHeadClubId }
+            : null,
+      },
+    });
   });
 
   router.get("/accounts/profile", requireAuth(auth), async (_req, res) => {

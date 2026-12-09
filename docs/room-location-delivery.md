@@ -3,7 +3,9 @@
 This guide covers the follow-on [location automation and hall approval work](room-location-automation.md).
 The [ordinary room workflows](room-reservation-workflows.md) remain available.
 Availability reflects recorded teaching, bookings and closures; it does not detect
-physical occupancy. Club roles and advisor event scheduling remain outside this feature.
+physical occupancy. Assigned student club heads can request lecture halls through
+the approval queue; club meeting requests must be approved by an administrator or
+coordinator.
 
 ## Repeatable, isolated verification
 

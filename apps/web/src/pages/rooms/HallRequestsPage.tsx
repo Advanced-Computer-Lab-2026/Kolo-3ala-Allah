@@ -34,7 +34,10 @@ function HallAccess({ staff = false, children }: { staff?: boolean; children: Re
       />
     );
   if (!account.data) return <Navigate to="/login" replace />;
-  if (!(staff ? ["administrator", "coordinator"] : ["advisor"]).includes(account.data.role))
+  if (
+    !(staff ? ["administrator", "coordinator"] : ["advisor"]).includes(account.data.role) &&
+    !(account.data.clubHead && !staff)
+  )
     return <Navigate to="/" replace />;
   return children;
 }

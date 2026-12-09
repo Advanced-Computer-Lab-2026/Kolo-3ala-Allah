@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import type { paths } from "../../shared/api/schema";
 import { useOwnProfile } from "../../shared/api/accounts";
+import { useAccount } from "./session";
 import { useWallet } from "../../shared/api/finance";
 import { useUnreadNotificationCount } from "../../shared/api/notifications";
 import { useWeeklySchedule } from "../../shared/api/schedules";
@@ -224,6 +225,8 @@ function NotificationsSummary() {
 
 export function ProfilePage() {
   const profile = useOwnProfile();
+  const account = useAccount();
+  const clubHead = account.data?.clubHead;
   const data = profile.data;
   const student = data?.student;
   return (
@@ -257,7 +260,10 @@ export function ProfilePage() {
                 <h2 id="profile-name" className="text-xl font-semibold break-words text-ink">
                   {data.fullName}
                 </h2>
-                <p className="mt-1 text-sm text-muted">{humanize(data.role)}</p>
+                <p className="mt-1 text-sm text-muted">
+                  {clubHead ? "Club head" : humanize(data.role)}
+                </p>
+                {clubHead && <p className="mt-1 text-sm text-ink">{clubHead.clubName}</p>}
                 <a
                   className="mt-1 inline-block text-sm break-all text-secondary underline decoration-accent/30 underline-offset-4 transition-[text-decoration-color] duration-150 hover:decoration-accent"
                   href={`mailto:${data.email}`}
@@ -276,7 +282,7 @@ export function ProfilePage() {
                 </div>
                 <div>
                   <dt>Role</dt>
-                  <dd>{humanize(data.role)}</dd>
+                  <dd>{clubHead ? "Club head" : humanize(data.role)}</dd>
                 </div>
                 <div>
                   <dt>Time zone</dt>
