@@ -7,6 +7,8 @@ For the current complete walkthrough, use the
 Step 8 evidence below is historical; subsequent facilities, advisor access,
 automatic closure cancellation and calendars are covered by the
 [final improvements verification](room-reservation-improvements.md#step-6--complete-verification-and-documentation).
+The later weekly-permission and advisor hall-approval workflows have a separate
+[delivery guide with real authenticated verification](room-location-delivery.md).
 
 ## Setup
 
@@ -20,8 +22,9 @@ Staff open `/room-management`, select **Discovered teaching rooms**, and either
 create a room or associate the teaching label with an existing room. Supply
 verified building, capacity, facilities and weekly opening hours. Discovery does
 not supply verified capacities. Labels are unique after trimming and
-case-insensitive comparison. Review the details and explicitly **Enable booking**.
-Saving edited room details clears booking approval, requiring another review.
+case-insensitive comparison. Open **Availability and permissions**, inspect a date,
+confirm the physical details and select all free time or selected weekly hours.
+Saving edited room details closes permissions until staff confirm them again.
 Archive rooms rather than deleting their historical references.
 
 | User                             | Destinations and permissions                                                                                                                                                             |

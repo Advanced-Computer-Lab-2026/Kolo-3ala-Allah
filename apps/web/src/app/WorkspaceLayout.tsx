@@ -394,7 +394,7 @@ export function WorkspaceLayout() {
             (collapsed ? "lg:left-[72px]" : "lg:left-[232px]")
           }
         >
-          <div className="flex min-w-0 flex-1 items-center gap-3 sm:basis-0">
+          <div className="flex min-w-0 flex-1 items-center gap-3 sm:min-w-max sm:basis-0">
             <button
               type="button"
               aria-label="Open navigation"

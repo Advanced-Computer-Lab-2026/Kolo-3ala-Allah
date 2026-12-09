@@ -37,7 +37,7 @@ the stages below are new work and are not collectively ready yet.
 | 4     | Calculated availability and repeating reservation permissions          | Implemented; verification below |
 | 5A    | Hall eligibility, approval/rejection/withdrawal/expiration and notices | Implemented; verification below |
 | 5B    | Availability inspector, advisor hall requests and staff decisions      | Implemented; verification below |
-| 6     | Combined verification, fictional workflows and delivery documentation  | Pending                         |
+| 6     | Combined verification, fictional workflows and delivery documentation  | Delivered; manual limits below  |
 
 For every implementation prompt, report each actual file with one sentence
 explaining its purpose, followed by a database paragraph distinguishing code-only
@@ -776,3 +776,88 @@ a transient dependency-resolution error in the unchanged student workflow file;
 no dependency or protected-test changes were made. `pnpm --filter @chronos/web build`
 also exited 0 on the final cache-partition source. Final documentation formatting,
 `pnpm format:check`, protected-path diff and `git diff --check` passed.
+
+## Step 6 — Combined verification and delivery documentation
+
+The [delivery guide](room-location-delivery.md) now documents the current five-role
+workflow, real authenticated verification setup, operational recovery and browser
+evidence. Old ordinary-room walkthroughs now point to Availability and permissions
+and distinguish their original DEMO fixtures from the new Verify fixtures.
+
+The reusable `scripts/verify-room-workflows.ts` launcher runs the production API
+with six fictional authenticated accounts in a uniquely named disposable MongoDB
+replica set. It does not load application environment files or read `MONGODB_URI`.
+The optional `--serve` mode exposes the isolated API for browser verification and
+writes an ignored local Vite proxy configuration. API/database cleanup runs in
+`finally`; no email is sent. The final non-serving run confirmed disposal.
+
+### Actual files added or changed
+
+| File                                        | Reason                                                                                                                                                                      |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/api/scripts/verify-room-workflows.ts` | Completes the pre-existing draft runner with real-authentication checks, timetable rollback, ownership, cancellation/restoration, weekly permissions and cleanup reporting. |
+| `scripts/verify-room-workflows.ts`          | Supplies the root launcher using API-workspace dependencies; this draft was already present at the start of the continuation.                                               |
+| `docs/room-location-delivery.md`            | Adds reproducible setup, all five users' workflows, recovery rules, screenshot captions and explicit verification limits.                                                   |
+| `docs/room-location-automation.md`          | Records the combined verification, changed files and database effect without replacing the earlier stage evidence.                                                          |
+| `docs/room-reservations.md`                 | Links the delivered follow-on permissions and hall approval workflow.                                                                                                       |
+| `docs/room-reservations-delivery.md`        | Updates the activation action and links the newer delivery guide.                                                                                                           |
+| `docs/room-reservation-workflows.md`        | Replaces obsolete review-only instructions with the combined inspector/permission action and distinguishes fixture sets.                                                    |
+| `.agent/follow-ups/room-location-review.md` | Records the manual zoom, reduced-motion, broader state/device and accessibility checks still unverified.                                                                    |
+
+Eight new fictional JPEG captures were added under `docs/screenshots/rooms/`:
+`hall-queue-320.jpg`, `hall-queue-390.jpg`, `hall-queue-768.jpg` and
+`hall-queue-1440.jpg` record the responsive staff queue;
+`hall-inspector-320.jpg` records the short-screen inspector;
+`hall-rejection-390.jpg` records mandatory-reason validation;
+`hall-request-390.jpg` records advisor submission; and
+`personal-calendar-390.jpg` records personal calendar/agenda behavior.
+Each is linked and captioned in the delivery guide.
+
+`apps/web/src/app/WorkspaceLayout.tsx` already contained the `sm:min-w-max`
+top-bar adjustment at the start. It was preserved and included in the checks,
+not newly authored here. No test file or root README was edited, no public API
+contract changed, and no branch, commit or push was created.
+
+### Checks and database effect
+
+- `pnpm check`: exit 0, including formatting, lint, API generation, type checking,
+  tests and both builds. API **2,079 passed / 387 environment-gated skipped** in
+  176 passed/62 skipped files; web **662 passed** in 91 files. The 387 gated cases
+  were not run by this gate; they are not counted as passes.
+- `pnpm exec tsx scripts/verify-room-workflows.ts --serve`: the original seven
+  authenticated workflow groups passed and provided the live browser fixture.
+  Coordinator approval and advisor/student actions then used this actual API.
+- Final `pnpm exec tsx scripts/verify-room-workflows.ts`: exit 0, **10 workflow
+  groups passed**, covering six real sign-ins, role restrictions, staff permission
+  activation, teaching exclusion, instant booking, idempotency/ownership, published
+  timetable rollback, approval/competing conflict/rejection/withdrawal, closure
+  cancellation/notices, changed-permission revalidation, advising/advisor ordinary
+  cancellation/restored availability and administrator weekly/staff restrictions.
+  An initial new-runner expectation used 403 for cross-owner cancellation; the API
+  correctly returned privacy-preserving 404. Only the new runner was corrected.
+- `pnpm typecheck`: exit 0 on the expanded runner/application, including generated
+  API contracts. Final explicit changed-file formatting, local documentation links
+  and `git diff --check` passed.
+- Browser: actual coordinator, advisor and normal-student accounts exercised the
+  queue, deep links, inspection, approval, hall search/submission/withdrawal,
+  required facilities, ordinary booking/cancellation, personal calendar and student
+  hall redirect. Queue layouts at 320 × 568, 390 × 844, 768 × 1024 and 1440 × 900
+  had no measured horizontal overflow; sampled 640/1024 breakpoint transitions
+  were also inspected. Short-screen dialog containment, Escape focus restoration,
+  approval-heading focus and visible mobile sign-out were observed. See the guide
+  for the precise limits; 200% zoom and reduced motion were **not** established.
+- Starting point: HEAD `12318ff` with the pre-existing sidebar adjustment and two
+  untracked verification launchers. All **345 baseline test-related files** were
+  protected by a separate path/SHA-256 manifest and remain unchanged. Root README
+  remains unchanged. Temporary API/Vite preview processes were stopped.
+
+**No configured application database was read or changed.** Fixture records,
+bookings, requests, permissions, notifications, cancellations and the rolled-back
+teaching edit existed only in isolated verification databases. The final run used
+`chronos_room_verification_f0b5a12878044996ab259b6d05ff876d` and logged its disposal.
+There was no demo migration, production booking/decision, inventory backfill or
+application-data cleanup. In-app browser actions used the disposable API as well.
+
+The functional follow-on is delivered. Manual review gaps remain explicitly
+tracked in the follow-up; no universal device/accessibility claim is made. Future
+club eligibility and advisor event scheduling remain outside the approved scope.
