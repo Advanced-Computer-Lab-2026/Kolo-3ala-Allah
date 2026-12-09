@@ -1,4 +1,5 @@
 import { registerHallRequestsOpenApi } from "./domains/rooms/hall-request-contract.js";
+import { registerClubsOpenApi } from "./domains/clubs/contract.js";
 import { registerActivityOpenApi } from "./domains/schedules/activity-contract.js";
 import { registerCalendarOpenApi } from "./domains/calendar/contract.js";
 import { OpenAPIRegistry, OpenApiGeneratorV31 } from "@asteasolutions/zod-to-openapi";
@@ -48,6 +49,7 @@ registerFinanceOpenApi(registry);
 registerGraduationOpenApi(registry);
 registerAiOpenApi(registry);
 registerHallRequestsOpenApi(registry);
+registerClubsOpenApi(registry);
 registerRoomsOpenApi(registry);
 registerRoomAvailabilityOpenApi(registry);
 registerRoomReservationsOpenApi(registry);

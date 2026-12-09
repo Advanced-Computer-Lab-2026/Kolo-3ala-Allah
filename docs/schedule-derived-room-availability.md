@@ -56,12 +56,13 @@ The initial baseline passed 662 web tests but did not finish the backend run.
 Focused backend run: 30 tests passed, including existing reservation concurrency,
 timetable conflict and weekly-permission tests. New UI workflow test: passed.
 
-The combined pnpm check reached the tests after formatting, lint and type checks.
-It reports three unchanged legacy UI tests in staff-workflows.test.tsx expecting
-removed manual-hours/review controls (two role variants and an opening-hour overlap
-form test). These are genuine incompatibilities with the requested replacement UI;
-existing tests were not edited, skipped or weakened. The new workflow has separate
-coverage. Full green regression status cannot be claimed with those tests intact.
+The initial combined pnpm check reached the tests after formatting, lint and type
+checks, then failed on three legacy UI tests expecting removed manual-hours/review
+controls. With explicit user authorization, those tests now exercise both staff
+roles creating a discovered room and enabling calculated free time, plus selected
+weekly permissions that require a free period and allow shortening it. The shared
+test fixtures now provide calculated availability and the combined permission
+operation. All 664 web tests pass; no tests were skipped.
 
 Live browser/device, keyboard, reduced-motion and 200% zoom review of this new
 workflow has not been performed. Existing manual review gaps remain applicable.
@@ -70,5 +71,10 @@ Root README is unchanged. No branch or commit was created.
 
 Final standalone format and lint checks passed. Typecheck and production builds
 passed. Full API rerun was attempted separately; see the final chat report for its
-completion status. The combined check cannot pass while the three incompatible
-legacy UI tests are preserved. No live UI review is claimed.
+completion status. No live UI review is claimed.
+
+After the authorized feature-test update, `pnpm check` passed with the cached local
+MongoDB binary (`MONGOMS_SYSTEM_BINARY`) and downloads disabled. Formatting, lint,
+typechecking, both test suites and both production builds completed successfully.
+The weekly-availability and club endpoints are explicitly excluded from the AI
+catalogue until their chatbot workflows have a reviewed role mapping.

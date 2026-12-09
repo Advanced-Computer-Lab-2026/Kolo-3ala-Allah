@@ -1,5 +1,10 @@
 # Room location and hall workflow: remaining manual review
 
+Club records and administrator-managed student club-head assignments now use the hall-request
+approval workflow. Club heads are labeled in their profile and workspace, can submit lecture-hall
+requests, and coordinators or administrators can approve them. Include a club-head submission and
+staff approval in the remaining live browser review below.
+
 The functional implementation and real authenticated verification are recorded in
 [the delivery guide](../../docs/room-location-delivery.md). Existing tests are
 protected; do not change them to accommodate a review failure.
@@ -27,6 +32,7 @@ when no manual checks remain. Do not edit root README.
 The new staff setup is documented in
 [the schedule-derived delivery notes](../../docs/schedule-derived-room-availability.md).
 It still needs live browser review at the required viewports, keyboard focus,
-reduced motion and 200% zoom. Three preserved tests in staff-workflows.test.tsx
-assert the retired manual-hours/review interface; the current user instruction
-prohibits changing them. New tests cover the replacement behavior.
+reduced motion and 200% zoom. With explicit user authorization, the three tests in
+staff-workflows.test.tsx that asserted the retired manual-hours/review interface
+now cover calculated availability, direct activation and selected weekly permissions.
+The web suite passes all 664 tests.

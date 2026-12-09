@@ -109,6 +109,12 @@ beforeEach(() => {
     }
     if (path === "/api/rooms/{roomId}")
       return response(rooms.find((room) => room.id === args.params?.path?.roomId) ?? fictionalRoom);
+    if (path === "/api/rooms/{roomId}/weekly-availability")
+      return response({
+        timezone: "Africa/Cairo",
+        window: { startTime: "08:00", endTime: "18:00" },
+        intervals: [{ day: 3, startTime: "12:00", endTime: "18:00" }],
+      });
     if (path === "/api/rooms/discovery")
       return response({
         items: [{ label: "Discovered A", aliases: ["Discovered A", "discovered a"] }],
@@ -225,7 +231,18 @@ beforeEach(() => {
     }));
     return response(rooms[0]);
   });
-  vi.spyOn(apiClient, "PUT").mockImplementation(async (_path, options) => {
+  vi.spyOn(apiClient, "PUT").mockImplementation(async (path, options) => {
+    if (path === "/api/rooms/{roomId}/permissions") {
+      const body = (options as { body: Record<string, unknown> }).body;
+      rooms = rooms.map((room) => ({
+        ...room,
+        bookable: body.mode !== "closed",
+        reservationMode: body.mode,
+        reservationHours: body.hours,
+        revision: room.revision + 1,
+      })) as StaffRoom[];
+      return response(rooms[0]);
+    }
     policy = {
       ...policy,
       ...(options as { body: Record<string, unknown> }).body,
@@ -263,7 +280,7 @@ function mount(path = "/room-management", client?: QueryClient) {
 }
 describe("staff room management workflows", () => {
   it.each(["coordinator", "administrator"])(
-    "lets %s review discovery and explicitly enable a verified room",
+    "lets %s create a discovered room and enable calculated free time",
     async (role) => {
       account.role = role;
       rooms = [];
@@ -276,24 +293,27 @@ describe("staff room management workflows", () => {
         target: { value: "Fictional learning centre" },
       });
       fireEvent.change(screen.getByLabelText("Verified capacity"), { target: { value: "8" } });
-      fireEvent.click(screen.getByRole("button", { name: "Add opening interval" }));
-      fireEvent.change(screen.getByLabelText("Opens 1"), { target: { value: "08:00" } });
-      fireEvent.change(screen.getByLabelText("Closes 1"), { target: { value: "18:00" } });
-      fireEvent.click(screen.getByRole("button", { name: "Create unreviewed room" }));
+      fireEvent.click(screen.getByRole("button", { name: "Continue to availability" }));
       await screen.findByText(/Discovered A saved/);
       expect(rooms[0]?.bookable).toBe(false);
-      fireEvent.click(screen.getByRole("button", { name: "Room catalogue" }));
-      fireEvent.click(await screen.findByRole("button", { name: "Review Discovered A" }));
-      expect(
-        (screen.getByRole("button", { name: "Enable booking" }) as HTMLButtonElement).disabled,
-      ).toBe(true);
-      fireEvent.click(screen.getByLabelText(/I verified these details/));
+      await screen.findByText("12:00–18:00");
+      expect(screen.queryByLabelText(/I verified these details/)).toBeNull();
+      expect(calls(vi.mocked(apiClient.PUT))).toHaveLength(0);
       fireEvent.click(screen.getByRole("button", { name: "Enable booking" }));
       await screen.findByText("Discovered A is enabled for booking.");
-      expect(calls(vi.mocked(apiClient.POST)).map(([path]) => path)).toEqual([
-        "/api/rooms",
-        "/api/rooms/{roomId}/review",
+      expect(calls(vi.mocked(apiClient.POST)).map(([path]) => path)).toEqual(["/api/rooms"]);
+      expect(calls(vi.mocked(apiClient.PUT))[0]).toEqual([
+        "/api/rooms/{roomId}/permissions",
+        expect.objectContaining({
+          body: {
+            revision: rooms[0]!.revision - 1,
+            mode: "all-free",
+            hours: [],
+            scheduleDerived: true,
+          },
+        }),
       ]);
+      fireEvent.click(screen.getByRole("button", { name: "Room catalogue" }));
       expect(screen.getByText("Bookable")).toBeTruthy();
     },
   );
@@ -320,16 +340,34 @@ describe("staff room management workflows", () => {
       aliases: expect.arrayContaining(["Study-101", "Discovered A"]),
     });
   });
-  it("rejects overlapping opening hours before sending a room mutation", async () => {
+  it("requires a calculated free period before saving selected weekly permissions", async () => {
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "Edit Study 101" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add opening interval" }));
-    fireEvent.change(screen.getByLabelText("Day 2"), { target: { value: "3" } });
-    fireEvent.change(screen.getByLabelText("Opens 2"), { target: { value: "09:00" } });
-    fireEvent.change(screen.getByLabelText("Closes 2"), { target: { value: "10:00" } });
     fireEvent.click(screen.getByRole("button", { name: "Save room" }));
-    await screen.findByText("Opening intervals for the same day must not overlap.");
-    expect(vi.mocked(apiClient.PATCH)).not.toHaveBeenCalled();
+    await screen.findByText("12:00–18:00");
+    fireEvent.change(screen.getByLabelText("Reservation permissions"), {
+      target: { value: "selected-weekly" },
+    });
+    const save = screen.getByRole("button", { name: "Save permissions" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    expect(calls(vi.mocked(apiClient.PUT))).toHaveLength(0);
+    fireEvent.click(screen.getByRole("checkbox", { name: /12:00–18:00/ }));
+    fireEvent.change(screen.getByLabelText("From"), { target: { value: "13:00" } });
+    fireEvent.change(screen.getByLabelText("Until"), { target: { value: "17:00" } });
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    await screen.findByText("Study 101 booking permissions saved.");
+    expect(calls(vi.mocked(apiClient.PUT))[0]).toEqual([
+      "/api/rooms/{roomId}/permissions",
+      expect.objectContaining({
+        body: {
+          revision: 2,
+          mode: "selected-weekly",
+          hours: [{ day: 3, startTime: "13:00", endTime: "17:00" }],
+          scheduleDerived: true,
+        },
+      }),
+    ]);
   });
   it("protects archival and preserves the form while affected bookings are explicitly cancelled", async () => {
     blockEdit = true;

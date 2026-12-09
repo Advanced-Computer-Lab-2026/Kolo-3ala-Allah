@@ -13,6 +13,9 @@ const identitySchema = new Schema(
     advisorMembershipActive: Boolean,
     roleBeforeAdvisor: { type: String, enum: roles },
     advisorEligibilityVersion: Number,
+    clubHeadEligibilityVersion: Number,
+    clubHeadClubId: String,
+    clubHeadClubName: String,
   },
   { collection: "user" },
 );

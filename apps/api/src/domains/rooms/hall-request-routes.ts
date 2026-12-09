@@ -18,7 +18,11 @@ import { RoomBookingError } from "./reservation-service.js";
 export function hallRequestsRouter(auth: Auth) {
   const router = Router();
   router.use("/rooms/hall-requests", requireAuth(auth), (req, res, next) => {
-    if (!["advisor", "administrator", "coordinator"].includes(res.locals.user.role)) {
+    if (
+      !["advisor", "normal-student", "advising-student", "administrator", "coordinator"].includes(
+        res.locals.user.role,
+      )
+    ) {
       res.status(403).json({ message: "Advisor or approval staff access required." });
       return;
     }
@@ -32,8 +36,11 @@ export function hallRequestsRouter(auth: Auth) {
     next();
   });
   router.get("/rooms/hall-requests/availability", async (req, res) => {
-    if (res.locals.user.role !== "advisor") {
-      res.status(403).json({ message: "Advisor access required." });
+    if (
+      res.locals.user.role !== "advisor" &&
+      !(await hallRequestService.isClubHead(res.locals.user.id))
+    ) {
+      res.status(403).json({ message: "Advisor or club head access required." });
       return;
     }
     res.json(

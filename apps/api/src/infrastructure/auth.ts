@@ -45,6 +45,8 @@ export function configureAuth(
         advisorMembershipActive: { type: "boolean", required: false, input: false },
         roleBeforeAdvisor: { type: "string", required: false, input: false },
         advisorEligibilityVersion: { type: "number", defaultValue: 0, input: false },
+        clubHeadClubId: { type: "string", required: false, input: false },
+        clubHeadClubName: { type: "string", required: false, input: false },
         seedTag: { type: "string", required: false, input: false },
       },
     },
