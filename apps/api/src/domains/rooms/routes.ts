@@ -1,3 +1,4 @@
+import { roomAvailabilityService } from "./availability-service.js";
 import { Router } from "express";
 import type { ErrorRequestHandler } from "express";
 import { ZodError } from "zod";
@@ -5,6 +6,8 @@ import type { Auth } from "../../infrastructure/auth.js";
 import { requireAuth } from "../../infrastructure/auth-middleware.js";
 import { isTrustedRequestOrigin } from "../../infrastructure/request-origin.js";
 import {
+  reservationPermissionSchema,
+  calculatedAvailabilityQuerySchema,
   createRoomSchema,
   updateRoomSchema,
   reviewRoomSchema,
@@ -22,7 +25,8 @@ import {
 
 export function roomsRouter(
   auth: Auth,
-  service: ReturnType<typeof createRoomService> = roomService,
+  service: Omit<ReturnType<typeof createRoomService>, "setReservationPermissions"> &
+    Partial<Pick<ReturnType<typeof createRoomService>, "setReservationPermissions">> = roomService,
 ) {
   const router = Router();
   router.use("/rooms", requireAuth(auth), (req, res, next) => {
@@ -73,6 +77,27 @@ export function roomsRouter(
       return;
     }
     res.json(room);
+  });
+  router.get("/rooms/:roomId/calculated-availability", async (req, res) => {
+    const { roomId } = roomParamsSchema.parse(req.params);
+    const { date } = calculatedAvailabilityQuerySchema.parse(req.query);
+    const result = await roomAvailabilityService.inspectAvailability(roomId, date);
+    if (!result) {
+      res.status(404).json({ message: "Room not found." });
+      return;
+    }
+    res.json(result);
+  });
+  router.put("/rooms/:roomId/permissions", async (req, res) => {
+    const { roomId } = roomParamsSchema.parse(req.params);
+    const result = await (
+      service.setReservationPermissions ?? roomService.setReservationPermissions
+    )(roomId, reservationPermissionSchema.parse(req.body), res.locals.user.id);
+    if (!result) {
+      res.status(404).json({ message: "Room not found." });
+      return;
+    }
+    res.json(result);
   });
   router.post("/rooms/:roomId/review", async (req, res) => {
     const { roomId } = roomParamsSchema.parse(req.params);

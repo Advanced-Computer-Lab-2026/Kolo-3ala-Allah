@@ -54,7 +54,7 @@ function RoomCatalogue() {
   function saved(room: StaffRoom) {
     setEditor(null);
     setNotice(
-      `${room.code} saved. ${room.active ? "Review and enable booking when its details are verified." : "The room is archived."}`,
+      `${room.code} saved. ${room.active ? "Choose booking permissions after checking calculated availability." : "The room is archived."}`,
     );
     notify.success(`${room.code} saved.`);
     requestAnimationFrame(() => heading.current?.focus());
@@ -171,7 +171,11 @@ function RoomCatalogue() {
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="break-words text-lg font-semibold">{room.code}</h2>
                     <span className={room.bookable ? badge.success : badge.neutral}>
-                      {!room.active ? "Archived" : room.bookable ? "Bookable" : "Needs review"}
+                      {!room.active
+                        ? "Archived"
+                        : room.bookable
+                          ? "Bookable"
+                          : "Closed to bookings"}
                     </span>
                   </div>
                   <p className="mt-1 break-words text-sm text-muted">
@@ -204,7 +208,7 @@ function RoomCatalogue() {
                   >
                     Edit
                   </button>
-                  {room.active && !room.bookable && (
+                  {room.active && (
                     <button
                       type="button"
                       className={glassButton}
@@ -212,7 +216,7 @@ function RoomCatalogue() {
                       onClick={() => setReview(room)}
                       aria-label={`Review ${room.code}`}
                     >
-                      Review and enable
+                      Availability and permissions
                     </button>
                   )}
                   <Link
@@ -295,8 +299,12 @@ function RoomCatalogue() {
         <ReviewRoomDialog
           room={review}
           onClose={() => setReview(null)}
-          onDone={() => {
-            setNotice(`${review.code} is enabled for booking.`);
+          onDone={(mode) => {
+            setNotice(
+              mode === "all-free" && review.locationType !== "lecture-hall"
+                ? `${review.code} is enabled for booking.`
+                : `${review.code} booking permissions saved.`,
+            );
             setReview(null);
             requestAnimationFrame(() => heading.current?.focus());
           }}

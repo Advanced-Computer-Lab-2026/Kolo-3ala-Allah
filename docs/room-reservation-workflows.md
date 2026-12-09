@@ -4,7 +4,10 @@ Use the [isolated demonstration setup](room-reservations-delivery.md#disposable-
 These accounts and room codes belong to that disposable runner. They are not
 promised records in the team's normal database: a teaching label such as
 `Demo C1.101` is a discovery candidate until staff create or assign a room and
-review it. Never assume discovery supplies its capacity or opening hours.
+confirm its details and reservation permissions. Never assume discovery supplies
+its capacity or opening hours. For the newer hall approval/weekly-permission
+workflow and its separate Verify fixtures, use the
+[location and hall delivery guide](room-location-delivery.md).
 
 Use the **Cairo demonstration date printed at startup** for every booking below.
 It is tomorrow relative to startup, rather than a permanently hard-coded date.
@@ -19,9 +22,11 @@ The room-management navigation contains **Rooms**, **Closures** and **Booking
 limits**; reservation oversight has its own sidebar destination.
 
 In Room catalogue, search for `DEMO-101`. It already has fictional verified details
-but needs review. Open **Edit DEMO-101** to inspect capacity, hours and the facilities
-dropdown. Select Whiteboard and Projector, save, then **Review and enable** after
-checking the details. Saving alone does not enable bookings. Alternatively,
+but needs confirmation. Open **Edit DEMO-101** to inspect capacity, hours and the facilities
+dropdown. Select Whiteboard and Projector, save, then open **Availability and permissions**.
+Inspect a Cairo date, confirm the physical details and choose all free time or
+selected weekly hours before enabling bookings. Saving metadata alone does not
+enable bookings. Alternatively,
 Discovered teaching rooms can search `DEMO-303`: **Create room** needs staff-supplied
 details, or **Assign to existing room** adds the unique teaching alias. Discovery
 is not an existing room-detail screen.

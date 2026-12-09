@@ -1,3 +1,6 @@
+import { useAccount } from "../accounts/session";
+import { submitHallRequest, type HallRequest } from "../../shared/api/halls";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { QueryState } from "../../shared/ui/QueryState";
@@ -42,12 +45,23 @@ export function ReserveRoomPage() {
     </StudentRoomsOnly>
   );
 }
-function ReserveRoomContent() {
+export function ReserveRoomContent({ hall = false }: { hall?: boolean }) {
   const policy = useRoomPolicy(true);
+  const account = useAccount();
   return (
     <div className="mx-auto max-w-6xl">
       <header className={pageIntro}>
-        <h1 className={pageTitle}>Reserve a room</h1>
+        <h1 className={pageTitle}>{hall ? "Request a hall" : "Reserve a room"}</h1>
+        {!hall && account.data?.role === "advisor" && (
+          <Link className={glassButton} to="/rooms/hall-requests">
+            Hall requests
+          </Link>
+        )}
+        {hall && (
+          <Link className={glassButton} to="/rooms/hall-requests">
+            My hall requests
+          </Link>
+        )}
       </header>
       <QueryState
         pending={policy.isPending}
@@ -59,11 +73,13 @@ function ReserveRoomContent() {
           "Could not load booking rules. Please try again.",
         )}
       />
-      {policy.data && <RoomSearchForm policy={policy.data} />}
+      {policy.data && <RoomSearchForm policy={policy.data} hall={hall} />}
     </div>
   );
 }
-export function RoomSearchForm({ policy }: { policy: RoomPolicy }) {
+export function RoomSearchForm({ policy, hall = false }: { policy: RoomPolicy; hall?: boolean }) {
+  const cache = useQueryClient();
+  const [hallSuccess, setHallSuccess] = useState<HallRequest | null>(null);
   const now = useRoomNow(),
     today = cairoDate(now),
     lastDate = shiftDate(today, policy.advanceDays);
@@ -79,7 +95,11 @@ export function RoomSearchForm({ policy }: { policy: RoomPolicy }) {
     [success, setSuccess] = useState<RoomReservation | null>(null);
   const resultsHeading = useRef<HTMLHeadingElement>(null);
   const focusResults = useRef(false);
-  const query = useRoomAvailability(submitted ? { ...submitted, limit: 10, offset } : null, true);
+  const query = useRoomAvailability(
+    submitted ? { ...submitted, limit: 10, offset } : null,
+    true,
+    hall,
+  );
   const requiredFacilities = facilities;
   const dirty =
     submitted !== null &&
@@ -101,6 +121,7 @@ export function RoomSearchForm({ policy }: { policy: RoomPolicy }) {
     event.preventDefault();
     setError("");
     setSuccess(null);
+    setHallSuccess(null);
     if (!validDate(date) || date < today || date > lastDate) {
       setError(`Choose a Cairo date from ${today} through ${lastDate}.`);
       return;
@@ -150,13 +171,13 @@ export function RoomSearchForm({ policy }: { policy: RoomPolicy }) {
     <>
       <p className="mb-5 max-w-3xl text-sm leading-relaxed text-muted">
         Book up to {durationLabel(policy.maxDurationMinutes)} at a time, {policy.advanceDays} days
-        ahead. You may hold {policy.maxUpcomingBookings} upcoming or ongoing reservations. All times
-        are in Cairo.
+        ahead. You may hold {policy.maxUpcomingBookings} upcoming or ongoing reservations, including
+        future pending hall requests. All times are in Cairo.
       </p>
       <form
         onSubmit={search}
         className="border-b border-line pb-6"
-        aria-label="Find available rooms"
+        aria-label={hall ? "Find available halls" : "Find available rooms"}
       >
         <div className="mb-5 max-w-lg">
           <RoomMonthCalendar
@@ -237,7 +258,11 @@ export function RoomSearchForm({ policy }: { policy: RoomPolicy }) {
         )}
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <button type="submit" className={primaryButton} disabled={query.isFetching}>
-            {query.isFetching ? "Searching…" : "Find available rooms"}
+            {query.isFetching
+              ? "Searching…"
+              : hall
+                ? "Find available halls"
+                : "Find available rooms"}
           </button>
           {submitted && (
             <button
@@ -251,6 +276,18 @@ export function RoomSearchForm({ policy }: { policy: RoomPolicy }) {
           )}
         </div>
       </form>
+      {hallSuccess && (
+        <p role="status" className="mt-5 border border-line bg-wash p-4 text-sm">
+          {hallSuccess.roomCode}:{" "}
+          {hallSuccess.status === "pending"
+            ? "request submitted for staff approval; the hall is not reserved"
+            : hallSuccess.status}
+          .{" "}
+          <Link to="/rooms/hall-requests" className="underline">
+            View hall requests
+          </Link>
+        </p>
+      )}
       {success && (
         <div role="status" className="mt-5 rounded-lg border border-line bg-wash p-4 text-sm">
           <p className="font-semibold">
@@ -273,7 +310,7 @@ export function RoomSearchForm({ policy }: { policy: RoomPolicy }) {
       )}
       {!submitted && (
         <p className="py-7 text-sm text-muted">
-          Choose a date and duration to find an available room.
+          Choose a date and duration to find an available {hall ? "hall" : "room"}.
         </p>
       )}
       {submitted && (
@@ -289,12 +326,19 @@ export function RoomSearchForm({ policy }: { policy: RoomPolicy }) {
               tabIndex={-1}
               className="text-lg font-semibold"
             >
-              Available rooms
+              Available {hall ? "halls" : "rooms"}
             </h2>
             {query.data && (
               <p role="status" className="text-sm text-muted">
-                {query.data.total} {query.data.total === 1 ? "room" : "rooms"} · {submitted.date} ·
-                Cairo time
+                {query.data.total}{" "}
+                {hall
+                  ? query.data.total === 1
+                    ? "hall"
+                    : "halls"
+                  : query.data.total === 1
+                    ? "room"
+                    : "rooms"}{" "}
+                · {submitted.date} · Cairo time
               </p>
             )}
           </div>
@@ -315,7 +359,7 @@ export function RoomSearchForm({ policy }: { policy: RoomPolicy }) {
               error={query.isError}
               retry={() => query.refetch()}
               variant="compact"
-              pendingMessage="Checking available rooms…"
+              pendingMessage={hall ? "Checking available halls…" : "Checking available rooms…"}
               errorMessage={roomErrorMessage(
                 query.error,
                 "Could not load room availability. Please try again.",
@@ -326,13 +370,15 @@ export function RoomSearchForm({ policy }: { policy: RoomPolicy }) {
             <>
               {query.data.items.length === 0 && (
                 <p className="py-7 text-sm text-muted">
-                  No rooms match these filters. Try another date, duration or set of facilities.
+                  No {hall ? "halls" : "rooms"} match these filters. Try another date, duration or
+                  set of facilities.
                 </p>
               )}
               {query.data.items.map((room) => (
                 <RoomResult
                   key={`${room.id}:${submitted.date}:${submitted.durationMinutes}`}
                   room={room}
+                  hall={hall}
                   duration={submitted.durationMinutes ?? policy.incrementMinutes}
                   attendance={submitted.attendance ?? 1}
                   policy={policy}
@@ -358,6 +404,18 @@ export function RoomSearchForm({ policy }: { policy: RoomPolicy }) {
       )}
       {selection && (
         <BookingDialog
+          {...(hall
+            ? {
+                requestHall: async (body: import("../../shared/api/rooms").RoomBooking) => {
+                  const record = await submitHallRequest(body);
+                  setHallSuccess(record);
+                  setSelection(null);
+                  setPurpose("");
+                  await cache.invalidateQueries({ queryKey: ["rooms"] });
+                  requestAnimationFrame(() => resultsHeading.current?.focus());
+                },
+              }
+            : {})}
           selection={selection}
           purpose={purpose}
           setPurpose={setPurpose}

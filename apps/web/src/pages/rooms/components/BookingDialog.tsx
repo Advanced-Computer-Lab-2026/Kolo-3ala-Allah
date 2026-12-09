@@ -31,6 +31,7 @@ export function BookingDialog({
   onClose,
   onDone,
   onStale,
+  requestHall,
 }: {
   selection: RoomSelection;
   purpose: string;
@@ -38,6 +39,7 @@ export function BookingDialog({
   onClose: () => void;
   onDone: (record: RoomReservation) => void;
   onStale: () => void;
+  requestHall?: (body: RoomBooking) => Promise<void>;
 }) {
   const mutation = useReserveRoom();
   const busy = useRef(false),
@@ -86,8 +88,11 @@ export function BookingDialog({
     setError("");
     setPurposeError("");
     try {
-      const record = await mutation.mutateAsync(body);
-      onDone(record);
+      if (requestHall) await requestHall(body);
+      else {
+        const record = await mutation.mutateAsync(body);
+        onDone(record);
+      }
     } catch (failure) {
       const ambiguous =
         !(failure instanceof RoomApiError) || failure.status >= 500 || failure.status < 400;
@@ -95,7 +100,9 @@ export function BookingDialog({
       setError(
         roomErrorMessage(
           failure,
-          "We couldn’t confirm the result. Retry safely or check My reservations.",
+          requestHall
+            ? "We couldn’t confirm the result. Retry safely or check My hall requests."
+            : "We couldn’t confirm the result. Retry safely or check My reservations.",
         ),
       );
       if (failure instanceof RoomApiError && failure.status === 409) {
@@ -115,7 +122,7 @@ export function BookingDialog({
       className="max-w-lg"
     >
       <h2 id="room-booking-title" className="text-xl font-semibold">
-        Reserve {selection.room.code}
+        {requestHall ? "Request" : "Reserve"} {selection.room.code}
       </h2>
       <dl className="mt-4 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
         <div>
@@ -139,6 +146,12 @@ export function BookingDialog({
           </dd>
         </div>
       </dl>
+      {requestHall && (
+        <p className="mt-4 text-sm text-muted">
+          Staff approval is required. A pending request does not reserve the hall and counts toward
+          your booking limit.
+        </p>
+      )}
       <form onSubmit={(event) => void submit(event)} className="mt-5 space-y-4">
         <div>
           <label htmlFor="room-purpose" className={detailLabel}>
@@ -179,11 +192,12 @@ export function BookingDialog({
             <p>{error}</p>
             {uncertain && (
               <p className="mt-2">
-                Retrying keeps the same request and cannot create a duplicate booking.
+                Retrying keeps the same request and cannot create a duplicate{" "}
+                {requestHall ? "hall request" : "booking"}.
               </p>
             )}
             <Link
-              to="/rooms/reservations"
+              to={requestHall ? "/rooms/hall-requests" : "/rooms/reservations"}
               className="mt-2 inline-flex min-h-11 items-center font-semibold underline"
             >
               Check My reservations
@@ -201,7 +215,17 @@ export function BookingDialog({
             aria-disabled={pending || blocked}
           >
             {pending && <span className={spinner} aria-hidden="true" />}
-            {pending ? "Reserving…" : uncertain ? "Retry reservation" : "Confirm reservation"}
+            {pending
+              ? requestHall
+                ? "Submitting…"
+                : "Reserving…"
+              : uncertain
+                ? requestHall
+                  ? "Retry hall request"
+                  : "Retry reservation"
+                : requestHall
+                  ? "Submit hall request"
+                  : "Confirm reservation"}
           </button>
         </div>
       </form>

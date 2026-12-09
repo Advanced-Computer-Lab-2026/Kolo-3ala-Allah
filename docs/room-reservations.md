@@ -25,7 +25,10 @@ New room naming, demo hall inventory, weekly-permission automation and hall
 approval work is tracked separately in [room location automation](room-location-automation.md).
 Its first three stages prepare clean demo names and closed lecture-hall inventory,
 then apply database label cleanup and conflict-free demo relocation together.
-Hall reservation permissions and approval are separate later stages of that work.
+Calculated weekly permissions and advisor hall requests with staff approval are
+also implemented. See the
+[combined location/hall verification and delivery guide](room-location-delivery.md)
+for current setup, fictional examples and remaining manual-review limits.
 
 Personal pages use Saturday-first monthly calendars and Cairo dates. Reserve a
 room lets users select a permitted day before searching; My reservations shows

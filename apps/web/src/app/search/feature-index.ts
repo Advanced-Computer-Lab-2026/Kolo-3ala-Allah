@@ -27,6 +27,18 @@ type PageDetails = { description: string; keywords: string[] };
 
 /** Descriptions and synonyms for every page a role can reach. Keyed by path. */
 const pageDetails: Record<string, PageDetails> = {
+  "/rooms/halls": {
+    description: "Find free lecture halls and request staff approval.",
+    keywords: ["hall", "lecture", "request", "approval"],
+  },
+  "/rooms/hall-requests": {
+    description: "Track hall requests and withdraw pending requests.",
+    keywords: ["hall", "pending", "withdraw", "history"],
+  },
+  "/room-management/hall-requests": {
+    description: "Inspect hall availability and approve or reject advisor requests.",
+    keywords: ["hall", "advisor", "approve", "reject", "availability"],
+  },
   "/room-management": {
     description: "Review teaching-room labels, edit room details and enable booking.",
     keywords: ["room", "capacity", "opening hours", "archive", "discovery", "review"],
@@ -199,6 +211,11 @@ function extraPages(role: string | undefined): PageLink[] {
     pages.push(
       { to: "/room-management/closures", label: "Room closures", icon: "location" },
       { to: "/room-management/policy", label: "Room booking limits", icon: "sliders" },
+    );
+  if (role === "advisor")
+    pages.push(
+      { to: "/rooms/halls", label: "Request a hall", icon: "location" },
+      { to: "/rooms/hall-requests", label: "My hall requests", icon: "location" },
     );
   // Linked from Students and Home for the two roles the page serves.
   if (role === "advisor" || role === "coordinator")

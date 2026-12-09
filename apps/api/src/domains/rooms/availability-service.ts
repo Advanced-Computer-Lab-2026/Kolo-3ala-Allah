@@ -1,3 +1,4 @@
+import { reservationOpeningHours } from "./reservation-hours.js";
 import { freeRoomIntervals } from "./intervals.js";
 import { getPublishedRoomOccupancy } from "../offerings/room-occupancy.js";
 import { cairoDay, type TimeRange } from "../../infrastructure/cairo-time.js";
@@ -14,7 +15,36 @@ export { freeRoomIntervals } from "./intervals.js";
 
 export function createRoomAvailabilityService() {
   return {
-    async findAvailability(input: RoomAvailabilityQuery): Promise<RoomAvailabilityView> {
+    async inspectAvailability(id: string, date: string) {
+      const room = await Room.findById(id).lean();
+      if (!room) return null;
+      const day = cairoDay(date);
+      const window = { roomId: id, startsAt: { $lt: day.endsAt }, endsAt: { $gt: day.startsAt } };
+      const [teaching, reservations, blocks] = await Promise.all([
+        getPublishedRoomOccupancy(date, room.aliasKeys),
+        RoomReservation.find({ ...window, status: "confirmed" }).lean(),
+        RoomBlock.find({ ...window, active: true }).lean(),
+      ]);
+      const open = room.active
+        ? room.openingHours
+            .filter((hours) => hours.day === day.day)
+            .flatMap((hours) => day.wallRanges(hours.startTime, hours.endTime))
+        : [];
+      return {
+        date,
+        timezone: "Africa/Cairo" as const,
+        intervals: freeRoomIntervals(open, [...teaching, ...reservations, ...blocks], 0).map(
+          (range) => ({
+            startsAt: range.startsAt.toISOString(),
+            endsAt: range.endsAt.toISOString(),
+          }),
+        ),
+      };
+    },
+    async findAvailability(
+      input: RoomAvailabilityQuery,
+      locationType: "room" | "lecture-hall" = "room",
+    ): Promise<RoomAvailabilityView> {
       const query = roomAvailabilityQuerySchema.parse(input);
       const policy = await roomService.getPolicy();
       if (
@@ -31,12 +61,14 @@ export function createRoomAvailabilityService() {
       const rooms = (
         await Room.find({
           active: true,
-          locationType: { $ne: "lecture-hall" },
+          locationType: locationType === "lecture-hall" ? "lecture-hall" : { $ne: "lecture-hall" },
           bookable: true,
           reviewedAt: { $ne: null },
           capacity: { $gte: query.attendance },
         })
-          .select("code building capacity facilities aliasKeys openingHours")
+          .select(
+            "code building capacity facilities aliasKeys openingHours reservationMode reservationHours",
+          )
           .sort({ code: 1, _id: 1 })
           .lean()
       ).filter((room) =>
@@ -78,7 +110,7 @@ export function createRoomAvailabilityService() {
       for (const range of [...reservations, ...blocks]) add(range.roomId, range);
       const items = rooms.flatMap((room) => {
         const id = room._id.toString();
-        const open = room.openingHours
+        const open = reservationOpeningHours(room)
           .filter((hours) => hours.day === day.day)
           .flatMap((hours) => day.wallRanges(hours.startTime, hours.endTime));
         const intervals = freeRoomIntervals(

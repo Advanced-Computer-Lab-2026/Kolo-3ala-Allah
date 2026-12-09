@@ -1,3 +1,4 @@
+import { findHalls } from "../../shared/api/halls";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getRoomPolicy,
@@ -44,11 +45,11 @@ export function useRoomPolicy(enabled: boolean) {
     retry: false,
   });
 }
-export function useRoomAvailability(input: RoomSearch | null, enabled: boolean) {
+export function useRoomAvailability(input: RoomSearch | null, enabled: boolean, hall = false) {
   return useQuery({
-    queryKey: ["rooms", "availability", input],
+    queryKey: ["rooms", hall ? "hall-availability" : "availability", input],
     enabled: enabled && input !== null,
-    queryFn: ({ signal }) => getRoomAvailability(input!, signal),
+    queryFn: ({ signal }) => (hall ? findHalls : getRoomAvailability)(input!, signal),
     staleTime: 0,
     retry: false,
   });

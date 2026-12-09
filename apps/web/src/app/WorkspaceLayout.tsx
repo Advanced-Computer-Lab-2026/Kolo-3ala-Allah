@@ -81,6 +81,12 @@ export function workspaceNavigation(role?: string): NavigationItem[] {
     });
   if (role === "coordinator" || role === "administrator")
     items.push(
+      {
+        to: "/room-management/hall-requests",
+        label: "Hall requests",
+        icon: "location",
+        group: "Campus",
+      },
       { to: "/room-management", label: "Rooms", icon: "location", group: "Campus" },
       {
         to: "/room-management/reservations",
@@ -176,7 +182,8 @@ function Navigation({
                     // so /extra-hours stays inactive on /extra-hours/financial-records.
                     end={
                       item.to === "/room-management"
-                        ? pathname.startsWith("/room-management/reservations")
+                        ? pathname.startsWith("/room-management/reservations") ||
+                          pathname.startsWith("/room-management/hall-requests")
                         : item.to === "/" ||
                           items.some((other) => other.to.startsWith(`${item.to}/`))
                     }
@@ -395,7 +402,7 @@ export function WorkspaceLayout() {
             (collapsed ? "lg:left-[72px]" : "lg:left-[232px]")
           }
         >
-          <div className="flex min-w-0 flex-1 items-center gap-3 sm:basis-0">
+          <div className="flex min-w-0 flex-1 items-center gap-3 sm:min-w-max sm:basis-0">
             <button
               type="button"
               aria-label="Open navigation"

@@ -19,6 +19,12 @@ const roomSchema = new Schema(
     aliases: { type: [String], required: true },
     aliasKeys: { type: [String], required: true },
     openingHours: { type: [hoursSchema], default: [] },
+    reservationMode: {
+      type: String,
+      enum: ["closed", "all-free", "selected-weekly"],
+      default: null,
+    },
+    reservationHours: { type: [hoursSchema], default: [] },
     active: { type: Boolean, default: true },
     bookable: { type: Boolean, default: false },
     reviewedAt: { type: Date, default: null },
