@@ -155,6 +155,21 @@ const pageDetails: Record<string, PageDetails> = {
     description: "Extra-hours payments, deferred charges and reversals.",
     keywords: ["finance", "financial", "payments", "refund", "export", "records"],
   },
+  "/extra-hours/finance-summary": {
+    description:
+      "Per-term extra-hours income: billed, collected, outstanding deferrals with due-date aging and reversals.",
+    keywords: [
+      "finance",
+      "summary",
+      "term",
+      "billed",
+      "collected",
+      "outstanding",
+      "deferred",
+      "aging",
+      "receivable",
+    ],
+  },
   "/profile": {
     description: "Your account details and academic standing.",
     keywords: ["account", "profile", "me", "academic standing", "probation", "advisor"],

@@ -223,6 +223,7 @@ export type ExtraHoursFinancialRecordFilters = {
   dateTo?: string;
   settlementOption?: "pay-now" | "next-installment";
   status?: "outstanding" | "settled" | "cancelled";
+  paymentMethod?: "wallet" | "gateway";
   awaitingReversal?: "true";
 };
 
@@ -246,6 +247,7 @@ export function useExtraHoursFinancialRecordSearch(search: ExtraHoursFinancialRe
       filters.dateTo ?? null,
       filters.settlementOption ?? null,
       filters.status ?? null,
+      filters.paymentMethod ?? null,
       filters.awaitingReversal ?? null,
     ],
     enabled: Boolean(search),
@@ -260,6 +262,27 @@ export function useExtraHoursFinancialRecordSearch(search: ExtraHoursFinancialRe
       );
       if (!data || !response.ok) {
         throw new Error(apiErrorMessage(error, "Could not search extra-hours financial records."));
+      }
+      return data;
+    },
+  });
+}
+
+/**
+ * Per-term extra-hours finance summary for Coordinator/Administrator. `termId` is optional:
+ * the server selects the active term (or the most recent one) and reports it in
+ * `selectedTermId`, so the page's first paint needs a single request.
+ */
+export function useExtraHoursFinanceSummary(termId: string | null) {
+  return useQuery({
+    queryKey: ["finance", "extra-hours", "finance-summary", termId ?? "current"],
+    queryFn: async () => {
+      const { data, error, response } = await apiClient.GET(
+        "/api/finance/extra-hours/finance-summary",
+        { params: { query: termId ? { termId } : {} } },
+      );
+      if (!data || !response.ok) {
+        throw new Error(apiErrorMessage(error, "Could not load the extra-hours finance summary."));
       }
       return data;
     },

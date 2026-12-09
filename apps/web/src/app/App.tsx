@@ -127,6 +127,11 @@ const ExtraHoursFinancialRecordsPage = lazy(() =>
     default: m.ExtraHoursFinancialRecordsPage,
   })),
 );
+const ExtraHoursFinanceSummaryPage = lazy(() =>
+  import("../pages/finance/ExtraHoursFinanceSummaryPage").then((m) => ({
+    default: m.ExtraHoursFinanceSummaryPage,
+  })),
+);
 const ExtraHoursFinancialRecordDetailPage = lazy(() =>
   import("../pages/finance/ExtraHoursFinancialRecordDetailPage").then((m) => ({
     default: m.ExtraHoursFinancialRecordDetailPage,
@@ -225,6 +230,10 @@ export function App() {
                 <Route
                   path="/extra-hours/financial-records"
                   element={<ExtraHoursFinancialRecordsPage />}
+                />
+                <Route
+                  path="/extra-hours/finance-summary"
+                  element={<ExtraHoursFinanceSummaryPage />}
                 />
                 <Route
                   path="/extra-hours/financial-records/:requestId"

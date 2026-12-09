@@ -289,6 +289,84 @@ export const extraHoursFinancialRecordSchema = z.object({
 });
 export const extraHoursFinancialRecordsSchema = z.array(extraHoursFinancialRecordSchema);
 
+export const financeSummaryAgingBucketIdSchema = z.enum([
+  "overdue",
+  "within-30-days",
+  "days-31-60",
+  "beyond-60-days",
+]);
+
+export const extraHoursFinanceSummaryAgingBucketSchema = z.object({
+  bucket: financeSummaryAgingBucketIdSchema,
+  students: z.number().int().nonnegative(),
+  amount: z.number().nonnegative(),
+});
+
+export const extraHoursFinanceSummaryRepeatDeferrerSchema = z.object({
+  studentId: z.string(),
+  fullName: z.string(),
+  outstandingCharges: z.number().int().positive(),
+  outstandingAmount: z.number().nonnegative(),
+});
+
+export const extraHoursFinanceTermReferenceSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  academicYear: z.string(),
+  season: z.enum(["winter", "spring", "summer"]),
+});
+
+/**
+ * Per-term extra-hours money movement. `billedTotal` is the disjoint sum of every bucket below,
+ * so each term reconciles against its own financial records at any point in time (Q1 identity).
+ */
+export const extraHoursFinanceSummarySchema = z.object({
+  termId: z.string(),
+  billedTotal: z.number().nonnegative(),
+  collected: z.object({
+    wallet: z.number().nonnegative(),
+    gateway: z.number().nonnegative(),
+    viaInstallment: z.number().nonnegative(),
+  }),
+  outstandingDeferred: z.object({
+    students: z.number().int().nonnegative(),
+    amount: z.number().nonnegative(),
+  }),
+  refunded: z.object({
+    count: z.number().int().nonnegative(),
+    amount: z.number().nonnegative(),
+  }),
+  chargeCancelled: z.object({
+    count: z.number().int().nonnegative(),
+    amount: z.number().nonnegative(),
+  }),
+  failedGatewayAttempts: z.object({
+    count: z.number().int().nonnegative(),
+    attemptedAmount: z.number().nonnegative(),
+  }),
+  awaitingSettlement: z.object({
+    requests: z.number().int().nonnegative(),
+    amount: z.number().nonnegative(),
+  }),
+  aging: z.array(extraHoursFinanceSummaryAgingBucketSchema),
+  repeatDeferrers: z.array(extraHoursFinanceSummaryRepeatDeferrerSchema),
+});
+
+export const extraHoursFinanceSummaryResponseSchema = z.object({
+  terms: z.array(extraHoursFinanceTermReferenceSchema),
+  selectedTermId: z.string(),
+  summary: extraHoursFinanceSummarySchema,
+});
+export type ExtraHoursFinanceSummaryResponse = z.infer<
+  typeof extraHoursFinanceSummaryResponseSchema
+>;
+
+export const extraHoursFinanceSummaryQuerySchema = z
+  .object({
+    termId: z.preprocess(blankToUndefined, mongoObjectIdString.optional()),
+  })
+  .strict();
+
 export const extraHoursFinancialRecordDetailParamsSchema = z.object({
   requestId: z
     .string()
@@ -365,6 +443,7 @@ export const extraHoursFinancialRecordSearchQuerySchema = z
     dateTo: z.preprocess(blankToUndefined, financialRecordDateSchema.optional()),
     settlementOption: z.preprocess(blankToUndefined, extraHoursSettlementOptionSchema.optional()),
     status: z.preprocess(blankToUndefined, extraHoursSettlementStatusSchema.optional()),
+    paymentMethod: z.preprocess(blankToUndefined, z.enum(["wallet", "gateway"]).optional()),
     // Only requests with a Cancellation request the Coordinator has not yet reversed or declined.
     awaitingReversal: z.preprocess(blankToUndefined, z.enum(["true", "false"]).optional()),
   })
@@ -724,6 +803,26 @@ export function registerFinanceOpenApi(registry: OpenAPIRegistry) {
       401: { description: "Unauthenticated or inactive account" },
       403: {
         description: "Only coordinators and administrators may view financial records",
+        content: message,
+      },
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/finance/extra-hours/finance-summary",
+    summary:
+      "Coordinator or Administrator aggregated extra-hours money movement for one academic term",
+    request: { query: extraHoursFinanceSummaryQuerySchema },
+    responses: {
+      200: {
+        description:
+          "Per-term totals (billed, collected by wallet/gateway/installment, outstanding deferrals with due-date aging, refunds and cancellations), repeated deferrers, gateway attempt counts and the academic term list for selection",
+        content: json(extraHoursFinanceSummaryResponseSchema),
+      },
+      400: { description: "Malformed academic term identifier", content: message },
+      401: { description: "Unauthenticated or inactive account" },
+      403: {
+        description: "Only coordinators and administrators may view the finance summary",
         content: message,
       },
     },

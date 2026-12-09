@@ -118,12 +118,20 @@ export function workspaceNavigation(role?: string): NavigationItem[] {
       { to: "/extra-hours", label: "Extra hours", icon: "search", group: "Academic work" },
     );
   if (role === "coordinator" || role === "administrator")
-    items.push({
-      to: "/extra-hours/financial-records",
-      label: "Extra-hours records",
-      icon: "wallet",
-      group: "Academic work",
-    });
+    items.push(
+      {
+        to: "/extra-hours/financial-records",
+        label: "Extra-hours records",
+        icon: "wallet",
+        group: "Academic work",
+      },
+      {
+        to: "/extra-hours/finance-summary",
+        label: "Extra-hours finance summary",
+        icon: "list",
+        group: "Academic work",
+      },
+    );
   // The profile is reached from the account menu in the top bar, not the sidebar.
   return items;
 }
