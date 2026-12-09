@@ -86,6 +86,11 @@ export const demoUsers: DemoUser[] = [
   ...["Dr. Amr Farouk", "Dr. Manal Youssef", "Dr. Hany Adel", "Dr. Tamer Ibrahim"].map(
     (name, i) => ({ key: `advisor-${i + 2}`, role: "advisor" as const, name }),
   ),
+  ...Array.from({ length: 100 }, (_, i) => ({
+    key: `finance-demo-student-${i + 1}`,
+    role: "advising-student" as const,
+    name: `Finance Demo Student ${String(i + 1).padStart(3, "0")}`,
+  })),
 ];
 
 export function demoEmail(fixture: Pick<DemoUser, "key" | "role">) {

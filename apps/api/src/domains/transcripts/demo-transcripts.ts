@@ -227,7 +227,10 @@ export async function provisionDemoTranscripts(auth: Auth) {
     CourseAttemptResult.init(),
   ]);
   const students = (await getTaggedDemoUsers(auth)).filter(
-    (entry) => entry.fixture.role === "advising-student" && !entry.fixture.scheduleScenario,
+    (entry) =>
+      entry.fixture.role === "advising-student" &&
+      !entry.fixture.scheduleScenario &&
+      !entry.fixture.key.startsWith("finance-demo-student-"),
   );
   if (students.length === 0) return;
 
