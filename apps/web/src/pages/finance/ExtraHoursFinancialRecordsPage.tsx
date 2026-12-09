@@ -38,6 +38,7 @@ type FinancialRecordsLocationState = {
   dateTo?: string;
   settlementOption?: "" | NonNullable<ExtraHoursFinancialRecordFilters["settlementOption"]>;
   status?: "" | NonNullable<ExtraHoursFinancialRecordFilters["status"]>;
+  paymentMethod?: "" | "wallet" | "gateway";
   awaitingReversal?: "" | NonNullable<ExtraHoursFinancialRecordFilters["awaitingReversal"]>;
 };
 
@@ -76,6 +77,7 @@ function compactFilters(filters: {
   dateTo: string;
   settlementOption: "" | NonNullable<ExtraHoursFinancialRecordFilters["settlementOption"]>;
   status: "" | NonNullable<ExtraHoursFinancialRecordFilters["status"]>;
+  paymentMethod: "" | "wallet" | "gateway";
   awaitingReversal: "" | NonNullable<ExtraHoursFinancialRecordFilters["awaitingReversal"]>;
 }): ExtraHoursFinancialRecordFilters {
   return {
@@ -83,6 +85,7 @@ function compactFilters(filters: {
     ...(filters.dateTo ? { dateTo: filters.dateTo } : {}),
     ...(filters.settlementOption ? { settlementOption: filters.settlementOption } : {}),
     ...(filters.status ? { status: filters.status } : {}),
+    ...(filters.paymentMethod ? { paymentMethod: filters.paymentMethod } : {}),
     ...(filters.awaitingReversal ? { awaitingReversal: filters.awaitingReversal } : {}),
   };
 }
@@ -93,6 +96,14 @@ const settlementOptionLabels: Record<
 > = {
   "pay-now": "Pay now",
   "next-installment": "Next installment",
+};
+
+const paymentMethodLabels: Record<
+  NonNullable<ExtraHoursFinancialRecordFilters["paymentMethod"]>,
+  string
+> = {
+  wallet: "Wallet payment",
+  gateway: "Gateway payment",
 };
 
 const settlementStatusBadge = {
@@ -113,6 +124,7 @@ function describeSearch(search: ExtraHoursFinancialRecordSearch) {
   else if (filters.dateFrom) parts.push(`from ${filters.dateFrom}`);
   else if (filters.dateTo) parts.push(`until ${filters.dateTo}`);
   if (filters.settlementOption) parts.push(settlementOptionLabels[filters.settlementOption]);
+  if (filters.paymentMethod) parts.push(paymentMethodLabels[filters.paymentMethod]);
   if (filters.status) parts.push(humanize(filters.status));
   if (filters.awaitingReversal) parts.push("Awaiting reversal");
   return parts;
@@ -158,6 +170,9 @@ export function ExtraHoursFinancialRecordsPage() {
   const [status, setStatus] = useState<
     "" | NonNullable<ExtraHoursFinancialRecordFilters["status"]>
   >(restored?.status ?? "");
+  const [paymentMethod, setPaymentMethod] = useState<"" | "wallet" | "gateway">(
+    restored?.paymentMethod ?? "",
+  );
   const [awaitingReversal, setAwaitingReversal] = useState<
     "" | NonNullable<ExtraHoursFinancialRecordFilters["awaitingReversal"]>
   >(restored?.awaitingReversal ?? "");
@@ -181,6 +196,7 @@ export function ExtraHoursFinancialRecordsPage() {
       dateTo,
       settlementOption,
       status,
+      paymentMethod,
       awaitingReversal,
     };
   }
@@ -218,6 +234,7 @@ export function ExtraHoursFinancialRecordsPage() {
             dateTo,
             settlementOption,
             status,
+            paymentMethod,
             awaitingReversal,
           });
           const hasFilters = Object.keys(filters).length > 0;
@@ -296,6 +313,7 @@ export function ExtraHoursFinancialRecordsPage() {
               setDateTo("");
               setSettlementOption("");
               setStatus("");
+              setPaymentMethod("");
               setAwaitingReversal("");
               setSubmitted({});
               setInputError(null);
@@ -310,7 +328,7 @@ export function ExtraHoursFinancialRecordsPage() {
           className="grid gap-3 border-t border-line pt-4"
           aria-label="Filter extra-hours financial records"
         >
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(5,minmax(0,1fr))_auto] xl:items-end">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(6,minmax(0,1fr))_auto] xl:items-end">
             <div className="min-w-0">
               <label className={detailLabel} htmlFor="financial-record-date-from">
                 From date
@@ -387,6 +405,24 @@ export function ExtraHoursFinancialRecordsPage() {
               </select>
             </div>
             <div className="min-w-0">
+              <label className={detailLabel} htmlFor="financial-record-payment-method">
+                Payment method
+              </label>
+              <select
+                id="financial-record-payment-method"
+                className={fieldInput}
+                value={paymentMethod}
+                onChange={(event) => {
+                  setPaymentMethod(event.target.value as "" | "wallet" | "gateway");
+                  clearSubmitted();
+                }}
+              >
+                <option value="">All payment methods</option>
+                <option value="wallet">Wallet</option>
+                <option value="gateway">Gateway</option>
+              </select>
+            </div>
+            <div className="min-w-0">
               <label className={detailLabel} htmlFor="financial-record-awaiting-reversal">
                 Cancellation requests
               </label>
@@ -411,6 +447,7 @@ export function ExtraHoursFinancialRecordsPage() {
                 setDateTo("");
                 setSettlementOption("");
                 setStatus("");
+                setPaymentMethod("");
                 setAwaitingReversal("");
                 clearSubmitted();
               }}

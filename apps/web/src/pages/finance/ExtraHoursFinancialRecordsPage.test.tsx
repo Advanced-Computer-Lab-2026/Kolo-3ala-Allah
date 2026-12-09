@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
       dateTo?: string;
       settlementOption?: string;
       status?: string;
+      paymentMethod?: string;
     };
   },
   phase: "idle" as "idle" | "loading" | "empty" | "error" | "results",
@@ -313,6 +314,23 @@ describe("REQ-100 extra-hours financial record filters", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect((screen.getByLabelText("Status") as HTMLSelectElement).value).toBe("");
     expect((screen.getByLabelText("Settlement option") as HTMLSelectElement).value).toBe("");
+  });
+
+  it("filters by payment method and clears it with Clear filters", () => {
+    mocks.phase = "results";
+    renderPage();
+    expect(screen.getByLabelText("Payment method")).toBeDefined();
+
+    fireEvent.change(screen.getByLabelText("Payment method"), { target: { value: "wallet" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(mocks.search).toEqual({ filters: { paymentMethod: "wallet" } });
+
+    // Editing another filter clears stale results until resubmitted.
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "settled" } });
+    expect(mocks.search).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect((screen.getByLabelText("Payment method") as HTMLSelectElement).value).toBe("");
   });
 
   it("rejects a reversed date range before querying", () => {

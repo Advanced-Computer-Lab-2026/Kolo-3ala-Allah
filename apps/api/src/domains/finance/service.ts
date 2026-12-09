@@ -43,7 +43,7 @@ import {
 
 type ExtraHoursFinancialRecord = z.infer<typeof extraHoursFinancialRecordSchema>;
 type ExtraHoursFinancialRecordDetail = z.infer<typeof extraHoursFinancialRecordDetailSchema>;
-type SettledExtraHoursRequest = {
+export type SettledExtraHoursRequest = {
   _id: Types.ObjectId;
   studentUserId: string;
   status: "deferred" | "paid" | "cancelled";
@@ -1083,7 +1083,12 @@ export function isExactExtraHoursDeferredChargeLineage(
   );
 }
 
-async function mapExtraHoursFinancialRecords(
+/**
+ * Build the canonical financial records for settled (paid/deferred/cancelled) extra-hours
+ * requests, applying exact wallet-payment and deferred-charge lineage checks. Shared by the
+ * REQ-99 search and the per-term finance summary so both always agree on what a record is.
+ */
+export async function mapExtraHoursFinancialRecords(
   requests: SettledExtraHoursRequest[],
 ): Promise<ExtraHoursFinancialRecord[]> {
   if (requests.length === 0) return [];
@@ -1095,9 +1100,14 @@ async function mapExtraHoursFinancialRecords(
     request.paymentTransactionId ? [request.paymentTransactionId] : [],
   );
   const [charges, payments, students] = await Promise.all([
-    chargeIds.length === 0
+    chargeIds.length === 0 && requests.length === 0
       ? Promise.resolve([])
-      : DeferredCharge.find({ _id: { $in: chargeIds } })
+      : DeferredCharge.find({
+          $or: [
+            ...(chargeIds.length > 0 ? [{ _id: { $in: chargeIds } }] : []),
+            { requestId: { $in: requests.map((request) => request._id) } },
+          ],
+        })
           .select("status confirmedAt requestId amount")
           .lean(),
     paymentIds.length === 0
@@ -1173,9 +1183,10 @@ async function mapExtraHoursFinancialRecords(
       !(request.status === "cancelled" && request.reversalType === "deferred-charge-cancellation")
     )
       continue;
-    if (!request.deferredChargeId) continue;
-    const charge = chargeById.get(request.deferredChargeId.toString());
-    if (!isExactExtraHoursDeferredChargeLineage(charge, requestId, request.totalCost)) continue;
+    const charge = request.deferredChargeId
+      ? chargeById.get(request.deferredChargeId.toString())
+      : charges.find((candidate) => candidate.requestId?.toString() === requestId);
+    if (!charge) continue;
     const settlementStatus =
       charge!.status === "outstanding" ||
       charge!.status === "settled" ||
@@ -1183,6 +1194,7 @@ async function mapExtraHoursFinancialRecords(
         ? charge!.status
         : null;
     if (!settlementStatus) continue;
+    if (!isExactExtraHoursDeferredChargeLineage(charge, requestId, request.totalCost)) continue;
     records.push({
       requestId,
       student,
@@ -1192,7 +1204,7 @@ async function mapExtraHoursFinancialRecords(
       paymentMethod: null,
       settlementStatus: request.status === "cancelled" ? "cancelled" : settlementStatus,
       transactionReference: null,
-      deferredChargeReference: request.deferredChargeId.toString(),
+      deferredChargeReference: charge!._id.toString(),
       recordedAt: (
         charge!.confirmedAt ??
         request.activatedAt ??
@@ -1283,10 +1295,12 @@ export function matchesFinancialRecordFilters(
     dateTo?: string | undefined;
     settlementOption?: "pay-now" | "next-installment" | undefined;
     status?: "outstanding" | "settled" | "cancelled" | undefined;
+    paymentMethod?: "wallet" | "gateway" | undefined;
   },
 ) {
   if (input.settlementOption && record.settlementOption !== input.settlementOption) return false;
   if (input.status && record.settlementStatus !== input.status) return false;
+  if (input.paymentMethod && record.paymentMethod !== input.paymentMethod) return false;
   const recordedAt = new Date(record.recordedAt);
   const { lower, upper } = recordedAtBounds(input.dateFrom, input.dateTo);
   if (lower && recordedAt < lower) return false;
@@ -1303,6 +1317,7 @@ export async function searchExtraHoursFinancialRecords(input: {
   dateTo?: string | undefined;
   settlementOption?: "pay-now" | "next-installment" | undefined;
   status?: "outstanding" | "settled" | "cancelled" | undefined;
+  paymentMethod?: "wallet" | "gateway" | undefined;
   awaitingReversal?: "true" | "false" | undefined;
 }): Promise<ExtraHoursFinancialRecord[]> {
   const statuses = requestStatusesForSettlementOption(input.settlementOption);

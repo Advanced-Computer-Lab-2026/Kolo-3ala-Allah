@@ -24,6 +24,204 @@ function demoEligibilitySnapshot(requestedHours: number) {
   });
 }
 
+const financeDemoStudentPrefix = "finance-demo-student-";
+
+function financeDemoNumber(key: string) {
+  return Number(key.slice(financeDemoStudentPrefix.length));
+}
+
+async function provisionBulkFinanceDemoRecord(
+  studentUserId: string,
+  studentKey: string,
+  advisorUserId: string | undefined,
+) {
+  const index = financeDemoNumber(studentKey);
+  const requestedHours = 2 + (index % 9);
+  const pricePerHour = [75, 100, 125, 150][index % 4]!;
+  const recordKind = index % 8;
+  const status = (recordKind < 4 ? "paid" : recordKind < 6 ? "deferred" : "cancelled") as
+    | "paid"
+    | "deferred"
+    | "cancelled";
+  const paymentMethod = (index % 3 === 0 ? "gateway" : "wallet") as "wallet" | "gateway";
+  const reversalType =
+    status === "cancelled" ? (recordKind === 6 ? "refund" : "deferred-charge-cancellation") : null;
+  const totalCost = requestedHours * pricePerHour;
+  const demoKey = `bulk-finance-${index}`;
+  const query = { studentUserId, seedTag: demoSeedTag, demoKey };
+  const request = {
+    ...query,
+    advisorUserId: advisorUserId ?? null,
+    academicTermId: demoTermId,
+    status,
+    courses: [
+      {
+        courseCode: `DEMO ${500 + (index % 6)}`,
+        courseName: [
+          "Applied Algorithms",
+          "Software Engineering",
+          "Database Systems",
+          "Computer Networks",
+          "Data Visualization",
+          "Information Security",
+        ][index % 6]!,
+        creditHours: requestedHours,
+        pricePerHour,
+        subtotal: totalCost,
+      },
+    ],
+    requestedHours,
+    totalCost,
+    eligibilitySnapshot: demoEligibilitySnapshot(requestedHours),
+    approvedAt: new Date(`2026-${String(1 + (index % 11)).padStart(2, "0")}-15T09:00:00.000Z`),
+    createdAt: new Date(`2026-${String(1 + (index % 11)).padStart(2, "0")}-14T09:00:00.000Z`),
+    ...(status === "paid"
+      ? {
+          activatedAt: new Date(
+            `2026-${String(1 + (index % 11)).padStart(2, "0")}-16T09:00:00.000Z`,
+          ),
+          activatedCreditHours: requestedHours,
+          activeCourseCodes: [`DEMO ${500 + (index % 6)}`],
+          paymentMethod,
+          ...(paymentMethod === "gateway"
+            ? { gatewayPaymentReference: `chronos-demo-bulk-gateway-${index}` }
+            : {}),
+        }
+      : status === "deferred"
+        ? {}
+        : {
+            reversalType,
+            cancelledAt: new Date(
+              `2026-${String(1 + (index % 11)).padStart(2, "0")}-20T09:00:00.000Z`,
+            ),
+          }),
+  };
+
+  const savedRequest = await ExtraHoursRequest.findOneAndUpdate(
+    query,
+    { $setOnInsert: request },
+    { upsert: true, returnDocument: "after", runValidators: true },
+  );
+  if (!savedRequest) throw new Error(`Bulk finance demo request ${demoKey} was not created.`);
+  await ExtraHoursRequest.updateOne(
+    { _id: savedRequest._id, studentUserId },
+    { $set: { status, reversalType } },
+    { runValidators: true },
+  );
+  if (status === "paid" && paymentMethod === "wallet") {
+    const transaction = await WalletTransaction.findOneAndUpdate(
+      {
+        userId: studentUserId,
+        seedTag: demoSeedTag,
+        type: "payment-debit",
+        "related.id": savedRequest._id.toString(),
+      },
+      {
+        $setOnInsert: {
+          userId: studentUserId,
+          seedTag: demoSeedTag,
+          type: "payment-debit",
+          amount: totalCost,
+          occurredAt: savedRequest.activatedAt ?? new Date(),
+          related: {
+            type: "request",
+            id: savedRequest._id.toString(),
+            label: "Wallet payment for approved extra hours",
+          },
+          resultingBalance: 1000,
+        },
+      },
+      { upsert: true, returnDocument: "after", runValidators: true },
+    );
+    if (!transaction) throw new Error(`Bulk finance demo payment ${demoKey} was not created.`);
+    await ExtraHoursRequest.updateOne(
+      { _id: savedRequest._id, studentUserId },
+      { $set: { paymentTransactionId: transaction._id } },
+    );
+  }
+  if (status === "cancelled" && reversalType === "refund" && paymentMethod === "wallet") {
+    const transaction = await WalletTransaction.findOneAndUpdate(
+      {
+        userId: studentUserId,
+        seedTag: demoSeedTag,
+        type: "payment-debit",
+        "related.id": savedRequest._id.toString(),
+      },
+      {
+        $setOnInsert: {
+          userId: studentUserId,
+          seedTag: demoSeedTag,
+          type: "payment-debit",
+          amount: totalCost,
+          occurredAt: savedRequest.createdAt ?? new Date(),
+          related: {
+            type: "request",
+            id: savedRequest._id.toString(),
+            label: "Wallet payment later refunded",
+          },
+          resultingBalance: 1000,
+        },
+      },
+      { upsert: true, returnDocument: "after", runValidators: true },
+    );
+    if (!transaction) throw new Error(`Bulk finance demo refund ${demoKey} was not created.`);
+    await ExtraHoursRequest.updateOne(
+      { _id: savedRequest._id, studentUserId },
+      { $set: { paymentTransactionId: transaction._id, paymentMethod: "wallet" } },
+    );
+  }
+  if (status === "cancelled" && reversalType === "refund" && paymentMethod === "gateway") {
+    await ExtraHoursRequest.updateOne(
+      { _id: savedRequest._id, studentUserId },
+      {
+        $set: {
+          paymentMethod: "gateway",
+          gatewayPaymentReference: `chronos-demo-bulk-refund-${studentUserId}-${index}`,
+          activatedAt: savedRequest.activatedAt ?? savedRequest.createdAt ?? new Date(),
+        },
+      },
+    );
+  }
+  if (status === "deferred" || reversalType === "deferred-charge-cancellation") {
+    const dueOffsets = [-20, 15, 45, 90];
+    const dueAt = new Date(Date.now() + dueOffsets[index % dueOffsets.length]! * 86_400_000);
+    const installment = await UniversityInstallment.findOneAndUpdate(
+      { studentUserId, seedTag: demoSeedTag, demoKey: `bulk-installment-${index}` },
+      {
+        $setOnInsert: {
+          studentUserId,
+          seedTag: demoSeedTag,
+          demoKey: `bulk-installment-${index}`,
+          dueAt,
+          status: "upcoming",
+        },
+      },
+      { upsert: true, returnDocument: "after", runValidators: true },
+    );
+    if (!installment) throw new Error(`Bulk finance installment ${demoKey} was not created.`);
+    const charge = await DeferredCharge.findOneAndUpdate(
+      { studentUserId, seedTag: demoSeedTag, requestId: savedRequest._id },
+      {
+        $setOnInsert: {
+          studentUserId,
+          seedTag: demoSeedTag,
+          requestId: savedRequest._id,
+          installmentId: installment._id,
+          amount: totalCost,
+          status: reversalType === "deferred-charge-cancellation" ? "cancelled" : "outstanding",
+          confirmedAt: savedRequest.createdAt ?? new Date(),
+        },
+      },
+      { upsert: true, returnDocument: "after", runValidators: true },
+    );
+    if (!charge) throw new Error(`Bulk finance charge ${demoKey} was not created.`);
+    await ExtraHoursRequest.updateOne(
+      { _id: savedRequest._id, studentUserId },
+      { $set: { deferredChargeId: charge._id } },
+    );
+  }
+}
+
 /**
  * Idempotently attach the fixture eligibility snapshot to a known tagged demo
  * ExtraHoursRequest. Does not touch untagged/unknown legacy records.
@@ -197,6 +395,11 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
       await DeferredCharge.deleteMany({ studentUserId: user.id, seedTag: demoSeedTag });
       await ExtraHoursRequest.deleteMany({ studentUserId: user.id, seedTag: demoSeedTag });
       await UniversityInstallment.deleteMany({ studentUserId: user.id, seedTag: demoSeedTag });
+      continue;
+    }
+
+    if (fixture.key.startsWith(financeDemoStudentPrefix)) {
+      await provisionBulkFinanceDemoRecord(user.id, fixture.key, demoAdvisorId);
       continue;
     }
 

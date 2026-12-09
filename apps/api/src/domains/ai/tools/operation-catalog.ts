@@ -587,6 +587,10 @@ const OPERATION_METADATA: Record<string, OperationMeta> = {
     allowedRoles: COORDINATOR_AND_ADMIN,
     requirementIds: [98, 99, 100],
   },
+  "GET /api/finance/extra-hours/finance-summary": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [98, 99, 100],
+  },
   "GET /api/finance/extra-hours/financial-records/{requestId}": {
     allowedRoles: COORDINATOR_AND_ADMIN,
     requirementIds: [101],

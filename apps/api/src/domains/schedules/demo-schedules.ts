@@ -194,7 +194,11 @@ export async function provisionDemoSchedules(
           currentOfferings.map((o) => o.courseCode),
           session,
         );
-        for (const { fixture, user } of entries.filter((e) => e.fixture.role.endsWith("student"))) {
+        for (const { fixture, user } of entries.filter(
+          (e) =>
+            e.fixture.role.endsWith("student") &&
+            !e.fixture.key.startsWith("finance-demo-student-"),
+        )) {
           const profile = await getStudentDetails(user.id);
           if (!profile) continue;
           const context = await getScheduleStudent(user.id);

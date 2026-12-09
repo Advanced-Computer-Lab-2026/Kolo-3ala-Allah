@@ -115,7 +115,9 @@ export async function provisionDemoProfiles(
         ? 0
         : fixture.key === "advising-student"
           ? 1
-          : Number(fixture.key.split("-").at(-1));
+          : fixture.key.startsWith("finance-demo-student-")
+            ? 20000 + Number(fixture.key.split("-").at(-1))
+            : Number(fixture.key.split("-").at(-1));
     const role = fixture.role;
     const advisor = advisors.length
       ? advisors[Math.max(0, index - 1) % advisors.length]?.user
