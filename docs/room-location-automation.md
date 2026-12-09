@@ -35,7 +35,7 @@ the stages below are new work and are not collectively ready yet.
 | 2     | Database-provisioned fictional lecture halls and location type         | Implemented; verification below |
 | 3     | Atomic demo cleanup, hall assignment and conflict-free relocation      | Implemented; verification below |
 | 4     | Calculated availability and repeating reservation permissions          | Implemented; verification below |
-| 5A    | Hall eligibility, approval/rejection/withdrawal/expiration and notices | Pending                         |
+| 5A    | Hall eligibility, approval/rejection/withdrawal/expiration and notices | Implemented; verification below |
 | 5B    | Availability inspector, advisor hall requests and staff decisions      | Pending                         |
 | 6     | Combined verification, fictional workflows and delivery documentation  | Pending                         |
 
@@ -540,3 +540,117 @@ The 387 gated tests were not run in this gate; the focused new permission suite
 and existing catalogue/availability integration suites used their own disposable
 replica sets. All **339** previously tracked test/fixture/helper paths and the
 root README have no diff against the starting checkout. `git diff --check` passed.
+
+## Step 5A — Hall eligibility and approval rules
+
+This backend stage adds an advisor-only hall request lifecycle. Ordinary rooms
+still confirm instantly; the instant-booking endpoint continues to reject halls.
+Normal/advising students cannot submit or inspect hall requests. Active advisors
+can submit and list their own requests, and withdraw their own future pending
+requests. Administrators/coordinators can list the approval queue and approve or
+reject a current future pending request. Rejection requires a nonblank reason.
+The Step 5B screens and advisor hall discovery are deliberately still pending.
+
+### Rules and atomic behavior
+
+- Requests use the existing booking input, Cairo time boundaries, duration,
+  advance-window, attendance, physical opening hours and selected weekly
+  permissions. Published teaching, confirmed bookings and active closures are
+  checked on submission and checked again on approval. Pending requests do not
+  hold the room and do not cause personal-overlap or teaching conflicts.
+- Future pending requests count alongside upcoming/ongoing confirmed bookings
+  toward the organizer's existing booking-count limit, including when booking
+  ordinary rooms. Approval excludes the request being converted from that count.
+  Derived-expired, rejected and withdrawn requests do not consume future limits.
+- Submission is idempotent by organizer/request key and canonical payload hash.
+  Different payloads with the same key conflict. Decisions and withdrawals use
+  current request revisions; equivalent terminal retries return the prior result
+  without duplicating confirmations or notices. Opposing terminal actions fail.
+- Approval checks the organizer's current active advisor role and advising
+  membership and the approver's current active staff role inside the transaction.
+  Public accounts helpers conditionally increment the existing eligibility version
+  to serialize eligibility checks with concurrent account changes, without changing
+  roles, membership or activity. No other domain accesses account persistence.
+- The shared catalogue lock serializes hall decisions with bookings, closures,
+  permission edits and timetable changes. The conditional request transition,
+  confirmed reservation, eligibility coordination and durable in-app notices commit
+  together. Two overlapping approvals cannot both succeed. Notification enqueue
+  failure rolls the transition, confirmation and queued notices back together.
+- Submission notifies active approval staff; decisions and withdrawal notify the
+  organizer. Approval also emits the existing reservation-confirmed notice. No
+  email or external message is sent. Notices have no action URL until Step 5B.
+- A pending request becomes derived **expired** at its requested start instant.
+  Reads expose that state and mutations reject it without rewriting the stored
+  pending record, deleting history, or running a background expiration job. There
+  is no separate expiration notification worker in this stage.
+- Approved requests retain their decision history and linked reservation ID.
+  Confirmed halls use existing owner/staff cancellation, closure cancellation,
+  timetable protection and reservation notifications. Cancelling the reservation
+  does not erase or rewrite the original request decision.
+
+### API
+
+All routes require authentication. Writes require a trusted origin. Schemas are
+strict and never accept organizer or approver identity from the request body.
+
+| Method and route                                     | Behavior                                                                                                 |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `POST /api/rooms/hall-requests`                      | Active advisor submits an idempotent pending request.                                                    |
+| `GET /api/rooms/hall-requests`                       | Advisors see only their own history; approval staff see the queue, with pagination and status filtering. |
+| `POST /api/rooms/hall-requests/{requestId}/decision` | Active approval staff approve or reject using a current revision.                                        |
+| `POST /api/rooms/hall-requests/{requestId}/withdraw` | The advisor owner withdraws a current future pending request.                                            |
+
+The new endpoints are excluded from unreviewed chatbot execution. Backend Zod and
+route declarations generate ignored OpenAPI/client type artifacts. No frontend
+call sites or UI were changed in Step 5A; those integrations remain Step 5B.
+
+### Files changed
+
+| File                                                           | Purpose                                                                                                                        |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/api/src/domains/rooms/hall-request-model.ts`             | Stores request ownership, payload identity, decision history, revisions and confirmation links with query/idempotency indexes. |
+| `apps/api/src/domains/rooms/hall-request-contract.ts`          | Defines hall lifecycle inputs, views, status filters and OpenAPI routes from backend schemas.                                  |
+| `apps/api/src/domains/rooms/hall-request-service.ts`           | Implements eligibility, submission, approval, rejection, withdrawal, derived expiration and atomic notifications.              |
+| `apps/api/src/domains/rooms/hall-request-routes.ts`            | Exposes authenticated hall endpoints with trusted-origin, role, schema and error handling.                                     |
+| `apps/api/src/domains/rooms/reservation-service.ts`            | Shares transaction-time booking validation and counts future pending hall requests against ordinary booking limits.            |
+| `apps/api/src/domains/accounts/identity-service.ts`            | Exposes transaction-safe advisor/staff eligibility claims and the active approval-notice recipient lookup.                     |
+| `apps/api/src/domains/ai/tools/operation-catalog.ts`           | Keeps new hall workflows excluded from chatbot execution until explicitly reviewed.                                            |
+| `apps/api/src/app.ts`                                          | Mounts hall routes before the generic staff room-catalogue router.                                                             |
+| `apps/api/src/openapi.ts`                                      | Registers the hall request contracts for generation.                                                                           |
+| `apps/api/src/domains/rooms/hall-requests.integration.test.ts` | Adds isolated lifecycle, eligibility, concurrency, limit, cancellation and notification-rollback coverage.                     |
+| `apps/api/src/domains/rooms/hall-request-routes.test.ts`       | Adds authentication, student-role and trusted-origin rejection coverage before submission.                                     |
+| `docs/room-location-automation.md`                             | Records Step 5A scope, changed files, database effects and verification.                                                       |
+
+### Database effects and verification
+
+No application-data migration, demo initialization or live hall decision was run.
+Verification used fictional users and disposable MongoDB replica sets; those
+instances were stopped after testing. No existing university/demo room, schedule,
+user, request, booking or financial record was intentionally changed. On future
+application use, requests live in the new `HallRequest` collection; approval adds
+an ordinary confirmed reservation, records the request decision, and queues
+notifications atomically. Eligibility and catalogue versions are coordination
+writes. Existing records need no backfill. Expiration is read-derived.
+
+The starting checkout was clean at HEAD `07d469f`. All 340 previously tracked
+files matching test/fixture/helper paths and root README remain unchanged; both
+new test files are additive. No branch, commit or push was created.
+
+Focused checks passed: 46 tests across lifecycle and unchanged advisor booking,
+reservation, closure-cancellation and AI catalogue suites; after adding the final
+membership, late-notice rollback and cancellation cases, 15 tests passed across
+hall HTTP authorization, hall lifecycle and unchanged advisor-booking suites.
+Early new-test fixture failures (missing required policy audit fields, widened
+TypeScript literals and student email domain) were corrected only in the new tests.
+Existing tests were not changed to accommodate the implementation.
+
+No UI changed, so no new browser/responsive/accessibility checks were performed.
+Full database-backed CI coverage and the Step 5B screens remain separate from the
+focused backend verification. Final project-gate results are recorded below.
+
+Final `pnpm check`: exit 0. Formatting, lint, generated API contracts, type checks,
+API **2,077 passed / 387 MongoDB-gated skipped** (175 passed / 62 skipped files),
+web **655 passed** (90 files), and both production builds passed. The final new
+hall tests use their own disposable replica set and did run; the 387 gated tests
+were not run by this local gate. Final documentation formatting and
+`git diff --check` passed. No browser checks were needed for this backend-only stage.

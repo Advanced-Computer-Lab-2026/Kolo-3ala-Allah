@@ -1,3 +1,4 @@
+import { HallRequest } from "./hall-request-model.js";
 import { reservationOpeningHours } from "./reservation-hours.js";
 import { createHash } from "node:crypto";
 import type { ClientSession, InferSchemaType } from "mongoose";
@@ -74,6 +75,105 @@ export type ReservationRuntime = {
   onCreated?: (reservation: ReservationView, session: ClientSession) => Promise<void>;
   onCancelled?: (reservation: ReservationView, session: ClientSession) => Promise<void>;
 };
+/** Shared transaction-time checks for instant rooms, hall submission and approval. */
+export async function validateRoomBooking(
+  actor: ReservationActor,
+  parsed: CreateReservationInput,
+  session: ClientSession,
+  now: Date,
+  allowHall = false,
+  excludeRequestId?: string,
+) {
+  assertRoomBooker(actor);
+  const startsAt = new Date(parsed.startsAt),
+    endsAt = new Date(parsed.endsAt);
+  const policy = await roomService.getPolicy(session);
+  const start = cairoLocalParts(startsAt),
+    end = cairoLocalParts(endsAt);
+  const duration = (endsAt.getTime() - startsAt.getTime()) / 60000;
+  const latest = new Date(`${cairoLocalParts(now).date}T12:00:00Z`);
+  latest.setUTCDate(latest.getUTCDate() + policy.advanceDays);
+  if (startsAt <= now) throw new RoomBookingError(400, "Choose a future booking time.");
+  if (start.date !== end.date)
+    throw new RoomBookingError(400, "Bookings must start and end on the same Cairo date.");
+  if (start.date > latest.toISOString().slice(0, 10))
+    throw new RoomBookingError(
+      400,
+      `Book no more than ${policy.advanceDays} Cairo calendar days ahead.`,
+    );
+  if (
+    duration > policy.maxDurationMinutes ||
+    duration % policy.incrementMinutes !== 0 ||
+    start.minute % policy.incrementMinutes !== 0 ||
+    end.minute % policy.incrementMinutes !== 0 ||
+    startsAt.getUTCSeconds() !== 0 ||
+    endsAt.getUTCSeconds() !== 0 ||
+    startsAt.getUTCMilliseconds() !== 0 ||
+    endsAt.getUTCMilliseconds() !== 0
+  )
+    throw new RoomBookingError(
+      400,
+      `Use ${policy.incrementMinutes}-minute boundaries and a duration up to ${policy.maxDurationMinutes} minutes.`,
+    );
+  const room = await Room.findById(parsed.roomId.toLowerCase()).session(session).lean();
+  if (!room) throw new RoomBookingError(404, "Room not found.");
+  if (room.locationType === "lecture-hall" && !allowHall)
+    throw new RoomBookingError(403, "Lecture halls require an advisor request and staff approval.");
+  if (allowHall && (room.locationType !== "lecture-hall" || actor.role !== "advisor"))
+    throw new RoomBookingError(403, "Only active advisors may request lecture halls.");
+  if (!room.active || !room.bookable || !room.reviewedAt || room.capacity < parsed.attendance)
+    throw new RoomBookingError(
+      409,
+      "This room is unavailable or cannot accommodate the requested attendance. Refresh availability.",
+    );
+  const day = cairoDay(start.date);
+  const open = reservationOpeningHours(room)
+    .filter((hours) => hours.day === day.day)
+    .flatMap((hours) => day.wallRanges(hours.startTime, hours.endTime));
+  const teaching = await getPublishedRoomOccupancy(start.date, room.aliasKeys, session);
+  const window = {
+    roomId: room._id.toString(),
+    startsAt: { $lt: endsAt },
+    endsAt: { $gt: startsAt },
+  };
+  const reservations = await RoomReservation.find({ ...window, status: "confirmed" })
+    .session(session)
+    .lean();
+  const blocks = await RoomBlock.find({ ...window, active: true })
+    .session(session)
+    .lean();
+  const free = freeRoomIntervals(open, [...teaching, ...reservations, ...blocks], duration);
+  if (!free.some((range) => range.startsAt <= startsAt && range.endsAt >= endsAt))
+    throw new RoomBookingError(
+      409,
+      "This time is no longer available. Refresh availability and choose another interval.",
+    );
+  const personalOverlap = await RoomReservation.exists({
+    organizerId: actor.id,
+    status: "confirmed",
+    startsAt: { $lt: endsAt },
+    endsAt: { $gt: startsAt },
+  }).session(session);
+  if (personalOverlap)
+    throw new RoomBookingError(409, "You already have a room reservation at this time.");
+  const upcoming = await RoomReservation.countDocuments({
+    organizerId: actor.id,
+    status: "confirmed",
+    endsAt: { $gt: now },
+  }).session(session);
+  const pending = await HallRequest.countDocuments({
+    organizerId: actor.id,
+    status: "pending",
+    startsAt: { $gt: now },
+    ...(excludeRequestId ? { _id: { $ne: excludeRequestId } } : {}),
+  }).session(session);
+  if (upcoming + pending >= policy.maxUpcomingBookings)
+    throw new RoomBookingError(
+      409,
+      `You may hold at most ${policy.maxUpcomingBookings} upcoming or ongoing reservations, including future pending hall requests.`,
+    );
+  return room;
+}
 export function createRoomReservationService(runtime: ReservationRuntime = {}) {
   const clock = () => runtime.now?.() ?? new Date();
   return {
@@ -105,83 +205,7 @@ export function createRoomReservationService(runtime: ReservationRuntime = {}) {
             );
           return { reservation: reservationView(replay, now), created: false };
         }
-        const policy = await roomService.getPolicy(session);
-        const start = cairoLocalParts(startsAt),
-          end = cairoLocalParts(endsAt);
-        const duration = (endsAt.getTime() - startsAt.getTime()) / 60000;
-        const latest = new Date(`${cairoLocalParts(now).date}T12:00:00Z`);
-        latest.setUTCDate(latest.getUTCDate() + policy.advanceDays);
-        if (startsAt <= now) throw new RoomBookingError(400, "Choose a future booking time.");
-        if (start.date !== end.date)
-          throw new RoomBookingError(400, "Bookings must start and end on the same Cairo date.");
-        if (start.date > latest.toISOString().slice(0, 10))
-          throw new RoomBookingError(
-            400,
-            `Book no more than ${policy.advanceDays} Cairo calendar days ahead.`,
-          );
-        if (
-          duration > policy.maxDurationMinutes ||
-          duration % policy.incrementMinutes !== 0 ||
-          start.minute % policy.incrementMinutes !== 0 ||
-          end.minute % policy.incrementMinutes !== 0 ||
-          startsAt.getUTCSeconds() !== 0 ||
-          endsAt.getUTCSeconds() !== 0 ||
-          startsAt.getUTCMilliseconds() !== 0 ||
-          endsAt.getUTCMilliseconds() !== 0
-        )
-          throw new RoomBookingError(
-            400,
-            `Use ${policy.incrementMinutes}-minute boundaries and a duration up to ${policy.maxDurationMinutes} minutes.`,
-          );
-        const room = await Room.findById(canonical.roomId).session(session).lean();
-        if (!room) throw new RoomBookingError(404, "Room not found.");
-        if (room.locationType === "lecture-hall")
-          throw new RoomBookingError(403, "Lecture-hall reservation requests are not enabled yet.");
-        if (!room.active || !room.bookable || !room.reviewedAt || room.capacity < parsed.attendance)
-          throw new RoomBookingError(
-            409,
-            "This room is unavailable or cannot accommodate the requested attendance. Refresh availability.",
-          );
-        const day = cairoDay(start.date);
-        const open = reservationOpeningHours(room)
-          .filter((hours) => hours.day === day.day)
-          .flatMap((hours) => day.wallRanges(hours.startTime, hours.endTime));
-        const teaching = await getPublishedRoomOccupancy(start.date, room.aliasKeys, session);
-        const window = {
-          roomId: room._id.toString(),
-          startsAt: { $lt: endsAt },
-          endsAt: { $gt: startsAt },
-        };
-        const reservations = await RoomReservation.find({ ...window, status: "confirmed" })
-          .session(session)
-          .lean();
-        const blocks = await RoomBlock.find({ ...window, active: true })
-          .session(session)
-          .lean();
-        const free = freeRoomIntervals(open, [...teaching, ...reservations, ...blocks], duration);
-        if (!free.some((range) => range.startsAt <= startsAt && range.endsAt >= endsAt))
-          throw new RoomBookingError(
-            409,
-            "This time is no longer available. Refresh availability and choose another interval.",
-          );
-        const personalOverlap = await RoomReservation.exists({
-          organizerId: actor.id,
-          status: "confirmed",
-          startsAt: { $lt: endsAt },
-          endsAt: { $gt: startsAt },
-        }).session(session);
-        if (personalOverlap)
-          throw new RoomBookingError(409, "You already have a room reservation at this time.");
-        const upcoming = await RoomReservation.countDocuments({
-          organizerId: actor.id,
-          status: "confirmed",
-          endsAt: { $gt: now },
-        }).session(session);
-        if (upcoming >= policy.maxUpcomingBookings)
-          throw new RoomBookingError(
-            409,
-            `You may hold at most ${policy.maxUpcomingBookings} upcoming or ongoing reservations.`,
-          );
+        const room = await validateRoomBooking(actor, parsed, session, now);
         const [created] = await RoomReservation.create(
           [
             {

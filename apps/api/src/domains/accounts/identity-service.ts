@@ -1,5 +1,41 @@
 import { Types } from "mongoose";
 import { AccountIdentity } from "./model.js";
+import type { ClientSession } from "mongoose";
+
+/** Serialize hall eligibility with concurrent account role/activity changes. */
+export async function claimHallAdvisor(userId: string, session: ClientSession) {
+  if (!Types.ObjectId.isValid(userId)) return null;
+  const user = await AccountIdentity.findOneAndUpdate(
+    { _id: userId, role: "advisor", active: true, advisorMembershipActive: { $ne: false } },
+    { $inc: { advisorEligibilityVersion: 1 } },
+    { session, returnDocument: "after" },
+  )
+    .select("name email role active")
+    .lean();
+  if (!user?.name || !user.email) return null;
+  return { id: userId, name: user.name, email: user.email, role: "advisor", active: true };
+}
+
+export async function getHallApprovalStaffIds(session: ClientSession) {
+  const users = await AccountIdentity.find({
+    active: true,
+    role: { $in: ["administrator", "coordinator"] },
+  })
+    .select("_id")
+    .session(session)
+    .lean();
+  return users.map((user) => user._id.toString());
+}
+
+export async function claimHallApprover(userId: string, session: ClientSession) {
+  if (!Types.ObjectId.isValid(userId)) return false;
+  const result = await AccountIdentity.updateOne(
+    { _id: userId, active: true, role: { $in: ["administrator", "coordinator"] } },
+    { $inc: { advisorEligibilityVersion: 1 } },
+    { session },
+  );
+  return result.matchedCount === 1;
+}
 
 // Public identity lookup for backend integrations; never returns credentials.
 export async function getAccountIdentity(userId: string) {

@@ -1,3 +1,4 @@
+import { hallRequestsRouter } from "./domains/rooms/hall-request-routes.js";
 import { calendarRouter } from "./domains/calendar/routes.js";
 import express from "express";
 import { schedulingPreferencesRouter } from "./domains/advising/preferences-routes.js";
@@ -113,6 +114,7 @@ export function createApp(
   app.use("/api", accountsRouter(auth, services.profiles));
   app.use("/api", notificationsRouter(auth, services.notifications));
   app.use("/api", offeringsRouter(auth, services.offerings));
+  app.use("/api", hallRequestsRouter(auth));
   app.use("/api", roomAvailabilityRouter(auth, services.roomAvailability));
   app.use("/api", roomReservationsRouter(auth, services.roomReservations));
   app.use("/api", roomStaffRouter(auth, services.roomStaff));
