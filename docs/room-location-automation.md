@@ -34,7 +34,7 @@ the stages below are new work and are not collectively ready yet.
 | 1     | Clean demo generation and read-only existing-data naming preview       | Implemented; verification below |
 | 2     | Database-provisioned fictional lecture halls and location type         | Implemented; verification below |
 | 3     | Atomic demo cleanup, hall assignment and conflict-free relocation      | Implemented; verification below |
-| 4     | Calculated availability and repeating reservation permissions          | Pending                         |
+| 4     | Calculated availability and repeating reservation permissions          | Implemented; verification below |
 | 5A    | Hall eligibility, approval/rejection/withdrawal/expiration and notices | Pending                         |
 | 5B    | Availability inspector, advisor hall requests and staff decisions      | Pending                         |
 | 6     | Combined verification, fictional workflows and delivery documentation  | Pending                         |
@@ -465,3 +465,78 @@ Step 3 is complete. The checks concern physical lesson locations and preservatio
 of existing schedules; they do not claim to repair pre-existing instructor or
 academic scheduling issues. Availability permissions, removal of the review UI
 and advisor hall approvals remain Steps 4–5. New halls remain closed to bookings.
+
+## Step 4 — Calculated availability and repeating reservation permissions
+
+Staff now open **Availability and permissions** from any active catalogue record,
+including an already-enabled location. The dialog inspects a Cairo date against
+physical opening hours, published teaching, confirmed reservations and active
+closures. This calculation is advisory, independent of whether bookings are enabled,
+and does not disclose organizers or booking purposes. It is not a stored weekly
+snapshot: occupancy is recalculated on inspection and transactionally on booking.
+
+Permissions are **closed**, **all free time**, or **selected weekly hours**.
+Selected hours repeat in Africa/Cairo and must be non-overlapping, same-day intervals
+contained in physical opening hours. Search and booking share the same permission
+intersection. An administrator/coordinator saves permissions with a current revision
+under the shared catalogue lock; stale concurrent writes fail. Physical metadata
+remains separate. Metadata edits close permissions until staff reconfirm them.
+Existing confirmed reservations are retained when permissions are narrowed or closed.
+The existing booking rules, identity checks, occupancy locks and timetable protection
+continue to apply. No opening-hours, capacity or academic-rule data is invented.
+
+The separate review-only action is replaced by this combined inspector/editor.
+Previously verified metadata starts confirmed; newly entered or edited metadata needs
+confirmation in the same form. The existing review API remains backward compatible
+as an all-free command for ordinary rooms. Existing records without new fields keep
+their prior reviewed/bookable behavior until explicitly configured. Halls can have
+permissions prepared, but student discovery still excludes them and direct booking
+still rejects them; advisor hall requests and approval remain Step 5.
+
+### Changed files
+
+| File                                                                | Purpose                                                                                                             |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `apps/api/src/domains/rooms/model.ts`                               | Persists permission mode and repeating weekly intervals separately from physical opening hours.                     |
+| `apps/api/src/domains/rooms/contract.ts`                            | Defines validated permission and inspector API contracts and declarations.                                          |
+| `apps/api/src/domains/rooms/service.ts`                             | Validates and conditionally saves permissions under the catalogue transaction lock while supporting legacy records. |
+| `apps/api/src/domains/rooms/reservation-hours.ts`                   | Shares the intersection of physical hours and permitted weekly hours.                                               |
+| `apps/api/src/domains/rooms/availability-service.ts`                | Calculates staff physical free time and restricts ordinary search to permitted hours.                               |
+| `apps/api/src/domains/rooms/availability-routes.ts`                 | Keeps the existing availability adapter dependent only on its discovery operation.                                  |
+| `apps/api/src/domains/rooms/reservation-service.ts`                 | Enforces weekly permissions during transactional booking revalidation.                                              |
+| `apps/api/src/domains/rooms/routes.ts`                              | Adds staff-only inspection and permission endpoints behind existing authentication and trusted-origin checks.       |
+| `apps/api/src/domains/rooms/weekly-permissions.integration.test.ts` | Adds isolated permission validation, search, closure and concurrent-write coverage without changing existing tests. |
+| `apps/web/src/shared/api/staff-rooms.ts`                            | Adds generated-contract-based inspector and permission API calls.                                                   |
+| `apps/web/src/pages/rooms/RoomManagementPage.tsx`                   | Replaces the separate catalogue enable action with the combined availability/permission workflow.                   |
+| `apps/web/src/pages/rooms/components/ReviewRoomDialog.tsx`          | Integrates physical availability, metadata confirmation and repeating permission controls.                          |
+| `docs/room-location-automation.md`                                  | Records Step 4 behavior, compatibility, database effects and verification limits.                                   |
+
+### Database effects and verification
+
+This delivery changes application source only; no existing location,
+permission, offering, user, reservation or history was migrated or changed. New
+permission fields are optional for existing records and require no bulk backfill.
+Only the isolated integration tests wrote disposable replica-set data; the visual
+fixture supplied fictional API responses and made no database writes. API generation
+regenerated ignored OpenAPI/client type artifacts from backend declarations.
+
+- Focused API check: 20 passed across new weekly-permission, unchanged catalogue and
+  unchanged availability integration suites, using disposable MongoDB replica sets.
+- Existing staff workflow suite: 18 passed on focused rerun; full web suite: 655 passed.
+  Earlier runs exposed success-copy compatibility and a transient existing editor
+  timing failure; no existing tests, fixtures or test helpers were edited.
+- In-app Chromium visual fixture: inspected selected weekly controls at 320 × 568,
+  390 × 844, 768 × 1024 and 1440 × 900; narrow-width DOM measurement confirmed no
+  page-level horizontal overflow. Tab navigation reached the metadata checkbox.
+- Authenticated real-server end-to-end save, 200% zoom, reduced motion, complete
+  keyboard/focus-restoration testing, all error states and intermediate-breakpoint
+  sweeps remain unverified. No external design references were introduced.
+- Root README, existing tests/fixtures/helpers, branches and commits are unchanged.
+
+Final gate: `pnpm check` exited 0 after the AI catalogue classification fix:
+formatting, lint, regenerated API contracts, type checks, API **2,067 passed /
+387 MongoDB-gated skipped**, web **655 passed**, and both production builds.
+The 387 gated tests were not run in this gate; the focused new permission suite
+and existing catalogue/availability integration suites used their own disposable
+replica sets. All **339** previously tracked test/fixture/helper paths and the
+root README have no diff against the starting checkout. `git diff --check` passed.

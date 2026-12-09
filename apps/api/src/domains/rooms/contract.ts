@@ -62,6 +62,27 @@ export const updateRoomSchema = roomFields
     (value) => Object.keys(value).some((key) => key !== "revision"),
     "Provide a room field to update.",
   );
+export const reservationPermissionSchema = z
+  .object({
+    revision: z.number().int().min(1),
+    mode: z.enum(["closed", "all-free", "selected-weekly"]),
+    hours: openingHoursSchema,
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if ((value.mode === "selected-weekly") !== value.hours.length > 0)
+      context.addIssue({
+        code: "custom",
+        path: ["hours"],
+        message: "Provide weekly hours only for selected-weekly permissions.",
+      });
+  });
+export const calculatedAvailabilityQuerySchema = z.object({ date: z.iso.date() }).strict();
+export const calculatedAvailabilitySchema = z.object({
+  date: z.iso.date(),
+  timezone: z.literal("Africa/Cairo"),
+  intervals: z.array(z.object({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime() })),
+});
 export const reviewRoomSchema = z.object({ revision: z.number().int().min(1) }).strict();
 export const roomParamsSchema = z.object({ roomId: z.string().regex(/^[a-f\d]{24}$/i) });
 export const pageQuerySchema = z
@@ -78,6 +99,8 @@ export const roomDiscoveryQuerySchema = pageQuerySchema.extend({
   q: z.string().trim().max(200).optional(),
 });
 export const roomSchema = roomFields.extend({
+  reservationMode: z.enum(["closed", "all-free", "selected-weekly"]).nullable().optional(),
+  reservationHours: openingHoursSchema.optional(),
   locationType: z.enum(["room", "lecture-hall"]).optional(),
   id: z.string(),
   revision: z.number().int(),
@@ -147,6 +170,29 @@ export function registerRoomsOpenApi(registry: OpenAPIRegistry) {
     },
     500: { description: "Service unavailable" },
   };
+  registry.registerPath({
+    method: "put",
+    path: "/api/rooms/{roomId}/permissions",
+    summary: "Set repeating booking permissions",
+    request: { params: roomParamsSchema, body: { content: json(reservationPermissionSchema) } },
+    responses: {
+      200: { description: "Updated permissions", content: json(roomSchema) },
+      ...errors,
+    },
+  });
+  registry.registerPath({
+    method: "get",
+    path: "/api/rooms/{roomId}/calculated-availability",
+    summary: "Inspect physical free time regardless of booking permissions",
+    request: { params: roomParamsSchema, query: calculatedAvailabilityQuerySchema },
+    responses: {
+      200: {
+        description: "Calculated free intervals",
+        content: json(calculatedAvailabilitySchema),
+      },
+      ...errors,
+    },
+  });
   registry.registerPath({
     method: "get",
     path: "/api/rooms",

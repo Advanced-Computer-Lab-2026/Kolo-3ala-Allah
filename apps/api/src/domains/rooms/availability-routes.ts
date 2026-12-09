@@ -11,7 +11,10 @@ import { InvalidRoomError } from "./service.js";
 
 export function roomAvailabilityRouter(
   auth: Auth,
-  service: ReturnType<typeof createRoomAvailabilityService> = roomAvailabilityService,
+  service: Pick<
+    ReturnType<typeof createRoomAvailabilityService>,
+    "findAvailability"
+  > = roomAvailabilityService,
 ) {
   const router = Router();
   router.get("/rooms/availability", requireAuth(auth), async (req, res, next) => {

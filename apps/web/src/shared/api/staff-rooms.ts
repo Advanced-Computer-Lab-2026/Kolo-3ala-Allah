@@ -143,3 +143,26 @@ export const removeStaffBlock = async ({ id, reason }: { id: string; reason: str
     }),
     "Could not remove this closure.",
   );
+
+export type ReservationPermissionInput = NonNullable<
+  paths["/api/rooms/{roomId}/permissions"]["put"]["requestBody"]
+>["content"]["application/json"];
+export async function setRoomReservationPermissions(id: string, body: ReservationPermissionInput) {
+  return result(
+    await apiClient.PUT("/api/rooms/{roomId}/permissions", {
+      params: { path: { roomId: id } },
+      body,
+      signal: timeout(),
+    }),
+    "Could not save booking permissions.",
+  );
+}
+export async function inspectRoomAvailability(id: string, date: string, signal?: AbortSignal) {
+  return result(
+    await apiClient.GET("/api/rooms/{roomId}/calculated-availability", {
+      params: { path: { roomId: id }, query: { date } },
+      ...(signal ? { signal } : {}),
+    }),
+    "Could not calculate free time.",
+  );
+}

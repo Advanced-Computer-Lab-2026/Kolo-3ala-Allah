@@ -1,3 +1,4 @@
+import { reservationOpeningHours } from "./reservation-hours.js";
 import { createHash } from "node:crypto";
 import type { ClientSession, InferSchemaType } from "mongoose";
 import { canAuthenticate } from "../accounts/policy.js";
@@ -142,7 +143,7 @@ export function createRoomReservationService(runtime: ReservationRuntime = {}) {
             "This room is unavailable or cannot accommodate the requested attendance. Refresh availability.",
           );
         const day = cairoDay(start.date);
-        const open = room.openingHours
+        const open = reservationOpeningHours(room)
           .filter((hours) => hours.day === day.day)
           .flatMap((hours) => day.wallRanges(hours.startTime, hours.endTime));
         const teaching = await getPublishedRoomOccupancy(start.date, room.aliasKeys, session);

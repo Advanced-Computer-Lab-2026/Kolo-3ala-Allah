@@ -56,6 +56,8 @@ const EXCLUDED_EXACT_PATHS = new Set([
   "/api/finance/stripe/webhook",
   "/api/calendar/google/callback",
   // These workflows have no reviewed chatbot role mapping.
+  "/api/rooms/{roomId}/permissions",
+  "/api/rooms/{roomId}/calculated-availability",
   "/api/rooms/availability",
   "/api/rooms/facilities",
   "/api/rooms/booking-policy",

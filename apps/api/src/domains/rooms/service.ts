@@ -4,6 +4,7 @@ import { assertRoomChangePreservesReservations } from "./timetable-protection.js
 import { withCourseCatalogueMutation } from "../courses/mutation.js";
 import { listTeachingRoomLabels } from "../offerings/room-labels.js";
 import {
+  reservationPermissionSchema,
   createRoomSchema,
   updateRoomSchema,
   updateBookingPolicySchema,
@@ -39,6 +40,12 @@ function uniqueLabels(labels: readonly string[]) {
 type StoredRoom = InferSchemaType<typeof Room.schema> & { _id: { toString(): string } };
 function roomView(room: StoredRoom): RoomView {
   return {
+    reservationMode: room.reservationMode ?? null,
+    reservationHours: (room.reservationHours ?? []).map(({ day, startTime, endTime }) => ({
+      day,
+      startTime,
+      endTime,
+    })),
     id: room._id.toString(),
     code: room.code,
     locationType: room.locationType ?? "room",
@@ -171,7 +178,14 @@ export function createRoomService(runtime: { now?: () => Date } = {}) {
           const updated = await Room.findOneAndUpdate(
             { _id: id, revision },
             {
-              $set: { ...candidate, bookable: false, reviewedAt: null, reviewedBy: null },
+              $set: {
+                ...candidate,
+                reservationMode: "closed",
+                reservationHours: [],
+                bookable: false,
+                reviewedAt: null,
+                reviewedBy: null,
+              },
               $inc: { revision: 1 },
             },
             { session, returnDocument: "after", runValidators: true },
@@ -180,6 +194,56 @@ export function createRoomService(runtime: { now?: () => Date } = {}) {
           return roomView(updated);
         }),
       );
+    },
+    async setReservationPermissions(
+      id: string,
+      input: import("zod").z.infer<typeof reservationPermissionSchema>,
+      actorId: string,
+    ) {
+      const parsed = reservationPermissionSchema.parse(input);
+      return withCourseCatalogueMutation(async (session) => {
+        const current = await Room.findById(id).session(session).lean();
+        if (!current) return null;
+        if (current.revision !== parsed.revision) throw stale();
+        if (
+          parsed.mode !== "closed" &&
+          (!current.active ||
+            !current.openingHours.length ||
+            !current.building.trim() ||
+            current.capacity < 1)
+        )
+          throw new InvalidRoomError(
+            "Complete the active location's metadata and physical opening hours first.",
+          );
+        if (
+          parsed.hours.some(
+            (hour) =>
+              !current.openingHours.some(
+                (open) =>
+                  open.day === hour.day &&
+                  open.startTime <= hour.startTime &&
+                  open.endTime >= hour.endTime,
+              ),
+          )
+        )
+          throw new InvalidRoomError("Weekly reservation hours must fit physical opening hours.");
+        const updated = await Room.findOneAndUpdate(
+          { _id: id, revision: parsed.revision },
+          {
+            $set: {
+              reservationMode: parsed.mode,
+              reservationHours: parsed.hours,
+              bookable: parsed.mode !== "closed",
+              reviewedAt: new Date(),
+              reviewedBy: actorId,
+            },
+            $inc: { revision: 1 },
+          },
+          { session, returnDocument: "after", runValidators: true },
+        ).lean();
+        if (!updated) throw stale();
+        return roomView(updated);
+      });
     },
     async reviewRoom(id: string, revision: number, actorId: string) {
       return withCourseCatalogueMutation(async (session) => {
@@ -197,7 +261,13 @@ export function createRoomService(runtime: { now?: () => Date } = {}) {
         const reviewed = await Room.findOneAndUpdate(
           { _id: id, revision },
           {
-            $set: { reviewedAt: new Date(), reviewedBy: actorId, bookable: true },
+            $set: {
+              reservationMode: "all-free",
+              reservationHours: [],
+              reviewedAt: new Date(),
+              reviewedBy: actorId,
+              bookable: true,
+            },
             $inc: { revision: 1 },
           },
           { session, returnDocument: "after", runValidators: true },
