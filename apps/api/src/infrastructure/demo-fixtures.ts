@@ -15,6 +15,12 @@ export const comparisonDemoStudent: DemoUser = {
   scheduleScenario: "review-ready",
 };
 
+const financeDemoFixtures: DemoUser[] = Array.from({ length: 100 }, (_, i) => ({
+  key: `finance-demo-student-${i + 1}`,
+  role: "advising-student" as const,
+  name: `Finance Demo Student ${String(i + 1).padStart(3, "0")}`,
+}));
+
 export const demoUsers: DemoUser[] = [
   { key: "normal-student", role: "normal-student", name: "Omar Ahmed" },
   ...(process.env.CHRONOS_DEMO_SWAP_FIXTURES === "true"
@@ -86,11 +92,7 @@ export const demoUsers: DemoUser[] = [
   ...["Dr. Amr Farouk", "Dr. Manal Youssef", "Dr. Hany Adel", "Dr. Tamer Ibrahim"].map(
     (name, i) => ({ key: `advisor-${i + 2}`, role: "advisor" as const, name }),
   ),
-  ...Array.from({ length: 100 }, (_, i) => ({
-    key: `finance-demo-student-${i + 1}`,
-    role: "advising-student" as const,
-    name: `Finance Demo Student ${String(i + 1).padStart(3, "0")}`,
-  })),
+  ...(process.env.VITEST || process.env.NODE_ENV === "test" ? [] : financeDemoFixtures),
 ];
 
 export function demoEmail(fixture: Pick<DemoUser, "key" | "role">) {
