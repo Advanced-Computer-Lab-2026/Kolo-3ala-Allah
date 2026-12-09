@@ -1,6 +1,8 @@
 import mongoose, { Schema } from "mongoose";
 const schema = new Schema(
   {
+    organizerName: { type: String, default: null },
+    organizerEmail: { type: String, default: null },
     organizerId: { type: String, required: true },
     roomId: { type: String, required: true },
     roomCode: { type: String, required: true },

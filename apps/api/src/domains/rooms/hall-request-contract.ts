@@ -1,3 +1,4 @@
+import { roomAvailabilityQuerySchema, roomAvailabilitySchema } from "./availability-contract.js";
 import { z } from "zod";
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 import { createReservationSchema } from "./reservation-contract.js";
@@ -16,11 +17,17 @@ export const hallDecisionSchema = z.discriminatedUnion("decision", [
 ]);
 export const withdrawHallRequestSchema = z.object({ revision: z.number().int().min(1) }).strict();
 export const hallRequestQuerySchema = pageQuerySchema.extend({
+  requestId: z
+    .string()
+    .regex(/^[a-f\d]{24}$/i)
+    .optional(),
   status: z.enum(["all", "pending", "approved", "rejected", "withdrawn", "expired"]).default("all"),
 });
 export const hallRequestViewSchema = z.object({
   id: z.string(),
   organizerId: z.string(),
+  organizerName: z.string().nullable().optional(),
+  organizerEmail: z.string().nullable().optional(),
   roomId: z.string(),
   roomCode: z.string(),
   startsAt: z.iso.datetime(),
@@ -49,6 +56,18 @@ export function registerHallRequestsOpenApi(registry: OpenAPIRegistry) {
     200: { description: "Hall request", content: json(hallRequestViewSchema) },
     ...errors,
   };
+  registry.registerPath({
+    method: "get",
+    path: "/api/rooms/hall-requests/availability",
+    request: { query: roomAvailabilityQuerySchema },
+    responses: {
+      200: {
+        description: "Advisor-only hall availability; pending requests do not hold space",
+        content: json(roomAvailabilitySchema),
+      },
+      ...errors,
+    },
+  });
   registry.registerPath({
     method: "post",
     path: "/api/rooms/hall-requests",

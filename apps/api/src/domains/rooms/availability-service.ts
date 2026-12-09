@@ -41,7 +41,10 @@ export function createRoomAvailabilityService() {
         ),
       };
     },
-    async findAvailability(input: RoomAvailabilityQuery): Promise<RoomAvailabilityView> {
+    async findAvailability(
+      input: RoomAvailabilityQuery,
+      locationType: "room" | "lecture-hall" = "room",
+    ): Promise<RoomAvailabilityView> {
       const query = roomAvailabilityQuerySchema.parse(input);
       const policy = await roomService.getPolicy();
       if (
@@ -58,7 +61,7 @@ export function createRoomAvailabilityService() {
       const rooms = (
         await Room.find({
           active: true,
-          locationType: { $ne: "lecture-hall" },
+          locationType: locationType === "lecture-hall" ? "lecture-hall" : { $ne: "lecture-hall" },
           bookable: true,
           reviewedAt: { $ne: null },
           capacity: { $gte: query.attendance },

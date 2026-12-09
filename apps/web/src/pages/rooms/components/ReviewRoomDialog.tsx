@@ -14,10 +14,12 @@ import { distinctRoomLabels, weekDays } from "../staff-time";
 import { StaffRoomError } from "./StaffRoomError";
 export function ReviewRoomDialog({
   room,
+  initialDate,
   onClose,
   onDone,
 }: {
   room: StaffRoom;
+  initialDate?: string;
   onClose: () => void;
   onDone: (mode: ReservationPermissionInput["mode"]) => void;
 }) {
@@ -32,12 +34,13 @@ export function ReviewRoomDialog({
   );
   const [hours, setHours] = useState(room.reservationHours ?? []);
   const [date, setDate] = useState(
-    new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Africa/Cairo",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date()),
+    initialDate ??
+      new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Africa/Cairo",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date()),
   );
   const availability = useQuery({
     queryKey: ["rooms", "inspection", room.id, date],
@@ -233,7 +236,7 @@ export function ReviewRoomDialog({
         )}
         {room.locationType === "lecture-hall" && (
           <p className="text-sm text-muted">
-            Hall permissions can be prepared here. Hall requests and approval are not enabled yet.
+            Hall requests require an active advisor and staff approval.
           </p>
         )}
         <label className="flex min-h-11 items-start gap-3 text-sm">

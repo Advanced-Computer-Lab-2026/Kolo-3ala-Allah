@@ -1,3 +1,6 @@
+import { roomAvailabilityService } from "./availability-service.js";
+import { roomAvailabilityQuerySchema } from "./availability-contract.js";
+import { InvalidRoomError } from "./service.js";
 import { Router, type ErrorRequestHandler } from "express";
 import { ZodError } from "zod";
 import type { Auth } from "../../infrastructure/auth.js";
@@ -27,6 +30,18 @@ export function hallRequestsRouter(auth: Auth) {
       return;
     }
     next();
+  });
+  router.get("/rooms/hall-requests/availability", async (req, res) => {
+    if (res.locals.user.role !== "advisor") {
+      res.status(403).json({ message: "Advisor access required." });
+      return;
+    }
+    res.json(
+      await roomAvailabilityService.findAvailability(
+        roomAvailabilityQuerySchema.parse(req.query),
+        "lecture-hall",
+      ),
+    );
   });
   router.post("/rooms/hall-requests", async (req, res) => {
     const result = await hallRequestService.submit(
@@ -63,6 +78,7 @@ export function hallRequestsRouter(auth: Auth) {
   const errors: ErrorRequestHandler = (error: unknown, _req, res, next) => {
     if (error instanceof ZodError)
       res.status(400).json({ message: error.issues[0]?.message ?? "Invalid hall request." });
+    else if (error instanceof InvalidRoomError) res.status(400).json({ message: error.message });
     else if (error instanceof RoomBookingError)
       res.status(error.status).json({ message: error.message });
     else next(error);

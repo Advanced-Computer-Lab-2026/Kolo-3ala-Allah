@@ -58,6 +58,7 @@ const EXCLUDED_EXACT_PATHS = new Set([
   // These workflows have no reviewed chatbot role mapping.
   "/api/rooms/{roomId}/permissions",
   "/api/rooms/{roomId}/calculated-availability",
+  "/api/rooms/hall-requests/availability",
   "/api/rooms/hall-requests",
   "/api/rooms/hall-requests/{requestId}/decision",
   "/api/rooms/hall-requests/{requestId}/withdraw",

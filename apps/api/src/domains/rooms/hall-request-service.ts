@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { ClientSession, InferSchemaType } from "mongoose";
 import { z } from "zod";
 import {
+  getAccountIdentity,
   claimHallAdvisor,
   claimHallApprover,
   getHallApprovalStaffIds,
@@ -31,6 +32,8 @@ function view(record: Stored, now: Date): z.infer<typeof hallRequestViewSchema> 
   return {
     id: record._id.toString(),
     organizerId: record.organizerId,
+    organizerName: record.organizerName ?? null,
+    organizerEmail: record.organizerEmail ?? null,
     roomId: record.roomId,
     roomCode: record.roomCode,
     startsAt: record.startsAt.toISOString(),
@@ -76,7 +79,7 @@ async function notice(
         title: `Hall request ${event}`,
         body: `${record.roomCode}: ${new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Cairo", dateStyle: "medium", timeStyle: "short" }).format(record.startsAt)} (Cairo).${record.reason ? ` Reason: ${record.reason}` : ""}`,
         occurredAt: now.toISOString(),
-        actionUrl: null,
+        actionUrl: `${event === "submitted" ? "/room-management/hall-requests" : "/rooms/hall-requests"}?request=${record._id}`,
         source: { area: "rooms", entityId: record._id.toString() },
       },
       { session },
@@ -120,6 +123,8 @@ export function createHallRequestService(runtime: { now?: () => Date } = {}) {
               endsAt: new Date(canonical.endsAt),
               organizerId: actor.id,
               roomCode: room.code,
+              organizerName: organizer.name,
+              organizerEmail: organizer.email,
               requestKey,
               requestHash,
             },
@@ -142,6 +147,7 @@ export function createHallRequestService(runtime: { now?: () => Date } = {}) {
       const query = hallRequestQuerySchema.parse(input),
         now = clock();
       const filter = {
+        ...(query.requestId ? { _id: query.requestId } : {}),
         ...(staff ? {} : { organizerId: actor.id }),
         ...(query.status === "all"
           ? {}
@@ -160,7 +166,19 @@ export function createHallRequestService(runtime: { now?: () => Date } = {}) {
         HallRequest.countDocuments(filter),
       ]);
       return {
-        items: records.map((record) => view(record, now)),
+        items: await Promise.all(
+          records.map(async (record) => {
+            const identity =
+              !record.organizerName || !record.organizerEmail
+                ? await getAccountIdentity(record.organizerId)
+                : null;
+            return {
+              ...view(record, now),
+              organizerName: record.organizerName ?? identity?.fullName ?? null,
+              organizerEmail: record.organizerEmail ?? identity?.email ?? null,
+            };
+          }),
+        ),
         total,
         limit: query.limit,
         offset: query.offset,

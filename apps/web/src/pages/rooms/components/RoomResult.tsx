@@ -12,7 +12,9 @@ export function RoomResult({
   now,
   disabled,
   onSelect,
+  hall = false,
 }: {
+  hall?: boolean;
   room: AvailableRoom;
   duration: number;
   attendance: number;
@@ -92,7 +94,7 @@ export function RoomResult({
             })
           }
         >
-          Reserve {room.code}
+          {hall ? "Request" : "Reserve"} {room.code}
         </button>
         <p className="mt-2 text-xs text-muted">
           {durationLabel(duration)} · {attendance} {attendance === 1 ? "person" : "people"}

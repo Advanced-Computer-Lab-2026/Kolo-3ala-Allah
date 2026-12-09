@@ -81,6 +81,12 @@ export function workspaceNavigation(role?: string): NavigationItem[] {
     });
   if (role === "coordinator" || role === "administrator")
     items.push(
+      {
+        to: "/room-management/hall-requests",
+        label: "Hall requests",
+        icon: "location",
+        group: "Campus",
+      },
       { to: "/room-management", label: "Rooms", icon: "location", group: "Campus" },
       {
         to: "/room-management/reservations",
@@ -168,7 +174,8 @@ function Navigation({
                     // so /extra-hours stays inactive on /extra-hours/financial-records.
                     end={
                       item.to === "/room-management"
-                        ? pathname.startsWith("/room-management/reservations")
+                        ? pathname.startsWith("/room-management/reservations") ||
+                          pathname.startsWith("/room-management/hall-requests")
                         : item.to === "/" ||
                           items.some((other) => other.to.startsWith(`${item.to}/`))
                     }

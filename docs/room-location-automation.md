@@ -36,7 +36,7 @@ the stages below are new work and are not collectively ready yet.
 | 3     | Atomic demo cleanup, hall assignment and conflict-free relocation      | Implemented; verification below |
 | 4     | Calculated availability and repeating reservation permissions          | Implemented; verification below |
 | 5A    | Hall eligibility, approval/rejection/withdrawal/expiration and notices | Implemented; verification below |
-| 5B    | Availability inspector, advisor hall requests and staff decisions      | Pending                         |
+| 5B    | Availability inspector, advisor hall requests and staff decisions      | Implemented; verification below |
 | 6     | Combined verification, fictional workflows and delivery documentation  | Pending                         |
 
 For every implementation prompt, report each actual file with one sentence
@@ -654,3 +654,125 @@ web **655 passed** (90 files), and both production builds passed. The final new
 hall tests use their own disposable replica set and did run; the 387 gated tests
 were not run by this local gate. Final documentation formatting and
 `git diff --check` passed. No browser checks were needed for this backend-only stage.
+
+## Step 5B — Staff and advisor workflows
+
+Advisors can open **Hall requests** from Reserve a room, see their request history,
+filter by status, open **Request a hall**, search permitted hall availability by
+Cairo date/duration/attendance/facilities, choose a start time and submit a purpose.
+The existing search calendar, result controls and submission dialog are reused.
+Submission explicitly says approval is required and the hall is not reserved.
+Safe uncertain-result retries retain the same request key and payload.
+
+Staff have a **Hall requests** sidebar destination with a pending-first approval
+queue, readable organizer names/emails, purpose, attendance, Cairo time and status.
+They can open the existing availability/permission inspector directly on the
+requested Cairo date, then approve or reject in a confirmation dialog. Rejection
+requires a reason. Advisors can confirm withdrawal of future pending requests.
+Successful mutations refresh requests, availability, reservation and notification
+caches. Conflicts, permission failures and missing requests retain an explanation
+and a Reload request action; ambiguous errors allow retrying the unchanged action.
+
+The original Rooms/Closures/Booking limits tabs and advisor room sidebar links
+remain intact. New pages have route titles and role-aware navigation search links.
+Pending requests are visibly distinguished from confirmed reservations; approved
+requests link to the existing reservation workflows. Status filtering, pagination,
+empty/error states, refresh controls, long-name wrapping and shared modal behavior
+are retained. Expiration is also derived from the current clock before showing
+pending actions. All eligibility and state changes remain enforced by Step 5A.
+
+### API and compatibility
+
+- `GET /api/rooms/hall-requests/availability` is advisor-only and reads permitted
+  lecture halls using the same live occupancy calculation as ordinary rooms.
+  Ordinary-room discovery continues to exclude halls. Staff inspect through their
+  existing protected room endpoint; students cannot invoke hall discovery.
+- The hall queue accepts a validated `requestId` filter for notice deep links.
+  Ownership still scopes advisor queries, including direct links. Invalid and
+  unavailable links offer a way back to all permitted requests.
+- New requests snapshot organizer name/email. Existing requests with missing
+  snapshots use the accounts domain's public identity lookup at read time, without
+  rewriting stored history or displaying technical IDs as names.
+- Future submitted notices link to the staff queue; decision/withdrawal notices
+  link to the advisor's own request. Old notices are not rewritten. The added
+  discovery endpoint remains excluded from unreviewed chatbot execution.
+- Backend schemas/declarations generated the ignored OpenAPI and client types;
+  no generated contracts were hand edited. No clubs, advisor events or instant
+  hall bookings were introduced.
+
+### Files changed
+
+| File                                                            | Purpose                                                                                                                                 |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/api/src/domains/rooms/availability-service.ts`            | Reuses live permission/occupancy discovery for an explicitly selected hall inventory while preserving ordinary-room defaults.           |
+| `apps/api/src/domains/rooms/hall-request-contract.ts`           | Declares hall discovery, request-target filtering and optional readable organizer fields.                                               |
+| `apps/api/src/domains/rooms/hall-request-model.ts`              | Adds optional organizer snapshots for new requests without requiring a data backfill.                                                   |
+| `apps/api/src/domains/rooms/hall-request-routes.ts`             | Exposes advisor-only hall discovery and handles invalid discovery rules.                                                                |
+| `apps/api/src/domains/rooms/hall-request-service.ts`            | Supplies readable queue records, ownership-scoped deep links and real notification destinations.                                        |
+| `apps/api/src/domains/ai/tools/operation-catalog.ts`            | Excludes the new discovery endpoint from chatbot execution.                                                                             |
+| `apps/api/src/domains/rooms/hall-discovery.integration.test.ts` | Adds hall-only discovery, role protection, nonblocking pending requests, legacy identity fallback, notice links and ownership coverage. |
+| `apps/web/src/shared/api/halls.ts`                              | Adds generated-contract-based hall API calls with consistent actionable errors and write timeouts.                                      |
+| `apps/web/src/pages/rooms/hall-queries.ts`                      | Adds polling, decision/withdrawal mutations and shared cache invalidation.                                                              |
+| `apps/web/src/pages/rooms/HallRequestsPage.tsx`                 | Implements role-gated advisor history/search entry, staff queue, inspection, decisions and failure recovery.                            |
+| `apps/web/src/pages/rooms/ReserveRoomPage.tsx`                  | Reuses room discovery controls for hall search and reports pending request outcomes separately from reservations.                       |
+| `apps/web/src/pages/rooms/queries.ts`                           | Keeps hall and ordinary availability in separate cache entries and dispatches to the appropriate API.                                   |
+| `apps/web/src/pages/rooms/components/RoomResult.tsx`            | Provides hall-specific request actions while retaining existing room selection behavior.                                                |
+| `apps/web/src/pages/rooms/components/BookingDialog.tsx`         | Reuses the safe submission form for hall requests, including approval copy and idempotent retries.                                      |
+| `apps/web/src/pages/rooms/components/ReviewRoomDialog.tsx`      | Opens inspection on a requested date and updates hall eligibility copy for the delivered workflow.                                      |
+| `apps/web/src/app/App.tsx`                                      | Registers lazily loaded advisor search/history and staff approval pages.                                                                |
+| `apps/web/src/app/WorkspaceLayout.tsx`                          | Adds the staff hall queue destination and keeps sidebar active-state matching specific.                                                 |
+| `apps/web/src/app/RouteMetadata.tsx`                            | Supplies task-specific titles for all three hall pages.                                                                                 |
+| `apps/web/src/app/search/feature-index.ts`                      | Makes the new destinations discoverable through role-aware navigation search.                                                           |
+| `apps/web/src/pages/rooms/hall-workflows.test.tsx`              | Adds withdrawal, rejection, stale-decision recovery, student gating, deep-link and stable submission-retry coverage.                    |
+| `docs/room-location-automation.md`                              | Records Step 5B behavior, changed files, database effects and verification limits.                                                      |
+
+### Database effect and verification
+
+No application-data migration, demo initialization or real hall decision was run.
+Backend tests wrote fictional records only to disposable replica sets. Browser
+review used a temporary local Vite fixture with simulated API responses and made
+no database writes; the fixture and server were removed afterward. New requests
+will store optional organizer snapshots through the usual transaction. Existing
+requests/notices require no backfill, and no booking, teaching, financial, user,
+permission or history records were intentionally changed in the application DB.
+
+The starting checkout was clean at HEAD `ddc5228`. All **342** existing tracked
+test/fixture/helper paths and root README have no diff; new tests are additive.
+No branch, commit or push was created. No external design references were used.
+
+- Focused UI verification: **42 passed** across the new hall suite and unchanged
+  student/staff room workflow suites, including safe retry keys and current revisions.
+- Focused backend verification: **12 passed** across new discovery and unchanged
+  hall lifecycle/HTTP authorization suites, using disposable MongoDB replica sets.
+- In-app browser: staff queue, advisor history and search were inspected at
+  320 × 568, 390 × 844, 768 × 1024 and 1440 × 900. DOM measurements showed no
+  page-level horizontal overflow. Long organizer names, short-screen dialogs,
+  disabled rejection without a reason, requested-date inspection, pending submit
+  success, withdrawal, approval/queue refresh and empty history were exercised.
+  Tab from the withdrawal submit button stayed inside the dialog; successful
+  approval returned focus to the page heading.
+- These fixture checks do not establish authenticated end-to-end behavior against
+  the running application database. Full shell/compact sidebar review, 200% zoom,
+  reduced motion, full keyboard/screen-reader coverage, all loading/error variants
+  and continuous breakpoint sweeps remain for combined Step 6 verification.
+- Early new-test setup/typing issues were corrected without editing existing tests.
+  The full gate caught the fixed legacy navigation assertions, so new entry points
+  use the staff sidebar and advisor room-page link while preserving established tabs.
+
+Final project-gate results are recorded below.
+
+The full `pnpm check` passed formatting, lint, regenerated contracts, type checks,
+API **2,079 passed / 387 MongoDB-gated skipped**, web **661 passed** and both builds.
+The final client cache partition was then strengthened by account and role; its
+new privacy regression and all seven hall UI tests passed, and `pnpm typecheck`
+passed on that final source. Backend code was unchanged after the full gate.
+Final frontend-suite/build results are recorded below. The 387 gated tests were
+not run by this local gate; the new hall discovery integration tests did run
+against their own disposable replica set.
+
+Final frontend follow-up: `pnpm --filter @chronos/web exec vitest run --maxWorkers=4`
+exited 0 with **662 passed in 91 files**. A preceding unrestricted follow-up hit
+a transient dependency-resolution error in the unchanged student workflow file;
+no dependency or protected-test changes were made. `pnpm --filter @chronos/web build`
+also exited 0 on the final cache-partition source. Final documentation formatting,
+`pnpm format:check`, protected-path diff and `git diff --check` passed.
