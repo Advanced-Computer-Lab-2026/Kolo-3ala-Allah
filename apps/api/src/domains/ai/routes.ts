@@ -4,6 +4,7 @@ import { requireAuth } from "../../infrastructure/auth-middleware.js";
 import { isTrustedRequestOrigin } from "../../infrastructure/request-origin.js";
 import type { AiCaller, AiProvider, AiRole } from "../../infrastructure/ai/index.js";
 import { aiChatRequestSchema, aiConversationIdParamsSchema } from "./contract.js";
+import { serveChronosMcp } from "./mcp.js";
 import { createAiService, mapAiErrorToHttp, type AiService } from "./service.js";
 
 function extractCaller(res: Response): AiCaller {
@@ -44,6 +45,14 @@ export function aiRouter(
 
   const router = Router();
   router.use("/ai", requireAuth(auth));
+
+  router.all(
+    "/ai/mcp",
+    serveChronosMcp(extractCaller, (req) => ({
+      app: getApp(),
+      requestContext: buildRequestContext(req),
+    })),
+  );
 
   router.get("/ai/status", (_req, res) => {
     const caller = extractCaller(res);
