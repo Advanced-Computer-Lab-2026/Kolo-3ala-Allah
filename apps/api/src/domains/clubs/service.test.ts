@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const models = vi.hoisted(() => ({
   AccountIdentity: { findOneAndUpdate: vi.fn() },
   StudentProfile: { findOne: vi.fn() },
-  Club: { findOne: vi.fn() },
+  Club: { findOne: vi.fn(), find: vi.fn(), init: vi.fn() },
 }));
 vi.mock("../accounts/model.js", () => models);
 vi.mock("./model.js", () => ({ Club: models.Club }));
@@ -24,6 +24,24 @@ function query(value: unknown) {
 
 describe("club-head hall eligibility", () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it("lists clubs without depending on model index initialization", async () => {
+    const records = [{ _id: "club-id", name: "Robotics", description: "Test club" }];
+    const sorted = { sort: vi.fn(), lean: vi.fn().mockResolvedValue(records) };
+    sorted.sort.mockReturnValue(sorted);
+    models.Club.find.mockReturnValue(sorted);
+    await expect(clubService.list()).resolves.toEqual([
+      {
+        id: "club-id",
+        name: "Robotics",
+        description: "Test club",
+        clubHeadUserId: null,
+        clubHeadName: null,
+        clubHeadStudentId: null,
+      },
+    ]);
+    expect(models.Club.init).not.toHaveBeenCalled();
+  });
 
   it("requires an assigned club and an active student profile", async () => {
     const session = {} as ClientSession;

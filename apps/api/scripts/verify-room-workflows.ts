@@ -11,7 +11,11 @@ import { cairoDay, cairoLocalParts, nextCalendarDate } from "../src/infrastructu
 import { Room } from "../src/domains/rooms/model.js";
 import { RoomReservation } from "../src/domains/rooms/occupancy-model.js";
 import { HallRequest } from "../src/domains/rooms/hall-request-model.js";
-import { roomSchema } from "../src/domains/rooms/contract.js";
+import { roomSchema, bookingPolicySchema } from "../src/domains/rooms/contract.js";
+import { StudentProfile } from "../src/domains/accounts/model.js";
+import { Club } from "../src/domains/clubs/model.js";
+import { clubSchema } from "../src/domains/clubs/contract.js";
+import { roomBlockSchema } from "../src/domains/rooms/staff-contract.js";
 import { roomAvailabilitySchema } from "../src/domains/rooms/availability-contract.js";
 import { reservationSchema } from "../src/domains/rooms/reservation-contract.js";
 import { hallRequestViewSchema } from "../src/domains/rooms/hall-request-contract.js";
@@ -48,6 +52,7 @@ const accounts = [
   { key: "administrator", role: "administrator", email: "verify.admin@guc.edu.eg" },
   { key: "normal", role: "normal-student", email: "verify.normal@student.guc.edu.eg" },
   { key: "advising", role: "advising-student", email: "verify.advising@student.guc.edu.eg" },
+  { key: "clubhead", role: "normal-student", email: "verify.clubhead@student.guc.edu.eg" },
 ] as const;
 async function call(
   path: string,
@@ -99,6 +104,16 @@ try {
       providerId: "credential",
       password: await context.password.hash(password),
     });
+    if (account.key === "clubhead")
+      await StudentProfile.create({
+        userId: user.id,
+        studentId: "64-90001",
+        faculty: "MET",
+        major: "CS",
+        currentSemester: 5,
+        academicStanding: "good-academic-standing",
+        enrollmentStatus: "active",
+      });
   }
   await Promise.all([
     Room.init(),
@@ -107,6 +122,8 @@ try {
     Notification.init(),
     AcademicTerm.init(),
     CourseOffering.init(),
+    StudentProfile.init(),
+    Club.init(),
   ]);
   const date = nextCalendarDate(cairoLocalParts(new Date()).date),
     day = cairoDay(date);
@@ -191,7 +208,7 @@ try {
     assert(cookie);
     cookies.set(account.key, cookie);
   }
-  passed("real authentication for all six fictional accounts");
+  passed("real authentication for all seven fictional accounts");
   const search = `/api/rooms/hall-requests/availability?date=${date}&durationMinutes=30&attendance=5`;
   await call(search, { expected: 401 });
   for (const actor of ["normal", "advising", "coordinator"])
@@ -439,6 +456,123 @@ try {
   });
   passed(
     "administrator weekly permissions constrain bookings and staff reservation access excludes students",
+  );
+  const club = clubSchema.parse(
+    await post(
+      "administrator",
+      "/api/clubs",
+      { name: "Verification Robotics Club", description: "Disposable club-head workflow fixture" },
+      201,
+    ),
+  );
+  const assignedClub = clubSchema.parse(
+    await call(`/api/clubs/${club.id}/head`, {
+      actor: "administrator",
+      method: "PUT",
+      body: { studentId: "64-90001" },
+    }),
+  );
+  assert(assignedClub.clubHeadUserId);
+  assert(
+    z
+      .array(clubSchema)
+      .parse(await call("/api/clubs", { actor: "administrator" }))
+      .some((item) => item.id === club.id),
+  );
+  const studentSession = z
+    .object({ user: z.object({ clubHead: z.object({ clubId: z.string() }) }) })
+    .parse(await call("/api/accounts/session", { actor: "clubhead" }));
+  assert.equal(studentSession.user.clubHead.clubId, club.id);
+  const savedPolicy = bookingPolicySchema.parse(
+    await call("/api/rooms/policy", { actor: "coordinator" }),
+  );
+  const policyFields = {
+    incrementMinutes: savedPolicy.incrementMinutes,
+    maxDurationMinutes: savedPolicy.maxDurationMinutes,
+    advanceDays: savedPolicy.advanceDays,
+    maxUpcomingBookings: 1,
+  };
+  const limitedPolicy = bookingPolicySchema.parse(
+    await call("/api/rooms/policy", {
+      actor: "coordinator",
+      method: "PUT",
+      body: { ...policyFields, revision: savedPolicy.revision },
+    }),
+  );
+  const clubRequest = hallRequestViewSchema.parse(
+    await post("clubhead", "/api/rooms/hall-requests", booking(hall.id, "16:30", "17:00"), 201),
+  );
+  await post("clubhead", "/api/rooms/reservations", booking(room.id, "17:00", "17:30"), 409);
+  const clubApproval = hallRequestViewSchema.parse(
+    await post("coordinator", `/api/rooms/hall-requests/${clubRequest.id}/decision`, {
+      revision: 1,
+      decision: "approve",
+    }),
+  );
+  assert.equal(clubApproval.status, "approved");
+  assert(clubApproval.reservationId);
+  await post("clubhead", "/api/rooms/reservations", booking(room.id, "17:00", "17:30"), 409);
+  await post("clubhead", `/api/rooms/reservations/${clubApproval.reservationId}/cancel`, {});
+  const afterCancel = reservationSchema.parse(
+    await post("clubhead", "/api/rooms/reservations", booking(room.id, "17:00", "17:30"), 201),
+  );
+  await post("clubhead", `/api/rooms/reservations/${afterCancel.id}/cancel`, {});
+  await post("clubhead", "/api/rooms/reservations", booking(room.id, "12:00", "15:00"), 400);
+  await post("clubhead", "/api/rooms/reservations", booking(room.id, "12:05", "12:35"), 400);
+  await post(
+    "clubhead",
+    "/api/rooms/reservations",
+    { ...booking(room.id, "17:00", "17:30"), attendance: 31 },
+    409,
+  );
+  await call("/api/rooms/policy", {
+    actor: "administrator",
+    method: "PUT",
+    body: {
+      ...policyFields,
+      maxUpcomingBookings: savedPolicy.maxUpcomingBookings,
+      revision: limitedPolicy.revision,
+    },
+  });
+  passed(
+    "administrator club creation/list/assignment, club-head approval, shared pending/confirmed limits, cancellation release, duration/increment/capacity enforcement",
+  );
+  const closedRequest = hallRequestViewSchema.parse(
+    await post("clubhead", "/api/rooms/hall-requests", booking(hall.id, "17:00", "17:30"), 201),
+  );
+  const closure = roomBlockSchema.parse(
+    await post(
+      "coordinator",
+      "/api/rooms/staff/blocks",
+      {
+        roomId: hall.id,
+        startsAt: closedRequest.startsAt,
+        endsAt: closedRequest.endsAt,
+        reason: "Verification maintenance",
+        requestKey: randomUUID(),
+      },
+      201,
+    ),
+  );
+  await post(
+    "coordinator",
+    `/api/rooms/hall-requests/${closedRequest.id}/decision`,
+    { revision: 1, decision: "approve" },
+    409,
+  );
+  await post("coordinator", `/api/rooms/staff/blocks/${closure.id}/remove`, {
+    reason: "Verification maintenance complete",
+  });
+  const restoredApproval = hallRequestViewSchema.parse(
+    await post("coordinator", `/api/rooms/hall-requests/${closedRequest.id}/decision`, {
+      revision: 1,
+      decision: "approve",
+    }),
+  );
+  assert.equal(restoredApproval.status, "approved");
+  await post("clubhead", `/api/rooms/reservations/${restoredApproval.reservationId}/cancel`, {});
+  passed(
+    "dated closure blocks pending approval; reasoned removal restores approval without duplicating reservations",
   );
   if (serve)
     await post("advisor", "/api/rooms/hall-requests", booking(hall.id, "15:00", "15:30"), 201);

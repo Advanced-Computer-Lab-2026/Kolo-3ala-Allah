@@ -176,12 +176,11 @@ it("uses calendar selection for availability and removes the header reservations
   mount(<ReserveRoomPage />);
   fireEvent.click(await screen.findByRole("button", { name: "Wednesday, 9 December 2026" }));
   expect((screen.getByLabelText("Date (Cairo)") as HTMLInputElement).value).toBe("2026-12-09");
-  fireEvent.click(screen.getByRole("button", { name: "Find available rooms" }));
   await screen.findByText(/No rooms match these filters/);
   expect(
-    (get.mock.calls as unknown as Array<[string, unknown]>).find(
-      ([path]) => path === "/api/rooms/availability",
-    )?.[1],
+    (get.mock.calls as unknown as Array<[string, unknown]>)
+      .filter(([path]) => path === "/api/rooms/availability")
+      .at(-1)?.[1],
   ).toMatchObject({
     params: { query: { date: "2026-12-09" } },
   });

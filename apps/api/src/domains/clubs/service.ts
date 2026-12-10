@@ -25,7 +25,6 @@ function view(record: any): z.infer<typeof clubSchema> {
 }
 export const clubService = {
   async list() {
-    await Club.init();
     return (await Club.find().sort({ name: 1 }).lean()).map(view);
   },
   async myClub(userId: string) {
