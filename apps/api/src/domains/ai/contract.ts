@@ -113,6 +113,27 @@ export function registerAiOpenApi(registry: OpenAPIRegistry) {
   };
 
   registry.registerPath({
+    method: "post",
+    path: "/api/ai/mcp",
+    summary: "Discover and call read-only Chronos AI tools via MCP Streamable HTTP",
+    request: {
+      body: {
+        required: true,
+        content: json(z.object({ jsonrpc: z.literal("2.0"), method: z.string() }).passthrough()),
+      },
+    },
+    responses: {
+      200: { description: "MCP JSON-RPC response" },
+      202: { description: "MCP notification accepted" },
+      400: errors[400],
+      401: errors[401],
+      403: errors[403],
+      406: { description: "MCP response media types were not accepted by the client" },
+      415: { description: "Unsupported request media type" },
+    },
+  });
+
+  registry.registerPath({
     method: "get",
     path: "/api/ai/status",
     summary: "Check Chronos AI configuration status and role-tailored starter prompts",
