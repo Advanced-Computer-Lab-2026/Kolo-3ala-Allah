@@ -46,8 +46,10 @@ do not assume those records exist after the runner stops. Restarting resets them
 | `verify.peer@guc.edu.eg`             | Second advisor for ownership/conflict checks |
 | `verify.normal@student.guc.edu.eg`   | Normal student                               |
 | `verify.advising@student.guc.edu.eg` | Advising student                             |
+| `verify.clubhead@student.guc.edu.eg` | Normal student assigned as club head         |
 
-These accounts supply booking identities, not full academic profiles. Unrelated
+Except for the club-head eligibility profile, these accounts supply booking
+identities rather than full academic profiles. Unrelated
 student-profile screens may show missing-profile feedback; they are not part of
 the reservation verification. Respect the sign-in rate limit when changing accounts.
 
@@ -81,12 +83,22 @@ Use the **next Cairo date recorded by the runner**. Captures below used 10 Decem
    meeting. This is an instant confirmed ordinary-room booking. Open My
    reservations, select that date and cancel the action identifying 16:00. The
    existing fixture booking at 14:00 remains intact. Halls do not appear in search;
-   visiting the advisor hall page redirects to Home and its API rejects students.
+   visiting the hall page redirects to Home and its API rejects students without
+   a club-head assignment.
 5. **Advising student:** use the same ordinary-room calendar/search/history as the
    normal student. For a separate free slot, book Verify C1.101 at 12:00–12:30 and
    cancel it from My reservations. Other students cannot cancel it or see its private
    details. Searching again restores the released interval. This does not enroll
-   the student in a course. Advising students cannot request halls in this version.
+   the student in a course. An advising student needs a club-head assignment to
+   request halls.
+6. **Club head:** use `verify.clubhead@student.guc.edu.eg`. The runner creates and
+   assigns Verification Robotics Club through the administrator API. Both search
+   pages update availability automatically when valid selections change. Reserve
+   an ordinary room with explicit confirmation, or submit a hall request and have
+   the coordinator approve it. Pending hall requests and confirmed bookings share
+   the configured upcoming-booking limit. The runner checks a one-booking limit,
+   cancellation release, duration/increment/capacity enforcement and closure removal,
+   then restores the default policy before interactive use.
 
 The runner performs its checks before interactive use, so it has already created
 and cancelled some records. Inspect current status rather than expecting an empty
@@ -118,6 +130,37 @@ upcoming/ongoing bookings including future pending hall requests; staff can conf
   and its fictional H1–H4 records are separate from this disposable verification.
 
 ## Browser evidence and limits
+
+### 10 December 2026 functional regression
+
+The expanded disposable runner passed 12 authenticated HTTP workflow groups;
+the complete room/club backend suite passed 302 tests in 30 files, and the room/hall
+UI suite passed 93 tests in 13 files. The final `pnpm check` also passed formatting,
+lint, API generation, type checks, 666 web tests, 2,087 API tests (387 existing
+skips), and both production builds. Browser checks used the real UI and isolated
+API without mocked responses.
+
+- Both search pages updated date, duration, attendance and facility results without
+  Find buttons, including empty results and recovery when a facility was deselected.
+- A club-head student confirmed an ordinary-room reservation. Its occupied hour
+  disappeared from available starts immediately. A hall request overlapping that
+  student's reservation was rejected; choosing another time preserved the purpose
+  and succeeded. The coordinator approved the request through its notification
+  target, creating the confirmed hall reservation.
+- A coordinator-created dated closure cancelled exactly one overlapping future
+  hall reservation. The staff record retained its cancellation reason and actor.
+- A reason was required to remove a closure; its Removed record retained the actor
+  and reason in closure history.
+- Saving a one-booking limit in the coordinator UI caused the student's second
+  booking to be rejected. Cancelling the existing booking released that limit,
+  permitting a new confirmed booking. Both cancellations and reasons remained in
+  personal History.
+
+The first disposable server stopped during a tool usage-limit interruption. Its
+recorded browser booking/approval/closure results were retained as evidence; the
+runner was restarted in a fresh database to finish removal, limits and cancellation
+checks. No application database was accessed for these tests. Responsive and
+accessibility coverage remains limited to the checks recorded elsewhere below.
 
 The 9 December 2026 review used the actual application and API with the disposable
 database, not mocked browser responses. Staff queue views were inspected at

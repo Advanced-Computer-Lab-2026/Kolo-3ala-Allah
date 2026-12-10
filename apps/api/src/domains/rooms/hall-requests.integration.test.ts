@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import mongoose from "mongoose";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import { beforeAll, beforeEach, afterAll, afterEach, expect, it, vi } from "vitest";
-import { AccountIdentity } from "../accounts/model.js";
+import { AccountIdentity, StudentProfile } from "../accounts/model.js";
+import { Club } from "../clubs/model.js";
+import { clubService } from "../clubs/service.js";
 import { notifications } from "../notifications/service.js";
 import { Notification } from "../notifications/model.js";
 import { HallRequest } from "./hall-request-model.js";
@@ -48,6 +50,8 @@ beforeAll(async () => {
     AccountIdentity.init(),
     RoomBlock.init(),
     RoomBookingPolicy.init(),
+    StudentProfile.init(),
+    Club.init(),
   ]);
 }, 60000);
 beforeEach(async () => {
@@ -60,6 +64,8 @@ beforeEach(async () => {
     AccountIdentity,
     RoomBlock,
     RoomBookingPolicy,
+    StudentProfile,
+    Club,
   ])
     await model.collection.deleteMany({});
   advisor = await identity("advisor");
@@ -101,6 +107,42 @@ afterAll(async () => {
   await mongoose.disconnect();
   await mongo?.stop();
 });
+it.each(["normal-student", "advising-student"] as const)(
+  "lets an active %s club head submit and receive coordinator approval",
+  async (role) => {
+    const user = await AccountIdentity.create({
+      name: "Fictional Club Head",
+      email: "head@student.guc.edu.eg",
+      role,
+      active: true,
+    });
+    await StudentProfile.create({
+      userId: user.id,
+      studentId: "64-12345",
+      faculty: "MET",
+      currentSemester: 5,
+      academicStanding: "good-academic-standing",
+      enrollmentStatus: "active",
+    });
+    const club = await clubService.create({ name: "Fictional Robotics Club" });
+    await clubService.assign(club.id, { studentId: "64-12345" });
+    const actor = { id: user.id, role, email: user.email!, active: true };
+    const submitted = await service.submit(actor, input());
+    expect(submitted.request.status).toBe("pending");
+    expect(await RoomReservation.countDocuments()).toBe(0);
+    const approved = await service.decide(staff, submitted.request.id, {
+      revision: 1,
+      decision: "approve",
+    });
+    expect(approved.status).toBe("approved");
+    expect(
+      await RoomReservation.countDocuments({ organizerId: user.id, status: "confirmed" }),
+    ).toBe(1);
+    expect((await service.list(actor, query())).items[0]?.reservationId).toBe(
+      approved.reservationId,
+    );
+  },
+);
 it("enforces hall and actor eligibility without changing instant room booking", async () => {
   await expect(
     service.submit({ ...advisor, role: "normal-student" }, input()),

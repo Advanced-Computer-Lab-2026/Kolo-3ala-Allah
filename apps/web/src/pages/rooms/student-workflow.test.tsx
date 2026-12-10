@@ -133,7 +133,6 @@ async function chooseBookingDay() {
 async function search() {
   await screen.findByLabelText("Date (Cairo)");
   fireEvent.change(screen.getByLabelText("Date (Cairo)"), { target: { value: "2026-12-09" } });
-  fireEvent.click(screen.getByRole("button", { name: "Find available rooms" }));
   await screen.findByRole("heading", { name: "Available rooms" });
 }
 async function choose() {
@@ -147,6 +146,33 @@ async function choose() {
   fireEvent.change(screen.getByLabelText("Purpose"), { target: { value: booking.purpose } });
 }
 describe("student reservation workflow", () => {
+  it("loads availability on entry, keeps input focus and pauses requests for invalid selections", async () => {
+    mount();
+    await screen.findByRole("heading", { name: room.code });
+    expect(screen.queryByRole("button", { name: "Find available rooms" })).toBeNull();
+    const attendance = screen.getByLabelText("Number of people");
+    attendance.focus();
+    const before = calls(vi.mocked(apiClient.GET)).filter(
+      ([path]) => path === "/api/rooms/availability",
+    ).length;
+    fireEvent.change(attendance, { target: { value: "" } });
+    await screen.findByText("Enter a whole number of people between 1 and 10,000.");
+    expect(
+      calls(vi.mocked(apiClient.GET)).filter(([path]) => path === "/api/rooms/availability"),
+    ).toHaveLength(before);
+    expect(document.activeElement).toBe(attendance);
+    fireEvent.change(attendance, { target: { value: "4" } });
+    await waitFor(() =>
+      expect(
+        calls(vi.mocked(apiClient.GET)).some(
+          ([path, options]) =>
+            path === "/api/rooms/availability" &&
+            JSON.stringify(options).includes('"attendance":4'),
+        ),
+      ).toBe(true),
+    );
+    expect(document.activeElement).toBe(attendance);
+  });
   it("waits for booking rules and recovers from a policy error before enabling search", async () => {
     let resolve!: (value: never) => void;
     vi.mocked(apiClient.GET).mockImplementationOnce(
@@ -232,7 +258,7 @@ describe("student reservation workflow", () => {
       expect(screen.getByText("Confirmed")).toBeTruthy();
     },
   );
-  it("sends attendance and facilities and prevents booking with unapplied filters", async () => {
+  it("automatically updates attendance, facilities and duration without a search button", async () => {
     mount();
     await screen.findByLabelText("Number of people");
     fireEvent.change(screen.getByLabelText("Number of people"), { target: { value: "6" } });
@@ -253,10 +279,22 @@ describe("student reservation workflow", () => {
       target: { value: booking.startsAt },
     });
     fireEvent.change(screen.getByLabelText("Duration"), { target: { value: "60" } });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() =>
+      expect(
+        calls(vi.mocked(apiClient.GET)).some(
+          ([path, options]) =>
+            path === "/api/rooms/availability" &&
+            JSON.stringify(options).includes('"durationMinutes":60'),
+        ),
+      ).toBe(true),
+    );
+    expect(screen.queryByRole("button", { name: "Find available rooms" })).toBeNull();
+    expect(screen.queryByText("Apply the updated filters to see availability.")).toBeNull();
+    await screen.findByRole("heading", { name: room.code });
     expect(
-      (screen.getByRole("button", { name: "Reserve Study 101" }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-    expect(screen.getByText("Apply the updated filters to see availability.")).toBeTruthy();
+      (screen.getByLabelText("Start time for Study 101 (Cairo)") as HTMLSelectElement).value,
+    ).toBe("");
   });
   it("recovers from search failures and provides an honest empty result", async () => {
     failSearch = true;

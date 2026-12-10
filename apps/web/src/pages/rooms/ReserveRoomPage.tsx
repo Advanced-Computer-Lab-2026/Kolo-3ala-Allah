@@ -1,19 +1,11 @@
 import { useAccount } from "../accounts/session";
 import { submitHallRequest, type HallRequest } from "../../shared/api/halls";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { QueryState } from "../../shared/ui/QueryState";
 import { notify } from "../../shared/ui/messages";
-import {
-  detailLabel,
-  fieldInput,
-  filterGrid,
-  glassButton,
-  pageIntro,
-  pageTitle,
-  primaryButton,
-} from "../../shared/ui/styles";
+import { detailLabel, fieldInput, glassButton, pageIntro, pageTitle } from "../../shared/ui/styles";
 import {
   roomErrorMessage,
   type RoomPolicy,
@@ -88,8 +80,7 @@ export function RoomSearchForm({ policy, hall = false }: { policy: RoomPolicy; h
     [attendance, setAttendance] = useState("1"),
     [facilities, setFacilities] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState<RoomSearch | null>(null),
-    [offset, setOffset] = useState(0),
-    [error, setError] = useState("");
+    [offset, setOffset] = useState(0);
   const [selection, setSelection] = useState<RoomSelection | null>(null),
     [purpose, setPurpose] = useState(""),
     [success, setSuccess] = useState<RoomReservation | null>(null);
@@ -111,48 +102,37 @@ export function RoomSearchForm({ policy, hall = false }: { policy: RoomPolicy; h
     { length: Math.floor(policy.maxDurationMinutes / policy.incrementMinutes) },
     (_, index) => (index + 1) * policy.incrementMinutes,
   );
+  const validationError =
+    !validDate(date) || date < today || date > lastDate
+      ? `Choose a Cairo date from ${today} through ${lastDate}.`
+      : !durations.includes(duration)
+        ? "Booking rules changed. Choose a valid duration."
+        : !Number.isInteger(Number(attendance)) ||
+            Number(attendance) < 1 ||
+            Number(attendance) > 10000
+          ? "Enter a whole number of people between 1 and 10,000."
+          : facilities.length > 30 || facilities.some((value) => value.length > 200)
+            ? "Use up to 30 facilities, each no longer than 200 characters."
+            : "";
+  const currentSearch = useMemo<RoomSearch | null>(
+    () =>
+      validationError
+        ? null
+        : { date, durationMinutes: duration, attendance: Number(attendance), facilities },
+    [validationError, date, duration, attendance, facilities],
+  );
+  useEffect(() => {
+    setOffset(0);
+    setSubmitted(currentSearch);
+    setSuccess(null);
+    setHallSuccess(null);
+  }, [hall, currentSearch]);
   useEffect(() => {
     if (focusResults.current && query.data && !query.isFetching) {
       focusResults.current = false;
       resultsHeading.current?.focus({ preventScroll: true });
     }
   }, [query.data, query.isFetching]);
-  function search(event: FormEvent) {
-    event.preventDefault();
-    setError("");
-    setSuccess(null);
-    setHallSuccess(null);
-    if (!validDate(date) || date < today || date > lastDate) {
-      setError(`Choose a Cairo date from ${today} through ${lastDate}.`);
-      return;
-    }
-    if (!durations.includes(duration)) {
-      setError("Booking rules changed. Choose a valid duration.");
-      return;
-    }
-    if (
-      !Number.isInteger(Number(attendance)) ||
-      Number(attendance) < 1 ||
-      Number(attendance) > 10000
-    ) {
-      setError("Enter a whole number of people between 1 and 10,000.");
-      return;
-    }
-    if (requiredFacilities.length > 30 || requiredFacilities.some((value) => value.length > 200)) {
-      setError("Use up to 30 facilities, each no longer than 200 characters.");
-      return;
-    }
-    const next = {
-      date,
-      durationMinutes: duration,
-      attendance: Number(attendance),
-      facilities: requiredFacilities,
-    };
-    focusResults.current = true;
-    if (offset === 0 && JSON.stringify(next) === JSON.stringify(submitted)) void query.refetch();
-    setOffset(0);
-    setSubmitted(next);
-  }
   function done(record: RoomReservation) {
     setSelection(null);
     setSuccess(record);
@@ -175,105 +155,103 @@ export function RoomSearchForm({ policy, hall = false }: { policy: RoomPolicy; h
         future pending hall requests. All times are in Cairo.
       </p>
       <form
-        onSubmit={search}
+        onSubmit={(event) => event.preventDefault()}
         className="border-b border-line pb-6"
         aria-label={hall ? "Find available halls" : "Find available rooms"}
       >
-        <div className="mb-5 max-w-lg">
-          <RoomMonthCalendar
-            value={date || today}
-            onChange={setDate}
-            today={today}
-            min={today}
-            max={lastDate}
-          />
-        </div>
-        <div className={filterGrid}>
-          <div>
-            <label htmlFor="room-date" className={detailLabel}>
-              Date (Cairo)
-            </label>
-            <input
-              id="room-date"
-              className={fieldInput}
-              type="date"
-              value={date}
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+          <div className="min-w-0">
+            <RoomMonthCalendar
+              value={date || today}
+              onChange={setDate}
+              today={today}
               min={today}
               max={lastDate}
-              required
-              onChange={(event) => setDate(event.target.value)}
+              automaticResults
             />
           </div>
-          <div>
-            <label htmlFor="room-duration" className={detailLabel}>
-              Duration
-            </label>
-            <select
-              id="room-duration"
-              className={fieldInput}
-              value={duration}
-              onChange={(event) => setDuration(Number(event.target.value))}
-            >
-              {!durations.includes(duration) && (
-                <option value={duration} disabled>
-                  Choose a new duration
-                </option>
+          <div className="min-w-0 space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="room-date" className={detailLabel}>
+                  Date (Cairo)
+                </label>
+                <input
+                  id="room-date"
+                  className={fieldInput}
+                  type="date"
+                  value={date}
+                  min={today}
+                  max={lastDate}
+                  required
+                  onChange={(event) => setDate(event.target.value)}
+                />
+              </div>
+              <div>
+                <label htmlFor="room-duration" className={detailLabel}>
+                  Duration
+                </label>
+                <select
+                  id="room-duration"
+                  className={fieldInput}
+                  value={duration}
+                  onChange={(event) => setDuration(Number(event.target.value))}
+                >
+                  {!durations.includes(duration) && (
+                    <option value={duration} disabled>
+                      Choose a new duration
+                    </option>
+                  )}
+                  {durations.map((value) => (
+                    <option key={value} value={value}>
+                      {durationLabel(value)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="room-attendance" className={detailLabel}>
+                  Number of people
+                </label>
+                <input
+                  id="room-attendance"
+                  className={fieldInput}
+                  type="number"
+                  min={1}
+                  max={10000}
+                  step={1}
+                  required
+                  inputMode="numeric"
+                  value={attendance}
+                  onChange={(event) => setAttendance(event.target.value)}
+                />
+              </div>
+              <div>
+                <RoomFacilityPicker
+                  label="Required facilities (optional)"
+                  value={facilities}
+                  onChange={setFacilities}
+                />
+              </div>
+            </div>
+            {validationError && (
+              <p role="alert" className="mt-3 text-sm text-red-800">
+                {validationError}
+              </p>
+            )}
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              {submitted && (
+                <button
+                  type="button"
+                  className={glassButton}
+                  disabled={query.isFetching || dirty}
+                  onClick={() => void query.refetch()}
+                >
+                  Refresh availability
+                </button>
               )}
-              {durations.map((value) => (
-                <option key={value} value={value}>
-                  {durationLabel(value)}
-                </option>
-              ))}
-            </select>
+            </div>
           </div>
-          <div>
-            <label htmlFor="room-attendance" className={detailLabel}>
-              Number of people
-            </label>
-            <input
-              id="room-attendance"
-              className={fieldInput}
-              type="number"
-              min={1}
-              max={10000}
-              step={1}
-              required
-              inputMode="numeric"
-              value={attendance}
-              onChange={(event) => setAttendance(event.target.value)}
-            />
-          </div>
-        </div>
-        <div className="mt-4">
-          <RoomFacilityPicker
-            label="Required facilities (optional)"
-            value={facilities}
-            onChange={setFacilities}
-          />
-        </div>
-        {error && (
-          <p role="alert" className="mt-3 text-sm text-red-800">
-            {error}
-          </p>
-        )}
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button type="submit" className={primaryButton} disabled={query.isFetching}>
-            {query.isFetching
-              ? "Searching…"
-              : hall
-                ? "Find available halls"
-                : "Find available rooms"}
-          </button>
-          {submitted && (
-            <button
-              type="button"
-              className={glassButton}
-              disabled={query.isFetching || dirty}
-              onClick={() => void query.refetch()}
-            >
-              Refresh availability
-            </button>
-          )}
         </div>
       </form>
       {hallSuccess && (
@@ -308,11 +286,6 @@ export function RoomSearchForm({ policy, hall = false }: { policy: RoomPolicy; h
           </Link>
         </div>
       )}
-      {!submitted && (
-        <p className="py-7 text-sm text-muted">
-          Choose a date and duration to find an available {hall ? "hall" : "room"}.
-        </p>
-      )}
       {submitted && (
         <section
           className="mt-6 min-h-40"
@@ -343,11 +316,6 @@ export function RoomSearchForm({ policy, hall = false }: { policy: RoomPolicy; h
             )}
           </div>
           <p className="mt-2 text-sm font-medium">{calendarDateLabel(submitted.date)}</p>
-          {dirty && (
-            <p role="status" className="mt-3 text-sm text-amber-900">
-              Apply the updated filters to see availability.
-            </p>
-          )}
           {query.isFetching && !query.isPending && (
             <p role="status" className="mt-3 text-sm text-muted">
               Refreshing availability…

@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { HallRequestsPage, StaffHallRequestsPage } from "./HallRequestsPage";
+import { HallRequestsPage, StaffHallRequestsPage, RequestHallPage } from "./HallRequestsPage";
 import { apiClient } from "../../shared/api/client";
 import type { HallRequest } from "../../shared/api/halls";
 const account = vi.hoisted(() => ({ role: "advisor" }));
@@ -78,6 +78,98 @@ afterEach(() => {
   cleanup();
   clients.splice(0).forEach((client) => client.clear());
   vi.clearAllMocks();
+  vi.restoreAllMocks();
+});
+it("updates hall availability automatically while retaining explicit staff-approval submission", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2090-01-01T06:00:00Z"));
+  vi.mocked(apiClient.GET).mockImplementation(
+    async (path) =>
+      ({
+        data:
+          path === "/api/rooms/booking-policy"
+            ? {
+                incrementMinutes: 30,
+                maxDurationMinutes: 120,
+                advanceDays: 14,
+                maxUpcomingBookings: 3,
+              }
+            : path === "/api/rooms/facilities"
+              ? { options: ["Projector"] }
+              : {
+                  items: [
+                    {
+                      id: request.roomId,
+                      code: request.roomCode,
+                      building: "Fictional campus",
+                      capacity: 20,
+                      facilities: ["Projector"],
+                      intervals: [{ startsAt: request.startsAt, endsAt: request.endsAt }],
+                    },
+                  ],
+                  total: 1,
+                  limit: 10,
+                  offset: 0,
+                },
+        response: new Response(),
+      }) as never,
+  );
+  vi.mocked(apiClient.POST).mockResolvedValue({
+    data: request,
+    response: new Response(null, { status: 201 }),
+  } as never);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  clients.push(client);
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <RequestHallPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("heading", { name: request.roomCode });
+  expect(screen.queryByRole("button", { name: "Find available halls" })).toBeNull();
+  fireEvent.change(screen.getByLabelText("Date (Cairo)"), { target: { value: "2090-01-02" } });
+  fireEvent.change(screen.getByLabelText("Duration"), { target: { value: "60" } });
+  const people = screen.getByLabelText("Number of people");
+  people.focus();
+  fireEvent.change(people, { target: { value: "12" } });
+  fireEvent.click(screen.getByRole("button", { name: "Required facilities (optional)" }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Projector" }));
+  await waitFor(() =>
+    expect(apiClient.GET).toHaveBeenCalledWith(
+      "/api/rooms/hall-requests/availability",
+      expect.objectContaining({
+        params: {
+          query: expect.objectContaining({
+            date: "2090-01-02",
+            durationMinutes: 60,
+            attendance: 12,
+            facilities: ["Projector"],
+            offset: 0,
+          }),
+        },
+      }),
+    ),
+  );
+  expect(apiClient.POST).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  await screen.findByLabelText(`Start time for ${request.roomCode} (Cairo)`);
+  fireEvent.change(screen.getByLabelText(`Start time for ${request.roomCode} (Cairo)`), {
+    target: { value: new Date(request.startsAt).toISOString() },
+  });
+  fireEvent.click(screen.getByRole("button", { name: `Request ${request.roomCode}` }));
+  await screen.findByRole("dialog");
+  expect(screen.getByText(/Staff approval is required/)).toBeTruthy();
+  expect(apiClient.POST).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Purpose"), { target: { value: "Fictional workshop" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit hall request" }));
+  await screen.findByText(/request submitted for staff approval; the hall is not reserved/);
+  expect(apiClient.POST).toHaveBeenCalledWith(
+    "/api/rooms/hall-requests",
+    expect.objectContaining({
+      body: expect.objectContaining({ attendance: 12, purpose: "Fictional workshop" }),
+    }),
+  );
 });
 it("shows own history and withdraws with the current revision", async () => {
   mount();

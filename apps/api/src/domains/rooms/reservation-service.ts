@@ -118,9 +118,11 @@ export async function validateRoomBooking(
   const room = await Room.findById(parsed.roomId.toLowerCase()).session(session).lean();
   if (!room) throw new RoomBookingError(404, "Room not found.");
   if (room.locationType === "lecture-hall" && !allowHall)
-    throw new RoomBookingError(403, "Lecture halls require an advisor request and staff approval.");
-  if (allowHall && (room.locationType !== "lecture-hall" || actor.role !== "advisor"))
-    throw new RoomBookingError(403, "Only active advisors may request lecture halls.");
+    throw new RoomBookingError(403, "Lecture halls require a hall request and staff approval.");
+  // Hall-request orchestration claims the active advisor or club-head assignment
+  // in this transaction before invoking booking validation.
+  if (allowHall && room.locationType !== "lecture-hall")
+    throw new RoomBookingError(403, "Hall requests must select a lecture hall.");
   if (!room.active || !room.bookable || !room.reviewedAt || room.capacity < parsed.attendance)
     throw new RoomBookingError(
       409,

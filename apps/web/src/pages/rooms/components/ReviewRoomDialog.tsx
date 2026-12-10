@@ -184,7 +184,7 @@ export function ReviewRoomDialog({
         )}
         {room.locationType === "lecture-hall" && (
           <p className="text-sm text-muted">
-            Hall requests require an active advisor and staff approval.
+            Hall requests require an active advisor or club head and staff approval.
           </p>
         )}
         <StaffRoomError error={error} />

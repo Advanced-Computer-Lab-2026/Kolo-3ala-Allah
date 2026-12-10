@@ -12,6 +12,7 @@ export function RoomMonthCalendar({
   max = "2100-12-31",
   counts,
   busy = false,
+  automaticResults = false,
 }: {
   value: string;
   onChange: (date: string) => void;
@@ -20,6 +21,7 @@ export function RoomMonthCalendar({
   max?: string;
   counts?: Readonly<Record<string, number>> | undefined;
   busy?: boolean;
+  automaticResults?: boolean;
 }) {
   const title = useId();
   const buttons = useRef(new Map<string, HTMLButtonElement>());
@@ -143,7 +145,9 @@ export function RoomMonthCalendar({
         Cairo dates · Use arrow keys to choose a day.
         {counts
           ? " Numbers show reservations in this view."
-          : " Select a day, then search for rooms."}
+          : automaticResults
+            ? " Availability updates when you change selections."
+            : " Select a day, then search for rooms."}
         <span className="block sm:hidden">Scroll the dates horizontally if needed.</span>
       </p>
     </section>
