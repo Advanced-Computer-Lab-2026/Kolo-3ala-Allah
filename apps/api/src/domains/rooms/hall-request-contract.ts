@@ -84,6 +84,7 @@ export function registerHallRequestsOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "get",
     path: "/api/rooms/hall-requests/availability",
+    summary: "Search lecture-hall availability as an advisor or club head",
     request: { query: roomAvailabilityQuerySchema },
     responses: {
       200: {
@@ -96,12 +97,14 @@ export function registerHallRequestsOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "post",
     path: "/api/rooms/hall-requests",
+    summary: "Request a lecture hall for staff approval, optionally for an advisor event",
     request: { body: { required: true, content: json(createHallRequestSchema) } },
     responses: { ...response, 201: response[200] },
   });
   registry.registerPath({
     method: "get",
     path: "/api/rooms/hall-requests",
+    summary: "List your own hall requests, or the approval queue for staff",
     request: { query: hallRequestQuerySchema },
     responses: {
       200: {
@@ -121,6 +124,7 @@ export function registerHallRequestsOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "post",
     path: "/api/rooms/hall-requests/{requestId}/decision",
+    summary: "Approve or reject a pending lecture-hall request",
     request: {
       params: hallRequestParamsSchema,
       body: { required: true, content: json(hallDecisionSchema) },
@@ -130,6 +134,7 @@ export function registerHallRequestsOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "post",
     path: "/api/rooms/hall-requests/{requestId}/withdraw",
+    summary: "Withdraw your own pending lecture-hall request",
     request: {
       params: hallRequestParamsSchema,
       body: { required: true, content: json(withdrawHallRequestSchema) },

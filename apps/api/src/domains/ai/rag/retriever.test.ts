@@ -106,6 +106,24 @@ describe("ChronosRagRetriever", () => {
     expect(depResult).toBeDefined();
   });
 
+  it("retrieves the feature guide for rooms, halls, events and confirmations", async () => {
+    const sourceFor = async (query: string, callerRole: string) =>
+      (await retriever.search({ query, callerRole, limit: 6 })).map((chunk) => chunk.source);
+
+    expect(await sourceFor("can I book a room for tomorrow at 10?", "normal-student")).toContain(
+      "docs/assistant-feature-guide.md#room-search-and-booking",
+    );
+    expect(await sourceFor("request a lecture hall for my club", "normal-student")).toContain(
+      "docs/assistant-feature-guide.md#lecture-hall-requests",
+    );
+    expect(
+      await sourceFor("what happens to bookings when a room closure is created", "coordinator"),
+    ).toContain("docs/assistant-feature-guide.md#staff-reservation-oversight-and-closures");
+    expect(await sourceFor("why do I need to confirm actions?", "advisor")).toContain(
+      "docs/assistant-feature-guide.md#confirming-assistant-actions",
+    );
+  });
+
   it("retrieves relevant requirements for natural-language Chronos queries", async () => {
     const swapResults = await retriever.search({
       query: "how do I swap my group?",

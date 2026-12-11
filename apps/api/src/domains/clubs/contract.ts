@@ -38,11 +38,13 @@ export function registerClubsOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "get",
     path: "/api/clubs",
+    summary: "List student clubs and their heads (Administrator)",
     responses: { 200: { description: "Club list", content: json(z.array(clubSchema)) }, ...errors },
   });
   registry.registerPath({
     method: "get",
     path: "/api/clubs/my",
+    summary: "Show the signed-in student's club head assignment",
     responses: {
       200: { description: "Current student's club head assignment", content: json(myClubSchema) },
       ...errors,
@@ -51,12 +53,14 @@ export function registerClubsOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "post",
     path: "/api/clubs",
+    summary: "Create a student club (Administrator)",
     request: { body: { required: true, content: json(createClubSchema) } },
     responses: { 201: { description: "Club created", content: json(clubSchema) }, ...errors },
   });
   registry.registerPath({
     method: "put",
     path: "/api/clubs/{clubId}/head",
+    summary: "Assign a student as club head (Administrator)",
     request: {
       params: clubIdSchema,
       body: { required: true, content: json(assignClubHeadSchema) },
@@ -66,6 +70,7 @@ export function registerClubsOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "delete",
     path: "/api/clubs/{clubId}/head",
+    summary: "Remove a club's head assignment (Administrator)",
     request: { params: clubIdSchema },
     responses: { 200: { description: "Club head removed", content: json(clubSchema) }, ...errors },
   });
