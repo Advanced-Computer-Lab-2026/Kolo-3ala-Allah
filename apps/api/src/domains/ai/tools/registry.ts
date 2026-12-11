@@ -768,15 +768,20 @@ function buildAllToolDefinitions(deps: ToolRegistryDependencies): AiToolDefiniti
     {
       name: "list_offerings",
       label: "List course offerings",
-      description: "List course offerings for an academic term (Administrator only) (REQ-23).",
+      description:
+        "List course offerings for one academic term (Administrator only) (REQ-23). Get the term ID from list_terms.",
       allowedRoles: ["administrator"],
       requirementIds: [23],
       mutatesData: false,
       parametersJsonSchema: {
         type: "object",
         properties: {
-          termId: { type: "string", description: "Optional academic term ID to filter offerings." },
+          academicTermId: {
+            type: "string",
+            description: "Academic term ID returned by list_terms.",
+          },
         },
+        required: ["academicTermId"],
       },
       execute: async (args) =>
         callChronosApi(
@@ -784,7 +789,7 @@ function buildAllToolDefinitions(deps: ToolRegistryDependencies): AiToolDefiniti
           {
             method: "GET",
             path: "/api/offerings",
-            query: { termId: asString(args.termId) },
+            query: { academicTermId: asString(args.academicTermId) },
           },
           "Loaded course offerings",
         ),
