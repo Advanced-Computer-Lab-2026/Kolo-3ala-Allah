@@ -257,4 +257,87 @@ describe("AI domain routes & end-to-end agentic execution", () => {
     expect(done?.text).toContain("Ali Hassan");
     expect(done?.suggestedPages.some((p) => p.to === "/profile")).toBe(true);
   });
+  it("waits for the user's confirmation before running a state-changing tool, once", async () => {
+    const setAccountStatus = vi.fn().mockResolvedValue({ id: "user-9", active: false });
+    const mockProvider: AiProvider = {
+      name: "google-ai-studio",
+      model: "gemini-3.8-flash",
+      isConfigured: () => true,
+      generateText: vi.fn(),
+      generateStructured: vi.fn(),
+      embedBatch: vi.fn().mockResolvedValue(null),
+      chatTurn: vi.fn().mockResolvedValue({
+        text: "",
+        toolCalls: [
+          { id: "c1", name: "set_user_account_status", args: { userId: "user-9", active: false } },
+        ],
+      }),
+    };
+    const app = createApp(
+      createMockAuth({
+        id: "admin-1",
+        email: "admin@guc.edu.eg",
+        name: "Admin",
+        role: "administrator",
+        active: true,
+      }),
+      { profiles: { setAccountStatus }, ai: { provider: mockProvider } },
+    );
+    const server = await startTestServer(app);
+    cleanups.push(server.close);
+
+    async function streamChat(body: Record<string, unknown>) {
+      const res = await fetch(`${server.baseUrl}/api/ai/chat/stream`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: "http://localhost:5173" },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(200);
+      return (await res.text())
+        .split("\n\n")
+        .filter((frame) => frame.startsWith("data: "))
+        .map((frame) => JSON.parse(frame.slice(6)) as { type: string; [k: string]: unknown });
+    }
+
+    const proposal = await streamChat({ message: "Deactivate user-9" });
+    const request = proposal.find((e) => e.type === "confirmation_required") as
+      | { action: { id: string; description: string } }
+      | undefined;
+    expect(request?.action.description).toBe("Deactivate the account of user user-9");
+    expect(proposal.some((e) => e.type === "tool_start")).toBe(false);
+    expect(setAccountStatus).not.toHaveBeenCalled();
+
+    const actionId = request!.action.id;
+    const confirmed = await streamChat({
+      message: "Confirm",
+      confirmation: { actionId, decision: "confirm" },
+    });
+    expect(setAccountStatus).toHaveBeenCalledTimes(1);
+    expect(setAccountStatus).toHaveBeenCalledWith("user-9", { active: false });
+    expect(confirmed.find((e) => e.type === "done")).toMatchObject({
+      text: "Done: Deactivate the account of user user-9.",
+      mutated: true,
+    });
+
+    const replayed = await streamChat({
+      message: "Confirm",
+      confirmation: { actionId, decision: "confirm" },
+    });
+    expect(setAccountStatus).toHaveBeenCalledTimes(1);
+    expect(replayed.find((e) => e.type === "done")).toMatchObject({ mutated: false });
+
+    const second = await streamChat({ message: "Deactivate user-9 again" });
+    const secondRequest = second.find((e) => e.type === "confirmation_required") as
+      | { action: { id: string } }
+      | undefined;
+    const cancelled = await streamChat({
+      message: "Cancel",
+      confirmation: { actionId: secondRequest!.action.id, decision: "cancel" },
+    });
+    expect(cancelled.find((e) => e.type === "done")).toMatchObject({
+      text: "Cancelled. Nothing was changed.",
+      mutated: false,
+    });
+    expect(setAccountStatus).toHaveBeenCalledTimes(1);
+  });
 });

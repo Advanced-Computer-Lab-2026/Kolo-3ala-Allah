@@ -49,6 +49,13 @@ export type AiToolDefinition = {
   parametersJsonSchema: Record<string, unknown>;
   allowedRoles: readonly AiRole[];
   mutatesData?: boolean;
+  /**
+   * Whether this specific call changes data and must wait for the user's explicit
+   * confirmation in chat. Defaults to `mutatesData`.
+   */
+  requiresConfirmation?: (args: Record<string, unknown>) => boolean;
+  /** Plain-language description of this specific call, shown when asking for confirmation. */
+  describeCall?: (args: Record<string, unknown>) => string;
   requirementIds?: readonly number[];
   execute: (
     args: Record<string, unknown>,
@@ -71,8 +78,25 @@ export type AiToolTrace = {
   mutatesData: boolean;
 };
 
+/** A state-changing tool call that is paused until the user confirms it. */
+export type AiProposedAction = {
+  toolName: string;
+  label: string;
+  description: string;
+  args: Record<string, unknown>;
+};
+
+/** What the client shows in the message box while an action awaits confirmation. */
+export type AiPendingActionView = {
+  id: string;
+  label: string;
+  description: string;
+  expiresAt: string;
+};
+
 export type AiStreamEvent =
   | { type: "status"; message: string }
+  | { type: "confirmation_required"; action: AiPendingActionView }
   | {
       type: "tool_start";
       callId: string;

@@ -14,9 +14,11 @@ import {
   getAiConversation,
   listAiConversations,
   streamAiChat,
+  type AiActionConfirmation,
   type AiConversationSummary,
   type AiHistoryMessage,
   type AiMode,
+  type AiPendingAction,
   type AiStarterPrompt,
   type AiStatusResponse,
   type AiStreamEvent,
@@ -235,6 +237,7 @@ export function AssistantPanel({
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [loadingConversationId, setLoadingConversationId] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<AiPendingAction | null>(null);
 
   const counter = useRef(0);
   const log = useRef<HTMLDivElement>(null);
@@ -319,10 +322,15 @@ export function AssistantPanel({
     return list.slice(-20);
   }
 
-  async function ask(question: string, options?: { retryTurnId?: number }) {
+  async function ask(
+    question: string,
+    options?: { retryTurnId?: number; confirmation?: AiActionConfirmation },
+  ) {
     const text = question.trim();
     if (!text) return;
 
+    // Any new message answers or supersedes an action that was waiting for confirmation.
+    setPendingAction(null);
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -366,6 +374,11 @@ export function AssistantPanel({
     let finished = false;
 
     const handleEvent = (event: AiStreamEvent) => {
+      if (event.type === "confirmation_required") {
+        setPendingAction(event.action);
+        return;
+      }
+
       if (event.type === "status") {
         const statusText = event.message ?? event.text ?? "Working…";
         setTurns((current) =>
@@ -439,6 +452,9 @@ export function AssistantPanel({
         if (event.conversationId) {
           setConversationId(event.conversationId);
         }
+        if (event.pendingAction) {
+          setPendingAction(event.pendingAction);
+        }
         const resolvedSources = resolveSuggestedPages(entries, event.suggestedPages ?? []);
         setTurns((current) =>
           current.map((turn) => {
@@ -490,6 +506,7 @@ export function AssistantPanel({
         mode: modeRef.current,
         conversationId: conversationIdRef.current ?? undefined,
         history,
+        confirmation: options?.confirmation,
         signal: controller.signal,
         onEvent: handleEvent,
       });
@@ -575,6 +592,7 @@ export function AssistantPanel({
 
   function startNewChat() {
     abortRef.current?.abort();
+    setPendingAction(null);
     setTurns([]);
     setConversationId(null);
     setHistoryOpen(false);
@@ -601,6 +619,7 @@ export function AssistantPanel({
 
   async function openConversation(targetId: string) {
     abortRef.current?.abort();
+    setPendingAction(null);
     setLoadingConversationId(targetId);
     setHistoryError(null);
     try {
@@ -668,6 +687,13 @@ export function AssistantPanel({
         error instanceof Error ? error.message : "Could not delete that conversation.",
       );
     }
+  }
+
+  function answerPendingAction(decision: AiActionConfirmation["decision"]) {
+    if (!pendingAction || isStreaming) return;
+    void ask(decision === "confirm" ? "Confirm" : "Cancel", {
+      confirmation: { actionId: pendingAction.id, decision },
+    });
   }
 
   function submit(event: FormEvent) {
@@ -1074,6 +1100,50 @@ export function AssistantPanel({
             className="shrink-0 border-t border-line bg-white px-3 py-3 sm:px-4"
           >
             <div className="rounded-xl border border-line bg-white shadow-[0_1px_2px_#202c3908] transition-[border-color,box-shadow] duration-150 focus-within:border-accent focus-within:shadow-[0_0_0_4px_#17675f1f] motion-reduce:transition-none">
+              <div aria-live="polite">
+                {pendingAction && !isStreaming && (
+                  <div
+                    role="group"
+                    aria-labelledby={`${id}-confirm-title`}
+                    aria-describedby={`${id}-confirm-detail`}
+                    className="mx-1.5 mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-accent/40 bg-wash px-3 py-2 motion-safe:animate-rise"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="grid size-7 shrink-0 place-items-center rounded-md bg-white text-secondary"
+                    >
+                      <Icon name="check" className="size-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p id={`${id}-confirm-title`} className="text-xs font-semibold text-ink">
+                        Confirm this action?
+                      </p>
+                      <p
+                        id={`${id}-confirm-detail`}
+                        className="text-xs leading-5 break-words text-muted"
+                      >
+                        {pendingAction.description}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => answerPendingAction("cancel")}
+                        className="inline-flex min-h-9 items-center rounded-lg border border-line bg-white px-3 text-xs font-semibold text-ink transition-[background-color,border-color,transform] duration-150 hover:border-accent/50 hover:bg-surface active:scale-[0.97] motion-reduce:transition-none"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => answerPendingAction("confirm")}
+                        className="inline-flex min-h-9 items-center rounded-lg bg-secondary px-3 text-xs font-semibold text-white transition-[background-color,transform] duration-150 hover:bg-accent active:scale-[0.97] motion-reduce:transition-none"
+                      >
+                        Confirm
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
               <label htmlFor={`${id}-ask`} className="sr-only">
                 Message Chronos AI
               </label>
@@ -1086,7 +1156,13 @@ export function AssistantPanel({
                 onKeyDown={handleComposerKeyDown}
                 disabled={isStreaming}
                 autoComplete="off"
-                placeholder={isStreaming ? "Chronos AI is working…" : "Ask Chronos AI"}
+                placeholder={
+                  isStreaming
+                    ? "Chronos AI is working…"
+                    : pendingAction
+                      ? "Or type a new message instead"
+                      : "Ask Chronos AI"
+                }
                 className="max-h-32 min-h-11 w-full resize-none bg-transparent px-3.5 pt-2.5 pb-1 text-base leading-6 text-ink placeholder:text-muted focus:outline-none disabled:text-muted sm:text-sm sm:leading-5"
               />
               <div className="flex items-center justify-between gap-2 px-2 pb-2 pt-1">

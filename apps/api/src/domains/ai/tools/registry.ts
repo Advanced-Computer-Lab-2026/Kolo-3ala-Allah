@@ -6,7 +6,11 @@ import type {
   AiToolExecutionResult,
 } from "../../../infrastructure/ai/types.js";
 import { dispatchInternalApiRequest, type InternalRequestContext } from "./internal-dispatch.js";
-import { discoverOperationsForRole, findAllowedOperation } from "./operation-catalog.js";
+import {
+  discoverOperationsForRole,
+  findAllowedOperation,
+  getChronosOperationCatalog,
+} from "./operation-catalog.js";
 
 export interface ToolRegistryDependencies {
   app: Express;
@@ -60,6 +64,26 @@ function extractErrorMessage(data: unknown, status: number): string {
     return data.trim();
   }
   return `Chronos API request failed with HTTP ${status}.`;
+}
+
+/** Catalog summary for a concrete method and path, regardless of the caller's role. */
+function findOperationSummary(method: string, concretePath: string): string | undefined {
+  const pathname = concretePath.split("?")[0]?.replace(/\/+$/, "") ?? "";
+  const segments = pathname.split("/").filter(Boolean);
+  let best: { summary: string; path: string; staticCount: number } | undefined;
+  for (const op of getChronosOperationCatalog()) {
+    if (op.method !== method) continue;
+    const template = op.path.split("/").filter(Boolean);
+    if (template.length !== segments.length) continue;
+    if (!template.every((part, i) => part.startsWith("{") || part === segments[i])) continue;
+    // Prefer the most specific template, as findAllowedOperation does.
+    const staticCount = template.filter((part) => !part.startsWith("{")).length;
+    if (!best || staticCount > best.staticCount) {
+      best = { summary: op.summary, path: op.path, staticCount };
+    }
+  }
+  // The catalog falls back to "METHOD /path" when OpenAPI has no summary.
+  return best && best.summary !== `${method} ${best.path}` ? best.summary : undefined;
 }
 
 async function callChronosApi(
@@ -222,6 +246,12 @@ function buildAllToolDefinitions(deps: ToolRegistryDependencies): AiToolDefiniti
         "Execute any allowlisted Chronos API operation permitted for the caller's role. Call discover_chronos_operations first if you are unsure of the exact method, concrete path, query params, or JSON body.",
       allowedRoles: ALL_ROLES,
       mutatesData: true,
+      requiresConfirmation: (args) => asString(args.method)?.toUpperCase() !== "GET",
+      describeCall: (args) => {
+        const method = asString(args.method)?.toUpperCase() ?? "";
+        const path = asString(args.path) ?? "";
+        return findOperationSummary(method, path) ?? `${method} ${path}`;
+      },
       parametersJsonSchema: {
         type: "object",
         properties: {
@@ -338,6 +368,8 @@ function buildAllToolDefinitions(deps: ToolRegistryDependencies): AiToolDefiniti
       allowedRoles: ALL_ROLES,
       requirementIds: [5],
       mutatesData: true,
+      // Marking one of your own notifications read is low-impact; it runs without a prompt.
+      requiresConfirmation: () => false,
       parametersJsonSchema: {
         type: "object",
         properties: {
@@ -561,6 +593,7 @@ function buildAllToolDefinitions(deps: ToolRegistryDependencies): AiToolDefiniti
       allowedRoles: ["advising-student"],
       requirementIds: [57],
       mutatesData: true,
+      describeCall: () => "Save your ranked scheduling preferences",
       parametersJsonSchema: {
         type: "object",
         properties: {
@@ -1001,6 +1034,10 @@ function buildAllToolDefinitions(deps: ToolRegistryDependencies): AiToolDefiniti
       allowedRoles: ["administrator"],
       requirementIds: [10],
       mutatesData: true,
+      describeCall: (args) => {
+        const userId = asString(args.userId) ?? "the selected user";
+        return `${asBoolean(args.active) ? "Activate" : "Deactivate"} the account of user ${userId}`;
+      },
       parametersJsonSchema: {
         type: "object",
         properties: {

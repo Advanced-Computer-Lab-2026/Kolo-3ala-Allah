@@ -12,6 +12,7 @@ import {
   type AiCaller,
   type AiConversationTurn,
   type AiMessage,
+  type AiProposedAction,
   type AiProvider,
   type AiStreamEvent,
   type AiToolDeclaration,
@@ -32,6 +33,11 @@ export type RunAgentLoopOptions = {
   model?: string;
   fallbackModels?: readonly string[];
   signal?: AbortSignal;
+  /**
+   * When true, the first state-changing tool call pauses the loop and is returned
+   * as `proposedAction` instead of running. The caller asks the user to confirm it.
+   */
+  requireConfirmation?: boolean;
   onEvent?: (event: AiStreamEvent) => void;
 };
 
@@ -39,7 +45,50 @@ export type RunAgentLoopResult = {
   text: string;
   toolCalls: AiToolTrace[];
   mutated: boolean;
+  proposedAction?: AiProposedAction;
 };
+
+const MAX_DESCRIBED_ARG_LENGTH = 80;
+const MAX_DESCRIPTION_LENGTH = 280;
+
+export function toolCallRequiresConfirmation(
+  tool: AiToolDefinition,
+  args: Record<string, unknown>,
+): boolean {
+  return tool.requiresConfirmation ? tool.requiresConfirmation(args) : Boolean(tool.mutatesData);
+}
+
+function describeArgValue(value: unknown): string | null {
+  if (typeof value === "string") {
+    const trimmed = value.replace(/\s+/g, " ").trim();
+    if (!trimmed) return null;
+    return trimmed.length > MAX_DESCRIBED_ARG_LENGTH
+      ? `${trimmed.slice(0, MAX_DESCRIBED_ARG_LENGTH - 1)}…`
+      : trimmed;
+  }
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return null;
+}
+
+/** Plain-language summary of a tool call for the confirmation message. */
+export function describeToolCall(tool: AiToolDefinition, args: Record<string, unknown>): string {
+  let description: string;
+  if (tool.describeCall) {
+    description = tool.describeCall(args);
+  } else {
+    const details = Object.entries(args)
+      .map(([key, value]) => {
+        const text = describeArgValue(value);
+        return text === null ? null : `${key}: ${text}`;
+      })
+      .filter((entry): entry is string => entry !== null);
+    description = details.length > 0 ? `${tool.label} (${details.join(", ")})` : tool.label;
+  }
+  const trimmed = description.replace(/\s+/g, " ").trim() || tool.label;
+  return trimmed.length > MAX_DESCRIPTION_LENGTH
+    ? `${trimmed.slice(0, MAX_DESCRIPTION_LENGTH - 1)}…`
+    : trimmed;
+}
 
 const DEFAULT_MAX_STEPS = 8;
 
@@ -78,6 +127,7 @@ export async function runAgentLoop(options: RunAgentLoopOptions): Promise<RunAge
     model,
     fallbackModels,
     signal,
+    requireConfirmation = false,
     onEvent,
   } = options;
   const maxSteps = Math.max(1, options.maxSteps ?? DEFAULT_MAX_STEPS);
@@ -230,6 +280,25 @@ export async function runAgentLoop(options: RunAgentLoopOptions): Promise<RunAge
           },
         });
         continue;
+      }
+
+      if (requireConfirmation && toolCallRequiresConfirmation(validatedTool, call.args)) {
+        // Pause before any state change. Earlier read-only calls in this turn already ran;
+        // the remaining calls are dropped and the user decides whether this one runs.
+        const proposedAction: AiProposedAction = {
+          toolName: validatedTool.name,
+          label: validatedTool.label,
+          description: describeToolCall(validatedTool, call.args),
+          args: call.args,
+        };
+        const leadIn = sanitizeAssistantOutput(turnResponse.text);
+        const text =
+          leadIn ||
+          `I'm ready to ${proposedAction.description.charAt(0).toLowerCase()}${proposedAction.description.slice(1)}. Please confirm or cancel below.`;
+        if (onEvent && streamedInTurn.length === 0) {
+          onEvent({ type: "delta", text });
+        }
+        return { text, toolCalls: traces, mutated, proposedAction };
       }
 
       const mutatesData = Boolean(validatedTool.mutatesData);
