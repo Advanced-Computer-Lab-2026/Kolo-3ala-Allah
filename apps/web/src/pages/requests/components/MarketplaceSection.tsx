@@ -160,6 +160,45 @@ export function MarketplaceSection() {
         </button>
       </div>
 
+      <details className="group rounded-lg border border-line bg-surface/50">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-sm font-semibold text-ink transition-colors duration-150 hover:text-accent [&::-webkit-details-marker]:hidden">
+          How does the marketplace work?
+          <Icon name="chevronRight" className={`size-3.5 shrink-0 ${iconTurn}`} />
+        </summary>
+        <div className="space-y-2 border-t border-line px-3 py-3 text-xs text-muted motion-safe:animate-fade-in">
+          <ul className="list-disc space-y-1.5 pl-4 marker:text-secondary/70">
+            <li>
+              Chronos can propose a <span className="font-semibold text-ink">direct exchange</span>{" "}
+              between two students who want each other’s groups.
+            </li>
+            <li>
+              It can also propose a{" "}
+              <span className="font-semibold text-ink">circular exchange</span> among three students
+              (A → B → C → A).
+            </li>
+            <li>
+              Everyone in the proposal must confirm before any schedule changes. Decline cancels the
+              proposal for all participants.
+            </li>
+            <li>
+              Exchanges can still run when destination groups are full, because seats move together
+              in one step.
+            </li>
+            <li>
+              Proposals expire after 24 hours, or sooner if the term’s whole-schedule swap deadline
+              arrives first.
+            </li>
+            <li>
+              After a decline or expiry, Chronos may propose another match if your open request is
+              still eligible.
+            </li>
+            <li>
+              Manual whole-schedule swaps below stay available alongside marketplace proposals.
+            </li>
+          </ul>
+        </div>
+      </details>
+
       {scan.isError && (
         <p role="alert" className="text-sm text-red-800 motion-safe:animate-fade-in">
           {scan.error.message}
