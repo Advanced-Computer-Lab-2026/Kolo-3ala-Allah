@@ -3,7 +3,7 @@ import type { ClientSession, InferSchemaType } from "mongoose";
 import { z } from "zod";
 import {
   getAccountIdentity,
-  claimHallAdvisor,
+  claimActiveAdvisor,
   claimHallApprover,
   getHallApprovalStaffIds,
 } from "../accounts/identity-service.js";
@@ -11,6 +11,7 @@ import { canAuthenticate } from "../accounts/policy.js";
 import { withCourseCatalogueMutation } from "../courses/mutation.js";
 import { notifications } from "../notifications/service.js";
 import { clubService } from "../clubs/service.js";
+import { getEventTitles, ownsEvent } from "../events/booking-context.js";
 import { RoomReservation } from "./occupancy-model.js";
 import { HallRequest } from "./hall-request-model.js";
 import {
@@ -25,6 +26,7 @@ import {
   hallDecisionSchema,
   hallRequestQuerySchema,
   withdrawHallRequestSchema,
+  type eventBookingSchema,
   type hallRequestViewSchema,
 } from "./hall-request-contract.js";
 
@@ -35,6 +37,7 @@ function view(record: Stored, now: Date): z.infer<typeof hallRequestViewSchema> 
     organizerId: record.organizerId,
     organizerName: record.organizerName ?? null,
     organizerEmail: record.organizerEmail ?? null,
+    ...(record.eventId ? { eventId: record.eventId } : {}),
     roomId: record.roomId,
     roomCode: record.roomCode,
     startsAt: record.startsAt.toISOString(),
@@ -51,6 +54,51 @@ function view(record: Stored, now: Date): z.infer<typeof hallRequestViewSchema> 
     timezone: "Africa/Cairo",
   };
 }
+
+type EventBooking = z.infer<typeof eventBookingSchema>;
+
+export async function getEventBookings(eventIds: string[], now: Date, session?: ClientSession) {
+  const bookings = new Map<string, EventBooking>();
+  if (eventIds.length === 0) return bookings;
+  const requests = await HallRequest.find({ eventId: { $in: eventIds } })
+    .sort({ createdAt: -1, _id: -1 })
+    .session(session ?? null)
+    .lean();
+  const reservationIds = requests.flatMap((request) =>
+    request.status === "approved" && request.reservationId ? [request.reservationId] : [],
+  );
+  const reservations = reservationIds.length
+    ? await RoomReservation.find({ _id: { $in: reservationIds } })
+        .session(session ?? null)
+        .lean()
+    : [];
+  const reservationsById = new Map(reservations.map((record) => [record._id.toString(), record]));
+  for (const record of requests) {
+    if (!record.eventId) continue;
+    const previous = bookings.get(record.eventId);
+    if (previous && !previous.actions.canRequestHall) continue;
+    const request = view(record, now);
+    const linked = reservationsById.get(request.reservationId ?? "");
+    const reservation = linked ? reservationView(linked, now) : null;
+    const status =
+      request.status === "approved" ? (reservation?.status ?? "cancelled") : request.status;
+    const active = status === "pending" || status === "confirmed";
+    if (previous && !active) continue;
+    bookings.set(record.eventId, {
+      status,
+      request,
+      reservation,
+      actions: {
+        canRequestHall: !active,
+        canWithdrawRequest: status === "pending",
+        canCancelReservation: status === "confirmed" && Boolean(linked && linked.startsAt > now),
+      },
+      timezone: request.timezone,
+    });
+  }
+  return bookings;
+}
+
 function assertActor(actor: ReservationActor, staff = false) {
   if (
     !actor.id ||
@@ -97,12 +145,15 @@ export function createHallRequestService(runtime: { now?: () => Date } = {}) {
     async submit(actor: ReservationActor, input: z.infer<typeof createHallRequestSchema>) {
       assertActor(actor);
       const parsed = createHallRequestSchema.parse(input);
+      if (parsed.eventId && actor.role !== "advisor")
+        throw new RoomBookingError(403, "Only active advisors can request a hall for an event.");
       const canonical = {
         roomId: parsed.roomId.toLowerCase(),
         startsAt: new Date(parsed.startsAt).toISOString(),
         endsAt: new Date(parsed.endsAt).toISOString(),
         purpose: parsed.purpose,
         attendance: parsed.attendance,
+        ...(parsed.eventId ? { eventId: parsed.eventId } : {}),
       };
       const requestKey = parsed.requestKey.toLowerCase();
       const requestHash = createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
@@ -111,10 +162,12 @@ export function createHallRequestService(runtime: { now?: () => Date } = {}) {
         const now = clock();
         const organizer =
           actor.role === "advisor"
-            ? await claimHallAdvisor(actor.id, session)
+            ? await claimActiveAdvisor(actor.id, session)
             : await clubService.claimHead(actor.id, session);
         if (!organizer)
           throw new RoomBookingError(403, "An active advisor or assigned club head is required.");
+        if (parsed.eventId && !(await ownsEvent(parsed.eventId, actor.id, session)))
+          throw new RoomBookingError(404, "Event not found.");
         const existing = await HallRequest.findOne({ organizerId: actor.id, requestKey })
           .session(session)
           .lean();
@@ -122,6 +175,16 @@ export function createHallRequestService(runtime: { now?: () => Date } = {}) {
           if (existing.requestHash !== requestHash)
             throw new RoomBookingError(409, "Request key was used for a different hall request.");
           return { request: view(existing, now), created: false };
+        }
+        if (parsed.eventId) {
+          // The catalogue write precedes these reads and serializes submission with
+          // other submissions, staff decisions, reservations and room closures.
+          const bookings = await getEventBookings([parsed.eventId], now, session);
+          if (bookings.get(parsed.eventId)?.actions.canRequestHall === false)
+            throw new RoomBookingError(
+              409,
+              "This event already has an active hall booking or request.",
+            );
         }
         const room = await validateRoomBooking(organizer, parsed, session, now, true);
         const [created] = await HallRequest.create(
@@ -176,6 +239,11 @@ export function createHallRequestService(runtime: { now?: () => Date } = {}) {
           .lean(),
         HallRequest.countDocuments(filter),
       ]);
+      const eventTitles = staff
+        ? await getEventTitles(
+            records.flatMap((record) => (record.eventId ? [record.eventId] : [])),
+          )
+        : null;
       return {
         items: await Promise.all(
           records.map(async (record) => {
@@ -187,6 +255,9 @@ export function createHallRequestService(runtime: { now?: () => Date } = {}) {
               ...view(record, now),
               organizerName: record.organizerName ?? identity?.fullName ?? null,
               organizerEmail: record.organizerEmail ?? identity?.email ?? null,
+              ...(eventTitles && record.eventId
+                ? { eventTitle: eventTitles.get(record.eventId) ?? null }
+                : {}),
             };
           }),
         ),
@@ -220,10 +291,10 @@ export function createHallRequestService(runtime: { now?: () => Date } = {}) {
           throw new RoomBookingError(409, "Request changed or expired. Reload it before deciding.");
         let reservationId: string | null = null;
         if (parsed.decision === "approve") {
-          const identity = await getAccountIdentity(record.organizerId);
+          const identity = record.eventId ? null : await getAccountIdentity(record.organizerId);
           const organizer =
-            identity?.role === "advisor"
-              ? await claimHallAdvisor(record.organizerId, session)
+            record.eventId || identity?.role === "advisor"
+              ? await claimActiveAdvisor(record.organizerId, session)
               : await clubService.claimHead(record.organizerId, session);
           if (!organizer)
             throw new RoomBookingError(

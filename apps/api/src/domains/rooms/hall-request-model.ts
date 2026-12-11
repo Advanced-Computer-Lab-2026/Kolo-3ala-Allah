@@ -4,6 +4,7 @@ const schema = new Schema(
     organizerName: { type: String, default: null },
     organizerEmail: { type: String, default: null },
     organizerId: { type: String, required: true },
+    eventId: { type: String, ref: "Event" },
     roomId: { type: String, required: true },
     roomCode: { type: String, required: true },
     startsAt: { type: Date, required: true },
@@ -29,4 +30,5 @@ const schema = new Schema(
 schema.index({ organizerId: 1, requestKey: 1 }, { unique: true });
 schema.index({ organizerId: 1, status: 1, startsAt: 1 });
 schema.index({ status: 1, startsAt: 1, _id: 1 });
+schema.index({ eventId: 1, createdAt: -1, _id: -1 });
 export const HallRequest = mongoose.model("HallRequest", schema);

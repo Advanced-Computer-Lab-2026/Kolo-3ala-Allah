@@ -2,8 +2,8 @@ import { Types } from "mongoose";
 import { AccountIdentity } from "./model.js";
 import type { ClientSession } from "mongoose";
 
-/** Serialize hall eligibility with concurrent account role/activity changes. */
-export async function claimHallAdvisor(userId: string, session: ClientSession) {
+/** Serialize advisor eligibility with concurrent account role/activity changes. */
+export async function claimActiveAdvisor(userId: string, session: ClientSession) {
   if (!Types.ObjectId.isValid(userId)) return null;
   const user = await AccountIdentity.findOneAndUpdate(
     { _id: userId, role: "advisor", active: true, advisorMembershipActive: { $ne: false } },

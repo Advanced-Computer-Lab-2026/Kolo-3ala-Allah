@@ -1,4 +1,5 @@
 import { registerHallRequestsOpenApi } from "./domains/rooms/hall-request-contract.js";
+import { registerEventsOpenApi } from "./domains/events/contract.js";
 import { registerClubsOpenApi } from "./domains/clubs/contract.js";
 import { registerActivityOpenApi } from "./domains/schedules/activity-contract.js";
 import { registerCalendarOpenApi } from "./domains/calendar/contract.js";
@@ -49,6 +50,7 @@ registerFinanceOpenApi(registry);
 registerGraduationOpenApi(registry);
 registerAiOpenApi(registry);
 registerHallRequestsOpenApi(registry);
+registerEventsOpenApi(registry);
 registerClubsOpenApi(registry);
 registerRoomsOpenApi(registry);
 registerRoomAvailabilityOpenApi(registry);

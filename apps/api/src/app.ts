@@ -1,4 +1,5 @@
 import { hallRequestsRouter } from "./domains/rooms/hall-request-routes.js";
+import { eventsRouter } from "./domains/events/routes.js";
 import { clubsRouter } from "./domains/clubs/routes.js";
 import { calendarRouter } from "./domains/calendar/routes.js";
 import express from "express";
@@ -117,6 +118,7 @@ export function createApp(
   app.use("/api", notificationsRouter(auth, services.notifications));
   app.use("/api", offeringsRouter(auth, services.offerings));
   app.use("/api", hallRequestsRouter(auth));
+  app.use("/api", eventsRouter(auth));
   app.use("/api", roomAvailabilityRouter(auth, services.roomAvailability));
   app.use("/api", roomReservationsRouter(auth, services.roomReservations));
   app.use("/api", roomStaffRouter(auth, services.roomStaff));

@@ -1,9 +1,12 @@
 import { roomAvailabilityQuerySchema, roomAvailabilitySchema } from "./availability-contract.js";
 import { z } from "zod";
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
-import { createReservationSchema } from "./reservation-contract.js";
+import { createReservationSchema, reservationSchema } from "./reservation-contract.js";
 import { pageQuerySchema } from "./contract.js";
-export const createHallRequestSchema = createReservationSchema;
+const eventId = z.string().regex(/^[a-f\d]{24}$/i);
+export const createHallRequestSchema = createReservationSchema.safeExtend({
+  eventId: eventId.toLowerCase().optional(),
+});
 export const hallRequestParamsSchema = z.object({ requestId: z.string().regex(/^[a-f\d]{24}$/i) });
 export const hallDecisionSchema = z.discriminatedUnion("decision", [
   z.object({ revision: z.number().int().min(1), decision: z.literal("approve") }).strict(),
@@ -28,6 +31,8 @@ export const hallRequestViewSchema = z.object({
   organizerId: z.string(),
   organizerName: z.string().nullable().optional(),
   organizerEmail: z.string().nullable().optional(),
+  eventId: eventId.optional(),
+  eventTitle: z.string().nullable().optional(),
   roomId: z.string(),
   roomCode: z.string(),
   startsAt: z.iso.datetime(),
@@ -43,13 +48,33 @@ export const hallRequestViewSchema = z.object({
   reservationId: z.string().nullable(),
   timezone: z.literal("Africa/Cairo"),
 });
+export const eventBookingSchema = z.object({
+  status: z.enum([
+    "not-requested",
+    "pending",
+    "confirmed",
+    "rejected",
+    "withdrawn",
+    "cancelled",
+    "expired",
+    "completed",
+  ]),
+  request: hallRequestViewSchema.nullable(),
+  reservation: reservationSchema.nullable(),
+  actions: z.object({
+    canRequestHall: z.boolean(),
+    canWithdrawRequest: z.boolean(),
+    canCancelReservation: z.boolean(),
+  }),
+  timezone: z.literal("Africa/Cairo"),
+});
 export function registerHallRequestsOpenApi(registry: OpenAPIRegistry) {
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
   const errors = {
     400: { description: "Invalid input" },
     401: { description: "Authentication required" },
     403: { description: "Active eligible role or trusted origin required" },
-    404: { description: "Request not found" },
+    404: { description: "Hall request or owned event not found" },
     409: { description: "Stale decision, expired request, limit or occupancy conflict" },
   };
   const response = {
