@@ -62,6 +62,9 @@ const AuthShell = lazy(() =>
 const ProfilePage = lazy(() =>
   import("../pages/accounts/ProfilePage").then((m) => ({ default: m.ProfilePage })),
 );
+const AiAgentsPage = lazy(() =>
+  import("../pages/ai/AiAgentsPage").then((m) => ({ default: m.AiAgentsPage })),
+);
 const NotificationsPage = lazy(() =>
   import("../pages/notifications/NotificationsPage").then((m) => ({
     default: m.NotificationsPage,
@@ -209,6 +212,7 @@ export function App() {
               <Route element={<PageSuspense />}>
                 <Route path="/" element={<HomePage />} />
                 <Route path="/profile" element={<ProfilePage />} />
+                <Route path="/ai-agents" element={<AiAgentsPage />} />
                 <Route path="/notifications" element={<NotificationsPage />} />
                 <Route path="/rooms/halls" element={<RequestHallPage />} />
                 <Route path="/events" element={<EventsPage />} />

@@ -9,6 +9,7 @@ import {
   findAllowedOperation,
   getChronosOperationCatalog,
 } from "./operation-catalog.js";
+import { offeringTermQuerySchema } from "../../offerings/contract.js";
 import { buildToolsForCaller } from "./registry.js";
 
 function createTestExpressApp() {
@@ -450,5 +451,35 @@ describe("tool registry", () => {
         expect.objectContaining({ path: "/api/accounts/users/{id}/status" }),
       ]),
     );
+  });
+});
+
+describe("list_offerings tool", () => {
+  it("sends the academic term ID the offerings route requires", async () => {
+    const app = express();
+    app.get("/api/offerings", (req, res) => {
+      const parsed = offeringTermQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        res.status(400).json({ message: "Invalid academic term identifier." });
+        return;
+      }
+      res.json([{ academicTermId: parsed.data.academicTermId }]);
+    });
+    const caller: AiCaller = {
+      id: "adm-1",
+      role: "administrator",
+      email: "admin@guc.edu.eg",
+      name: "Admin",
+    };
+    const tool = buildToolsForCaller(caller, {
+      app,
+      requestContext: {},
+      lookupRequirement: () => undefined,
+    }).find((entry) => entry.name === "list_offerings")!;
+
+    expect(tool.parametersJsonSchema).toMatchObject({ required: ["academicTermId"] });
+    const termId = "507f1f77bcf86cd799439011";
+    const result = await tool.execute({ academicTermId: termId }, { caller });
+    expect(result).toMatchObject({ ok: true, data: [{ academicTermId: termId }] });
   });
 });

@@ -51,6 +51,7 @@ function shortcutsFor(role: Profile["role"]) {
     links.push({ to: "/roster", label: "Students" });
   if (role === "coordinator") links.push({ to: "/pending-work", label: "Pending work" });
   if (role === "administrator") links.push({ to: "/courses", label: "Courses" });
+  links.push({ to: "/ai-agents", label: "Connect an AI agent" });
   return links;
 }
 

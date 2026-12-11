@@ -221,6 +221,7 @@ export function AssistantPanel({
 }) {
   const id = useId();
   const queryClient = useQueryClient();
+  const agentGuide = entries.find((entry) => entry.kind === "page" && entry.to === "/ai-agents");
 
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
@@ -950,6 +951,19 @@ export function AssistantPanel({
                     ))}
                   </ul>
                 </div>
+                {agentGuide && (
+                  <button
+                    type="button"
+                    onClick={() => onOpen(agentGuide)}
+                    className="group mt-4 inline-flex min-h-11 items-center gap-1.5 text-xs font-semibold text-secondary underline decoration-accent/30 underline-offset-4 transition-[text-decoration-color] duration-150 hover:decoration-accent"
+                  >
+                    Use your own AI agent with Chronos
+                    <Icon
+                      name="arrow"
+                      className="size-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none"
+                    />
+                  </button>
+                )}
               </div>
             ) : (
               turns.map((turn) => (

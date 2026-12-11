@@ -8,6 +8,7 @@ const titles: Record<string, string> = {
   "/login": "Sign in",
   "/reset-password": "Reset password",
   "/profile": "My profile",
+  "/ai-agents": "Connect an AI agent",
   "/notifications": "Notifications",
   "/events": "Events",
   "/rooms/halls": "Request a hall",
