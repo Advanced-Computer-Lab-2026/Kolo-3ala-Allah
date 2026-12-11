@@ -1,3 +1,4 @@
+﻿import { eventQueryKey } from "../../shared/api/events";
 import { findHalls } from "../../shared/api/halls";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -68,6 +69,7 @@ function useRefreshRooms() {
   return async () => {
     await Promise.all([
       cache.invalidateQueries({ queryKey: ["rooms"] }),
+      cache.invalidateQueries({ queryKey: eventQueryKey }),
       cache.invalidateQueries({ queryKey: ["notifications"] }),
       cache.invalidateQueries({ queryKey: ["notification-unread-count"] }),
     ]);

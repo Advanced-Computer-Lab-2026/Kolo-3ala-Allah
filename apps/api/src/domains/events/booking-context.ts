@@ -1,0 +1,14 @@
+import type { ClientSession } from "mongoose";
+import { Event } from "./model.js";
+
+export async function ownsEvent(eventId: string, ownerUserId: string, session: ClientSession) {
+  return Boolean(await Event.exists({ _id: eventId, ownerUserId }).session(session));
+}
+
+export async function getEventTitles(eventIds: string[]) {
+  if (eventIds.length === 0) return new Map<string, string>();
+  const events = await Event.find({ _id: { $in: eventIds } })
+    .select("title")
+    .lean();
+  return new Map(events.map((event) => [event._id.toString(), event.title]));
+}

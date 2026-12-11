@@ -5,6 +5,7 @@ import { useAccount } from "../accounts/session";
 import { getStaffRoom } from "../../shared/api/staff-rooms";
 import { RoomApiError, roomErrorMessage } from "../../shared/api/rooms";
 import type { HallRequest, HallFilters } from "../../shared/api/halls";
+import { advisorEventQuery } from "../../shared/api/events";
 import { QueryState } from "../../shared/ui/QueryState";
 import { Dialog, DialogClose } from "../../shared/ui/Dialog";
 import {
@@ -44,8 +45,58 @@ function HallAccess({ staff = false, children }: { staff?: boolean; children: Re
 export function RequestHallPage() {
   return (
     <HallAccess>
-      <ReserveRoomContent hall />
+      <HallPicker />
     </HallAccess>
+  );
+}
+
+function HallPicker() {
+  const [params] = useSearchParams();
+  const eventId = params.get("eventId");
+  const account = useAccount().data;
+  if (eventId === null) return <ReserveRoomContent hall />;
+  if (account?.role !== "advisor") return <Navigate to="/" replace />;
+  if (!/^[a-f\d]{24}$/i.test(eventId)) {
+    return (
+      <div>
+        <Link className={glassButton} to="/events">
+          Back to events
+        </Link>
+        <p role="alert" className="mt-4">
+          This event link is invalid.
+        </p>
+      </div>
+    );
+  }
+  return <EventHallPicker key={`${account.id}:${eventId}`} userId={account.id} eventId={eventId} />;
+}
+
+function EventHallPicker({ userId, eventId }: { userId: string; eventId: string }) {
+  const event = useQuery({
+    ...advisorEventQuery(userId, eventId),
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  if (event.data?.booking.actions.canRequestHall && !event.isError) {
+    return <ReserveRoomContent hall event={event.data} />;
+  }
+  return (
+    <div>
+      <Link className={`${glassButton} mb-4`} to={`/events/${eventId}`}>
+        Back to event
+      </Link>
+      <QueryState
+        pending={event.isPending}
+        error={event.isError}
+        retry={event.refetch}
+        pendingMessage="Loading event…"
+        errorMessage={event.error?.message ?? "Could not load this event."}
+      />
+      {event.data && !event.isError && (
+        <p>This event already has an active hall request or reservation.</p>
+      )}
+    </div>
   );
 }
 export function HallRequestsPage() {
@@ -196,6 +247,11 @@ export function HallRequestsContent({ staff = false }: { staff?: boolean }) {
                           {labels[current]}
                         </span>
                       </div>
+                      {staff && record.eventId && (
+                        <p className="text-sm [overflow-wrap:anywhere]">
+                          Event: {record.eventTitle ?? "Event title unavailable"}
+                        </p>
+                      )}
                       {staff && (
                         <p className="break-words text-sm">
                           {record.organizerName || "Advisor account unavailable"}

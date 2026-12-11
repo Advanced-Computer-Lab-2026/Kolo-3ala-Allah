@@ -1,8 +1,9 @@
 import { useAccount } from "../accounts/session";
-import { submitHallRequest, type HallRequest } from "../../shared/api/halls";
+import { submitHallRequest, type HallBooking, type HallRequest } from "../../shared/api/halls";
+import { eventQueryKey, type AdvisorEvent } from "../../shared/api/events";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { QueryState } from "../../shared/ui/QueryState";
 import { notify } from "../../shared/ui/messages";
 import { detailLabel, fieldInput, glassButton, pageIntro, pageTitle } from "../../shared/ui/styles";
@@ -37,7 +38,9 @@ export function ReserveRoomPage() {
     </StudentRoomsOnly>
   );
 }
-export function ReserveRoomContent({ hall = false }: { hall?: boolean }) {
+type HallEvent = Pick<AdvisorEvent, "id" | "title">;
+
+export function ReserveRoomContent({ hall = false, event }: { hall?: boolean; event?: HallEvent }) {
   const policy = useRoomPolicy(true);
   const account = useAccount();
   return (
@@ -55,6 +58,17 @@ export function ReserveRoomContent({ hall = false }: { hall?: boolean }) {
           </Link>
         )}
       </header>
+      {event && (
+        <p className="mb-4 text-sm [overflow-wrap:anywhere]">
+          Event:{" "}
+          <Link
+            className={`${glassButton} max-w-full whitespace-normal text-left [overflow-wrap:anywhere]`}
+            to={`/events/${event.id}`}
+          >
+            {event.title}
+          </Link>
+        </p>
+      )}
       <QueryState
         pending={policy.isPending}
         error={policy.isError}
@@ -65,12 +79,21 @@ export function ReserveRoomContent({ hall = false }: { hall?: boolean }) {
           "Could not load booking rules. Please try again.",
         )}
       />
-      {policy.data && <RoomSearchForm policy={policy.data} hall={hall} />}
+      {policy.data && <RoomSearchForm policy={policy.data} hall={hall} eventId={event?.id} />}
     </div>
   );
 }
-export function RoomSearchForm({ policy, hall = false }: { policy: RoomPolicy; hall?: boolean }) {
+export function RoomSearchForm({
+  policy,
+  hall = false,
+  eventId,
+}: {
+  policy: RoomPolicy;
+  hall?: boolean;
+  eventId?: string | undefined;
+}) {
   const cache = useQueryClient();
+  const navigate = useNavigate();
   const [hallSuccess, setHallSuccess] = useState<HallRequest | null>(null);
   const now = useRoomNow(),
     today = cairoDate(now),
@@ -374,8 +397,15 @@ export function RoomSearchForm({ policy, hall = false }: { policy: RoomPolicy; h
         <BookingDialog
           {...(hall
             ? {
-                requestHall: async (body: import("../../shared/api/rooms").RoomBooking) => {
+                requestHall: async (body: HallBooking) => {
                   const record = await submitHallRequest(body);
+                  if (eventId) {
+                    void cache.invalidateQueries({ queryKey: eventQueryKey, refetchType: "none" });
+                    void cache.invalidateQueries({ queryKey: ["rooms"] });
+                    notify.success("Hall request submitted.");
+                    navigate(`/events/${eventId}`);
+                    return;
+                  }
                   setHallSuccess(record);
                   setSelection(null);
                   setPurpose("");
@@ -385,6 +415,7 @@ export function RoomSearchForm({ policy, hall = false }: { policy: RoomPolicy; h
               }
             : {})}
           selection={selection}
+          eventId={eventId}
           purpose={purpose}
           setPurpose={setPurpose}
           onClose={() => setSelection(null)}

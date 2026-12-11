@@ -1,6 +1,8 @@
 import { apiClient } from "./client";
 import type { paths } from "./schema";
-import { RoomApiError, type RoomBooking, type RoomSearch } from "./rooms";
+import { RoomApiError, type RoomSearch } from "./rooms";
+export type HallBooking =
+  paths["/api/rooms/hall-requests"]["post"]["requestBody"]["content"]["application/json"];
 export type HallRequest =
   paths["/api/rooms/hall-requests"]["post"]["responses"][201]["content"]["application/json"];
 export type HallFilters = NonNullable<
@@ -34,7 +36,7 @@ export async function listHallRequests(query: HallFilters, signal?: AbortSignal)
     }),
   );
 }
-export async function submitHallRequest(body: RoomBooking) {
+export async function submitHallRequest(body: HallBooking) {
   return result(
     await apiClient.POST("/api/rooms/hall-requests", { body, signal: AbortSignal.timeout(20000) }),
   );

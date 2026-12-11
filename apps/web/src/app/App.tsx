@@ -16,6 +16,9 @@ const SchedulingPreferencesPage = lazy(() =>
 const HomePage = lazy(() =>
   import("../pages/home/HomePage").then((m) => ({ default: m.HomePage })),
 );
+const EventsPage = lazy(() =>
+  import("../pages/events/EventsPage").then((m) => ({ default: m.EventsPage })),
+);
 const RequestHallPage = lazy(() =>
   import("../pages/rooms/HallRequestsPage").then((m) => ({ default: m.RequestHallPage })),
 );
@@ -208,6 +211,8 @@ export function App() {
                 <Route path="/profile" element={<ProfilePage />} />
                 <Route path="/notifications" element={<NotificationsPage />} />
                 <Route path="/rooms/halls" element={<RequestHallPage />} />
+                <Route path="/events" element={<EventsPage />} />
+                <Route path="/events/:eventId" element={<EventsPage />} />
                 <Route path="/clubs" element={<ClubsPage />} />
                 <Route path="/rooms/hall-requests" element={<HallRequestsPage />} />
                 <Route path="/room-management/hall-requests" element={<StaffHallRequestsPage />} />

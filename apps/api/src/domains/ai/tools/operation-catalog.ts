@@ -59,6 +59,8 @@ const EXCLUDED_EXACT_PATHS = new Set([
   "/api/clubs",
   "/api/clubs/my",
   "/api/clubs/{clubId}/head",
+  "/api/events",
+  "/api/events/{eventId}",
   "/api/rooms/{roomId}/weekly-availability",
   "/api/rooms/{roomId}/permissions",
   "/api/rooms/{roomId}/calculated-availability",
