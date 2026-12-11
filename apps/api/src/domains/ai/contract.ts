@@ -35,6 +35,20 @@ export const aiModeOptionSchema = z.object({
   model: z.string(),
 });
 
+export const aiActionDecisionSchema = z.enum(["confirm", "cancel"]);
+
+export const aiActionConfirmationSchema = z.object({
+  actionId: z.uuid("Invalid action ID."),
+  decision: aiActionDecisionSchema,
+});
+
+export const aiPendingActionSchema = z.object({
+  id: z.uuid(),
+  label: z.string(),
+  description: z.string(),
+  expiresAt: z.iso.datetime(),
+});
+
 export const aiChatRequestSchema = z.object({
   message: z.string().trim().min(1, "Message is required.").max(4000, "Message is too long."),
   mode: aiModeSchema.optional(),
@@ -52,6 +66,8 @@ export const aiChatRequestSchema = z.object({
     )
     .max(20)
     .optional(),
+  /** Answers a pending state-changing action instead of asking the model a new question. */
+  confirmation: aiActionConfirmationSchema.optional(),
 });
 
 export const aiChatResponseSchema = z.object({
@@ -61,6 +77,8 @@ export const aiChatResponseSchema = z.object({
   suggestedPages: z.array(aiSuggestedPageSchema),
   mutated: z.boolean(),
   blocked: z.boolean().optional(),
+  /** Present when a state-changing action is waiting for the user's confirmation. */
+  pendingAction: aiPendingActionSchema.optional(),
 });
 
 export const aiStarterPromptSchema = z.object({
@@ -102,6 +120,8 @@ export type AiChatRequest = z.infer<typeof aiChatRequestSchema>;
 export type AiChatResponse = z.infer<typeof aiChatResponseSchema>;
 export type AiStatusResponse = z.infer<typeof aiStatusResponseSchema>;
 export type AiSuggestedPage = z.infer<typeof aiSuggestedPageSchema>;
+export type AiActionConfirmation = z.infer<typeof aiActionConfirmationSchema>;
+export type AiPendingAction = z.infer<typeof aiPendingActionSchema>;
 
 export function registerAiOpenApi(registry: OpenAPIRegistry) {
   const json = (schema: z.ZodType) => ({ "application/json": { schema } });
@@ -161,7 +181,8 @@ export function registerAiOpenApi(registry: OpenAPIRegistry) {
     request: { body: { content: json(aiChatRequestSchema) } },
     responses: {
       200: {
-        description: "SSE stream of status, tool_start, tool_result, delta, done, and error events",
+        description:
+          "SSE stream of status, tool_start, tool_result, confirmation_required, delta, done, and error events",
         content: { "text/event-stream": { schema: z.string() } },
       },
       ...errors,

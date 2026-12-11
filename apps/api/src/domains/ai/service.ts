@@ -5,18 +5,27 @@ import {
   AiProviderError,
   AiSecurityError,
   analyzePromptSecurity,
+  assertToolPermission,
   createDefaultAiProvider,
   runAgentLoop,
   type AiCaller,
   type AiMessage,
+  type AiPendingActionView,
   type AiProvider,
   type AiRole,
   type AiStreamEvent,
   type AiToolTrace,
 } from "../../infrastructure/ai/index.js";
-import type { AiChatResponse, AiMode, AiStatusResponse, AiSuggestedPage } from "./contract.js";
+import type {
+  AiActionConfirmation,
+  AiChatResponse,
+  AiMode,
+  AiStatusResponse,
+  AiSuggestedPage,
+} from "./contract.js";
 import { AiConversation } from "./model.js";
 import { selectSuggestedPages } from "./page-links.js";
+import { createPendingActionStore, type PendingActionStore } from "./pending-actions.js";
 import { getChronosRagRetriever } from "./rag/retriever.js";
 import { buildChronosSystemPrompt, getStarterPromptsForRole } from "./system-prompt.js";
 import type { InternalRequestContext } from "./tools/internal-dispatch.js";
@@ -32,6 +41,7 @@ export type AiServiceEvent =
       conversationId: string | null;
       suggestedPages: AiSuggestedPage[];
       blocked?: boolean;
+      pendingAction?: AiPendingActionView;
     };
 
 export interface AiChatInput {
@@ -40,6 +50,8 @@ export interface AiChatInput {
   mode?: AiMode;
   conversationId?: string;
   history?: AiMessage[];
+  /** The user's answer to a pending state-changing action. */
+  confirmation?: AiActionConfirmation;
   requestContext: InternalRequestContext;
   signal?: AbortSignal;
   onEvent?: (event: AiServiceEvent) => void;
@@ -121,12 +133,182 @@ function buildConversationTitle(message: string): string {
   return `${cleaned.slice(0, 69)}...`;
 }
 
+export const ACTION_CONFIRM_MESSAGE = "Confirm";
+export const ACTION_CANCEL_MESSAGE = "Cancel";
+export const ACTION_CANCELLED_REPLY = "Cancelled. Nothing was changed.";
+export const ACTION_EXPIRED_REPLY =
+  "That confirmation has expired or was already used, so nothing was changed. Ask me again if you still want to do it.";
+
+function buildActionResultReply(
+  description: string,
+  result: { ok: boolean; error?: string; summary?: string },
+): string {
+  if (result.ok) {
+    return `Done: ${description}.`;
+  }
+  const reason = (result.error ?? result.summary ?? "").trim();
+  return reason
+    ? `Chronos did not complete this action: ${reason}`
+    : "Chronos did not complete this action. Nothing was changed.";
+}
+
+async function persistConversationTurn(options: {
+  conversationId: string | null;
+  userId: string;
+  userMessage: string;
+  reply: string;
+  toolCalls: AiToolTrace[];
+  suggestedPages: AiSuggestedPage[];
+}): Promise<string | null> {
+  if (!isDbConnected()) return options.conversationId;
+  try {
+    const now = new Date();
+    const newEntries = [
+      {
+        role: "user" as const,
+        content: options.userMessage,
+        toolCalls: [],
+        suggestedPages: [],
+        createdAt: now,
+      },
+      {
+        role: "assistant" as const,
+        content: options.reply,
+        toolCalls: options.toolCalls,
+        suggestedPages: options.suggestedPages,
+        createdAt: new Date(),
+      },
+    ];
+
+    if (options.conversationId) {
+      await AiConversation.updateOne(
+        { _id: options.conversationId, userId: options.userId },
+        { $push: { messages: { $each: newEntries, $slice: -60 } } },
+      );
+      return options.conversationId;
+    }
+    const created = await AiConversation.create({
+      userId: options.userId,
+      title: buildConversationTitle(options.userMessage),
+      messages: newEntries,
+    });
+    return String(created._id);
+  } catch (persistError) {
+    console.error("Failed to persist AI conversation turn:", persistError);
+    return options.conversationId;
+  }
+}
+
+async function ownsConversation(userId: string, conversationId: string): Promise<boolean> {
+  if (!isDbConnected()) return false;
+  const existing = await AiConversation.exists({ _id: conversationId, userId });
+  return Boolean(existing);
+}
+
 export function createAiService(options: {
   getApp: () => Express;
   provider?: AiProvider;
+  pendingActions?: PendingActionStore;
 }): AiService {
   const provider = options.provider ?? createDefaultAiProvider();
   const retriever = getChronosRagRetriever(provider);
+  const pendingActions = options.pendingActions ?? createPendingActionStore();
+
+  /**
+   * Runs or cancels a state-changing action the user answered in the message box.
+   * The model is not consulted: the stored call runs exactly as it was shown.
+   */
+  async function resolvePendingAction(input: AiChatInput & { confirmation: AiActionConfirmation }) {
+    const { caller, confirmation, requestContext, signal, onEvent } = input;
+    let conversationId = input.conversationId ?? null;
+    if (conversationId && !(await ownsConversation(caller.id, conversationId))) {
+      conversationId = null;
+    }
+
+    const action = pendingActions.take(caller.id, confirmation.actionId);
+    const toolCalls: AiToolTrace[] = [];
+    let reply: string;
+    let mutated = false;
+
+    if (!action) {
+      reply = ACTION_EXPIRED_REPLY;
+    } else if (confirmation.decision === "cancel") {
+      reply = ACTION_CANCELLED_REPLY;
+    } else {
+      const tools = buildToolsForCaller(caller, {
+        app: options.getApp(),
+        requestContext,
+        lookupRequirement: (id, role) => retriever.getRequirementById(id, role),
+      });
+      const tool = tools.find((candidate) => candidate.name === action.toolName);
+      const callId = `confirmed_${action.id}`;
+      let result: { ok: boolean; error?: string; summary?: string };
+      try {
+        assertToolPermission(tool, caller);
+        onEvent?.({
+          type: "tool_start",
+          callId,
+          toolName: tool.name,
+          label: tool.label,
+          mutatesData: Boolean(tool.mutatesData),
+        });
+        result = await tool.execute(action.args, { caller, ...(signal ? { signal } : {}) });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Tool execution failed.";
+        result = { ok: false, error: message, summary: message };
+      }
+      const summary =
+        result.summary ?? (result.ok ? "Completed." : (result.error ?? "Action failed."));
+      const trace: AiToolTrace = {
+        callId,
+        toolName: action.toolName,
+        label: action.label,
+        ok: result.ok,
+        summary,
+        mutatesData: true,
+      };
+      toolCalls.push(trace);
+      onEvent?.({ type: "tool_result", ...trace });
+      mutated = result.ok;
+      reply = buildActionResultReply(action.description, result);
+    }
+
+    onEvent?.({ type: "delta", text: reply });
+    const suggestedPages = action
+      ? selectSuggestedPages({
+          role: caller.role,
+          query: action.description,
+          requirementIds: [],
+          toolNames: [action.toolName],
+        })
+      : [];
+    const userMessage =
+      confirmation.decision === "confirm" ? ACTION_CONFIRM_MESSAGE : ACTION_CANCEL_MESSAGE;
+    const persistedConversationId = await persistConversationTurn({
+      conversationId,
+      userId: caller.id,
+      userMessage,
+      reply,
+      toolCalls,
+      suggestedPages,
+    });
+
+    onEvent?.({
+      type: "done",
+      text: reply,
+      toolCalls,
+      mutated,
+      conversationId: persistedConversationId,
+      suggestedPages,
+    });
+    return {
+      conversationId: persistedConversationId,
+      reply,
+      toolCalls,
+      suggestedPages,
+      mutated,
+    };
+  }
 
   return {
     getStatus(role: AiRole): AiStatusResponse {
@@ -143,6 +325,12 @@ export function createAiService(options: {
     async chat(input: AiChatInput): Promise<AiChatResponse> {
       const { caller, message, mode, conversationId, requestContext, signal, onEvent } = input;
       const selectedMode = AI_MODE_CONFIG[mode ?? DEFAULT_AI_MODE];
+
+      if (input.confirmation) {
+        return resolvePendingAction({ ...input, confirmation: input.confirmation });
+      }
+      // A new message supersedes any action that was still waiting for an answer.
+      pendingActions.discard(caller.id);
 
       // 1. Prompt-injection & security screening BEFORE touching the LLM or tools
       const security = analyzePromptSecurity(message);
@@ -226,7 +414,7 @@ export function createAiService(options: {
           .filter((id): id is number => typeof id === "number"),
       ];
 
-      let result: { text: string; toolCalls: AiToolTrace[]; mutated: boolean };
+      let result: Awaited<ReturnType<typeof runAgentLoop>>;
       try {
         result = await runAgentLoop({
           provider,
@@ -238,6 +426,7 @@ export function createAiService(options: {
           maxSteps: 8,
           model: selectedMode.model,
           fallbackModels: selectedMode.fallbackModels,
+          requireConfirmation: true,
           ...(signal ? { signal } : {}),
           onEvent: (event) => {
             // Delay emitting "done" until we attach conversationId and suggestedPages
@@ -278,44 +467,22 @@ export function createAiService(options: {
         toolNames: result.toolCalls.map((t) => t.toolName),
       });
 
-      // 6. Persist conversation turn in MongoDB when connected
-      if (isDbConnected()) {
-        try {
-          const now = new Date();
-          const newEntries = [
-            {
-              role: "user" as const,
-              content: security.sanitizedMessage,
-              toolCalls: [],
-              suggestedPages: [],
-              createdAt: now,
-            },
-            {
-              role: "assistant" as const,
-              content: result.text,
-              toolCalls: result.toolCalls,
-              suggestedPages,
-              createdAt: new Date(),
-            },
-          ];
-
-          if (persistedConversationId) {
-            await AiConversation.updateOne(
-              { _id: persistedConversationId, userId: caller.id },
-              { $push: { messages: { $each: newEntries, $slice: -60 } } },
-            );
-          } else {
-            const created = await AiConversation.create({
-              userId: caller.id,
-              title: buildConversationTitle(security.sanitizedMessage),
-              messages: newEntries,
-            });
-            persistedConversationId = String(created._id);
-          }
-        } catch (persistError) {
-          console.error("Failed to persist AI conversation turn:", persistError);
-        }
+      const pendingAction = result.proposedAction
+        ? pendingActions.propose(caller.id, result.proposedAction)
+        : undefined;
+      if (pendingAction) {
+        onEvent?.({ type: "confirmation_required", action: pendingAction });
       }
+
+      // 6. Persist conversation turn in MongoDB when connected
+      persistedConversationId = await persistConversationTurn({
+        conversationId: persistedConversationId,
+        userId: caller.id,
+        userMessage: security.sanitizedMessage,
+        reply: result.text,
+        toolCalls: result.toolCalls,
+        suggestedPages,
+      });
 
       onEvent?.({
         type: "done",
@@ -324,6 +491,7 @@ export function createAiService(options: {
         mutated: result.mutated,
         conversationId: persistedConversationId,
         suggestedPages,
+        ...(pendingAction ? { pendingAction } : {}),
       });
 
       return {
@@ -332,6 +500,7 @@ export function createAiService(options: {
         toolCalls: result.toolCalls,
         suggestedPages,
         mutated: result.mutated,
+        ...(pendingAction ? { pendingAction } : {}),
       };
     },
 

@@ -64,8 +64,21 @@ export type AiHistoryMessage = {
   content: string;
 };
 
+export type AiPendingAction = {
+  id: string;
+  label: string;
+  description: string;
+  expiresAt: string;
+};
+
+export type AiActionConfirmation = {
+  actionId: string;
+  decision: "confirm" | "cancel";
+};
+
 export type AiStreamEvent =
   | { type: "status"; text?: string; message?: string }
+  | { type: "confirmation_required"; action: AiPendingAction }
   | {
       type: "tool_start";
       callId: string;
@@ -92,6 +105,7 @@ export type AiStreamEvent =
       suggestedPages: AiSuggestedPage[];
       mutated: boolean;
       blocked?: boolean;
+      pendingAction?: AiPendingAction;
     }
   | { type: "error"; message: string; code?: string };
 
@@ -217,6 +231,7 @@ export async function streamAiChat({
   mode,
   conversationId,
   history,
+  confirmation,
   signal,
   onEvent,
 }: {
@@ -224,6 +239,7 @@ export async function streamAiChat({
   mode?: AiMode | undefined;
   conversationId?: string | undefined;
   history?: AiHistoryMessage[] | undefined;
+  confirmation?: AiActionConfirmation | undefined;
   signal?: AbortSignal | undefined;
   onEvent: (event: AiStreamEvent) => void;
 }): Promise<void> {
@@ -232,10 +248,12 @@ export async function streamAiChat({
     mode?: AiMode;
     conversationId?: string;
     history?: AiHistoryMessage[];
+    confirmation?: AiActionConfirmation;
   } = { message };
   if (mode) body.mode = mode;
   if (conversationId) body.conversationId = conversationId;
   if (history && history.length > 0) body.history = history.slice(-20);
+  if (confirmation) body.confirmation = confirmation;
 
   const response = await fetch("/api/ai/chat/stream", {
     method: "POST",

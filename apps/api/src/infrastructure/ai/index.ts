@@ -6,6 +6,8 @@ export {
   type AiCaller,
   type AiConversationTurn,
   type AiMessage,
+  type AiPendingActionView,
+  type AiProposedAction,
   type AiProvider,
   type AiRole,
   type AiStreamEvent,
@@ -36,4 +38,10 @@ export {
   type PromptSecurityAnalysis,
 } from "./security.js";
 
-export { runAgentLoop, type RunAgentLoopOptions, type RunAgentLoopResult } from "./agent-loop.js";
+export {
+  describeToolCall,
+  runAgentLoop,
+  toolCallRequiresConfirmation,
+  type RunAgentLoopOptions,
+  type RunAgentLoopResult,
+} from "./agent-loop.js";

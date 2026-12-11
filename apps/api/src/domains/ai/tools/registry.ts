@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Express } from "express";
 import type {
   AiCaller,
@@ -6,7 +7,11 @@ import type {
   AiToolExecutionResult,
 } from "../../../infrastructure/ai/types.js";
 import { dispatchInternalApiRequest, type InternalRequestContext } from "./internal-dispatch.js";
-import { discoverOperationsForRole, findAllowedOperation } from "./operation-catalog.js";
+import {
+  discoverOperationsForRole,
+  findAllowedOperation,
+  getChronosOperationCatalog,
+} from "./operation-catalog.js";
 
 export interface ToolRegistryDependencies {
   app: Express;
@@ -25,6 +30,49 @@ const STUDENTS: readonly AiRole[] = ["normal-student", "advising-student"];
 const STAFF: readonly AiRole[] = ["advisor", "coordinator", "administrator"];
 const ADVISOR_AND_COORDINATOR: readonly AiRole[] = ["advisor", "coordinator"];
 const COORDINATOR_AND_ADMIN: readonly AiRole[] = ["coordinator", "administrator"];
+const STUDENTS_AND_ADVISOR: readonly AiRole[] = ["normal-student", "advising-student", "advisor"];
+
+const cairoDateTime = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Africa/Cairo",
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+const cairoTime = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Africa/Cairo",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+/** "Sun 14 Dec, 10:00–11:00" in Cairo time, or null when either instant is invalid. */
+function formatCairoInterval(startsAt: unknown, endsAt: unknown): string | null {
+  const start = typeof startsAt === "string" ? new Date(startsAt) : null;
+  const end = typeof endsAt === "string" ? new Date(endsAt) : null;
+  if (!start || !end || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    return null;
+  }
+  return `${cairoDateTime.format(start)}–${cairoTime.format(end)}`;
+}
+
+function pickQuery(
+  args: Record<string, unknown>,
+  keys: readonly string[],
+): Record<string, unknown> | undefined {
+  const query: Record<string, unknown> = {};
+  for (const key of keys) {
+    const value = args[key];
+    if (value === undefined || value === null || value === "") continue;
+    query[key] = value;
+  }
+  return Object.keys(query).length > 0 ? query : undefined;
+}
+
+const ISO_INSTANT_DESCRIPTION =
+  "ISO 8601 instant with an offset, e.g. 2026-12-14T10:00:00+02:00 for 10:00 Cairo time.";
 
 function asString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
@@ -60,6 +108,26 @@ function extractErrorMessage(data: unknown, status: number): string {
     return data.trim();
   }
   return `Chronos API request failed with HTTP ${status}.`;
+}
+
+/** Catalog summary for a concrete method and path, regardless of the caller's role. */
+function findOperationSummary(method: string, concretePath: string): string | undefined {
+  const pathname = concretePath.split("?")[0]?.replace(/\/+$/, "") ?? "";
+  const segments = pathname.split("/").filter(Boolean);
+  let best: { summary: string; path: string; staticCount: number } | undefined;
+  for (const op of getChronosOperationCatalog()) {
+    if (op.method !== method) continue;
+    const template = op.path.split("/").filter(Boolean);
+    if (template.length !== segments.length) continue;
+    if (!template.every((part, i) => part.startsWith("{") || part === segments[i])) continue;
+    // Prefer the most specific template, as findAllowedOperation does.
+    const staticCount = template.filter((part) => !part.startsWith("{")).length;
+    if (!best || staticCount > best.staticCount) {
+      best = { summary: op.summary, path: op.path, staticCount };
+    }
+  }
+  // The catalog falls back to "METHOD /path" when OpenAPI has no summary.
+  return best && best.summary !== `${method} ${best.path}` ? best.summary : undefined;
 }
 
 async function callChronosApi(
@@ -222,6 +290,12 @@ function buildAllToolDefinitions(deps: ToolRegistryDependencies): AiToolDefiniti
         "Execute any allowlisted Chronos API operation permitted for the caller's role. Call discover_chronos_operations first if you are unsure of the exact method, concrete path, query params, or JSON body.",
       allowedRoles: ALL_ROLES,
       mutatesData: true,
+      requiresConfirmation: (args) => asString(args.method)?.toUpperCase() !== "GET",
+      describeCall: (args) => {
+        const method = asString(args.method)?.toUpperCase() ?? "";
+        const path = asString(args.path) ?? "";
+        return findOperationSummary(method, path) ?? `${method} ${path}`;
+      },
       parametersJsonSchema: {
         type: "object",
         properties: {
@@ -338,6 +412,8 @@ function buildAllToolDefinitions(deps: ToolRegistryDependencies): AiToolDefiniti
       allowedRoles: ALL_ROLES,
       requirementIds: [5],
       mutatesData: true,
+      // Marking one of your own notifications read is low-impact; it runs without a prompt.
+      requiresConfirmation: () => false,
       parametersJsonSchema: {
         type: "object",
         properties: {
@@ -561,6 +637,7 @@ function buildAllToolDefinitions(deps: ToolRegistryDependencies): AiToolDefiniti
       allowedRoles: ["advising-student"],
       requirementIds: [57],
       mutatesData: true,
+      describeCall: () => "Save your ranked scheduling preferences",
       parametersJsonSchema: {
         type: "object",
         properties: {
@@ -992,7 +1069,262 @@ function buildAllToolDefinitions(deps: ToolRegistryDependencies): AiToolDefiniti
     },
 
     // =========================================================================
-    // 10. Administrator
+    // 10. Rooms, lecture halls, advisor events and clubs
+    // =========================================================================
+    {
+      name: "find_available_rooms",
+      label: "Find available rooms",
+      description:
+        "Search bookable ordinary rooms with free intervals on a Cairo date. Results are advisory and do not hold a room; booking rechecks availability.",
+      allowedRoles: STUDENTS_AND_ADVISOR,
+      mutatesData: false,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          date: { type: "string", description: "Cairo date in YYYY-MM-DD format." },
+          durationMinutes: {
+            type: "number",
+            description: "Booking length in minutes (policy default: 30-minute steps, max 120).",
+          },
+          attendance: { type: "number", description: "Number of people attending." },
+          facilities: {
+            type: "array",
+            items: { type: "string" },
+            description: "Required facilities, e.g. Projector or Whiteboard.",
+          },
+        },
+        required: ["date"],
+      },
+      execute: async (args) =>
+        callChronosApi(
+          deps,
+          {
+            method: "GET",
+            path: "/api/rooms/availability",
+            query: pickQuery(args, ["date", "durationMinutes", "attendance", "facilities"]) ?? {},
+          },
+          "Loaded available rooms",
+        ),
+    },
+    {
+      name: "list_my_room_reservations",
+      label: "List my room reservations",
+      description:
+        "List the signed-in student's or advisor's own room reservations, including confirmed hall bookings.",
+      allowedRoles: STUDENTS_AND_ADVISOR,
+      mutatesData: false,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          view: {
+            type: "string",
+            enum: ["upcoming", "history", "all"],
+            description: "Upcoming (default), past and cancelled history, or all.",
+          },
+          dateFrom: { type: "string", description: "Optional Cairo start date (YYYY-MM-DD)." },
+          dateTo: { type: "string", description: "Optional Cairo end date (YYYY-MM-DD)." },
+        },
+      },
+      execute: async (args) => {
+        const query = pickQuery(args, ["view", "dateFrom", "dateTo"]);
+        return callChronosApi(
+          deps,
+          { method: "GET", path: "/api/rooms/reservations", ...(query ? { query } : {}) },
+          "Loaded your room reservations",
+        );
+      },
+    },
+    {
+      name: "reserve_room",
+      label: "Reserve a room",
+      description:
+        "Book an ordinary room for the signed-in student or advisor. Use a roomId and free interval from find_available_rooms. Confirms instantly when booking limits and availability allow.",
+      allowedRoles: STUDENTS_AND_ADVISOR,
+      mutatesData: true,
+      describeCall: (args) => {
+        const room = asString(args.roomCode) ?? "the selected room";
+        const when = formatCairoInterval(args.startsAt, args.endsAt);
+        const attendance = asNumber(args.attendance);
+        const purpose = asString(args.purpose);
+        return [
+          `Reserve ${room}`,
+          when ? ` on ${when} (Cairo)` : "",
+          attendance ? ` for ${attendance} ${attendance === 1 ? "person" : "people"}` : "",
+          purpose ? ` — ${purpose}` : "",
+        ].join("");
+      },
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          roomId: { type: "string", description: "Room ID from find_available_rooms." },
+          roomCode: {
+            type: "string",
+            description: "Room code shown to the user, e.g. C7.201. Used only in the summary.",
+          },
+          startsAt: { type: "string", description: ISO_INSTANT_DESCRIPTION },
+          endsAt: { type: "string", description: ISO_INSTANT_DESCRIPTION },
+          purpose: { type: "string", description: "Short purpose of the booking." },
+          attendance: { type: "number", description: "Number of people attending." },
+        },
+        required: ["roomId", "startsAt", "endsAt", "purpose", "attendance"],
+      },
+      execute: async (args) =>
+        callChronosApi(
+          deps,
+          {
+            method: "POST",
+            path: "/api/rooms/reservations",
+            body: {
+              roomId: asString(args.roomId),
+              startsAt: asString(args.startsAt),
+              endsAt: asString(args.endsAt),
+              purpose: asString(args.purpose),
+              attendance: asNumber(args.attendance),
+              // One key per confirmed run; the booking service deduplicates retries by key.
+              requestKey: randomUUID(),
+            },
+          },
+          "Reserved the room",
+        ),
+    },
+    {
+      name: "cancel_my_room_reservation",
+      label: "Cancel my room reservation",
+      description:
+        "Cancel one of the signed-in user's own future room reservations. Find the reservationId with list_my_room_reservations.",
+      allowedRoles: STUDENTS_AND_ADVISOR,
+      mutatesData: true,
+      describeCall: (args) => {
+        const room = asString(args.roomCode);
+        const when = formatCairoInterval(args.startsAt, args.endsAt);
+        return [
+          "Cancel your reservation",
+          room ? ` of ${room}` : "",
+          when ? ` on ${when} (Cairo)` : "",
+        ].join("");
+      },
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          reservationId: { type: "string", description: "Reservation ID to cancel." },
+          reason: { type: "string", description: "Optional cancellation reason." },
+          roomCode: { type: "string", description: "Room code, used only in the summary." },
+          startsAt: { type: "string", description: "Reservation start, used only in the summary." },
+          endsAt: { type: "string", description: "Reservation end, used only in the summary." },
+        },
+        required: ["reservationId"],
+      },
+      execute: async (args) => {
+        const reservationId = asString(args.reservationId);
+        if (!reservationId) return { ok: false, error: "reservationId is required." };
+        const reason = asString(args.reason);
+        return callChronosApi(
+          deps,
+          {
+            method: "POST",
+            path: `/api/rooms/reservations/${encodeURIComponent(reservationId)}/cancel`,
+            body: reason ? { reason } : {},
+          },
+          "Cancelled the reservation",
+        );
+      },
+    },
+    {
+      name: "list_hall_requests",
+      label: "List hall requests",
+      description:
+        "List lecture-hall requests: the signed-in advisor's or club head's own requests, or the approval queue for coordinators and administrators.",
+      allowedRoles: ALL_ROLES,
+      mutatesData: false,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          status: {
+            type: "string",
+            enum: ["all", "pending", "approved", "rejected", "withdrawn", "expired"],
+            description: "Filter by request status (default all).",
+          },
+        },
+      },
+      execute: async (args) => {
+        const query = pickQuery(args, ["status"]);
+        return callChronosApi(
+          deps,
+          { method: "GET", path: "/api/rooms/hall-requests", ...(query ? { query } : {}) },
+          "Loaded hall requests",
+        );
+      },
+    },
+    {
+      name: "list_my_events",
+      label: "List my events",
+      description:
+        "List the signed-in advisor's events with each event's hall booking status and available actions.",
+      allowedRoles: ["advisor"],
+      mutatesData: false,
+      parametersJsonSchema: { type: "object", properties: {} },
+      execute: async () =>
+        callChronosApi(deps, { method: "GET", path: "/api/events" }, "Loaded your events"),
+    },
+    {
+      name: "get_my_club",
+      label: "Get my club",
+      description:
+        "Show the club the signed-in student heads, if any. Club heads can request lecture halls.",
+      allowedRoles: STUDENTS,
+      mutatesData: false,
+      parametersJsonSchema: { type: "object", properties: {} },
+      execute: async () =>
+        callChronosApi(deps, { method: "GET", path: "/api/clubs/my" }, "Loaded club assignment"),
+    },
+    {
+      name: "list_room_reservations",
+      label: "List room reservations",
+      description:
+        "Staff oversight of all room reservations with organizer details, filtered by status and Cairo dates.",
+      allowedRoles: COORDINATOR_AND_ADMIN,
+      mutatesData: false,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          status: {
+            type: "string",
+            enum: ["all", "upcoming", "ongoing", "completed", "cancelled"],
+            description: "Filter by reservation status (default all).",
+          },
+          roomId: { type: "string", description: "Optional room ID." },
+          dateFrom: { type: "string", description: "Optional Cairo start date (YYYY-MM-DD)." },
+          dateTo: { type: "string", description: "Optional Cairo end date (YYYY-MM-DD)." },
+        },
+      },
+      execute: async (args) => {
+        const query = pickQuery(args, ["status", "roomId", "dateFrom", "dateTo"]);
+        return callChronosApi(
+          deps,
+          { method: "GET", path: "/api/rooms/staff/reservations", ...(query ? { query } : {}) },
+          "Loaded room reservations",
+        );
+      },
+    },
+    {
+      name: "list_pending_mandatory_course_removals",
+      label: "List pending mandatory-course removals",
+      description:
+        "List pending mandatory-course removal requests submitted by advisors, awaiting the Coordinator's decision (REQ-65).",
+      allowedRoles: ["coordinator"],
+      requirementIds: [65],
+      mutatesData: false,
+      parametersJsonSchema: { type: "object", properties: {} },
+      execute: async () =>
+        callChronosApi(
+          deps,
+          { method: "GET", path: "/api/advising/mandatory-course-removal-requests/pending" },
+          "Loaded pending mandatory-course removal requests",
+        ),
+    },
+
+    // =========================================================================
+    // 11. Administrator
     // =========================================================================
     {
       name: "set_user_account_status",
@@ -1001,6 +1333,10 @@ function buildAllToolDefinitions(deps: ToolRegistryDependencies): AiToolDefiniti
       allowedRoles: ["administrator"],
       requirementIds: [10],
       mutatesData: true,
+      describeCall: (args) => {
+        const userId = asString(args.userId) ?? "the selected user";
+        return `${asBoolean(args.active) ? "Activate" : "Deactivate"} the account of user ${userId}`;
+      },
       parametersJsonSchema: {
         type: "object",
         properties: {

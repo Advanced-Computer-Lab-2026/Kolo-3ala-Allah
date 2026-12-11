@@ -45,12 +45,14 @@ export function registerEventsOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "post",
     path: "/api/events",
+    summary: "Create an event as an active advisor",
     request: { body: { required: true, content: json(createEventSchema) } },
     responses: { 201: eventResponse, ...errors },
   });
   registry.registerPath({
     method: "get",
     path: "/api/events",
+    summary: "List the signed-in advisor's events with their hall booking status",
     responses: {
       200: {
         description: "The advisor's events",
@@ -62,12 +64,14 @@ export function registerEventsOpenApi(registry: OpenAPIRegistry) {
   registry.registerPath({
     method: "get",
     path: "/api/events/{eventId}",
+    summary: "View one of the signed-in advisor's events",
     request: { params: eventIdSchema },
     responses: { 200: eventResponse, ...errors },
   });
   registry.registerPath({
     method: "patch",
     path: "/api/events/{eventId}",
+    summary: "Edit the title or description of an owned event",
     request: {
       params: eventIdSchema,
       body: { required: true, content: json(updateEventSchema) },

@@ -12,6 +12,7 @@ const POLICY_DOC_FILES = [
   "notifications.md",
   "google-calendar.md",
   "authentication.md",
+  "assistant-feature-guide.md",
 ] as const;
 
 const STAKEHOLDER_ROLE_MAP: ReadonlyArray<readonly [RegExp, string]> = [

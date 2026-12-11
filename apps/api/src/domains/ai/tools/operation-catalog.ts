@@ -44,6 +44,7 @@ const STUDENTS: readonly AiRole[] = ["normal-student", "advising-student"];
 const STAFF: readonly AiRole[] = ["advisor", "coordinator", "administrator"];
 const ADVISOR_AND_COORDINATOR: readonly AiRole[] = ["advisor", "coordinator"];
 const COORDINATOR_AND_ADMIN: readonly AiRole[] = ["coordinator", "administrator"];
+const STUDENTS_AND_ADVISOR: readonly AiRole[] = ["normal-student", "advising-student", "advisor"];
 const ADVISING_STUDENT_AND_ADVISING_STAFF: readonly AiRole[] = [
   "advising-student",
   "advisor",
@@ -55,35 +56,8 @@ const EXCLUDED_EXACT_PATHS = new Set([
   "/api/finance/extra-hours/sync-checkout",
   "/api/finance/stripe/webhook",
   "/api/calendar/google/callback",
-  // These workflows have no reviewed chatbot role mapping.
-  "/api/clubs",
-  "/api/clubs/my",
-  "/api/clubs/{clubId}/head",
-  "/api/events",
-  "/api/events/{eventId}",
-  "/api/rooms/{roomId}/weekly-availability",
+  // Room catalogue setup stays in the Room management screens.
   "/api/rooms/{roomId}/permissions",
-  "/api/rooms/{roomId}/calculated-availability",
-  "/api/rooms/hall-requests/availability",
-  "/api/rooms/hall-requests",
-  "/api/rooms/hall-requests/{requestId}/decision",
-  "/api/rooms/hall-requests/{requestId}/withdraw",
-  "/api/rooms/availability",
-  "/api/rooms/facilities",
-  "/api/rooms/booking-policy",
-  "/api/rooms/reservations",
-  "/api/rooms/reservations/{reservationId}/cancel",
-  "/api/rooms/staff/reservations",
-  "/api/rooms/staff/reservations/{reservationId}/cancel",
-  "/api/rooms/staff/blocks",
-  "/api/rooms/staff/blocks/{blockId}/remove",
-  "/api/advising/students/{id}/mandatory-course-removal-requests",
-  "/api/advising/mandatory-course-removal-requests",
-  "/api/advising/mandatory-course-removal-requests/pending",
-  "/api/advising/mandatory-course-removal-requests/{requestId}",
-  "/api/advising/mandatory-course-removal-requests/{requestId}/decision",
-  "/api/finance/extra-hours/{id}/request-reversal",
-  "/api/finance/extra-hours/financial-records/{requestId}/reversal-request/decline",
 ]);
 
 const EXCLUDED_PREFIXES = ["/api/auth", "/api/ai"];
@@ -656,6 +630,157 @@ const OPERATION_METADATA: Record<string, OperationMeta> = {
   "GET /api/graduation/students/{studentUserId}/exit-exam-requests": {
     allowedRoles: ADVISING_STUDENT_AND_ADVISING_STAFF,
     requirementIds: [108, 115],
+  },
+
+  // Room search and personal reservations (role checks in rooms/*-routes.ts)
+  "GET /api/rooms/availability": {
+    allowedRoles: STUDENTS_AND_ADVISOR,
+    requirementIds: [],
+  },
+  "GET /api/rooms/booking-policy": {
+    allowedRoles: STUDENTS_AND_ADVISOR,
+    requirementIds: [],
+  },
+  "GET /api/rooms/facilities": {
+    allowedRoles: ALL_ROLES,
+    requirementIds: [],
+  },
+  "GET /api/rooms/reservations": {
+    allowedRoles: STUDENTS_AND_ADVISOR,
+    requirementIds: [],
+  },
+  "POST /api/rooms/reservations": {
+    allowedRoles: STUDENTS_AND_ADVISOR,
+    requirementIds: [],
+  },
+  "POST /api/rooms/reservations/{reservationId}/cancel": {
+    allowedRoles: STUDENTS_AND_ADVISOR,
+    requirementIds: [],
+  },
+
+  // Lecture-hall requests. Students also need an active club-head assignment,
+  // which the hall request service checks.
+  "GET /api/rooms/hall-requests/availability": {
+    allowedRoles: STUDENTS_AND_ADVISOR,
+    requirementIds: [],
+  },
+  "POST /api/rooms/hall-requests": {
+    allowedRoles: STUDENTS_AND_ADVISOR,
+    requirementIds: [],
+  },
+  "GET /api/rooms/hall-requests": {
+    allowedRoles: ALL_ROLES,
+    requirementIds: [],
+  },
+  "POST /api/rooms/hall-requests/{requestId}/withdraw": {
+    allowedRoles: STUDENTS_AND_ADVISOR,
+    requirementIds: [],
+  },
+  "POST /api/rooms/hall-requests/{requestId}/decision": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+  },
+
+  // Staff reservation oversight and closures
+  "GET /api/rooms/{roomId}/calculated-availability": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+  },
+  "GET /api/rooms/{roomId}/weekly-availability": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+  },
+  "GET /api/rooms/staff/reservations": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+  },
+  "POST /api/rooms/staff/reservations/{reservationId}/cancel": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+  },
+  "GET /api/rooms/staff/blocks": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+  },
+  "POST /api/rooms/staff/blocks": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+  },
+  "POST /api/rooms/staff/blocks/{blockId}/remove": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [],
+  },
+
+  // Advisor events
+  "GET /api/events": {
+    allowedRoles: ["advisor"],
+    requirementIds: [],
+  },
+  "POST /api/events": {
+    allowedRoles: ["advisor"],
+    requirementIds: [],
+  },
+  "GET /api/events/{eventId}": {
+    allowedRoles: ["advisor"],
+    requirementIds: [],
+  },
+  "PATCH /api/events/{eventId}": {
+    allowedRoles: ["advisor"],
+    requirementIds: [],
+  },
+
+  // Student clubs
+  "GET /api/clubs/my": {
+    allowedRoles: STUDENTS,
+    requirementIds: [],
+  },
+  "GET /api/clubs": {
+    allowedRoles: ["administrator"],
+    requirementIds: [],
+  },
+  "POST /api/clubs": {
+    allowedRoles: ["administrator"],
+    requirementIds: [],
+  },
+  "PUT /api/clubs/{clubId}/head": {
+    allowedRoles: ["administrator"],
+    requirementIds: [],
+  },
+  "DELETE /api/clubs/{clubId}/head": {
+    allowedRoles: ["administrator"],
+    requirementIds: [],
+  },
+
+  // Mandatory-course removal requests
+  "POST /api/advising/students/{id}/mandatory-course-removal-requests": {
+    allowedRoles: ["advisor"],
+    requirementIds: [64],
+  },
+  "GET /api/advising/mandatory-course-removal-requests/pending": {
+    allowedRoles: ["coordinator"],
+    requirementIds: [65],
+  },
+  "GET /api/advising/mandatory-course-removal-requests": {
+    allowedRoles: ["coordinator"],
+    requirementIds: [66, 67],
+  },
+  "GET /api/advising/mandatory-course-removal-requests/{requestId}": {
+    allowedRoles: ["coordinator"],
+    requirementIds: [68],
+  },
+  "PATCH /api/advising/mandatory-course-removal-requests/{requestId}/decision": {
+    allowedRoles: ["coordinator"],
+    requirementIds: [69],
+  },
+
+  // Extra-hours reversal requests
+  "POST /api/finance/extra-hours/{id}/request-reversal": {
+    allowedRoles: ["advisor"],
+    requirementIds: [96, 102],
+  },
+  "POST /api/finance/extra-hours/financial-records/{requestId}/reversal-request/decline": {
+    allowedRoles: COORDINATOR_AND_ADMIN,
+    requirementIds: [102],
   },
 
   // Calendar

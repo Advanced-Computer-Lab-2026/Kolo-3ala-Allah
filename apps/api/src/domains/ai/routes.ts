@@ -137,6 +137,7 @@ export function aiRouter(
         ...(parsed.data.mode ? { mode: parsed.data.mode } : {}),
         ...(parsed.data.conversationId ? { conversationId: parsed.data.conversationId } : {}),
         ...(parsed.data.history ? { history: parsed.data.history } : {}),
+        ...(parsed.data.confirmation ? { confirmation: parsed.data.confirmation } : {}),
         requestContext: buildRequestContext(req),
         signal: controller.signal,
       });
@@ -185,6 +186,7 @@ export function aiRouter(
         ...(parsed.data.mode ? { mode: parsed.data.mode } : {}),
         ...(parsed.data.conversationId ? { conversationId: parsed.data.conversationId } : {}),
         ...(parsed.data.history ? { history: parsed.data.history } : {}),
+        ...(parsed.data.confirmation ? { confirmation: parsed.data.confirmation } : {}),
         requestContext: buildRequestContext(req),
         signal: controller.signal,
         onEvent: (event) => {
