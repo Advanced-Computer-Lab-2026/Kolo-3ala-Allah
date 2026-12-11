@@ -5,6 +5,10 @@ client that can send a custom `Cookie` header. The endpoint works with the
 agent's own model and does not require a Gemini key on the Chronos server.
 It supports JSON responses over POST and runs without MCP session IDs.
 
+Signed-in users can find setup steps, their account's tools and example prompts
+on the **Connect an AI agent** page (`/ai-agents`). It is linked from the
+profile shortcuts, Search and the assistant panel.
+
 ## Configure the connection
 
 1. Sign in using Chronos's existing `POST /api/auth/sign-in/email` flow on the
@@ -53,7 +57,28 @@ session cookie and does not offer MCP OAuth discovery or an OAuth sign-in flow.
 | Advisor, coordinator, administrator | `list_courses`                           |
 | Administrator                       | `list_terms`, `list_offerings`           |
 
+`list_offerings` requires an `academicTermId` from `list_terms`.
+
 Call `tools/list` for the current account's tool names and input schemas.
 Successful calls return `structuredContent.data` and a JSON text representation
 of the same result. Chronos applies its existing route authorization and
 academic rules to the tool calls.
+
+## Verification with a real agent
+
+On 2026-12-11 the endpoint was exercised end to end with Claude Code in
+headless mode (`claude -p --model haiku --strict-mcp-config --mcp-config …`),
+using demo accounts signed in through `POST /api/auth/sign-in/email`:
+
+- Normal student: `get_my_profile`, `get_my_schedule` and `get_my_course_slots`
+  returned the profile, weekly schedule and per-course slots.
+- Advisor: only `get_my_profile` and `list_courses` were offered, and both
+  succeeded.
+- Administrator: `list_terms` and `list_offerings` returned terms and per-term
+  offering counts that matched `GET /api/offerings`.
+- A student asked for terms. The agent reported that no such tool was
+  available. Requests without a session cookie got `401`.
+
+That run found that `list_offerings` sent `termId` instead of the required
+`academicTermId`, so every call failed. The tool now requires
+`academicTermId`, and `registry.test.ts` covers the fix.

@@ -186,6 +186,10 @@ const pageDetails: Record<string, PageDetails> = {
     description: "Your account details and academic standing.",
     keywords: ["account", "profile", "me", "academic standing", "probation", "advisor"],
   },
+  "/ai-agents": {
+    description: "Connect your own AI agent, such as Claude, to read your Chronos information.",
+    keywords: ["ai", "agent", "mcp", "claude", "assistant", "integration", "connect", "chatbot"],
+  },
   "/notifications": {
     description: "In-app notifications and their read status.",
     keywords: ["inbox", "alerts", "messages", "unread", "reminders"],
@@ -206,6 +210,7 @@ function extraPages(role: string | undefined): PageLink[] {
   const pages: PageLink[] = [
     { to: "/profile", label: "My profile", icon: "person" },
     { to: "/notifications", label: "Notifications", icon: "bell" },
+    { to: "/ai-agents", label: "Connect an AI agent", icon: "sparkles" },
   ];
   if (role === "administrator" || role === "coordinator")
     pages.push(

@@ -299,3 +299,35 @@ export async function streamAiChat({
     reader.releaseLock();
   }
 }
+
+/** A tool the signed-in account's MCP endpoint offers to external agents. */
+export type McpTool = {
+  name: string;
+  title?: string;
+  description?: string;
+};
+
+/** Lists the MCP tools this account can use, exactly as an external agent sees them. */
+export async function fetchMcpTools(signal?: AbortSignal): Promise<McpTool[]> {
+  const response = await fetch("/api/ai/mcp", {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    ...(signal ? { signal } : {}),
+  });
+  if (!response.ok) {
+    throw new AiApiError(
+      await readErrorMessage(response, "Could not load the agent tools."),
+      response.status,
+    );
+  }
+  const payload = (await response.json()) as { result?: { tools?: McpTool[] } };
+  if (!Array.isArray(payload.result?.tools)) {
+    throw new AiApiError("Could not load the agent tools.", response.status);
+  }
+  return payload.result.tools;
+}
