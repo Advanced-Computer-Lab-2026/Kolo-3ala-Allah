@@ -6,6 +6,13 @@ import type {
   AiToolDefinition,
   AiToolExecutionResult,
 } from "../../../infrastructure/ai/types.js";
+import {
+  ADVISORY_NOTICE,
+  type CachedGroupAnalysisResponse,
+  type InsightsTrendsResponse,
+  type MyTermRecommendationsResponse,
+  type StudentInsightsResponse,
+} from "../../insights/contract.js";
 import { dispatchInternalApiRequest, type InternalRequestContext } from "./internal-dispatch.js";
 import {
   discoverOperationsForRole,
@@ -1324,7 +1331,388 @@ function buildAllToolDefinitions(deps: ToolRegistryDependencies): AiToolDefiniti
     },
 
     // =========================================================================
-    // 11. Administrator
+    // 11. Academic insights and AI recommendations
+    // =========================================================================
+    {
+      name: "get_insights_summary",
+      label: "Get academic insights summary",
+      description:
+        "Read scoped per-term academic trends and the cached AI group analysis for the signed-in staff member (Advisors: assigned students only; Coordinators: all normal and advising students; Administrators: whole university). Always surfaces generatedAt and isStale freshness fields.",
+      allowedRoles: STAFF,
+      mutatesData: false,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          major: {
+            type: "string",
+            description: "Optional major filter (narrows scope only, e.g. 'CS').",
+          },
+          semester: {
+            type: "integer",
+            description: "Optional current semester filter (1–12).",
+          },
+          studentType: {
+            type: "string",
+            enum: ["normal-student", "advising-student"],
+            description: "Optional student type filter.",
+          },
+          academicTermId: {
+            type: "string",
+            description: "Optional 24-character academic term ID filter.",
+          },
+        },
+      },
+      execute: async (args) => {
+        const major = asString(args.major);
+        const semester = asNumber(args.semester);
+        const studentType = asString(args.studentType);
+        const academicTermId = asString(args.academicTermId);
+        const query = pickQuery({ major, semester, studentType, academicTermId }, [
+          "major",
+          "semester",
+          "studentType",
+          "academicTermId",
+        ]);
+
+        try {
+          const [trendsRes, analysisRes] = await Promise.all([
+            dispatchInternalApiRequest(deps.app, {
+              method: "GET",
+              path: "/api/insights/trends",
+              ...(query ? { query } : {}),
+              context: deps.requestContext,
+            }),
+            dispatchInternalApiRequest(deps.app, {
+              method: "GET",
+              path: "/api/insights/group-analysis",
+              ...(query ? { query } : {}),
+              context: deps.requestContext,
+            }),
+          ]);
+
+          if (!trendsRes.ok) {
+            const error = extractErrorMessage(trendsRes.data, trendsRes.status);
+            return {
+              ok: false,
+              error,
+              summary: `Failed (${trendsRes.status}): ${error}`,
+            };
+          }
+          if (!analysisRes.ok) {
+            const error = extractErrorMessage(analysisRes.data, analysisRes.status);
+            return {
+              ok: false,
+              error,
+              summary: `Failed (${analysisRes.status}): ${error}`,
+            };
+          }
+
+          const trends = trendsRes.data as Partial<InsightsTrendsResponse> | null;
+          const analysisResp = analysisRes.data as Partial<CachedGroupAnalysisResponse> | null;
+          const cached = analysisResp?.analysis ?? null;
+          const gpaTrend = Array.isArray(trends?.gpaTrend) ? trends.gpaTrend : [];
+          const latestGpaTrendPoint =
+            gpaTrend.length > 0 ? (gpaTrend[gpaTrend.length - 1] ?? null) : null;
+
+          return {
+            ok: true,
+            data: {
+              scope: trends?.scope ?? analysisResp?.scope ?? null,
+              trendsSummary: {
+                termCount: trends?.scope?.termCount ?? gpaTrend.length,
+                studentCount: trends?.scope?.studentCount ?? analysisResp?.scope?.studentCount ?? 0,
+                latestGpaTrendPoint,
+                summaries: trends?.summaries ?? [],
+                latestRecordAt: trends?.latestRecordAt ?? null,
+              },
+              cachedAnalysis: cached,
+              canRegenerate: analysisResp?.canRegenerate ?? true,
+              generatedAt: cached?.generatedAt ?? null,
+              isStale: cached?.isStale ?? false,
+              staleReason: cached?.staleReason ?? null,
+              model: cached?.model ?? null,
+              advisoryNotice: cached?.advisoryNotice ?? ADVISORY_NOTICE,
+            },
+            summary: cached
+              ? `Loaded academic insights (${cached.isStale ? "out of date" : "current"}, generated ${cached.generatedAt})`
+              : "Loaded academic insights trends (no cached group analysis yet)",
+          };
+        } catch (err) {
+          const message = err instanceof Error ? err.message : "Internal API dispatch failed.";
+          return { ok: false, error: message, summary: `Error: ${message}` };
+        }
+      },
+    },
+    {
+      name: "get_student_recommendations",
+      label: "Get student recommendations",
+      description:
+        "Read a scoped student's academic rule context, cached AI recommendation (with generatedAt and isStale freshness metadata), and per-semester notification history. Advisors may only access students assigned to them.",
+      allowedRoles: STAFF,
+      mutatesData: false,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          studentId: {
+            type: "string",
+            description: "Student MongoDB user ID or GUC student ID (e.g. '64-10002').",
+          },
+        },
+        required: ["studentId"],
+      },
+      execute: async (args) => {
+        const studentId = asString(args.studentId);
+        if (!studentId) {
+          return { ok: false, error: "studentId is required." };
+        }
+
+        try {
+          const res = await dispatchInternalApiRequest(deps.app, {
+            method: "GET",
+            path: `/api/insights/students/${encodeURIComponent(studentId)}/recommendations`,
+            context: deps.requestContext,
+          });
+
+          if (!res.ok) {
+            const error = extractErrorMessage(res.data, res.status);
+            return {
+              ok: false,
+              error,
+              summary: `Failed (${res.status}): ${error}`,
+            };
+          }
+
+          const payload = res.data as Partial<StudentInsightsResponse> | null;
+          const recommendation = payload?.recommendation ?? null;
+
+          return {
+            ok: true,
+            data: {
+              student: payload?.student ?? null,
+              canRegenerate: payload?.canRegenerate ?? true,
+              rulesContext: payload?.rulesContext ?? null,
+              recommendation,
+              semesterHistory: payload?.semesterHistory ?? [],
+              generatedAt: recommendation?.generatedAt ?? null,
+              isStale: recommendation?.isStale ?? false,
+              staleReason: recommendation?.staleReason ?? null,
+              model: recommendation?.model ?? null,
+              advisoryNotice: recommendation?.advisoryNotice ?? ADVISORY_NOTICE,
+            },
+            summary: recommendation
+              ? `Loaded recommendations for student ${studentId} (${recommendation.isStale ? "out of date" : "current"})`
+              : `Loaded rule context for student ${studentId} (no cached recommendation yet)`,
+          };
+        } catch (err) {
+          const message = err instanceof Error ? err.message : "Internal API dispatch failed.";
+          return { ok: false, error: message, summary: `Error: ${message}` };
+        }
+      },
+    },
+    {
+      name: "get_my_term_recommendation",
+      label: "Get my semester recommendation",
+      description:
+        "Read the signed-in student's own latest and historical per-semester AI advisory recommendations, including generatedAt and isStale freshness metadata.",
+      allowedRoles: STUDENTS,
+      mutatesData: false,
+      parametersJsonSchema: { type: "object", properties: {} },
+      execute: async () => {
+        try {
+          const res = await dispatchInternalApiRequest(deps.app, {
+            method: "GET",
+            path: "/api/insights/me/term-recommendations",
+            context: deps.requestContext,
+          });
+
+          if (!res.ok) {
+            const error = extractErrorMessage(res.data, res.status);
+            return {
+              ok: false,
+              error,
+              summary: `Failed (${res.status}): ${error}`,
+            };
+          }
+
+          const payload = res.data as Partial<MyTermRecommendationsResponse> | null;
+          const latest = payload?.latest ?? null;
+          const history = Array.isArray(payload?.history) ? payload.history : [];
+
+          return {
+            ok: true,
+            data: {
+              latest,
+              history,
+              generatedAt: latest?.generatedAt ?? null,
+              isStale: latest?.isStale ?? false,
+              model: latest?.model ?? null,
+              advisoryNotice: latest?.advisoryNotice ?? ADVISORY_NOTICE,
+            },
+            summary: latest
+              ? `Loaded semester recommendation for ${latest.termName} (${latest.isStale ? "out of date" : "current"})`
+              : "No per-semester recommendation available yet",
+          };
+        } catch (err) {
+          const message = err instanceof Error ? err.message : "Internal API dispatch failed.";
+          return { ok: false, error: message, summary: `Error: ${message}` };
+        }
+      },
+    },
+    {
+      name: "regenerate_insights_analysis",
+      label: "Regenerate insights analysis",
+      description:
+        "Regenerate the cached AI group insights analysis for your current scope/filters or regenerate a scoped student's AI recommendation. Replaces the cached entry and always requires user confirmation before running.",
+      allowedRoles: STAFF,
+      mutatesData: true,
+      requiresConfirmation: () => true,
+      describeCall: (args) => {
+        const target = asString(args.target);
+        if (target === "student") {
+          const studentId = asString(args.studentId) ?? "the selected student";
+          return `Regenerate AI recommendations for student ${studentId}`;
+        }
+        const filterParts: string[] = [];
+        const major = asString(args.major);
+        const semester = asNumber(args.semester);
+        const studentType = asString(args.studentType);
+        const academicTermId = asString(args.academicTermId);
+        if (major) filterParts.push(`major: ${major}`);
+        if (semester !== undefined) filterParts.push(`semester: ${semester}`);
+        if (studentType) filterParts.push(`studentType: ${studentType}`);
+        if (academicTermId) filterParts.push(`term: ${academicTermId}`);
+        return filterParts.length > 0
+          ? `Regenerate AI group insights analysis for your current scope (${filterParts.join(", ")})`
+          : "Regenerate AI group insights analysis for your current scope";
+      },
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          target: {
+            type: "string",
+            enum: ["group", "student"],
+            description:
+              "Set to 'group' to regenerate the scoped group analysis, or 'student' to regenerate one student's recommendations.",
+          },
+          studentId: {
+            type: "string",
+            description:
+              "Required when target is 'student'. Student MongoDB user ID or GUC student ID (e.g. '64-10002').",
+          },
+          major: {
+            type: "string",
+            description: "Optional major filter when target is 'group'.",
+          },
+          semester: {
+            type: "integer",
+            description: "Optional current semester filter (1–12) when target is 'group'.",
+          },
+          studentType: {
+            type: "string",
+            enum: ["normal-student", "advising-student"],
+            description: "Optional student type filter when target is 'group'.",
+          },
+          academicTermId: {
+            type: "string",
+            description: "Optional 24-character academic term ID filter when target is 'group'.",
+          },
+        },
+        required: ["target"],
+      },
+      execute: async (args) => {
+        const target = asString(args.target);
+        if (target !== "group" && target !== "student") {
+          return { ok: false, error: "target must be 'group' or 'student'." };
+        }
+
+        try {
+          if (target === "student") {
+            const studentId = asString(args.studentId);
+            if (!studentId) {
+              return { ok: false, error: "studentId is required when target is 'student'." };
+            }
+            const res = await dispatchInternalApiRequest(deps.app, {
+              method: "POST",
+              path: `/api/insights/students/${encodeURIComponent(studentId)}/recommendations/regenerate`,
+              context: deps.requestContext,
+            });
+            if (!res.ok) {
+              const error = extractErrorMessage(res.data, res.status);
+              return {
+                ok: false,
+                error,
+                summary: `Failed (${res.status}): ${error}`,
+              };
+            }
+            const payload = res.data as Partial<StudentInsightsResponse> | null;
+            const recommendation = payload?.recommendation ?? null;
+            return {
+              ok: true,
+              data: {
+                target: "student",
+                student: payload?.student ?? null,
+                rulesContext: payload?.rulesContext ?? null,
+                recommendation,
+                semesterHistory: payload?.semesterHistory ?? [],
+                generatedAt: recommendation?.generatedAt ?? null,
+                isStale: recommendation?.isStale ?? false,
+                staleReason: recommendation?.staleReason ?? null,
+                model: recommendation?.model ?? null,
+                advisoryNotice: recommendation?.advisoryNotice ?? ADVISORY_NOTICE,
+              },
+              summary: `Regenerated AI recommendations for student ${studentId}`,
+            };
+          }
+
+          const body: Record<string, unknown> = {};
+          const major = asString(args.major);
+          const semester = asNumber(args.semester);
+          const studentType = asString(args.studentType);
+          const academicTermId = asString(args.academicTermId);
+          if (major !== undefined) body.major = major;
+          if (semester !== undefined) body.semester = semester;
+          if (studentType !== undefined) body.studentType = studentType;
+          if (academicTermId !== undefined) body.academicTermId = academicTermId;
+
+          const res = await dispatchInternalApiRequest(deps.app, {
+            method: "POST",
+            path: "/api/insights/group-analysis/regenerate",
+            body,
+            context: deps.requestContext,
+          });
+          if (!res.ok) {
+            const error = extractErrorMessage(res.data, res.status);
+            return {
+              ok: false,
+              error,
+              summary: `Failed (${res.status}): ${error}`,
+            };
+          }
+          const payload = res.data as Partial<CachedGroupAnalysisResponse> | null;
+          const analysis = payload?.analysis ?? null;
+          return {
+            ok: true,
+            data: {
+              target: "group",
+              scope: payload?.scope ?? null,
+              analysis,
+              generatedAt: analysis?.generatedAt ?? null,
+              isStale: analysis?.isStale ?? false,
+              staleReason: analysis?.staleReason ?? null,
+              model: analysis?.model ?? null,
+              advisoryNotice: analysis?.advisoryNotice ?? ADVISORY_NOTICE,
+            },
+            summary: "Regenerated AI group insights analysis",
+          };
+        } catch (err) {
+          const message = err instanceof Error ? err.message : "Internal API dispatch failed.";
+          return { ok: false, error: message, summary: `Error: ${message}` };
+        }
+      },
+    },
+
+    // =========================================================================
+    // 12. Administrator
     // =========================================================================
     {
       name: "set_user_account_status",

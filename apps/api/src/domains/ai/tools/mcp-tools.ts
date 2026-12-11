@@ -7,9 +7,12 @@ const exposedTools = new Set([
   "get_my_profile",
   "get_my_schedule",
   "get_my_course_slots",
+  "get_my_term_recommendation",
   "list_courses",
   "list_terms",
   "list_offerings",
+  "get_insights_summary",
+  "get_student_recommendations",
 ]);
 
 const argumentValidator = new Ajv();

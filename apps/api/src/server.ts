@@ -11,6 +11,12 @@ import {
   WalletTransaction,
 } from "./domains/finance/model.js";
 import { Notification } from "./domains/notifications/model.js";
+import { InsightAnalysisCache, TermStudentRecommendation } from "./domains/insights/model.js";
+import {
+  insightsAiService,
+  insightsTrendsService,
+  startTermRecommendationsWorker,
+} from "./domains/insights/service.js";
 import { startAdvisorNotificationWorker } from "./domains/accounts/advisor-service.js";
 import { initializeScheduleSeatAccounting } from "./domains/offerings/initialize-seat-accounting.js";
 import { startProbationWarningWorker } from "./domains/accounts/probation-notification-service.js";
@@ -37,6 +43,8 @@ await Promise.all([
   WalletAccount.init(),
   WalletTransaction.init(),
   Notification.init(),
+  InsightAnalysisCache.init(),
+  TermStudentRecommendation.init(),
   SwapRequest.init(),
   SwapMarketplaceMatch.init(),
   SwapMatchReservation.init(),
@@ -51,6 +59,10 @@ startAdvisingDeadlineReminderWorker();
 startProbationWarningWorker();
 startMarketplaceMatchExpiryWorker();
 startMarketplaceRematchWorker();
+startTermRecommendationsWorker({
+  trends: insightsTrendsService,
+  ai: insightsAiService,
+});
 
 const port = Number(process.env.PORT ?? 4000);
 

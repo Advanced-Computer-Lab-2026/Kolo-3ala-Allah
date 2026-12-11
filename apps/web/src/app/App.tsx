@@ -163,6 +163,9 @@ const StandardScheduleTemplatesPage = lazy(() =>
 const PrintSchedulePage = lazy(() =>
   import("../pages/schedules/PrintSchedulePage").then((m) => ({ default: m.PrintSchedulePage })),
 );
+const InsightsPage = lazy(() =>
+  import("../pages/insights/InsightsPage").then((m) => ({ default: m.InsightsPage })),
+);
 
 /** Keeps the workspace shell on screen while a page's code loads. */
 function PageSuspense() {
@@ -227,6 +230,7 @@ export function App() {
                 <Route path="/room-management/policy" element={<RoomPolicyPage />} />
                 <Route path="/rooms/reservations" element={<MyReservationsPage />} />
                 <Route path="/roster" element={<RosterPage />} />
+                <Route path="/insights" element={<InsightsPage />} />
                 <Route path="/pending-work" element={<PendingWorkPage />} />
                 <Route path="/schedule-history" element={<ScheduleHistoryPage />} />
                 <Route path="/accounts/advisors" element={<AdvisorManagementPage />} />

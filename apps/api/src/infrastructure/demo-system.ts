@@ -51,12 +51,18 @@ import {
   deleteTimetableBuilderDemoTerm,
   provisionTimetableBuilderDemo,
 } from "./demo-timetable-builder.js";
+import {
+  deleteDemoInsights,
+  deleteDemoInsightsTerm,
+  getRetainedInsightsTermIds,
+  provisionDemoInsights,
+} from "../domains/insights/demo-insights.js";
 
 export async function provisionDemoSystem(
   auth: Auth,
   mode: "create" | "delete",
   password?: string,
-  { includeTimetableBuilder = false } = {},
+  { includeTimetableBuilder = false, includeInsights = false } = {},
 ) {
   if (process.env.NODE_ENV === "production")
     throw new Error("Demo initialization cannot run in production.");
@@ -77,6 +83,7 @@ export async function provisionDemoSystem(
   // REQ-117 cleanup reads demo profiles, so it runs before profiles are removed.
   if (mode === "delete") await provisionDemoReq117(auth, mode);
   if (mode === "delete" && includeTimetableBuilder) await deleteTimetableBuilderDemoAccounts(auth);
+  if (mode === "delete" && includeInsights) await deleteDemoInsights(auth);
   await provisionDemoAdvisingRecords(auth, mode);
   await provisionDemoProfiles(auth, mode);
   await provisionDemoNotifications(auth, mode);
@@ -112,13 +119,16 @@ export async function provisionDemoSystem(
     // After schedules and open preferences exist, propose marketplace matches.
     await provisionDemoMarketplace(auth, mode);
     if (includeTimetableBuilder) await provisionTimetableBuilderDemo(auth, password);
+    if (includeInsights) await provisionDemoInsights(auth, "create", password);
   } else {
     await provisionDemoSchedules(auth, mode);
     const protectedReferences = await getProtectedDemoReferences();
     const transcriptReferences = await getRetainedTranscriptReferences();
+    const retainedInsightsTermIds = includeInsights ? await getRetainedInsightsTermIds() : [];
     const termIds = [
       ...protectedReferences.termIds,
       ...transcriptReferences.termIds,
+      ...retainedInsightsTermIds,
       ...(await getReferencedAcademicTermIds()),
       ...(await getRetainedOfferingTermIds()),
     ];
@@ -128,6 +138,7 @@ export async function provisionDemoSystem(
     await provisionDemoTerm(mode, termIds);
     await provisionDemoReminderTerm(mode, termIds);
     if (includeTimetableBuilder) await deleteTimetableBuilderDemoTerm(termIds);
+    if (includeInsights) await deleteDemoInsightsTerm(termIds);
     await provisionDemoCourses(mode, [
       ...protectedReferences.courseCodes,
       ...transcriptReferences.courseCodes,

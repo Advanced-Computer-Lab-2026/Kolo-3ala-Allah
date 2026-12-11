@@ -11,6 +11,7 @@ export async function manageUsers(mode: "create" | "delete") {
     const auth = createAuth(connection);
     await provisionDemoSystem(auth, mode, process.env.SEED_USER_PASSWORD, {
       includeTimetableBuilder: true,
+      includeInsights: true,
     });
     console.log(
       mode === "create"

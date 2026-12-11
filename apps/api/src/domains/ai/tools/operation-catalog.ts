@@ -783,6 +783,36 @@ const OPERATION_METADATA: Record<string, OperationMeta> = {
     requirementIds: [102],
   },
 
+  // Academic insights and AI recommendations
+  "GET /api/insights/trends": {
+    allowedRoles: STAFF,
+    requirementIds: [],
+  },
+  "GET /api/insights/summaries/{summaryId}": {
+    allowedRoles: STAFF,
+    requirementIds: [],
+  },
+  "GET /api/insights/group-analysis": {
+    allowedRoles: STAFF,
+    requirementIds: [],
+  },
+  "POST /api/insights/group-analysis/regenerate": {
+    allowedRoles: STAFF,
+    requirementIds: [],
+  },
+  "GET /api/insights/students/{studentId}/recommendations": {
+    allowedRoles: STAFF,
+    requirementIds: [],
+  },
+  "POST /api/insights/students/{studentId}/recommendations/regenerate": {
+    allowedRoles: STAFF,
+    requirementIds: [],
+  },
+  "GET /api/insights/me/term-recommendations": {
+    allowedRoles: STUDENTS,
+    requirementIds: [],
+  },
+
   // Calendar
   "GET /api/calendar/google/status": {
     allowedRoles: STUDENTS,

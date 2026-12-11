@@ -123,6 +123,22 @@ const pageDetails: Record<string, PageDetails> = {
     description: "Students with workflow status, search and filters.",
     keywords: ["roster", "students", "search students", "student details"],
   },
+  "/insights": {
+    description: "Scoped academic trends, flagged student groups and on-demand AI analysis.",
+    keywords: [
+      "insights",
+      "academic insights",
+      "trends",
+      "analytics",
+      "gpa trend",
+      "probation",
+      "pass rate",
+      "bachelor eligibility",
+      "ai analysis",
+      "recommendations",
+      "at-risk",
+    ],
+  },
   "/pending-work": {
     description: "Students and requests waiting on a workflow step.",
     keywords: ["dashboard", "blocking step", "awaiting action", "queue"],

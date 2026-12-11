@@ -21,6 +21,7 @@ const titles: Record<string, string> = {
   "/room-management/closures": "Room closures",
   "/room-management/policy": "Room booking limits",
   "/roster": "Students",
+  "/insights": "Academic insights",
   "/pending-work": "Pending work",
   "/schedule-history": "Schedule activity history",
   "/accounts/advisors": "Advisor management",

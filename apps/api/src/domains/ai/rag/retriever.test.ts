@@ -124,6 +124,42 @@ describe("ChronosRagRetriever", () => {
     );
   });
 
+  it("retrieves the Academic insights and recommendations guide for trends, staleness, and recommendations", async () => {
+    const insightsSource = "docs/assistant-feature-guide.md#academic-insights-and-recommendations";
+    const sourceFor = async (query: string, callerRole: string) =>
+      (await retriever.search({ query, callerRole, limit: 6 })).map((chunk) => chunk.source);
+
+    expect(await sourceFor("how do academic insights and analytics work?", "advisor")).toContain(
+      insightsSource,
+    );
+    expect(await sourceFor("show me gpa trend and probation trend rules", "coordinator")).toContain(
+      insightsSource,
+    );
+    expect(
+      await sourceFor("when do I get my semester recommendation notification?", "normal-student"),
+    ).toContain(insightsSource);
+    expect(
+      await sourceFor("what does out of date mean on cached insights?", "administrator"),
+    ).toContain(insightsSource);
+    expect(
+      await sourceFor(
+        "how do I regenerate stale AI recommendations for at-risk students?",
+        "advisor",
+      ),
+    ).toContain(insightsSource);
+
+    // A student asking about staff insights only learns that it is staff-only and sees no student data.
+    const studentChunks = await retriever.search({
+      query: "can I open the academic insights page for staff trends?",
+      callerRole: "normal-student",
+      limit: 6,
+    });
+    const guideChunk = studentChunks.find((c) => c.source === insightsSource);
+    expect(guideChunk).toBeDefined();
+    expect(guideChunk?.content).toMatch(/cannot open the \*\*Academic\s+insights\*\* page/i);
+    expect(guideChunk?.content).not.toMatch(/\b\d{2}-\d{4,6}\b/);
+  });
+
   it("retrieves relevant requirements for natural-language Chronos queries", async () => {
     const swapResults = await retriever.search({
       query: "how do I swap my group?",

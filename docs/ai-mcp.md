@@ -57,14 +57,21 @@ pasted value.
 
 ## Available tools
 
-| Chronos role                        | Tools                                    |
-| ----------------------------------- | ---------------------------------------- |
-| Any active role                     | `get_my_profile`                         |
-| Normal student, advising student    | `get_my_schedule`, `get_my_course_slots` |
-| Advisor, coordinator, administrator | `list_courses`                           |
-| Administrator                       | `list_terms`, `list_offerings`           |
+| Chronos role                        | Tools                                                                  |
+| ----------------------------------- | ---------------------------------------------------------------------- |
+| Any active role                     | `get_my_profile`                                                       |
+| Normal student, advising student    | `get_my_schedule`, `get_my_course_slots`, `get_my_term_recommendation` |
+| Advisor, coordinator, administrator | `list_courses`, `get_insights_summary`, `get_student_recommendations`  |
+| Administrator                       | `list_terms`, `list_offerings`                                         |
 
 `list_offerings` requires an `academicTermId` from `list_terms`.
+`get_insights_summary` and `get_student_recommendations` return cached AI
+insights with `generatedAt` and `isStale` freshness metadata strictly within
+the caller's role scope (advisors see assigned students only; coordinators see
+all normal and advising students; administrators see the whole university).
+`get_my_term_recommendation` returns only the signed-in student's own
+per-semester advisory recommendations. Regenerating analyses is a mutating
+action and is not exposed over MCP.
 
 Call `tools/list` for the current account's tool names and input schemas.
 Successful calls return `structuredContent.data` and a JSON text representation

@@ -78,7 +78,10 @@ export function workspaceNavigation(role?: string, clubHead = false): Navigation
   if (role === "advisor")
     items.push({ to: "/events", label: "Events", icon: "calendar", group: "Campus" });
   if (["advisor", "coordinator", "administrator"].includes(role ?? ""))
-    items.push({ to: "/roster", label: "Students", icon: "users", group: "Academic work" });
+    items.push(
+      { to: "/roster", label: "Students", icon: "users", group: "Academic work" },
+      { to: "/insights", label: "Academic insights", icon: "sparkles", group: "Academic work" },
+    );
   if (role === "coordinator")
     items.push({
       to: "/pending-work",

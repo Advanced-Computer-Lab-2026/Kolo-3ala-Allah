@@ -19,6 +19,7 @@ import { requestsRouter } from "./domains/requests/routes.js";
 import { advisingRouter } from "./domains/advising/routes.js";
 import { financeRouter } from "./domains/finance/routes.js";
 import { graduationRouter } from "./domains/graduation/routes.js";
+import { insightsRouter } from "./domains/insights/routes.js";
 import { aiRouter } from "./domains/ai/routes.js";
 import { roomsRouter } from "./domains/rooms/routes.js";
 import { roomFacilitiesRouter } from "./domains/rooms/facilities-routes.js";
@@ -49,6 +50,7 @@ export function createApp(
     finance?: Parameters<typeof financeRouter>[1];
     stripeWebhook?: typeof handleStripeCheckoutWebhook;
     graduation?: Parameters<typeof graduationRouter>[1];
+    insights?: Parameters<typeof insightsRouter>[1];
     scheduleHelpers?: Parameters<typeof schedulesRouter>[5];
     ai?: Parameters<typeof aiRouter>[2];
     rooms?: Parameters<typeof roomsRouter>[1];
@@ -144,6 +146,7 @@ export function createApp(
   app.use("/api", schedulingPreferencesRouter(auth, services.schedulingPreferences));
   app.use("/api", financeRouter(auth, services.finance));
   app.use("/api", graduationRouter(auth, services.graduation));
+  app.use("/api", insightsRouter(auth, services.insights));
 
   app.use("/api", calendarRouter(auth, services.calendar));
   app.use(
