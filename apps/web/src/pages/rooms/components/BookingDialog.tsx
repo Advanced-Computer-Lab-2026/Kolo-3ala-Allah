@@ -32,6 +32,7 @@ export function BookingDialog({
   onDone,
   onStale,
   requestHall,
+  eventId,
 }: {
   selection: RoomSelection;
   purpose: string;
@@ -40,6 +41,7 @@ export function BookingDialog({
   onDone: (record: RoomReservation) => void;
   onStale: () => void;
   requestHall?: (body: RoomBooking) => Promise<void>;
+  eventId?: string | undefined;
 }) {
   const mutation = useReserveRoom();
   const busy = useRef(false),
@@ -72,6 +74,7 @@ export function BookingDialog({
       endsAt: selection.endsAt,
       purpose: purpose.trim(),
       attendance: selection.attendance,
+      ...(requestHall && eventId ? { eventId } : {}),
     };
     const fingerprint = JSON.stringify(fields);
     if (!request.current || request.current.fingerprint !== fingerprint) {

@@ -86,7 +86,7 @@ export function CancelRoomDialog({
         {roomTime(reservation.startsAt)}–{roomTime(reservation.endsAt)} · Cairo
       </p>
       <p className="mt-3 text-sm text-muted">
-        This releases the room for other students. The reservation stays in your history.
+        This releases the space for other bookings. The reservation stays in your history.
       </p>
       <form className="mt-5 space-y-4" onSubmit={(event) => void submit(event)}>
         <div>

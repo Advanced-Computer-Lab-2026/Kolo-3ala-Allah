@@ -75,6 +75,8 @@ export function workspaceNavigation(role?: string, clubHead = false): Navigation
       { to: "/scheduling-preferences", label: "Preferences", icon: "sliders", group: "My studies" },
       { to: "/wallet", label: "Wallet", icon: "wallet", group: "My account" },
     );
+  if (role === "advisor")
+    items.push({ to: "/events", label: "Events", icon: "calendar", group: "Campus" });
   if (["advisor", "coordinator", "administrator"].includes(role ?? ""))
     items.push({ to: "/roster", label: "Students", icon: "users", group: "Academic work" });
   if (role === "coordinator")
@@ -399,13 +401,13 @@ export function WorkspaceLayout() {
       </aside>
       <div
         className={
-          "flex min-h-svh min-w-0 flex-col pt-[72px] transition-[padding] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none " +
+          "flex min-h-svh min-w-0 flex-col pt-[72px] transition-none duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] motion-safe:lg:transition-[padding] " +
           (collapsed ? "lg:pl-[72px]" : "lg:pl-[232px]")
         }
       >
         <header
           className={
-            "fixed inset-x-0 top-0 z-40 flex h-[72px] items-center justify-between gap-3 border-b border-line bg-surface px-4 transition-[left] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none sm:px-7 " +
+            "fixed inset-x-0 top-0 z-40 flex h-[72px] items-center justify-between gap-3 border-b border-line bg-surface px-4 transition-none duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] sm:px-7 motion-safe:lg:transition-[left] " +
             (collapsed ? "lg:left-[72px]" : "lg:left-[232px]")
           }
         >

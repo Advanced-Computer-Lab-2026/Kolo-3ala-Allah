@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
 import { QueryState } from "../../shared/ui/QueryState";
 import { notify } from "../../shared/ui/messages";
 import { badge, glassButton, pageIntro, pageTitle } from "../../shared/ui/styles";
@@ -13,6 +14,7 @@ import {
   roomDate,
   roomTime,
   useRoomNow,
+  validDate,
 } from "./time";
 import { StudentRoomsOnly } from "./components/StudentRoomsOnly";
 import { CancelRoomDialog } from "./components/CancelRoomDialog";
@@ -26,18 +28,26 @@ export function MyReservationsPage() {
   );
 }
 function MyReservationsContent() {
+  const [params, setParams] = useSearchParams();
+  const linkedDate = params.get("date");
+  const target = params.get("reservation");
   const now = useRoomNow(),
     today = cairoDate(now);
-  const [date, setDate] = useState(today);
-  const [view, setView] = useState<"upcoming" | "history" | "all">("upcoming"),
+  const [selectedDate, setDate] = useState(today);
+  const date = linkedDate && validDate(linkedDate) ? linkedDate : selectedDate;
+  const [view, setView] = useState<"upcoming" | "history" | "all">(target ? "all" : "upcoming"),
     [offset, setOffset] = useState(0),
     [selected, setSelected] = useState<RoomReservation | null>(null),
     [cancelled, setCancelled] = useState<RoomReservation | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const query = useMyRoomMonth(date, view);
   const dayRecords = reservationsOnDate(query.data ?? [], date);
+  const linkedRecord = target ? dayRecords.find((record) => record.id === target) : undefined;
+  const orderedRecords = linkedRecord
+    ? [linkedRecord, ...dayRecords.filter((record) => record.id !== target)]
+    : dayRecords;
   const pageOffset = Math.min(offset, Math.max(0, Math.floor((dayRecords.length - 1) / 10) * 10));
-  const items = dayRecords.slice(pageOffset, pageOffset + 10);
+  const items = orderedRecords.slice(pageOffset, pageOffset + 10);
   const counts =
     query.data && !query.isError
       ? Object.fromEntries(
@@ -47,6 +57,7 @@ function MyReservationsContent() {
         )
       : undefined;
   function chooseDate(value: string) {
+    if (linkedDate || target) setParams({});
     setDate(value);
     setOffset(0);
   }
@@ -168,6 +179,9 @@ function MyReservationsContent() {
                       >
                         {status}
                       </span>
+                      {reservation.id === target && (
+                        <span className={badge.neutral}>Linked reservation</span>
+                      )}
                     </div>
                     <p className="mt-1 break-words text-sm text-muted">
                       {reservation.building
