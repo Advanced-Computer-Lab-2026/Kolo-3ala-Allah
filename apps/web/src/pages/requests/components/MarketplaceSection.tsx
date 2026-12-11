@@ -8,9 +8,20 @@ import {
 } from "../../../shared/api/marketplace";
 import { Icon } from "../../../shared/ui/Icon";
 import { QueryState } from "../../../shared/ui/QueryState";
-import { glassButton, glassPanel, iconTurn, spinner } from "../../../shared/ui/styles";
+import {
+  detailLabel,
+  fieldInput,
+  glassButton,
+  glassPanel,
+  iconTurn,
+  spinner,
+} from "../../../shared/ui/styles";
 import { MarketplaceMatchCard } from "./MarketplaceMatchCard";
 import { effectiveStatus } from "./marketplace-display";
+
+/** Terminal history statuses only; awaiting confirmation stays in the live sections. */
+const HISTORY_STATUS_FILTERS = ["Executed", "Declined", "Expired", "Invalidated"] as const;
+type HistoryStatusFilter = "" | (typeof HISTORY_STATUS_FILTERS)[number];
 
 /** Re-renders on an interval so a match flips to expired without a reload. */
 function useNow(intervalMs = 30_000) {
@@ -68,6 +79,7 @@ export function MarketplaceSection() {
   const scan = useScanMarketplace();
   const [notice, setNotice] = useState("");
   const [focusNotice, setFocusNotice] = useState(false);
+  const [historyStatus, setHistoryStatus] = useState<HistoryStatusFilter>("");
   const noticeRef = useRef<HTMLParagraphElement>(null);
   const now = useNow();
 
@@ -91,6 +103,12 @@ export function MarketplaceSection() {
     }
     return { needsResponse, waiting, earlier };
   }, [matchesQuery.data, now]);
+
+  // Client-side only: narrow already-loaded history without touching live proposals.
+  const filteredEarlier = useMemo(() => {
+    if (!historyStatus) return groups.earlier;
+    return groups.earlier.filter((match) => effectiveStatus(match, now) === historyStatus);
+  }, [groups.earlier, historyStatus, now]);
 
   async function confirm(match: MarketplaceMatchView) {
     setNotice("");
@@ -160,6 +178,45 @@ export function MarketplaceSection() {
         </button>
       </div>
 
+      <details className="group rounded-lg border border-line bg-surface/50">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-sm font-semibold text-ink transition-colors duration-150 hover:text-accent [&::-webkit-details-marker]:hidden">
+          How does the marketplace work?
+          <Icon name="chevronRight" className={`size-3.5 shrink-0 ${iconTurn}`} />
+        </summary>
+        <div className="space-y-2 border-t border-line px-3 py-3 text-xs text-muted motion-safe:animate-fade-in">
+          <ul className="list-disc space-y-1.5 pl-4 marker:text-secondary/70">
+            <li>
+              Chronos can propose a <span className="font-semibold text-ink">direct exchange</span>{" "}
+              between two students who want each other’s groups.
+            </li>
+            <li>
+              It can also propose a{" "}
+              <span className="font-semibold text-ink">circular exchange</span> among three students
+              (A → B → C → A).
+            </li>
+            <li>
+              Everyone in the proposal must confirm before any schedule changes. Decline cancels the
+              proposal for all participants.
+            </li>
+            <li>
+              Exchanges can still run when destination groups are full, because seats move together
+              in one step.
+            </li>
+            <li>
+              Proposals expire after 24 hours, or sooner if the term’s whole-schedule swap deadline
+              arrives first.
+            </li>
+            <li>
+              After a decline or expiry, Chronos may propose another match if your open request is
+              still eligible.
+            </li>
+            <li>
+              Manual whole-schedule swaps below stay available alongside marketplace proposals.
+            </li>
+          </ul>
+        </div>
+      </details>
+
       {scan.isError && (
         <p role="alert" className="text-sm text-red-800 motion-safe:animate-fade-in">
           {scan.error.message}
@@ -217,20 +274,49 @@ export function MarketplaceSection() {
           />
           {groups.earlier.length > 0 && (
             <details className="group">
-              <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1 text-sm font-bold text-ink [&::-webkit-details-marker]:hidden">
+              <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 text-sm font-bold text-ink [&::-webkit-details-marker]:hidden">
                 Earlier matches ({groups.earlier.length})
                 <Icon name="chevronRight" className={`size-3.5 ${iconTurn}`} />
               </summary>
-              <div className="divide-y divide-line/70 pt-3 motion-safe:animate-fade-in">
-                {groups.earlier.map((match) => (
-                  <MarketplaceMatchCard
-                    key={match.id}
-                    match={match}
-                    now={now}
-                    onConfirm={() => confirm(match)}
-                    onDecline={() => decline(match)}
-                  />
-                ))}
+              <div className="space-y-3 pt-3 motion-safe:animate-fade-in">
+                <div className="max-w-xs min-w-0">
+                  <label htmlFor="marketplace-history-status" className={detailLabel}>
+                    History status
+                  </label>
+                  <select
+                    id="marketplace-history-status"
+                    className={fieldInput}
+                    value={historyStatus}
+                    onChange={(event) =>
+                      setHistoryStatus(event.target.value as HistoryStatusFilter)
+                    }
+                  >
+                    <option value="">All</option>
+                    {HISTORY_STATUS_FILTERS.map((value) => (
+                      <option key={value} value={value}>
+                        {value}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {filteredEarlier.length === 0 ? (
+                  <p role="status" className="py-2 text-sm text-muted">
+                    No earlier matches with this status.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-line/70">
+                    {filteredEarlier.map((match) => (
+                      <MarketplaceMatchCard
+                        key={match.id}
+                        match={match}
+                        now={now}
+                        onConfirm={() => confirm(match)}
+                        onDecline={() => decline(match)}
+                      />
+                    ))}
+                  </div>
+                )}
               </div>
             </details>
           )}
