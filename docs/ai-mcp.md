@@ -48,6 +48,13 @@ again if the session expires. Browser clients that send an `Origin` must use
 the configured Chronos web or API origin. This integration uses an existing
 session cookie and does not offer MCP OAuth discovery or an OAuth sign-in flow.
 
+A missing, incomplete or expired cookie gets `401`. Some clients, including
+Claude Code, then try MCP OAuth discovery and report an error such as "Dynamic
+Client Registration rejected (HTTP 404)". Check that the `Cookie` header holds
+both the cookie name and its value, for example
+`better-auth.session_token=<value>`. The in-app page builds that header from a
+pasted value.
+
 ## Available tools
 
 | Chronos role                        | Tools                                    |

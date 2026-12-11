@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { AiAgentsPage } from "./AiAgentsPage";
+import { AiAgentsPage, cookieValueFrom } from "./AiAgentsPage";
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -85,4 +85,24 @@ it("shows a retryable error when the tools cannot be loaded", async () => {
 
   expect(await screen.findByText("We couldn’t load the tools for your account.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+});
+
+it("accepts the cookie value with or without its name", () => {
+  expect(cookieValueFrom(" abc.def%3D ")).toBe("abc.def%3D");
+  expect(cookieValueFrom("better-auth.session_token=abc.def%3D")).toBe("abc.def%3D");
+  expect(cookieValueFrom("__Secure-better-auth.session_token=abc; Path=/")).toBe("abc");
+  expect(cookieValueFrom("Cookie: better-auth.session_token=abc")).toBe("abc");
+});
+
+it("fills the pasted cookie into the settings with the cookie name", async () => {
+  mockToolsList(Response.json({ jsonrpc: "2.0", id: 1, result: { tools: [] } }));
+  renderPage();
+
+  fireEvent.change(screen.getByLabelText("Session cookie value"), {
+    target: { value: "token.sig%3D" },
+  });
+  expect(
+    screen.getByText(/--header "Cookie: better-auth\.session_token=token\.sig%3D"/),
+  ).toBeTruthy();
+  expect(screen.queryByText(/PASTE_COOKIE_VALUE/)).toBeNull();
 });

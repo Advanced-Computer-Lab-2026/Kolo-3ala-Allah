@@ -4,6 +4,8 @@ import { fetchMcpTools, type McpTool } from "../../shared/api/ai";
 import { Icon } from "../../shared/ui/Icon";
 import { QueryState } from "../../shared/ui/QueryState";
 import {
+  detailLabel,
+  fieldInput,
   glassButton,
   glassPanel,
   pageIntro,
@@ -109,6 +111,16 @@ function Step({ number, title, children }: { number: number; title: string; chil
   );
 }
 
+/** Accepts a bare cookie value or a pasted `name=value` pair and returns the value. */
+export function cookieValueFrom(input: string) {
+  const trimmed = input
+    .trim()
+    .replace(/^cookie:\s*/i, "")
+    .replace(/;.*$/, "");
+  const match = /session_token=(.*)$/.exec(trimmed);
+  return (match ? match[1]! : trimmed).trim();
+}
+
 const code = "rounded bg-surface px-1 py-0.5 font-mono text-[13px] text-ink wrap-anywhere";
 
 export function AiAgentsPage() {
@@ -116,13 +128,15 @@ export function AiAgentsPage() {
     queryKey: ["ai", "mcp-tools"],
     queryFn: ({ signal }) => fetchMcpTools(signal),
   });
+  const [pasted, setPasted] = useState("");
+  const cookieValue = cookieValueFrom(pasted);
   const origin = window.location.origin;
   const endpoint = `${origin}/api/ai/mcp`;
   const cookieName =
     window.location.protocol === "https:"
       ? "__Secure-better-auth.session_token"
       : "better-auth.session_token";
-  const cookie = `${cookieName}=PASTE_COOKIE_VALUE`;
+  const cookie = `${cookieName}=${cookieValue || "PASTE_COOKIE_VALUE"}`;
   const claudeCommand = `claude mcp add --transport http chronos ${endpoint} \\\n  --header "Cookie: ${cookie}"`;
   const clientConfig = JSON.stringify(
     { mcpServers: { chronos: { type: "http", url: endpoint, headers: { Cookie: cookie } } } },
@@ -164,10 +178,25 @@ export function AiAgentsPage() {
                 </p>
               </Step>
               <Step number={2} title="Add Chronos to your agent">
-                <p>
-                  Replace <span className={code}>PASTE_COOKIE_VALUE</span> with the value you
-                  copied. Use HTTPS when the agent connects from another machine.
-                </p>
+                <div>
+                  <label htmlFor="agent-cookie" className={detailLabel}>
+                    Session cookie value
+                  </label>
+                  <input
+                    id="agent-cookie"
+                    type="password"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={pasted}
+                    onChange={(event) => setPasted(event.target.value)}
+                    aria-describedby="agent-cookie-help"
+                    className={fieldInput}
+                  />
+                  <p id="agent-cookie-help" className="mt-1.5 text-xs text-muted">
+                    Paste the value to fill in the settings below. It stays in this browser tab and
+                    is not saved. Use HTTPS when the agent connects from another machine.
+                  </p>
+                </div>
                 <CodeBlock label="Claude Code" code={claudeCommand} />
                 <CodeBlock label="Other MCP clients (Streamable HTTP)" code={clientConfig} />
               </Step>
@@ -184,8 +213,9 @@ export function AiAgentsPage() {
                   <p>Ask about anything in the tools listed for your account.</p>
                 )}
                 <p>
-                  When the session expires, the agent stops connecting. Sign in again, copy the new
-                  cookie and update the agent’s settings.
+                  If the agent reports an authentication or client registration error, Chronos did
+                  not accept the cookie: it is missing its name, incomplete or expired. Copy the
+                  current value, fill in the settings again and replace the agent’s Chronos entry.
                 </p>
               </Step>
             </ol>
