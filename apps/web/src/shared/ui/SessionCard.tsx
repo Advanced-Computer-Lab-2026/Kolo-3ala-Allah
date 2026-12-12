@@ -79,7 +79,7 @@ export function SessionCard({
         style={style}
         aria-label={`View details for ${label}`}
         onClick={() => setOpen(true)}
-        className={`${cardStyle} min-w-0 overflow-hidden rounded-md border border-neutral-200 border-l-4 p-2 text-left leading-tight transition-[box-shadow,transform] duration-150 ease-out hover:ring-2 hover:ring-inset hover:ring-accent active:scale-[0.97] active:duration-75`}
+        className={`${cardStyle} min-w-0 overflow-hidden rounded-md border border-neutral-200 border-l-4 p-2.5 text-left leading-tight transition-[box-shadow,transform] duration-150 ease-out hover:ring-2 hover:ring-inset hover:ring-accent active:scale-[0.97] active:duration-75`}
       >
         <span className="block truncate text-xs font-bold">{session.courseCode}</span>
         <span className="mt-1 block truncate text-xs capitalize">{session.component}</span>

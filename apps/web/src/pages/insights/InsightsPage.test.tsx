@@ -586,7 +586,7 @@ describe("InsightsPage and navigation access", () => {
 });
 
 describe("StudentRecommendationsSection", () => {
-  it("renders rule constraints, cached AI recommendation, and semester notification history", async () => {
+  it("renders the cached AI recommendation and semester notification history", async () => {
     mocks.get.mockResolvedValueOnce({
       data: makeStudentRecommendations(),
       response: new Response(null, { status: 200 }),
@@ -601,13 +601,10 @@ describe("StudentRecommendationsSection", () => {
       />,
     );
 
-    expect(await screen.findByText(/Spring 2026 \(Spring, 2025\/2026\)/)).toBeTruthy();
-    expect(screen.getByText(/23 hrs \(standard 30 hrs, 25% probation reduction\)/)).toBeTruthy();
-    expect(screen.getByText("Not yet eligible")).toBeTruthy();
-
     expect(
-      screen.getByText("Student is on probation with a 23-hour cap for Spring 2026."),
+      await screen.findByText("Student is on probation with a 23-hour cap for Spring 2026."),
     ).toBeTruthy();
+    expect(screen.queryByText("Not yet eligible")).toBeNull();
     expect(screen.getByText(/3 Mar 2026, 09:15 UTC/)).toBeTruthy();
     expect(screen.getByText(/Model: gemini-2\.5-flash-lite/)).toBeTruthy();
     expect(screen.getByText("Retake CSEN 401 and complete RPW 401")).toBeTruthy();

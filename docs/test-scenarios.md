@@ -2,6 +2,10 @@
 
 This is the manual acceptance checklist for the implemented UI and API flows. The workbook at `.agent/requirements/requirements.md` remains the source of behavior. The demo records are fictional. Record manual run results in the `Result` column before an evaluation; original requirement cases retain their existing status. The focused UI checks below do not change the status of unexecuted requirement cases. Historical automated evidence remains dated separately.
 
+Use the [primary accounts by role](account-reference.md#1-core-workflows-by-role)
+for current fixtures and the [live walkthrough](feature-walkthrough.md) for extra
+features. The dated entries below record the setup and results for each run.
+
 ## SMTP delivery verification — Req 3 and 13
 
 Setup: local fake SMTP server and fictional accounts; no provider credentials or real mail. Automated cases are in [mail tests](../apps/api/src/infrastructure/mail.test.ts) and [advisor notification tests](../apps/api/src/domains/accounts/advisor-notifications.test.ts).

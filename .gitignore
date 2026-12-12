@@ -51,3 +51,6 @@ Desktop.ini
 *.swp
 *.swo
 *~
+
+# Local git worktrees created by coding agents
+/.claude/worktrees/

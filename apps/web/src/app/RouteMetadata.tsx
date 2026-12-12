@@ -48,10 +48,10 @@ const titles: Record<string, string> = {
 };
 
 export function titleFor(pathname: string) {
-  if (/^\/events\/[a-f\d]{24}$/i.test(pathname)) return "Event details";
   if (/^\/extra-hours\/financial-records\/[a-f\d]{24}$/i.test(pathname)) {
     return "Extra-hours financial record";
   }
+  if (/^\/events\/[a-f\d]{24}$/i.test(pathname)) return "Event";
   return titles[pathname] ?? "Workspace";
 }
 

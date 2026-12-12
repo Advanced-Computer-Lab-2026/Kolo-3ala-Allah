@@ -10,23 +10,23 @@ import { roomReservationService } from "../src/domains/rooms/reservation-service
 import { randomUUID } from "node:crypto";
 
 export const roomDemoAccounts = [
-  { role: "administrator", email: "rooms.admin@guc.edu.eg", name: "Fictional Room Administrator" },
+  { role: "administrator", email: "rooms.admin@guc.edu.eg", name: "Nadine Samir" },
   {
     role: "coordinator",
     email: "rooms.coordinator@guc.edu.eg",
-    name: "Fictional Room Coordinator",
+    name: "Omar Fathy",
   },
   {
     role: "normal-student",
     email: "rooms.normal@student.guc.edu.eg",
-    name: "Fictional Normal Student",
+    name: "Ahmed Hassan",
   },
   {
     role: "advising-student",
     email: "rooms.advising@student.guc.edu.eg",
-    name: "Fictional Advising Student",
+    name: "Hala Mahmoud",
   },
-  { role: "advisor", email: "rooms.advisor@guc.edu.eg", name: "Fictional Advisor" },
+  { role: "advisor", email: "rooms.advisor@guc.edu.eg", name: "Dr. Karim Nabil" },
 ] as const;
 
 /** One fresh, isolated database per invocation. Never adopts existing identities or fixtures. */
@@ -90,7 +90,7 @@ export async function createRoomDemoData(auth: Auth, password: string, now = new
   const day = cairoDay(date);
   const year = Number(date.slice(0, 4));
   const term = await termService.createTerm({
-    name: "Fictional room demonstration",
+    name: `Winter ${year}`,
     academicYear: `${year}/${year + 1}`,
     season: "winter",
     startsAt: new Date(now.getTime() - 86400000).toISOString(),
@@ -100,10 +100,14 @@ export async function createRoomDemoData(auth: Auth, password: string, now = new
     advisingDeadline: new Date(now.getTime() + 20 * 86400000).toISOString(),
     swapDeadline: new Date(now.getTime() + 20 * 86400000).toISOString(),
   });
-  for (const code of ["DEMO 101", "DEMO 202", "DEMO 303"])
+  for (const [code, name] of [
+    ["MET 981", "Engineering Design"],
+    ["MET 982", "Digital Media Systems"],
+    ["MET 983", "Applied Computing"],
+  ] as const)
     await Course.create({
       code,
-      name: `Fictional room demonstration ${code}`,
+      name,
       creditHours: 3,
       courseType: "core",
       faculty: "MET",
@@ -115,8 +119,8 @@ export async function createRoomDemoData(auth: Auth, password: string, now = new
     });
   const offeringInput = {
     academicTermId: term.id,
-    courseCode: "DEMO 101",
-    instructors: ["Fictional Instructor"],
+    courseCode: "MET 981",
+    instructors: ["Dr. Reem Amin"],
     eligibleGroups: [{ major: "CS", semester: 1 }],
     published: false,
     slots: [
@@ -126,7 +130,7 @@ export async function createRoomDemoData(auth: Auth, password: string, now = new
         day: day.day,
         startTime: "10:00",
         endTime: "11:00",
-        room: "DEMO-101",
+        room: "LA-101",
         maximumCapacity: 8,
       },
     ],
@@ -134,18 +138,18 @@ export async function createRoomDemoData(auth: Auth, password: string, now = new
   const draft = await createOffering(offeringInput);
   await createOffering({
     ...offeringInput,
-    courseCode: "DEMO 303",
-    instructors: ["Fictional Discovery Instructor"],
-    slots: [{ ...offeringInput.slots[0]!, room: "DEMO-303" }],
+    courseCode: "MET 983",
+    instructors: ["Dr. Ashraf Saleh"],
+    slots: [{ ...offeringInput.slots[0]!, room: "LA-303" }],
   });
   await createOffering({
     ...offeringInput,
-    courseCode: "DEMO 202",
+    courseCode: "MET 982",
     published: true,
     slots: [{ ...offeringInput.slots[0]!, startTime: "14:00", endTime: "15:00" }],
   });
   const roomInput = {
-    building: "Fictional campus",
+    building: "Learning Annex",
     capacity: 8,
     facilities: ["Whiteboard"],
     aliases: [],
@@ -156,8 +160,8 @@ export async function createRoomDemoData(auth: Auth, password: string, now = new
       endTime: "18:00",
     })),
   };
-  const candidate = await roomService.createRoom({ ...roomInput, code: "DEMO-101" });
-  const second = await roomService.createRoom({ ...roomInput, code: "DEMO-202" });
+  const candidate = await roomService.createRoom({ ...roomInput, code: "LA-101" });
+  const second = await roomService.createRoom({ ...roomInput, code: "LA-202" });
   const admin = users.find((user) => user.role === "administrator")!;
   const enabled = (await roomService.reviewRoom(second.id, second.revision, admin.id))!;
   const student = users.find((user) => user.role === "advising-student")!;
@@ -167,7 +171,7 @@ export async function createRoomDemoData(auth: Auth, password: string, now = new
     startsAt: range.startsAt.toISOString(),
     endsAt: range.endsAt.toISOString(),
     attendance: 3,
-    purpose: "Fictional project rehearsal",
+    purpose: "Project rehearsal",
     requestKey: randomUUID(),
   });
   return {

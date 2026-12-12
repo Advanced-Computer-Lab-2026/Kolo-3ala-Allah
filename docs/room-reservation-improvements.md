@@ -1,5 +1,8 @@
 ﻿# Room reservation improvements
 
+This report preserves evidence from the original rollout, including its personal calendar.
+See the [current workflows](room-reservation-workflows.md) for today's reservation list and navigation.
+
 This records the approved follow-on changes to [room reservations](room-reservations.md).
 Implement one numbered step per prompt, with verification and an actual changed-file
 report after each step. The original eight-stage implementation is complete;

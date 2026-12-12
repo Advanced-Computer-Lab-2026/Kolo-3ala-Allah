@@ -34,37 +34,17 @@ pnpm demo:init
 Remove-Item Env:SEED_USER_PASSWORD
 ```
 
-Run `pnpm demo:delete` separately when you want to remove seeded demo data.
+Use the [account reference](account-reference.md) to choose a role or prepared case.
+For a local reset, follow the [walkthrough](feature-walkthrough.md#reset-the-local-data).
 `users:create` and `users:delete` remain compatible aliases for these commands.
 
-Creation supplies one active account per category, using that password:
-
-| Category         | Email                                       |
-| ---------------- | ------------------------------------------- |
-| Normal Student   | chronos.normal-student@student.guc.edu.eg   |
-| Advising Student | chronos.advising-student@student.guc.edu.eg |
-| Advisor          | chronos.advisor@guc.edu.eg                  |
-| Coordinator      | chronos.coordinator@guc.edu.eg              |
-| Administrator    | chronos.administrator@guc.edu.eg            |
-
 The entry scripts are `scripts/create-users.ts` and `scripts/delete-users.ts`.
-Both use the complete demo initializer: accounts, academic profiles, welcome
-notifications, curriculum, term offerings and weekly schedules. Deletion removes
-tagged dependent records before accounts and preserves referenced demo academic
-records when unrelated schedules still use them. No running API server is needed;
-MongoDB must be available and the scripts read `apps/api/.env`. Supply
-`SEED_USER_PASSWORD` through the shell or that local environment file. The
-password must contain 8–128 characters. Existing passwords and untagged accounts
-are preserved; tagged demo names are refreshed.
-
-The original five login emails above are retained. Additional accounts provide
-ten Advising Students and five Advisors: students use
-`chronos.advising-student-2@student.guc.edu.eg` through
-`chronos.advising-student-10@student.guc.edu.eg`; advisors use
-`chronos.advisor-2@guc.edu.eg` through `chronos.advisor-5@guc.edu.eg`.
-All use the password supplied on their first initialization. See
-[weekly schedule demo states](schedules.md#demo-initialization). Commands refuse
-production execution and preserve unrelated credentials, sessions and inboxes.
+Initialization uses the configured password for new accounts and populates
+academic profiles, term offerings, schedules and the extra-feature fixtures.
+Cleanup removes dependent records before accounts and preserves data used by
+unrelated users. MongoDB must be available. Both scripts read `apps/api/.env`
+and reject production execution. Supply an 8–128 character
+`SEED_USER_PASSWORD` through the shell or local environment file.
 
 ## Routes and recovery
 

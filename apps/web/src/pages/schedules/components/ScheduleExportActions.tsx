@@ -11,7 +11,7 @@ export function ScheduleExportActions() {
     onSuccess: downloadSchedule,
   });
   return (
-    <div className="mb-5 space-y-2" aria-label="Export processed schedule">
+    <div className="space-y-2" aria-label="Export processed schedule">
       <div className="flex flex-wrap gap-2">
         <button
           type="button"

@@ -244,6 +244,7 @@ export function createRoomReservationService(runtime: ReservationRuntime = {}) {
             : {};
       const filter = {
         organizerId: actor.id,
+        ...(query.reservationId ? { _id: query.reservationId } : {}),
         $and: [
           scope,
           {

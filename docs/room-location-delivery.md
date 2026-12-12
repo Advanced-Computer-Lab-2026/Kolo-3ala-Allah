@@ -81,11 +81,11 @@ Use the **next Cairo date recorded by the runner**. Captures below used 10 Decem
 4. **Normal student:** open Reserve a room through Campus navigation, select the
    fixture date and reserve Verify C1.101 at 16:00–16:30 for a fictional project
    meeting. This is an instant confirmed ordinary-room booking. Open My
-   reservations, select that date and cancel the action identifying 16:00. The
+   reservations and cancel the 16:00 record. The
    existing fixture booking at 14:00 remains intact. Halls do not appear in search;
    visiting the hall page redirects to Home and its API rejects students without
    a club-head assignment.
-5. **Advising student:** use the same ordinary-room calendar/search/history as the
+5. **Advising student:** use the same ordinary-room search, reservation list and history as the
    normal student. For a separate free slot, book Verify C1.101 at 12:00–12:30 and
    cancel it from My reservations. Other students cannot cancel it or see its private
    details. Searching again restores the released interval. This does not enroll

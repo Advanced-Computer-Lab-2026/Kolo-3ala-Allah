@@ -23,38 +23,12 @@ Relevant workbook rules include REQ-57–58 and REQ-75–80. See the
 [workbook](../.agent/requirements/requirements.md) and
 [schedule visibility rules](schedules.md).
 
-## Seed or reset the demo
+## Prepare the builder accounts
 
-In `apps/api/.env`, uncomment `SEED_USER_PASSWORD=` from
-[`apps/api/.env.example`](../apps/api/.env.example) and set your demo password.
-Use that one password for every demo account, including the builder accounts.
-If you previously exported `SEED_USER_PASSWORD` in the terminal, clear that
-override so the commands use the file. Use a local MongoDB replica set and the
-same `MONGODB_URI` for seeding and for the running app. See
-[installation](../README.md#installation).
-
-```powershell
-Remove-Item Env:SEED_USER_PASSWORD -ErrorAction SilentlyContinue
-pnpm demo:delete
-pnpm demo:init
-pnpm dev
-```
-
-Run these commands from the repository root. `pnpm demo:delete` resets the
-tagged demo records for the whole app. Use a separate rehearsal database if
-you need to keep other demo progress. `pnpm demo:init` includes the builder
-fixtures alongside the existing demo data and prints Mariam’s timetable link.
-Running init by itself preserves existing demo passwords and progress. Use
-delete and init together when upgrading the older fixtures, after changing
-the password, or before repeating the presentation.
-
-For password sign-in and the timetable demo, you can start only MongoDB with
-`docker compose up -d mongo mongo-init` and wait with
-`docker compose wait mongo-init`.
-
-Open `http://localhost:5173`. The API trusts this local web origin for sign-in.
-If the port is already in use, reuse the running Chronos session or stop the
-previous `pnpm dev` with Ctrl+C before starting it again.
+Follow the [local setup](feature-walkthrough.md#prepare-the-local-app) and
+[reset instructions](feature-walkthrough.md#reset-the-local-data). The initializer
+includes the builder scenario. Reset the disposable database to replay the original
+draft and student preference after applying or releasing the timetable.
 
 ## Use two logins at the same time
 
@@ -71,13 +45,10 @@ draft. **Mark Ready for Student Review** is the action that exposes it to the
 student. For the separate stale-preview check, use Dalia and Adel in the two
 windows.
 
-## Demo accounts
+## Starting draft
 
-| Person                    | Login                                       | Role                                                         |
-| ------------------------- | ------------------------------------------- | ------------------------------------------------------------ |
-| Dr. Dalia Mounir          | `chronos.builder-advisor@guc.edu.eg`        | Mariam’s assigned Advisor                                    |
-| Adel Fawzy                | `chronos.builder-coordinator@guc.edu.eg`    | Coordinator with the same builder, draft and release actions |
-| Mariam Fadel (`64-80101`) | `chronos.builder-mariam@student.guc.edu.eg` | Advising student used in every scenario                      |
+Use the [builder accounts](account-reference.md#automatic-advising-timetable-builder)
+to sign in as Dr. Dalia Mounir, Adel Fawzy or Mariam Fadel (64-80101).
 
 Mariam is in CS semester 5 with good academic standing. Her Spring term
 uses published groups with capacity two per meeting. She has a saved

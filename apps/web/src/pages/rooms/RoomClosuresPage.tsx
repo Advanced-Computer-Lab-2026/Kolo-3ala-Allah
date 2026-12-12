@@ -2,15 +2,19 @@ import { useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 import type { RoomBlock, RoomBlockFilters } from "../../shared/api/staff-rooms";
 import { QueryState } from "../../shared/ui/QueryState";
+import { EmptyState } from "../../shared/ui/EmptyState";
+import { Icon } from "../../shared/ui/Icon";
 import {
   badge,
+  contentPanel,
   detailLabel,
   fieldInput,
-  filterGrid,
   glassButton,
+  iconButton,
   pageIntro,
   pageTitle,
   primaryButton,
+  textLink,
 } from "../../shared/ui/styles";
 import { useRemoveStaffBlock, useStaffBlocks } from "./staff-queries";
 import { StaffRoomsOnly } from "./components/StaffRoomsOnly";
@@ -19,7 +23,7 @@ import { StaffRoomPicker } from "./components/StaffRoomPicker";
 import { RoomBlockDialog } from "./components/RoomBlockDialog";
 import { StaffReasonDialog } from "./components/StaffReasonDialog";
 import { RoomPagination } from "./components/RoomPagination";
-import { roomDate, roomTime, useRoomNow } from "./time";
+import { roomDate, roomDateTimeRange, roomSlotTime, useRoomNow } from "./time";
 
 export function RoomClosuresPage() {
   return (
@@ -42,7 +46,8 @@ function ClosuresContent() {
   const [creating, setCreating] = useState(false),
     [selected, setSelected] = useState<RoomBlock | null>(null),
     [notice, setNotice] = useState(""),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [datesOpen, setDatesOpen] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null),
     query = useStaffBlocks({ ...filters, limit: 10, offset }),
     remove = useRemoveStaffBlock(),
@@ -83,9 +88,9 @@ function ClosuresContent() {
       <form
         onSubmit={search}
         aria-label="Filter room closures"
-        className="mb-6 space-y-4 border-b border-line pb-5"
+        className={`${contentPanel} mb-5 space-y-3 p-3 sm:p-4`}
       >
-        <div className={filterGrid}>
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,13rem)_auto] sm:items-end">
           <StaffRoomPicker value={roomId} onChange={setRoomId} />
           <div>
             <label htmlFor="closure-view" className={detailLabel}>
@@ -102,6 +107,42 @@ function ClosuresContent() {
               <option value="all">All closures</option>
             </select>
           </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={glassButton}
+              aria-expanded={datesOpen}
+              aria-controls="closure-date-range"
+              onClick={() => setDatesOpen((open) => !open)}
+            >
+              <Icon name="calendar" className="size-4 shrink-0" />
+              Dates
+              {(dateFrom || dateTo) && (
+                <span className="size-2 rounded-full bg-accent">
+                  <span className="sr-only"> (set)</span>
+                </span>
+              )}
+            </button>
+            <button className={primaryButton} type="submit" disabled={query.isFetching}>
+              Apply<span className="sr-only"> closure filters</span>
+            </button>
+            <button
+              className={iconButton}
+              type="button"
+              title="Refresh"
+              disabled={query.isFetching}
+              onClick={() => void query.refetch()}
+            >
+              <Icon name="refresh" className="size-4" />
+              <span className="sr-only">Refresh closures</span>
+            </button>
+          </div>
+        </div>
+        <div
+          id="closure-date-range"
+          hidden={!datesOpen}
+          className="grid gap-3 border-t border-line pt-3 sm:grid-cols-2"
+        >
           <div>
             <label htmlFor="closure-from" className={detailLabel}>
               From date (Cairo)
@@ -116,7 +157,7 @@ function ClosuresContent() {
           </div>
           <div>
             <label htmlFor="closure-to" className={detailLabel}>
-              Through date (Cairo)
+              Through date
             </label>
             <input
               id="closure-to"
@@ -132,19 +173,6 @@ function ClosuresContent() {
             {error}
           </p>
         )}
-        <div className="flex flex-wrap gap-3">
-          <button className={primaryButton} type="submit" disabled={query.isFetching}>
-            Apply closure filters
-          </button>
-          <button
-            className={glassButton}
-            type="button"
-            disabled={query.isFetching}
-            onClick={() => void query.refetch()}
-          >
-            Refresh closures
-          </button>
-        </div>
       </form>
       {notice && (
         <p role="status" className="mb-4 rounded-lg border border-line bg-wash p-4 text-sm">
@@ -153,11 +181,15 @@ function ClosuresContent() {
       )}
       <QueryState pending={query.isPending} error={query.isError} retry={() => query.refetch()} />
       {query.data && !query.isError && (
-        <section aria-label="Room closure records" aria-busy={query.isFetching}>
-          <p className="text-sm text-muted">
-            {query.data.total} {query.data.total === 1 ? "closure" : "closures"} · Cairo times
+        <section
+          aria-label="Room closure records"
+          aria-busy={query.isFetching}
+          className={`${contentPanel} overflow-hidden`}
+        >
+          <p className="sr-only" role="status">
+            {query.data.total} {query.data.total === 1 ? "closure" : "closures"}
           </p>
-          <ul className="mt-3 divide-y divide-divider rounded-lg border border-divider bg-white px-3 sm:px-4">
+          <ul className={query.data.items.length ? "divide-y divide-line" : "hidden"}>
             {query.data.items.map((block) => {
               const status = !block.active
                 ? "Removed"
@@ -169,11 +201,11 @@ function ClosuresContent() {
               return (
                 <li
                   key={block.id}
-                  className="grid min-w-0 gap-4 py-5 sm:grid-cols-[minmax(0,1fr)_auto]"
+                  className="grid min-w-0 gap-3 px-4 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:px-5"
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="break-words text-lg font-bold text-ink">
+                      <h2 className="text-base font-semibold wrap-anywhere text-ink">
                         {block.roomCode ?? "Room details unavailable"}
                       </h2>
                       <span
@@ -186,17 +218,14 @@ function ClosuresContent() {
                         {status}
                       </span>
                     </div>
-                    <p className="mt-1 break-words text-sm text-muted">
-                      {block.building ?? "Building not recorded"}
+                    <p className="mt-0.5 text-sm wrap-anywhere text-muted">
+                      {block.building ?? "Building not recorded"} ·{" "}
+                      {roomDateTimeRange(block.startsAt, block.endsAt)}
                     </p>
-                    <p className="mt-2 text-sm">
-                      {roomDate(block.startsAt)} {roomTime(block.startsAt)} –{" "}
-                      {roomDate(block.endsAt)} {roomTime(block.endsAt)}
-                    </p>
-                    <p className="mt-2 break-words text-sm">
+                    <p className="mt-1.5 text-sm wrap-anywhere">
                       {block.reason ?? "Reason not recorded"}
                     </p>
-                    <p className="mt-2 break-words text-xs text-muted">
+                    <p className="mt-1 text-xs wrap-anywhere text-muted">
                       Created by{" "}
                       {block.createdByName ?? block.createdByEmail ?? "staff member not recorded"}
                     </p>
@@ -214,7 +243,7 @@ function ClosuresContent() {
                       className={`${glassButton} self-start`}
                       disabled={query.isFetching}
                       onClick={() => setSelected(block)}
-                      aria-label={`Remove closure for ${block.roomCode ?? "this room"} on ${roomDate(block.startsAt)} at ${roomTime(block.startsAt)}`}
+                      aria-label={`Remove closure for ${block.roomCode ?? "this room"} on ${roomDate(block.startsAt)} at ${roomSlotTime(block.startsAt)}`}
                     >
                       Remove closure
                     </button>
@@ -224,16 +253,31 @@ function ClosuresContent() {
             })}
           </ul>
           {!query.data.items.length && (
-            <p className="py-7 text-sm text-muted">No closures match these filters.</p>
+            <EmptyState
+              compact
+              icon="calendar"
+              title={view === "history" ? "No past closures" : "No closures scheduled"}
+              action={
+                <button type="button" className={textLink} onClick={() => setCreating(true)}>
+                  Create a closure
+                </button>
+              }
+            >
+              No closures match these filters.
+            </EmptyState>
           )}
-          <RoomPagination
-            offset={offset}
-            count={query.data.items.length}
-            total={query.data.total}
-            limit={10}
-            pending={query.isFetching}
-            onPage={setOffset}
-          />
+          {query.data.total > 10 && (
+            <div className="border-t border-line px-4">
+              <RoomPagination
+                offset={offset}
+                count={query.data.items.length}
+                total={query.data.total}
+                limit={10}
+                pending={query.isFetching}
+                onPage={setOffset}
+              />
+            </div>
+          )}
         </section>
       )}
       {creating && (
@@ -252,10 +296,8 @@ function ClosuresContent() {
           title={`Remove closure for ${selected.roomCode ?? "this room"}?`}
           description={
             <>
-              {roomDate(selected.startsAt)} {roomTime(selected.startsAt)} –{" "}
-              {roomDate(selected.endsAt)} {roomTime(selected.endsAt)} · Cairo. This reopens the
-              interval to booking, subject to teaching schedules and reservations. History is
-              retained.
+              {roomDateTimeRange(selected.startsAt, selected.endsAt)}. This reopens the interval to
+              booking, subject to teaching schedules and reservations. History is retained.
             </>
           }
           actionLabel="Remove closure"

@@ -30,19 +30,15 @@ also implemented. See the
 [combined location/hall verification and delivery guide](room-location-delivery.md)
 for current setup, fictional examples and remaining manual-review limits.
 
-Personal pages use Saturday-first monthly calendars and Cairo dates. Reserve a
-room lets users select a permitted day before searching; My reservations shows
-counts for the entire displayed month and a paginated selected-day agenda.
-Upcoming, History and All filters also apply to those counts. The requested
-header links and My reservations refresh button are removed; sidebar navigation,
-automatic refresh and error recovery remain available. See the
-[Step 4 report](room-reservation-improvements.md#step-4--personal-booking-calendars).
+Room and hall search use one Cairo date field and refresh when valid filters
+change. Start times show an offset when the clock repeats a local time. My
+reservations and My hall requests list records across dates, with status filters.
+A reservation link can select one record through the owner-scoped `reservationId`
+filter. Existing links with a date still open the identified reservation.
 
-Staff open Room reservations from Campus navigation to use a Cairo month calendar
-and selected-day agenda, filtered by room, status and optional date range. Organizer
-details and cancellation remain restricted to administrators/coordinators. Rooms
-contains only Rooms, Closures and Booking limits navigation; Room reservations
-has no management tab strip. Direct conflict-review links retain their targeted
+Staff open **Manage rooms → Reservations** for the month calendar and selected-day
+agenda, filtered by room, status and optional date range. Organizer details and
+staff cancellation remain limited to administrators and coordinators. Direct conflict-review links retain their targeted
 reservation independently of calendar dates. See the
 [Step 5 report](room-reservation-improvements.md#step-5--staff-calendar-and-navigation-cleanup).
 
@@ -617,8 +613,8 @@ outside unreviewed chatbot operations. OpenAPI and client types are generated.
 Students select a Cairo date, duration, attendance and optional facilities (one
 per line). Results show room capacity, building, facilities and free intervals.
 Choosing a start time opens a purpose/attendance/time confirmation dialog; search
-never submits a booking. Start options use absolute instants with visible UTC
-offsets, preserving distinct repeated Cairo times and excluding passed starts,
+never submits a booking. Start options use absolute instants with offsets for repeated Cairo times and
+exclude passed starts,
 unavailable gaps and overnight bookings. Editing filters disables booking from
 the old results until the new filters are applied.
 

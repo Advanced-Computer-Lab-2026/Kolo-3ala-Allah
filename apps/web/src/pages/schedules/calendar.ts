@@ -19,27 +19,25 @@ export function minuteLabel(minutes: number) {
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 }
 
-export function calendarRows(sessions: readonly CalendarSession[]) {
+export function calendarRows(sessions: readonly CalendarSession[], compact = false) {
   const boundaries = sessions.length
     ? [
         ...new Set(sessions.flatMap((s) => [timeToMinutes(s.startTime), timeToMinutes(s.endTime)])),
       ].sort((a, b) => a - b)
     : Array.from({ length: 10 }, (_, i) => (8 + i) * 60);
-  return boundaries.slice(0, -1).map((start, i) => ({
-    start,
-    end: boundaries[i + 1]!,
-    // A meeting contained in one short interval needs room for its compact tile.
-    height: Math.max(
-      sessions.some(
-        (session) =>
-          timeToMinutes(session.startTime) === start &&
-          timeToMinutes(session.endTime) === boundaries[i + 1],
-      )
-        ? 104
-        : 48,
-      (boundaries[i + 1]! - start) * 1.5,
-    ),
-  }));
+  return boundaries.slice(0, -1).map((start, i) => {
+    const end = boundaries[i + 1]!;
+    const exact = sessions.some(
+      (session) =>
+        timeToMinutes(session.startTime) === start && timeToMinutes(session.endTime) === end,
+    );
+    if (!compact) return { start, end, height: Math.max(exact ? 104 : 48, (end - start) * 1.5) };
+    const occupied = sessions.some(
+      (session) => timeToMinutes(session.startTime) < end && timeToMinutes(session.endTime) > start,
+    );
+    // Keep both time labels readable in gaps and room for every line on meeting tiles.
+    return { start, end, height: exact ? 100 : occupied ? 52 : 44 };
+  });
 }
 
 export function sessionRowSpan(session: CalendarSession, rows: ReturnType<typeof calendarRows>) {

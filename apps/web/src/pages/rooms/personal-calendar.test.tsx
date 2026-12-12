@@ -106,38 +106,37 @@ it("supports arrow/Page/Home keys, selected state and booking bounds", async () 
   ).toBe("date");
 });
 it.each(["normal-student", "advising-student", "advisor"])(
-  "shows a complete monthly count and selected-day agenda for %s",
+  "lists bookings across dates and requests one page at a time for %s",
   async (role) => {
     account.role = role;
-    const records = Array.from({ length: 101 }, (_, i) => booking(String(i)));
+    const records = [
+      booking("0"),
+      booking("1", "2026-12-10T08:00:00Z", "2026-12-10T09:00:00Z"),
+      ...Array.from({ length: 9 }, (_, i) => booking(String(i + 2))),
+    ];
     vi.spyOn(apiClient, "GET").mockImplementation(async (_path, args) => {
-      const q = (
-        args as { params: { query: { offset: number; dateFrom: string; dateTo: string } } }
-      ).params.query;
-      expect(q.dateFrom).toBe("2026-12-01");
-      expect(q.dateTo).toBe("2026-12-31");
+      const q = (args as { params: { query: { offset: number; limit: number } } }).params.query;
+      expect(q).toEqual({ offset: q.offset, view: "all", limit: 10 });
       return {
         data: {
-          items: records.slice(q.offset, q.offset + 100),
+          items: records.slice(q.offset, q.offset + q.limit),
           total: records.length,
-          limit: 100,
+          limit: 10,
           offset: q.offset,
         },
         response: new Response(),
       } as never;
     });
     mount(<MyReservationsPage />, "/rooms/reservations");
-    fireEvent.click(screen.getByText("Choose a reservation date"));
-    const day = await screen.findByRole("button", {
-      name: "Wednesday, 9 December 2026, 101 reservations",
-    });
-    expect(screen.queryByText("Meeting 0")).toBeNull();
-    fireEvent.click(day);
     await screen.findByText("Meeting 0");
+    expect(screen.getByText("Meeting 1")).toBeTruthy();
+    expect(screen.getAllByText(/Wed, 9 Dec 2026/)).toHaveLength(9);
+    expect(screen.getByText(/Thu, 10 Dec 2026/)).toBeTruthy();
+    expect(screen.queryByText("Choose a reservation date")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await screen.findByText("Meeting 10");
     expect(screen.queryByText("Meeting 0")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Refresh reservations" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Refresh reservations" })).toBeTruthy();
     const navigation = within(screen.getByRole("navigation", { name: "Room booking" }));
     expect(navigation.getByRole("link", { name: "Reserve a room" }).getAttribute("href")).toBe(
       "/rooms",
@@ -147,20 +146,19 @@ it.each(["normal-student", "advising-student", "advisor"])(
     ).toBe("page");
   },
 );
-it("keeps failed month loads recoverable without showing invented zero counts", async () => {
+it("keeps failed reservation loads recoverable without showing a count", async () => {
   const get = vi
     .spyOn(apiClient, "GET")
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValue({
-      data: { items: [], total: 0, limit: 100, offset: 0 },
+      data: { items: [], total: 0, limit: 10, offset: 0 },
       response: new Response(),
     } as never);
   mount(<MyReservationsPage />);
   await screen.findByText("Could not load your reservations. Please try again.");
-  expect(screen.queryByRole("button", { name: /0 reservations/ })).toBeNull();
+  expect(screen.queryByText("0 reservations")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  fireEvent.click(screen.getByText("Choose a reservation date"));
-  await screen.findByRole("button", { name: "Tuesday, 8 December 2026, 0 reservations" });
+  await screen.findByText("You haven’t reserved a room yet");
   expect(get).toHaveBeenCalledTimes(2);
 });
 it("uses one date field for availability and links to personal reservations", async () => {

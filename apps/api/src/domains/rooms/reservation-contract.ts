@@ -32,6 +32,7 @@ const reservationDate = z.iso
 export const reservationQuerySchema = pageQuerySchema
   .extend({
     view: z.enum(["upcoming", "history", "all"]).default("upcoming"),
+    reservationId: reservationParamsSchema.shape.reservationId.optional(),
     dateFrom: reservationDate.optional(),
     dateTo: reservationDate.optional(),
   })

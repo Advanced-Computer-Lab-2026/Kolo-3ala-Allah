@@ -3,7 +3,13 @@ import { demoSeedTag, type DemoUser } from "../../infrastructure/demo-fixtures.j
 import { getTaggedDemoUsers } from "../../infrastructure/demo-users.js";
 import { StudentProfile } from "../accounts/model.js";
 import { marketplaceMatchService } from "./match-service.js";
-import { SwapMarketplaceMatch, SwapMatchReservation, SwapMatchSuppression } from "./match-model.js";
+import {
+  SwapMarketplaceMatch,
+  SwapMarketplaceRematchJob,
+  SwapMarketplaceScanThrottle,
+  SwapMatchReservation,
+  SwapMatchSuppression,
+} from "./match-model.js";
 import { SwapRequest } from "./model.js";
 import { requestsService } from "./service.js";
 
@@ -47,7 +53,8 @@ export async function deleteDemoMarketplaceMatches(auth: Auth) {
       (entry) =>
         entry.fixture.key.startsWith("marketplace-student-") ||
         entry.fixture.key === "normal-student" ||
-        entry.fixture.key === "normal-student-2",
+        entry.fixture.key === "normal-student-2" ||
+        entry.fixture.key === "normal-student-3",
     )
     .map((entry) => entry.user.id);
   if (demoUserIds.length === 0) return;
@@ -69,6 +76,17 @@ export async function deleteDemoMarketplaceMatches(auth: Auth) {
       })),
     });
   }
+}
+
+export async function deleteRetiredMarketplaceState(
+  termIds: readonly string[],
+  userIds: readonly string[],
+) {
+  await Promise.all([
+    SwapMarketplaceRematchJob.deleteMany({ academicTermId: { $in: termIds } }),
+    SwapMatchSuppression.deleteMany({ academicTermId: { $in: termIds } }),
+    SwapMarketplaceScanThrottle.deleteMany({ userId: { $in: userIds } }),
+  ]);
 }
 
 async function provisionPreference(
@@ -112,6 +130,8 @@ export async function provisionDemoMarketplace(auth: Auth, mode: "create" | "del
     await provisionPreference(byKey.get("normal-student"), ["2"]);
     await provisionPreference(byKey.get("normal-student-2"), ["1"]);
   }
+  // The same group direction as Mina, with a different course set.
+  await provisionPreference(byKey.get("normal-student-3"), ["1"]);
 
   try {
     await marketplaceMatchService.scanAndProposeMatches();

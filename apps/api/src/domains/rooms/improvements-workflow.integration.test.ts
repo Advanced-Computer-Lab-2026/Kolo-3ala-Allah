@@ -209,10 +209,14 @@ describe("combined room reservation improvements: five real authenticated roles"
     const staff = await ok("coordinator", `/rooms/staff/reservations?status=cancelled&${query}`);
     expect(staff.total).toBe(3);
     expect(
-      staff.items.every((item: { organizer: { fullName: string } }) =>
-        item.organizer.fullName.startsWith("Fictional"),
-      ),
-    ).toBe(true);
+      staff.items
+        .map((item: { organizer: { fullName: string } }) => item.organizer.fullName)
+        .sort(),
+    ).toEqual(
+      bookings
+        .map(({ role }) => roomDemoAccounts.find((account) => account.role === role)!.name)
+        .sort(),
+    );
     expect(
       (await ok("advising-student", `/rooms/reservations?view=upcoming&${query}`)).items,
     ).toEqual([expect.objectContaining({ id: data.booking.id, status: "confirmed" })]);

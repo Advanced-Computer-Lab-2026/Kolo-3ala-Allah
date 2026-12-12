@@ -1,4 +1,7 @@
-# Demo locations and automated reservation permissions
+# Room locations and automated reservation permissions
+
+This report records the staged location and permissions rollout. For today's
+booking and history controls, follow the [room workflows](room-reservation-workflows.md).
 
 This records the approved follow-on work to
 [room reservations](room-reservations.md), separate from workbook requirements.

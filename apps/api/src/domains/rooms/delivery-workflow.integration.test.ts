@@ -113,12 +113,12 @@ describe("room delivery: real authenticated HTTP workflow on a disposable replic
   it("discovers an uncatalogued label and requires explicit verified capacity and review", async () => {
     const discovery = await ok("coordinator", "/rooms/discovery");
     expect(discovery.items).toEqual(
-      expect.arrayContaining([expect.objectContaining({ label: "DEMO-303" })]),
+      expect.arrayContaining([expect.objectContaining({ label: "LA-303" })]),
     );
     const input = {
-      code: "DEMO-303",
-      building: "Fictional campus",
-      aliases: [" DEMO-303 "],
+      code: "LA-303",
+      building: "Learning Annex",
+      aliases: [" LA-303 "],
       openingHours: [{ day: cairoDay(data.date).day, startTime: "08:00", endTime: "18:00" }],
       facilities: [],
     };
@@ -133,7 +133,7 @@ describe("room delivery: real authenticated HTTP workflow on a disposable replic
     const id = data.candidate.id;
     expect(contains(await available(), id, "10:00", "11:00")).toBe(false);
     const discovered = await ok("coordinator", "/rooms/discovery");
-    expect(JSON.stringify(discovered)).not.toContain('"label":"DEMO-101"'); // Already catalogued, never duplicated.
+    expect(JSON.stringify(discovered)).not.toContain('"label":"LA-101"'); // Already catalogued, never duplicated.
     const room = roomSchema.parse(
       await ok("coordinator", `/rooms/${id}/review`, "POST", { revision: data.candidate.revision }),
     );
@@ -177,7 +177,7 @@ describe("room delivery: real authenticated HTTP workflow on a disposable replic
     const closure = { roomId: id, ...range("10:00", "11:00"), reason: "Fictional maintenance" };
     // Offering changes still require explicit cancellation; closure override is tested separately.
     const staff = await ok("coordinator", `/rooms/staff/reservations?reservationId=${created.id}`);
-    expect(staff.items[0].organizer.fullName).toBe("Fictional Normal Student");
+    expect(staff.items[0].organizer.fullName).toBe("Ahmed Hassan");
     expect(
       (
         await request("coordinator", `/rooms/staff/reservations/${created.id}/cancel`, "POST", {

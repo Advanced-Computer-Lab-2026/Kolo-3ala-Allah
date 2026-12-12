@@ -19,9 +19,9 @@ Sources consulted on 28 October 2026:
 
 - **Room booking** uses one date field with duration, attendance and facilities
   nearby. Room and hall availability share this form and update as valid filters
-  change. Time choices expand within the room list. The personal reservation
-  calendar opens on demand. Advisors reach Events and linked hall requests from
-  the same Room booking navigation.
+  change. Time choices use concise Cairo clock labels. My reservations and My
+  hall requests share a date-and-time list with status filtering. Advisors reach
+  Events through the same Room booking navigation.
 - **Academic insights** uses the Home section-heading style. Findings stay in
   quieter expandable rows below the summary and trend sections.
 

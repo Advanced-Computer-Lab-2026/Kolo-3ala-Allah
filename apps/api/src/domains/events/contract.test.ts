@@ -25,7 +25,7 @@ describe("event contracts", () => {
     expect(updateEventSchema.safeParse({ title: value }).success).toBe(false);
   });
 
-  it.each(["a".repeat(501), 42, null])("rejects invalid descriptions (%j)", (description) => {
+  it.each(["a".repeat(2001), 42, null])("rejects invalid descriptions (%j)", (description) => {
     expect(createEventSchema.safeParse({ title, description }).success).toBe(false);
     expect(updateEventSchema.safeParse({ description }).success).toBe(false);
   });
@@ -73,6 +73,10 @@ describe("event contracts", () => {
       title,
       description: "",
       ownerUserId: "advisor-user",
+      startsAt: null,
+      endsAt: timestamp,
+      attendeeCount: 0,
+      presentCount: 0,
       createdAt: timestamp,
       updatedAt: timestamp,
     };

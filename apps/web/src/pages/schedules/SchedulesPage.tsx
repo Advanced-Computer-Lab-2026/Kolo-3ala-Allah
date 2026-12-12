@@ -48,6 +48,9 @@ import {
   useSaveAdvisingDraftSchedule,
 } from "./queries";
 
+const timetableSurface = glassPanel + " min-w-0 divide-y divide-line";
+const timetableSection = "min-w-0 px-4 py-4 text-sm sm:px-6 sm:py-5";
+
 export function SchedulesPage() {
   const account = useAccount();
   const own = account.data?.role.endsWith("student") ?? false;
@@ -148,7 +151,7 @@ export function SchedulesPage() {
     );
   }
   return (
-    <div className="mx-auto w-full max-w-[1600px]">
+    <div className={`mx-auto w-full min-w-0 ${studentId || own ? "max-w-6xl" : "max-w-[1600px]"}`}>
       <div className={pageIntro}>
         <div>
           <h1 className={pageTitle}>Timetable</h1>
@@ -192,68 +195,59 @@ export function SchedulesPage() {
               {weekly.error.message}
             </p>
           )}
-          {result &&
-            (canViewStudentPreferences && studentId && isAdvisingStudent ? (
-              <div className="mb-5 grid items-start gap-4 xl:grid-cols-2">
-                <ScheduleSummaryCard result={result} className="" />
-                <StudentPreferencesCard studentId={studentId} />
-              </div>
-            ) : (
-              <ScheduleSummaryCard result={result} />
-            ))}
-          {!result && canViewStudentPreferences && studentId && isAdvisingStudent && (
-            <StudentPreferencesCard studentId={studentId} className="mb-6" />
-          )}
-          {result && result.availability !== "available" && (
-            <div role="status" className={`${glassPanel} p-6 text-sm text-muted`}>
-              {scheduleUnavailableMessages[result.availability]}
-            </div>
-          )}
-          {canCreateDraft && (
-            <section
-              className={`${glassPanel} mt-4 p-5 motion-safe:animate-fade-in`}
-              aria-label="Create draft schedule"
-            >
-              <h2 className="text-sm font-semibold text-ink">Create open draft schedule</h2>
-              <p className="mt-1 text-xs text-muted">
-                Create an initial open draft schedule for this advising student. Any submitted
-                scheduling preferences are shown above for reference; preferences are optional and
-                their absence does not block schedule creation.
-              </p>
-              <div className="mt-4 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  className={glassButton}
-                  disabled={createDraft.isPending}
-                  onClick={() => createDraft.mutate()}
-                >
-                  {createDraft.isPending && <span aria-hidden="true" className={spinner} />}
-                  {createDraft.isPending ? "Creating draft schedule…" : "Create draft schedule"}
-                </button>
-                {createDraft.isError && (
-                  <p role="alert" className="text-xs text-red-700">
-                    {createDraft.error.message}
-                  </p>
-                )}
-              </div>
-            </section>
-          )}
-          {schedule && (
-            <>
-              {own && schedule.stage === "processed" && <ScheduleExportActions />}
-              {schedule.stage === "review-ready" && (
-                <p className="mb-4 text-xs text-muted">
-                  This completed schedule is ready for student review and is not yet final.
-                  {own && " Download and printing become available after processing."}
+          {(result || (canViewStudentPreferences && studentId && isAdvisingStudent)) && (
+            <div className={timetableSurface}>
+              {result && <ScheduleSummaryCard result={result} />}
+              {canViewStudentPreferences && studentId && isAdvisingStudent && (
+                <StudentPreferencesCard studentId={studentId} compact />
+              )}
+              {result && result.availability !== "available" && (
+                <p role="status" className={timetableSection}>
+                  {scheduleUnavailableMessages[result.availability]}
                 </p>
               )}
-              <div className={canEditDraft ? "grid items-start gap-x-5 xl:grid-cols-2" : ""}>
-                <div className="min-w-0">
-                  {canEditDraft && (
-                    <section
-                      className={`${glassPanel} mb-5 p-5 motion-safe:animate-fade-in`}
-                      aria-label="Draft schedule"
+              {canCreateDraft && (
+                <section className={timetableSection} aria-label="Create draft schedule">
+                  <h2 className="text-sm font-semibold text-ink">Create open draft schedule</h2>
+                  <p className="mt-1 text-xs text-muted">
+                    Create an initial open draft schedule for this advising student. Any submitted
+                    scheduling preferences are shown above for reference; preferences are optional
+                    and their absence does not block schedule creation.
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      className={glassButton}
+                      disabled={createDraft.isPending}
+                      onClick={() => createDraft.mutate()}
                     >
+                      {createDraft.isPending && <span aria-hidden="true" className={spinner} />}
+                      {createDraft.isPending ? "Creating draft schedule…" : "Create draft schedule"}
+                    </button>
+                    {createDraft.isError && (
+                      <p role="alert" className="text-xs text-red-700">
+                        {createDraft.error.message}
+                      </p>
+                    )}
+                  </div>
+                </section>
+              )}
+              {schedule && (
+                <>
+                  {own && schedule.stage === "processed" && (
+                    <div className={timetableSection}>
+                      <ScheduleExportActions />
+                    </div>
+                  )}
+                  {schedule.stage === "review-ready" && (
+                    <p className={`${timetableSection} text-muted`}>
+                      This completed schedule is ready for student review and is not yet final.
+                      {own && " Download and printing become available after processing."}
+                    </p>
+                  )}
+
+                  {canEditDraft && (
+                    <section className={timetableSection} aria-label="Draft schedule">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
                           <h2 className="text-sm font-semibold">
@@ -287,6 +281,19 @@ export function SchedulesPage() {
                           {saveDraft.isPending ? "Saving draft…" : "Save as draft"}
                         </button>
                       </div>
+                      {studentId && schedule.courses && schedule.courses.length > 0 && (
+                        <div className="mt-3">
+                          <DraftTimetableBuilder
+                            key={studentId}
+                            studentId={studentId}
+                            revision={schedule.revision}
+                            disabled={Boolean(
+                              schedule.term.advisingDeadline &&
+                              Date.parse(schedule.term.advisingDeadline) < Date.now(),
+                            )}
+                          />
+                        </div>
+                      )}
                       {saveSuccessMessage && (
                         <p
                           role="status"
@@ -303,17 +310,14 @@ export function SchedulesPage() {
                     </section>
                   )}
                   {canEditDraft && schedule.courses && (
-                    <section
-                      className={`${glassPanel} mb-5 p-5 motion-safe:animate-fade-in`}
-                      aria-label="Draft courses"
-                    >
+                    <section className={timetableSection} aria-label="Draft courses">
                       <h2 className="text-sm font-semibold">Draft courses</h2>
                       <p className="mt-1 text-xs text-muted">
                         Mandatory courses stay on this draft. A non-mandatory course can be removed.
                       </p>
                       {schedule.creditHourSummary && (
                         <dl
-                          className="mt-4 grid grid-cols-2 gap-x-5 gap-y-3 border-y border-line py-4 sm:grid-cols-4"
+                          className="mt-2 grid grid-cols-2 gap-2 border-y border-line py-2 sm:grid-cols-4"
                           aria-label="Credit hour summary"
                         >
                           <div>
@@ -355,7 +359,7 @@ export function SchedulesPage() {
                           {schedule.courses.map((course) => (
                             <li
                               key={course.courseCode}
-                              className="flex flex-wrap items-center justify-between gap-3 border-t border-line py-3 first:border-t-0"
+                              className="flex flex-wrap items-center justify-between gap-2 border-t border-line py-2 first:border-t-0"
                             >
                               <div className="min-w-0">
                                 <p className="text-sm font-semibold">
@@ -396,10 +400,7 @@ export function SchedulesPage() {
                     </section>
                   )}
                   {canEditDraft && schedule && (
-                    <section
-                      className={`${glassPanel} mb-5 p-5 motion-safe:animate-fade-in`}
-                      aria-label="Add eligible course"
-                    >
+                    <section className={timetableSection} aria-label="Add eligible course">
                       <h2 className="text-sm font-semibold">Add an eligible course</h2>
                       <p className="mt-1 text-xs text-muted">
                         Add a published, prerequisite-eligible non-mandatory course to this draft.
@@ -468,11 +469,9 @@ export function SchedulesPage() {
                       )}
                     </section>
                   )}
-                </div>
-                <div className="min-w-0">
                   {canValidateDraft && (
                     <section
-                      className={`mb-5 rounded-xl border p-5 motion-safe:animate-fade-in ${
+                      className={`${timetableSection} ${
                         schedule.blockingIssues.length > 0
                           ? "border-amber-200 bg-amber-50"
                           : "border-emerald-200 bg-emerald-50"
@@ -520,7 +519,7 @@ export function SchedulesPage() {
                         </ul>
                       )}
                       {schedule.blockingIssues.length === 0 && (
-                        <div className="mt-4 flex flex-wrap items-center gap-3">
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
                           <button
                             type="button"
                             className={glassButton}
@@ -544,24 +543,8 @@ export function SchedulesPage() {
                     </section>
                   )}
                   {canEditDraft && schedule?.courses && (
-                    <section
-                      className={`${glassPanel} mb-5 p-5 motion-safe:animate-fade-in`}
-                      aria-label="View course slots"
-                    >
+                    <section className={timetableSection} aria-label="View course slots">
                       <h2 className="text-sm font-semibold">View course slots</h2>
-                      {studentId && schedule.courses.length > 0 && (
-                        <div className="mt-3">
-                          <DraftTimetableBuilder
-                            key={studentId}
-                            studentId={studentId}
-                            revision={schedule.revision}
-                            disabled={Boolean(
-                              schedule.term.advisingDeadline &&
-                              Date.parse(schedule.term.advisingDeadline) < Date.now(),
-                            )}
-                          />
-                        </div>
-                      )}
                       <p className="mt-1 text-xs text-muted">
                         Published lecture, tutorial and lab groups for courses on this draft.
                         Viewing slots does not assign a group or reserve a seat.
@@ -688,82 +671,78 @@ export function SchedulesPage() {
                         )}
                     </section>
                   )}
-                </div>
-              </div>
-              {canProcessSchedule && (
-                <section
-                  className={`${glassPanel} mb-5 p-5 motion-safe:animate-fade-in`}
-                  aria-label="Process advising schedule"
-                >
-                  <h2 className="text-sm font-semibold">Process advising schedule</h2>
-                  <p className="mt-1 text-xs text-muted">
-                    Processing finalizes this schedule. Pending slot-change requests and unresolved
-                    extra-hours approval or payment choices must be completed first.
-                  </p>
-                  {schedule.blockingIssues.length > 0 && (
-                    <ul className="mt-3 list-disc space-y-1.5 pl-5 text-xs text-amber-900">
-                      {schedule.blockingIssues.map((issue) => (
-                        <li key={issue}>{issue}</li>
-                      ))}
-                    </ul>
+                  {canProcessSchedule && (
+                    <section className={timetableSection} aria-label="Process advising schedule">
+                      <h2 className="text-sm font-semibold">Process advising schedule</h2>
+                      <p className="mt-1 text-xs text-muted">
+                        Processing finalizes this schedule. Pending slot-change requests and
+                        unresolved extra-hours approval or payment choices must be completed first.
+                      </p>
+                      {schedule.blockingIssues.length > 0 && (
+                        <ul className="mt-3 list-disc space-y-1.5 pl-5 text-xs text-amber-900">
+                          {schedule.blockingIssues.map((issue) => (
+                            <li key={issue}>{issue}</li>
+                          ))}
+                        </ul>
+                      )}
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          className={glassButton}
+                          disabled={processSchedule.isPending || schedule.blockingIssues.length > 0}
+                          onClick={() => {
+                            processSchedule.reset();
+                            setConfirmProcess(true);
+                          }}
+                        >
+                          Process schedule
+                          <Icon name="arrow" className={iconLean} />
+                        </button>
+                        {processSchedule.isError && !confirmProcess && (
+                          <p role="alert" className="text-xs text-red-700">
+                            {processSchedule.error.message}
+                          </p>
+                        )}
+                      </div>
+                    </section>
                   )}
-                  <div className="mt-4 flex flex-wrap items-center gap-3">
-                    <button
-                      type="button"
-                      className={glassButton}
-                      disabled={processSchedule.isPending || schedule.blockingIssues.length > 0}
-                      onClick={() => {
-                        processSchedule.reset();
-                        setConfirmProcess(true);
-                      }}
-                    >
-                      Process schedule
-                      <Icon name="arrow" className={iconLean} />
-                    </button>
-                    {processSchedule.isError && !confirmProcess && (
-                      <p role="alert" className="text-xs text-red-700">
-                        {processSchedule.error.message}
+                  {canReopenSchedule && (
+                    <section className={timetableSection} aria-label="Reopen advising schedule">
+                      <h2 className="text-sm font-semibold">Reopen advising schedule</h2>
+                      <p className="mt-1 text-xs text-muted">
+                        Reopening returns the schedule to Draft and hides it from the student until
+                        it is completed, validated, and marked Ready for Student Review again.
                       </p>
-                    )}
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          className={glassButton}
+                          disabled={reopenSchedule.isPending}
+                          onClick={() => {
+                            reopenSchedule.reset();
+                            setReopenReason("");
+                            setConfirmReopen(true);
+                          }}
+                        >
+                          Reopen schedule
+                        </button>
+                        {reopenSchedule.isError && !confirmReopen && (
+                          <p role="alert" className="text-xs text-red-700">
+                            {reopenSchedule.error.message}
+                          </p>
+                        )}
+                      </div>
+                    </section>
+                  )}
+                  <div className={timetableSection}>
+                    <WeeklyCalendar sessions={schedule.sessions} />
+                    <p className="mt-3 text-xs text-muted">
+                      Read-only schedule · Updated {formatInstant(schedule.updatedAt)}
+                    </p>
                   </div>
-                </section>
+                </>
               )}
-              {canReopenSchedule && (
-                <section
-                  className={`${glassPanel} mb-5 p-5 motion-safe:animate-fade-in`}
-                  aria-label="Reopen advising schedule"
-                >
-                  <h2 className="text-sm font-semibold">Reopen advising schedule</h2>
-                  <p className="mt-1 text-xs text-muted">
-                    Reopening returns the schedule to Draft and hides it from the student until it
-                    is completed, validated, and marked Ready for Student Review again.
-                  </p>
-                  <div className="mt-4 flex flex-wrap items-center gap-3">
-                    <button
-                      type="button"
-                      className={glassButton}
-                      disabled={reopenSchedule.isPending}
-                      onClick={() => {
-                        reopenSchedule.reset();
-                        setReopenReason("");
-                        setConfirmReopen(true);
-                      }}
-                    >
-                      Reopen schedule
-                    </button>
-                    {reopenSchedule.isError && !confirmReopen && (
-                      <p role="alert" className="text-xs text-red-700">
-                        {reopenSchedule.error.message}
-                      </p>
-                    )}
-                  </div>
-                </section>
-              )}
-              <WeeklyCalendar sessions={schedule.sessions} />
-              <p className="mt-4 text-xs text-muted">
-                Read-only schedule · Updated {formatInstant(schedule.updatedAt)}
-              </p>
-            </>
+            </div>
           )}
         </>
       )}

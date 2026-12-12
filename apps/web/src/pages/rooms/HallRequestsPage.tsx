@@ -3,26 +3,28 @@ import { Link, Navigate, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useAccount } from "../accounts/session";
 import { getStaffRoom } from "../../shared/api/staff-rooms";
-import { RoomApiError, roomErrorMessage } from "../../shared/api/rooms";
 import type { HallRequest, HallFilters } from "../../shared/api/halls";
-import { advisorEventQuery } from "../../shared/api/events";
 import { QueryState } from "../../shared/ui/QueryState";
-import { Dialog, DialogClose } from "../../shared/ui/Dialog";
+import { EmptyState } from "../../shared/ui/EmptyState";
+import { Icon } from "../../shared/ui/Icon";
 import {
   badge,
+  contentPanel,
   fieldInput,
   glassButton,
+  iconButton,
   primaryButton,
   pageIntro,
   pageTitle,
+  sectionHeading,
 } from "../../shared/ui/styles";
-import { useHallAction, useHallRequests } from "./hall-queries";
+import { useHallRequests } from "./hall-queries";
 import { ReserveRoomContent } from "./ReserveRoomPage";
 import { RoomNavigation } from "./components/RoomNavigation";
-import { StaffRoomError } from "./components/StaffRoomError";
+import { HallDecisionDialog } from "./components/HallDecisionDialog";
 import { ReviewRoomDialog } from "./components/ReviewRoomDialog";
 import { RoomPagination } from "./components/RoomPagination";
-import { cairoDate, roomDate, roomTime, useRoomNow } from "./time";
+import { cairoDate, roomDate, roomDateTimeRange, roomSlotTime, useRoomNow } from "./time";
 
 function HallAccess({ staff = false, children }: { staff?: boolean; children: ReactNode }) {
   const account = useAccount();
@@ -45,58 +47,8 @@ function HallAccess({ staff = false, children }: { staff?: boolean; children: Re
 export function RequestHallPage() {
   return (
     <HallAccess>
-      <HallPicker />
+      <ReserveRoomContent hall />
     </HallAccess>
-  );
-}
-
-function HallPicker() {
-  const [params] = useSearchParams();
-  const eventId = params.get("eventId");
-  const account = useAccount().data;
-  if (eventId === null) return <ReserveRoomContent hall />;
-  if (account?.role !== "advisor") return <Navigate to="/" replace />;
-  if (!/^[a-f\d]{24}$/i.test(eventId)) {
-    return (
-      <div>
-        <Link className={glassButton} to="/events">
-          Back to events
-        </Link>
-        <p role="alert" className="mt-4">
-          This event link is invalid.
-        </p>
-      </div>
-    );
-  }
-  return <EventHallPicker key={`${account.id}:${eventId}`} userId={account.id} eventId={eventId} />;
-}
-
-function EventHallPicker({ userId, eventId }: { userId: string; eventId: string }) {
-  const event = useQuery({
-    ...advisorEventQuery(userId, eventId),
-    refetchInterval: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  });
-  if (event.data?.booking.actions.canRequestHall && !event.isError) {
-    return <ReserveRoomContent hall event={event.data} />;
-  }
-  return (
-    <div>
-      <Link className={`${glassButton} mb-4`} to={`/events/${eventId}`}>
-        Back to event
-      </Link>
-      <QueryState
-        pending={event.isPending}
-        error={event.isError}
-        retry={event.refetch}
-        pendingMessage="Loading event…"
-        errorMessage={event.error?.message ?? "Could not load this event."}
-      />
-      {event.data && !event.isError && (
-        <p>This event already has an active hall request or reservation.</p>
-      )}
-    </div>
   );
 }
 export function HallRequestsPage() {
@@ -159,35 +111,35 @@ export function HallRequestsContent({ staff = false }: { staff?: boolean }) {
         </h1>
       </header>
       <RoomNavigation staff={staff} />
-      <p className="mb-3 max-w-prose text-sm text-muted">
-        Pending requests do not reserve the hall. Approval checks current availability and booking
-        limits.
-      </p>
-      <div className="mb-3 flex flex-wrap items-end gap-3">
-        <label className="min-w-0 text-sm">
+      <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <label className="flex items-center gap-2 text-sm font-medium text-muted">
           Status
-          <select
-            className={fieldInput}
-            value={validTarget ? "all" : status}
-            onChange={(event) => {
-              setParams({});
-              setStatus(event.target.value as typeof status);
-              setOffset(0);
-            }}
-          >
-            {Object.entries({ all: "All statuses", ...labels }).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
+          <span className="w-48">
+            <select
+              className={fieldInput}
+              value={validTarget ? "all" : status}
+              onChange={(event) => {
+                setParams({});
+                setStatus(event.target.value as typeof status);
+                setOffset(0);
+              }}
+            >
+              {Object.entries({ all: "All statuses", ...labels }).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </span>
         </label>
         <button
-          className={glassButton}
+          className={iconButton}
+          title="Refresh"
           disabled={query.isFetching}
           onClick={() => void query.refetch()}
         >
-          Refresh requests
+          <Icon name="refresh" className="size-4" />
+          <span className="sr-only">Refresh requests</span>
         </button>
         {target && (
           <button
@@ -200,6 +152,10 @@ export function HallRequestsContent({ staff = false }: { staff?: boolean }) {
             Show all requests
           </button>
         )}
+        <p className="max-w-sm text-xs leading-relaxed text-muted sm:ml-auto sm:text-right">
+          Pending requests do not reserve the hall. Approval checks current availability and booking
+          limits.
+        </p>
       </div>
       {notice && (
         <p role="status" className="mb-4 border border-line bg-wash p-4 text-sm">
@@ -217,117 +173,151 @@ export function HallRequestsContent({ staff = false }: { staff?: boolean }) {
           />
           {query.data && !query.isError && (
             <>
-              <p className="text-sm text-muted">
+              <p className={query.data.total ? "mb-2 text-sm text-muted" : "sr-only"}>
                 {query.data.total} {query.data.total === 1 ? "request" : "requests"}
               </p>
-              <ul className="divide-y divide-divider rounded-lg border border-divider bg-white px-3 sm:px-4">
-                {query.data.items.map((record) => {
-                  const current =
-                    record.status === "pending" && Date.parse(record.startsAt) <= now
-                      ? "expired"
-                      : record.status;
-                  return (
-                    <li key={record.id} className="min-w-0 space-y-3 py-5">
-                      <div className="flex flex-wrap items-center gap-3">
-                        <h2 className="break-words text-lg font-bold text-ink">
-                          {record.roomCode}
-                        </h2>
-                        <span
-                          className={
-                            current === "approved"
-                              ? badge.success
-                              : current === "rejected"
-                                ? badge.danger
-                                : badge.neutral
-                          }
-                        >
-                          {labels[current]}
-                        </span>
-                      </div>
-                      {staff && record.eventId && (
-                        <p className="text-sm [overflow-wrap:anywhere]">
-                          Event: {record.eventTitle ?? "Event title unavailable"}
-                        </p>
-                      )}
-                      {staff && (
-                        <p className="break-words text-sm">
-                          {record.organizerName || "Advisor account unavailable"}
-                          {record.organizerEmail && (
-                            <span className="text-muted"> · {record.organizerEmail}</span>
-                          )}
-                        </p>
-                      )}
-                      <p className="text-sm">
-                        {roomDate(record.startsAt)} · {roomTime(record.startsAt)}–
-                        {roomTime(record.endsAt)} · Cairo · {record.attendance} people
-                      </p>
-                      <p className="break-words whitespace-pre-wrap text-sm">{record.purpose}</p>
-                      {record.reason && (
-                        <p className="break-words text-sm">Reason: {record.reason}</p>
-                      )}
-                      {record.decidedAt && (
-                        <p className="text-xs text-muted">
-                          Updated {roomDate(record.decidedAt)} at {roomTime(record.decidedAt)} ·
-                          Cairo
-                        </p>
-                      )}
-                      <div className="flex flex-wrap gap-2">
-                        {current === "pending" &&
-                          (staff ? (
-                            <>
-                              <button
-                                className={primaryButton}
-                                disabled={query.isFetching}
-                                onClick={() => setSelected({ record, action: "approve" })}
+              {query.data.items.length > 0 && (
+                <ul className={`${contentPanel} divide-y divide-line px-3 sm:px-4`}>
+                  {query.data.items.map((record) => {
+                    const current =
+                      record.status === "pending" && Date.parse(record.startsAt) <= now
+                        ? "expired"
+                        : record.status;
+                    return (
+                      <li key={record.id} className="min-w-0 space-y-2 py-4">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <h2 className={`${sectionHeading} wrap-anywhere`}>{record.roomCode}</h2>
+                          <span
+                            className={
+                              current === "approved"
+                                ? badge.success
+                                : current === "rejected"
+                                  ? badge.danger
+                                  : badge.neutral
+                            }
+                          >
+                            {labels[current]}
+                          </span>
+                        </div>
+                        {record.eventId && (
+                          <p className="text-sm [overflow-wrap:anywhere]">
+                            Event:{" "}
+                            {staff ? (
+                              (record.eventTitle ?? "Event title unavailable")
+                            ) : (
+                              <Link
+                                className="inline-flex min-h-11 items-center text-secondary underline"
+                                to={`/events/${record.eventId}`}
                               >
-                                Approve<span className="sr-only"> {record.roomCode}</span>
-                              </button>
+                                {record.eventTitle ?? "View attached event"}
+                              </Link>
+                            )}
+                          </p>
+                        )}
+                        {staff && (
+                          <p className="break-words text-sm">
+                            {record.organizerName || "Advisor account unavailable"}
+                            {record.organizerEmail && (
+                              <span className="text-muted"> · {record.organizerEmail}</span>
+                            )}
+                          </p>
+                        )}
+                        <p className="text-sm">
+                          {roomDateTimeRange(record.startsAt, record.endsAt)} · {record.attendance}{" "}
+                          {record.attendance === 1 ? "person" : "people"}
+                        </p>
+                        <p className="break-words whitespace-pre-wrap text-sm">{record.purpose}</p>
+                        {record.reason && (
+                          <p className="break-words text-sm">Reason: {record.reason}</p>
+                        )}
+                        {record.decidedAt && (
+                          <p className="text-xs text-muted">
+                            Updated {roomDate(record.decidedAt)} at {roomSlotTime(record.decidedAt)}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap gap-2">
+                          {current === "pending" &&
+                            (staff ? (
+                              <>
+                                <button
+                                  className={primaryButton}
+                                  disabled={query.isFetching}
+                                  onClick={() => setSelected({ record, action: "approve" })}
+                                >
+                                  Approve<span className="sr-only"> {record.roomCode}</span>
+                                </button>
+                                <button
+                                  className={glassButton}
+                                  disabled={query.isFetching}
+                                  onClick={() => setSelected({ record, action: "reject" })}
+                                >
+                                  Reject<span className="sr-only"> {record.roomCode}</span>
+                                </button>
+                              </>
+                            ) : (
                               <button
                                 className={glassButton}
                                 disabled={query.isFetching}
-                                onClick={() => setSelected({ record, action: "reject" })}
+                                onClick={() => setSelected({ record, action: "withdraw" })}
                               >
-                                Reject<span className="sr-only"> {record.roomCode}</span>
+                                Withdraw<span className="sr-only"> {record.roomCode}</span>
                               </button>
-                            </>
-                          ) : (
-                            <button
-                              className={glassButton}
-                              disabled={query.isFetching}
-                              onClick={() => setSelected({ record, action: "withdraw" })}
-                            >
-                              Withdraw<span className="sr-only"> {record.roomCode}</span>
+                            ))}
+                          {staff && (
+                            <button className={glassButton} onClick={() => setInspect(record)}>
+                              Inspect availability
+                              <span className="sr-only"> for {record.roomCode}</span>
                             </button>
-                          ))}
-                        {staff && (
-                          <button className={glassButton} onClick={() => setInspect(record)}>
-                            Inspect availability
-                            <span className="sr-only"> for {record.roomCode}</span>
-                          </button>
-                        )}
-                        {record.reservationId && (
-                          <Link
-                            className={glassButton}
-                            to={
-                              staff
-                                ? `/room-management/reservations?reservation=${record.reservationId}`
-                                : "/rooms/reservations"
-                            }
-                          >
-                            View reservation
-                          </Link>
-                        )}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
+                          )}
+                          {record.reservationId && (
+                            <Link
+                              className={glassButton}
+                              to={
+                                staff
+                                  ? `/room-management/reservations?reservation=${record.reservationId}`
+                                  : `/rooms/reservations?reservation=${record.reservationId}`
+                              }
+                            >
+                              View reservation
+                            </Link>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
               {!query.data.items.length && (
-                <p className="py-6 text-sm text-muted">
-                  {validTarget
-                    ? "This request is unavailable or you do not have access to it."
-                    : "No hall requests match this status."}
-                </p>
+                <div className={contentPanel}>
+                  <EmptyState
+                    compact
+                    icon="location"
+                    title={
+                      validTarget
+                        ? "Request not found"
+                        : status === "all"
+                          ? staff
+                            ? "No hall requests yet"
+                            : "You haven’t requested a hall yet"
+                          : `No ${labels[status].toLowerCase()} requests`
+                    }
+                    action={
+                      !staff && !validTarget && status === "all" ? (
+                        <Link className={primaryButton} to="/rooms/halls">
+                          Request a hall
+                        </Link>
+                      ) : undefined
+                    }
+                  >
+                    {validTarget
+                      ? "This request is unavailable or you do not have access to it."
+                      : status !== "all"
+                        ? "Choose another status to see the rest."
+                        : staff
+                          ? "Requests from advisors and club heads appear here for approval."
+                          : "Requests you send for lecture halls appear here with their approval status."}
+                  </EmptyState>
+                </div>
               )}
               <RoomPagination
                 offset={validTarget ? 0 : offset}
@@ -381,127 +371,5 @@ export function HallRequestsContent({ staff = false }: { staff?: boolean }) {
         />
       )}
     </div>
-  );
-}
-export function HallDecisionDialog({
-  record,
-  action,
-  onClose,
-  onReload,
-  onDone,
-}: {
-  record: HallRequest;
-  action: "approve" | "reject" | "withdraw";
-  onClose: () => void;
-  onReload: () => void;
-  onDone: (record: HallRequest) => void;
-}) {
-  const mutation = useHallAction(),
-    busy = useRef(false);
-  const [reason, setReason] = useState(""),
-    [error, setError] = useState<unknown>(null),
-    [blocked, setBlocked] = useState(false),
-    [uncertain, setUncertain] = useState(false);
-  return (
-    <Dialog
-      labelledBy="hall-decision-title"
-      onClose={onClose}
-      dismissible={!mutation.isPending}
-      className="max-w-lg"
-    >
-      <h2 id="hall-decision-title" className="break-words text-xl font-semibold">
-        {action === "approve" ? "Approve" : action === "reject" ? "Reject" : "Withdraw"}{" "}
-        {record.roomCode} request
-      </h2>
-      <p className="mt-3 text-sm">
-        {roomDate(record.startsAt)} · {roomTime(record.startsAt)}–{roomTime(record.endsAt)} · Cairo
-      </p>
-      <p className="mt-3 text-sm text-muted">
-        {action === "approve"
-          ? "Approval confirms a reservation if eligibility, availability and booking limits still allow it."
-          : "The request and its history will be retained."}
-      </p>
-      <form
-        className="mt-5 space-y-4"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          if (busy.current || blocked || (action === "reject" && !reason.trim())) return;
-          busy.current = true;
-          setError(null);
-          try {
-            const result = await mutation.mutateAsync(
-              action === "withdraw"
-                ? { id: record.id, revision: record.revision, decision: "withdraw" }
-                : {
-                    id: record.id,
-                    body:
-                      action === "reject"
-                        ? { revision: record.revision, decision: "reject", reason: reason.trim() }
-                        : { revision: record.revision, decision: "approve" },
-                  },
-            );
-            onDone(result);
-          } catch (failure) {
-            setError(failure);
-            setBlocked(failure instanceof RoomApiError && [403, 404, 409].includes(failure.status));
-            setUncertain(!(failure instanceof RoomApiError) || failure.status >= 500);
-          } finally {
-            busy.current = false;
-          }
-        }}
-      >
-        {action === "reject" && (
-          <label className="block text-sm">
-            Reason for rejection
-            <textarea
-              className={fieldInput}
-              required
-              maxLength={500}
-              rows={3}
-              disabled={mutation.isPending}
-              readOnly={uncertain}
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-            />
-          </label>
-        )}
-        <StaffRoomError
-          error={
-            error
-              ? roomErrorMessage(error, "Could not save the hall decision. Please try again.")
-              : null
-          }
-        />
-        {uncertain && (
-          <p className="text-sm text-muted">
-            The outcome is uncertain. Retry the same action or reload the current request before
-            making another decision.
-          </p>
-        )}
-        {blocked && (
-          <button type="button" className={glassButton} onClick={onReload}>
-            Reload request
-          </button>
-        )}
-        <div className="flex flex-wrap justify-end gap-3 border-t border-line pt-4">
-          <DialogClose className={glassButton} disabled={mutation.isPending}>
-            Close
-          </DialogClose>
-          <button
-            type="submit"
-            className={primaryButton}
-            disabled={blocked || mutation.isPending || (action === "reject" && !reason.trim())}
-          >
-            {mutation.isPending
-              ? "Saving…"
-              : action === "approve"
-                ? "Approve request"
-                : action === "reject"
-                  ? "Reject request"
-                  : "Withdraw request"}
-          </button>
-        </div>
-      </form>
-    </Dialog>
   );
 }

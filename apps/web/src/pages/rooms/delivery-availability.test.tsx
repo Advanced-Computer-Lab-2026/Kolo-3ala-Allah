@@ -30,7 +30,7 @@ const props = {
 
 it("explains a newly occupied future selection accurately and requires another available time", () => {
   const view = render(<RoomResult {...props} />);
-  const start = screen.getByLabelText("Start time for DEMO-101 (Cairo)");
+  const start = screen.getByLabelText("Start time for DEMO-101");
   fireEvent.change(start, { target: { value: "2030-01-02T08:00:00.000Z" } });
   view.rerender(
     <RoomResult
@@ -54,7 +54,7 @@ it("explains a newly occupied future selection accurately and requires another a
 
 it("continues to identify a selection that actually passed as time advances", () => {
   const view = render(<RoomResult {...props} />);
-  fireEvent.change(screen.getByLabelText("Start time for DEMO-101 (Cairo)"), {
+  fireEvent.change(screen.getByLabelText("Start time for DEMO-101"), {
     target: { value: "2030-01-02T08:00:00.000Z" },
   });
   view.rerender(<RoomResult {...props} now={Date.parse("2030-01-02T08:00:01Z")} />);

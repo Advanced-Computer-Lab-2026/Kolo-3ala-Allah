@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
+import { useQuery } from "@tanstack/react-query";
+import { advisorEventsQuery } from "../../../shared/api/events";
+import type { HallBooking } from "../../../shared/api/halls";
 import { Dialog, DialogClose } from "../../../shared/ui/Dialog";
 import {
   fieldInput,
@@ -12,11 +15,10 @@ import {
   RoomApiError,
   roomErrorMessage,
   type AvailableRoom,
-  type RoomBooking,
   type RoomReservation,
 } from "../../../shared/api/rooms";
 import { useReserveRoom } from "../queries";
-import { roomDate, roomTime } from "../time";
+import { roomDateTimeRange } from "../time";
 
 export type RoomSelection = {
   room: AvailableRoom;
@@ -32,7 +34,8 @@ export function BookingDialog({
   onDone,
   onStale,
   requestHall,
-  eventId,
+  hallAdvisorId,
+  initialEventId,
 }: {
   selection: RoomSelection;
   purpose: string;
@@ -40,10 +43,13 @@ export function BookingDialog({
   onClose: () => void;
   onDone: (record: RoomReservation) => void;
   onStale: () => void;
-  requestHall?: (body: RoomBooking) => Promise<void>;
-  eventId?: string | undefined;
+  requestHall?: (body: HallBooking) => Promise<void>;
+  hallAdvisorId?: string | undefined;
+  initialEventId?: string | undefined;
 }) {
   const mutation = useReserveRoom();
+  const events = useQuery({ ...advisorEventsQuery(hallAdvisorId ?? ""), enabled: !!hallAdvisorId });
+  const [eventId, setEventId] = useState(initialEventId ?? "");
   const busy = useRef(false),
     request = useRef<{ fingerprint: string; key: string } | null>(null);
   const errorRef = useRef<HTMLDivElement>(null);
@@ -52,12 +58,21 @@ export function BookingDialog({
     [blocked, setBlocked] = useState(false),
     [uncertain, setUncertain] = useState(false),
     [purposeError, setPurposeError] = useState("");
+  const eligibleEvents =
+    events.data?.items.filter((item) => item.booking.actions.canRequestHall) ?? [];
+  const selectedEvent = events.data?.items.find((item) => item.id === eventId);
+  const unavailableEvent =
+    !!eventId &&
+    !uncertain &&
+    !events.isPending &&
+    (events.isError || !selectedEvent?.booking.actions.canRequestHall);
+  const waitingForEvent = !!eventId && events.isPending;
   useEffect(() => {
     if (error) errorRef.current?.focus();
   }, [error]);
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy.current || blocked) return;
+    if (busy.current || blocked || unavailableEvent || waitingForEvent) return;
     if (!purpose.trim() || purpose.trim().length > 500) {
       setPurposeError("Enter a purpose of up to 500 characters.");
       return;
@@ -85,7 +100,7 @@ export function BookingDialog({
         return;
       }
     }
-    const body: RoomBooking = { ...fields, requestKey: request.current.key };
+    const body: HallBooking = { ...fields, requestKey: request.current.key };
     busy.current = true;
     setPending(true);
     setError("");
@@ -142,11 +157,7 @@ export function BookingDialog({
         </div>
         <div className="sm:col-span-2">
           <dt className="text-muted">Cairo date and time</dt>
-          <dd>
-            {roomDate(selection.startsAt)}
-            <br />
-            {roomTime(selection.startsAt)} – {roomTime(selection.endsAt)}
-          </dd>
+          <dd>{roomDateTimeRange(selection.startsAt, selection.endsAt)}</dd>
         </div>
       </dl>
       {requestHall && (
@@ -156,6 +167,59 @@ export function BookingDialog({
         </p>
       )}
       <form onSubmit={(event) => void submit(event)} className="mt-5 space-y-4">
+        {hallAdvisorId && (
+          <div>
+            <label htmlFor="hall-event" className={detailLabel}>
+              Attach an event (optional)
+            </label>
+            <select
+              id="hall-event"
+              className={fieldInput}
+              value={eventId}
+              disabled={pending || uncertain}
+              aria-invalid={unavailableEvent}
+              aria-describedby="hall-event-help"
+              onChange={(event) => setEventId(event.target.value)}
+            >
+              <option value="">No event</option>
+              {eventId && !eligibleEvents.some((item) => item.id === eventId) && (
+                <option value={eventId} disabled>
+                  {selectedEvent?.title ?? "Linked event"}
+                </option>
+              )}
+              {eligibleEvents.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.title}
+                </option>
+              ))}
+            </select>
+            <div id="hall-event-help" className="mt-1 text-xs text-muted">
+              {events.isPending ? (
+                <p role="status">Loading your events…</p>
+              ) : events.isError ? (
+                <p>
+                  Could not load your events.{" "}
+                  <button
+                    type="button"
+                    className="min-h-11 underline"
+                    onClick={() => void events.refetch()}
+                  >
+                    Try again
+                  </button>
+                </p>
+              ) : unavailableEvent ? (
+                <p role="alert">
+                  That event is unavailable or already has a pending request or confirmed hall.
+                  Choose another event or select No event.
+                </p>
+              ) : !eligibleEvents.length && !uncertain ? (
+                <p>No events are available to attach. Use Events in Room booking to create one.</p>
+              ) : (
+                <p>The hall is confirmed for the event after staff approval.</p>
+              )}
+            </div>
+          </div>
+        )}
         <div>
           <label htmlFor="room-purpose" className={detailLabel}>
             Purpose
@@ -203,7 +267,7 @@ export function BookingDialog({
               to={requestHall ? "/rooms/hall-requests" : "/rooms/reservations"}
               className="mt-2 inline-flex min-h-11 items-center font-semibold underline"
             >
-              Check My reservations
+              {requestHall ? "Check My hall requests" : "Check My reservations"}
             </Link>
           </div>
         )}
@@ -214,8 +278,8 @@ export function BookingDialog({
           <button
             type="submit"
             className={`${primaryButton} aria-disabled:cursor-wait aria-disabled:opacity-60 aria-disabled:active:scale-100`}
-            disabled={blocked}
-            aria-disabled={pending || blocked}
+            disabled={blocked || unavailableEvent || waitingForEvent}
+            aria-disabled={pending || blocked || unavailableEvent || waitingForEvent}
           >
             {pending && <span className={spinner} aria-hidden="true" />}
             {pending

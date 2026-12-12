@@ -156,6 +156,14 @@ describe("student reservation HTTP contract", () => {
     });
     expect((await send("GET", "/rooms/reservations?organizerId=other")).status).toBe(400);
     expect((await send("GET", "/rooms/reservations?view=invalid")).status).toBe(400);
+    expect((await send("GET", "/rooms/reservations?reservationId=bad")).status).toBe(400);
+    expect((await send("GET", `/rooms/reservations?view=all&reservationId=${id}`)).status).toBe(
+      200,
+    );
+    expect(roomReservations.listOwn).toHaveBeenLastCalledWith(
+      user("normal-student"),
+      expect.objectContaining({ reservationId: id, view: "all" }),
+    );
     expect((await send("POST", "/rooms/reservations/bad/cancel", {})).status).toBe(400);
     expect((await send("POST", `/rooms/reservations/${id}/cancel`, { reason: " " })).status).toBe(
       400,

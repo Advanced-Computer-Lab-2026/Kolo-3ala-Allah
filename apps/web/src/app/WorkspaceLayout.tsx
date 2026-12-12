@@ -44,6 +44,8 @@ export function workspaceNavigation(role?: string, clubHead = false): Navigation
   });
   if (student || role === "advisor" || clubHead)
     items.push({ to: "/rooms", label: "Room booking", icon: "location", group: "Campus" });
+  if (role === "advisor" || clubHead)
+    items.push({ to: "/events", label: "Events", icon: "calendar", group: "Campus" });
   if (student)
     items.push({
       to: "/schedule",
@@ -143,7 +145,6 @@ function Navigation({
   onNavigate?: () => void;
   collapsed?: boolean;
 }) {
-  const { pathname } = useLocation();
   return (
     <nav aria-label="Main navigation" className="space-y-6">
       {[...new Set(items.map((item) => item.group))].map((group) => (
@@ -177,12 +178,8 @@ function Navigation({
                     }
                     onClick={onNavigate}
                     title={collapsed ? item.label : undefined}
-                    data-section-active={
-                      item.to === "/rooms" && /^\/events(?:\/|$)/.test(pathname) ? true : undefined
-                    }
                     className={
                       "flex h-11 w-full items-center rounded-lg px-3 text-sm font-medium text-muted transition-[gap,background-color,color,transform] duration-200 ease-out active:scale-[0.98] motion-reduce:transition-none [&_svg]:shrink-0 hover:bg-wash hover:text-ink aria-[current=page]:bg-accent aria-[current=page]:text-white aria-[current=page]:hover:bg-secondary aria-[current=page]:hover:text-white " +
-                      "data-section-active:bg-accent data-section-active:text-white data-section-active:hover:bg-secondary data-section-active:hover:text-white " +
                       (collapsed ? "gap-0" : "gap-3")
                     }
                   >
@@ -406,7 +403,7 @@ export function WorkspaceLayout() {
             >
               <Icon name="menu" />
             </button>
-            <span className="min-w-0 text-base leading-tight font-semibold tracking-tight text-ink sm:shrink-0">
+            <span className="min-w-0 text-base leading-tight font-semibold tracking-tight text-ink max-[399px]:text-sm sm:shrink-0">
               Scheduling system
             </span>
           </div>
@@ -425,6 +422,19 @@ export function WorkspaceLayout() {
           </div>
           <div className="flex shrink-0 items-center justify-end gap-2 sm:flex-1 sm:basis-0 sm:gap-4">
             <CairoTime />
+            <button
+              type="button"
+              aria-label="Ask Chronos AI"
+              aria-haspopup="dialog"
+              aria-expanded={searchOpen}
+              onClick={() => {
+                setSearchInitialMode("ai");
+                setSearchOpen(true);
+              }}
+              className="grid size-11 shrink-0 place-items-center rounded-lg bg-secondary text-white transition-[background-color,transform] duration-150 hover:bg-accent active:scale-[0.94] motion-reduce:transition-none sm:hidden"
+            >
+              <Icon name="sparkles" />
+            </button>
             <NavLink
               to="/notifications"
               className="group relative grid size-11 place-items-center rounded-lg border border-line bg-white text-muted transition-[color,background-color,border-color,transform] duration-150 hover:border-accent/50 hover:bg-wash hover:text-secondary active:scale-[0.94] aria-[current=page]:border-accent aria-[current=page]:text-secondary"

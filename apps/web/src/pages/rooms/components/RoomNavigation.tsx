@@ -23,11 +23,7 @@ export function RoomNavigation({ staff = false }: { staff?: boolean }) {
   const account = useAccount().data;
   const links = staff
     ? managementLinks
-    : [
-        ...bookingLinks,
-        ...(account?.role === "advisor" || account?.clubHead ? hallLinks : []),
-        ...(account?.role === "advisor" ? [["/events", "Events"] as const] : []),
-      ];
+    : [...bookingLinks, ...(account?.role === "advisor" || account?.clubHead ? hallLinks : [])];
 
   return (
     <nav
@@ -39,7 +35,7 @@ export function RoomNavigation({ staff = false }: { staff?: boolean }) {
           <li key={to}>
             <NavLink
               to={to}
-              end={to !== "/events"}
+              end
               className="inline-flex min-h-11 items-center border-b-2 border-transparent px-2.5 text-sm font-semibold text-ink transition-colors duration-150 hover:bg-wash hover:text-ink aria-[current=page]:border-accent aria-[current=page]:bg-wash aria-[current=page]:text-secondary motion-reduce:transition-none sm:px-3"
             >
               {label}

@@ -16,9 +16,6 @@ const SchedulingPreferencesPage = lazy(() =>
 const HomePage = lazy(() =>
   import("../pages/home/HomePage").then((m) => ({ default: m.HomePage })),
 );
-const EventsPage = lazy(() =>
-  import("../pages/events/EventsPage").then((m) => ({ default: m.EventsPage })),
-);
 const RequestHallPage = lazy(() =>
   import("../pages/rooms/HallRequestsPage").then((m) => ({ default: m.RequestHallPage })),
 );
@@ -47,6 +44,9 @@ const RoomPolicyPage = lazy(() =>
 );
 const ClubsPage = lazy(() =>
   import("../pages/clubs/ClubsPage").then((m) => ({ default: m.ClubsPage })),
+);
+const EventsPage = lazy(() =>
+  import("../pages/events/EventsPage").then((m) => ({ default: m.EventsPage })),
 );
 const MyReservationsPage = lazy(() =>
   import("../pages/rooms/MyReservationsPage").then((module) => ({
@@ -218,8 +218,7 @@ export function App() {
                 <Route path="/ai-agents" element={<AiAgentsPage />} />
                 <Route path="/notifications" element={<NotificationsPage />} />
                 <Route path="/rooms/halls" element={<RequestHallPage />} />
-                <Route path="/events" element={<EventsPage />} />
-                <Route path="/events/:eventId" element={<EventsPage />} />
+                <Route path="/events/:eventId?" element={<EventsPage />} />
                 <Route path="/clubs" element={<ClubsPage />} />
                 <Route path="/rooms/hall-requests" element={<HallRequestsPage />} />
                 <Route path="/room-management/hall-requests" element={<StaffHallRequestsPage />} />

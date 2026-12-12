@@ -10,11 +10,15 @@ const dateParts = new Intl.DateTimeFormat("en-CA", {
   minute: "2-digit",
   hourCycle: "h23",
 });
-const clock = new Intl.DateTimeFormat("en-GB", {
+const clockOptions = {
   timeZone: "Africa/Cairo",
   hour: "2-digit",
   minute: "2-digit",
   hourCycle: "h23",
+} satisfies Intl.DateTimeFormatOptions;
+const clock = new Intl.DateTimeFormat("en-GB", clockOptions);
+const clockWithOffset = new Intl.DateTimeFormat("en-GB", {
+  ...clockOptions,
   timeZoneName: "shortOffset",
 });
 const calendar = new Intl.DateTimeFormat("en-GB", {
@@ -34,7 +38,24 @@ function parts(instant: number) {
 }
 export const cairoDate = (instant: number) => parts(instant).date;
 export const roomTime = (instant: string) => clock.format(new Date(instant));
+export const roomTimeWithOffset = (instant: string) => clockWithOffset.format(new Date(instant));
+/** Keep repeated wall times distinguishable when Cairo's clocks turn back. */
+export function roomSlotTime(instant: string) {
+  const time = Date.parse(instant);
+  const { date, minute } = parts(time);
+  return [-3_600_000, 3_600_000].some((difference) => {
+    const neighbor = parts(time + difference);
+    return neighbor.date === date && neighbor.minute === minute;
+  })
+    ? roomTimeWithOffset(instant)
+    : roomTime(instant);
+}
 export const roomDate = (instant: string) => calendar.format(new Date(instant));
+
+export function roomDateTimeRange(startsAt: string, endsAt: string) {
+  const sameDay = cairoDate(Date.parse(startsAt)) === cairoDate(Date.parse(endsAt));
+  return `${roomDate(startsAt)} · ${roomSlotTime(startsAt)}–${sameDay ? "" : `${roomDate(endsAt)} · `}${roomSlotTime(endsAt)}`;
+}
 export function shiftDate(date: string, days: number) {
   const result = new Date(`${date}T12:00:00Z`);
   result.setUTCDate(result.getUTCDate() + days);

@@ -46,7 +46,8 @@ endsAt, purpose and attendance. Booking limits come from
 ## My reservations and cancellation
 
 The **My reservations** page (`/rooms/reservations`) shows your own upcoming
-bookings, history and cancelled entries in a calendar. You can cancel your
+and past bookings in a list with each booking's date, time and status. Use the
+status filter to see upcoming reservations or History. You can cancel your
 own future reservations, optionally with a reason. A reservation that has
 started cannot be cancelled. Cancelling frees the interval for others.
 Booking and cancellation notices appear in Notifications. Completed status
@@ -99,8 +100,9 @@ description), `PUT /api/clubs/{clubId}/head` (studentId) and
 
 ## Advisor events
 
-Active advisors can create events with a title and description on the
-**Events** page (`/events`) and request a lecture hall for an event. Each
+Active advisors can create events with a title and description in the
+**Events** drawer from any **Room booking** tab. In **Request a hall**, advisors
+can attach an eligible event and submit the request for staff approval. Each
 event shows its hall booking status: not-requested, pending, confirmed,
 rejected, withdrawn, cancelled, expired or completed. An event can have only
 one active request or reservation at a time. After a booking completes, the

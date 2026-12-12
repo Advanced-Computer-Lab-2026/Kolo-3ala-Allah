@@ -80,11 +80,11 @@ with one of these fictional accounts:
 | Advisor          | `rooms.advisor@guc.edu.eg`          |
 
 Use the **Cairo demonstration date printed by the launcher**, which is tomorrow
-relative to startup. DEMO-101 needs review; DEMO-202 is enabled and has a fictional
-advising-student booking from 12:00–13:00. DEMO-303 is an uncatalogued teaching label
+relative to startup. LA-101 needs review; LA-202 is enabled and has a fictional
+advising-student booking from 12:00–13:00. LA-303 is an uncatalogued teaching label
 available for the discovery-to-creation demonstration. All capacities and opening
-hours are fictional. A draft DEMO 101 offering occupies 10:00–11:00 only after
-publication; a published DEMO 202 offering already occupies DEMO-101 at
+hours are fictional. A draft MET 981 offering occupies 10:00–11:00 only after
+publication; a published MET 982 offering already occupies LA-101 at
 14:00–15:00. Default opening hours are 08:00–18:00 daily.
 
 Production auth rate limits remain enabled. If signing into several accounts
@@ -96,15 +96,15 @@ removes its temporary database. Restarting creates entirely new data and credent
 
 ## Demonstration and recovery
 
-1. Sign in as staff. Discover DEMO-303 and supply a verified fictional capacity,
-   or review the pre-created DEMO-101. Explicitly enable booking.
+1. Sign in as staff. Discover LA-303 and supply a verified fictional capacity,
+   or review the pre-created LA-101. Explicitly enable booking.
 2. Sign in as either student type. Search the printed date for one hour and four
-   people. DEMO-101's 10:00 start is available; its 14:00 teaching period is absent.
-3. Select the printed date in the Reserve a room calendar and reserve 10:00–11:00
-   with a purpose. In My reservations, select that day to see the confirmed record;
+   people. LA-101's 10:00 start is available; its 14:00 teaching period is absent.
+3. Enter the printed date in **Reserve a room** and reserve 10:00–11:00 with a
+   purpose. **My reservations** shows the confirmed record with its date and time;
    the inbox contains its confirmation. Repeated submission/retry must not create
    another booking. Availability now excludes the reserved interval.
-4. As Administrator, publish the DEMO 101 draft from Offerings. The operation
+4. As Administrator, publish the MET 981 draft from Offerings. The operation
    returns a conflict and preserves the booking.
 5. Follow **Review reservation (new tab)**. Review the exact booking, explicitly
    cancel it with a required reason, then return to the original tab. The original
@@ -114,27 +114,19 @@ removes its temporary database. Restarting creates entirely new data and credent
    If publication is retried successfully, that interval becomes unavailable.
    Unpublish the unassigned demonstration offering to restore it again.
 7. To demonstrate automatic closure cancellation separately, use either staff
-   account to create a DEMO-202 closure on the printed date from 12:00–13:00.
-   Enter a reason, for example “Fictional maintenance: projector replacement”.
+   account to create a LA-202 closure on the printed date from 12:00–13:00.
+   Enter a reason, for example “Projector replacement”.
    Creation cancels the seeded future advising-student reservation and reports
    one cancellation. As that student, check History and Notifications: both retain
    the cancellation reason. Advisors receive the same treatment for their bookings.
    Removing the closure requires a reason and restores availability where no other
    occupancy exists; it does not reinstate cancelled reservations.
 
-Personal calendars start with today's Cairo date. In My reservations, numbers on
-days count the selected Upcoming/History/All view across the displayed month,
-including records beyond the first API page. Select a day to view its agenda;
-use previous/next month or Today to navigate. Cancellation updates the agenda
-and counts; History retains the cancelled record on its original booking date.
-Arrow keys move by day/week, Home/End by week edge and Page Up/Down by month.
-Very narrow calendars scroll internally to retain 44-pixel date targets.
-Use Campus navigation to switch personal pages. Successful booking still provides
-its contextual View My reservations link; the redundant page header buttons and
-My reservations refresh button have been removed. Lists refresh automatically
-and offer retry on failure.
+**My reservations** lists your bookings across dates. Filter by status or refresh
+the list. Booking confirmations and approved hall requests can open the exact
+record. Cancelled and completed reservations appear under **History**.
 
-Staff use **Room reservations** in Campus navigation for reservation oversight.
+Staff use **Manage rooms → Reservations** for reservation oversight.
 Choose a day in the Saturday-first Cairo calendar to see its agenda, including
 organizer, purpose, status and cancellation history. Month counts include all
 matching pages. Room/status/date-range filters apply to both counts and the agenda;
@@ -143,8 +135,8 @@ Days outside that range are disabled until filters are changed. Staff cancellati
 requires a reason, notifies the organizer and refreshes the calendar. Use Cancelled
 or All to review retained history. A conflict-review link opens its exact reservation
 without applying the current month; **Back to reservation calendar** restores the
-calendar. Rooms retains **Rooms**, **Closures** and **Booking limits**; reservations
-are reached through their separate sidebar destination, without another tab strip.
+calendar. The management tabs link to the catalogue, hall requests, closures
+and booking limits.
 
 The same recovery applies to conflicting offering creation/edits, term teaching
 dates, room archival, reduced opening hours/capacity and alias changes that expose

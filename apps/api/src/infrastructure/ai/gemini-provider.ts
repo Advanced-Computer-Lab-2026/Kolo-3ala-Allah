@@ -50,6 +50,29 @@ function getErrorStatus(error: unknown): number | undefined {
   return undefined;
 }
 
+const OVERLOAD_RETRY_DELAYS_MS = [800, 2000];
+
+/**
+ * Gemini answers 503 when a model is briefly overloaded. Retry those twice with
+ * a short backoff; every other failure (quota, auth, abort, bad input) is final.
+ */
+async function withOverloadRetry<T>(call: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await call();
+    } catch (error) {
+      const delay = OVERLOAD_RETRY_DELAYS_MS[attempt];
+      if (
+        delay === undefined ||
+        signal?.aborted ||
+        mapProviderError(error).code !== "AI_UNAVAILABLE"
+      )
+        throw error;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+}
+
 function mapProviderError(error: unknown): AiProviderError {
   if (error instanceof AiProviderError) return error;
 
@@ -272,11 +295,15 @@ export class GeminiAiProvider implements AiProvider {
     };
 
     try {
-      const response = await ai.models.generateContent({
-        model: this.model,
-        contents: options.prompt,
-        config,
-      });
+      const response = await withOverloadRetry(
+        () =>
+          ai.models.generateContent({
+            model: this.model,
+            contents: options.prompt,
+            config,
+          }),
+        options.signal,
+      );
       const rawText = stripJsonCodeFence(response.text ?? "");
       if (!rawText) {
         throw new AiProviderError(

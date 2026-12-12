@@ -221,7 +221,7 @@ pnpm insights:term-recommendations --term <academicTermId>
   students only that staff insights exist for staff, never directs students to `/insights`, and
   never indexes student records or demo data.
 
-## Demo data walkthrough and cleanup
+## Local cohort and verification
 
 `apps/api/src/domains/insights/demo-insights.ts` extends `pnpm demo:init` and `pnpm demo:delete`
 using `demoSeedTag` (`chronos-auth-demo-v1`) so all insights demo records are idempotent on rerun
@@ -239,31 +239,14 @@ IDs.
 - **Current term ready for per-semester demo:** `Winter 2026` (`c31000000000000000000001`),
   already started (`startsAt: 2026-09-19`) with `advisingDeadline: 2027-01-31` still open.
 
-### Seeded demo accounts (`SEED_USER_PASSWORD`)
+### Accounts
 
-**Advisors (scope isolation):**
+The [Academic insights roster](account-reference.md#academic-insights) lists
+both Advisor scopes and the student accounts for each academic scenario. Use the
+[live walkthrough](feature-walkthrough.md#5-review-academic-insights) for
+the presentation sequence.
 
-- `chronos.insights-advisor-a@guc.edu.eg` — **Dr. Sherif Mansour** (4 assigned students)
-- `chronos.insights-advisor-b@guc.edu.eg` — **Dr. Laila Abdelrahman** (4 assigned students)
-
-**Students (all 8 spec archetypes + cohort members for dense course rates):**
-
-| Account key               | Name               | ID        | Role             | Advisor   | Scenario demonstrated                                                        |
-| ------------------------- | ------------------ | --------- | ---------------- | --------- | ---------------------------------------------------------------------------- |
-| `insights-strong`         | Nourhan El-Masry   | `64-9001` | Advising Student | Advisor A | Consistently strong (A+/A across 4 terms, GPA ~0.96, eligible)               |
-| `insights-recovered`      | Tarek El-Gendy     | `64-9002` | Advising Student | Advisor A | Entered probation in Spring/Winter 2025, recovered Spring 2026 via makeup    |
-| `insights-new-probation`  | Yasmine Barakat    | `64-9003` | Advising Student | Advisor A | Newly on probation in Spring 2026, blocked at `pending-approval`             |
-| `insights-repeat-fail`    | Mostafa Hegazy     | `64-9004` | Advising Student | Advisor B | Repeatedly fails `CSEN 501` (with 1st & 2nd makeups) & `CSEN 401`            |
-| `insights-behind-hours`   | Ziad El-Kholy      | `64-9005` | Advising Student | Advisor B | Semester 6 DMET student behind on expected hours (~84h done)                 |
-| `insights-missing-rpw`    | Habiba El-Shazly   | `64-9006` | Advising Student | None      | Sem 7 CS missing `RPW 401` (`englishComplete: false`), unassigned            |
-| `insights-normal-ontrack` | Seif El-Din Nassar | `64-9007` | Normal Student   | None      | On-track CS normal student with 4 terms of results                           |
-| `insights-no-results`     | Malak Abdelaziz    | `64-9008` | Advising Student | None      | Sem 1 student with zero results (skipped by term worker)                     |
-| `insights-extra-a1`       | Kareem El-Sawy     | `64-9009` | Advising Student | Advisor A | DMET cohort member with makeup passes (`CSEN 401`, `MATH 501`)               |
-| `insights-extra-b1`       | Salma El-Banna     | `64-9010` | Advising Student | Advisor B | CS cohort member with 2nd-makeup pass, newly on probation, reopened workflow |
-| `insights-extra-b2`       | Omar El-Sherbiny   | `64-9011` | Advising Student | Advisor B | Strong DMET cohort member (`awaiting-payment-choice` workflow)               |
-| `insights-normal-dmet`    | Jana El-Naggar     | `64-9012` | Normal Student   | None      | On-track DMET normal student with 4 terms of results                         |
-
-### Suggested demo walkthrough
+### Scope and notification checks
 
 1. **Seed demo data:** run `pnpm demo:init`.
 2. **Scope isolation:** sign in as Dr. Sherif Mansour (`chronos.insights-advisor-a@guc.edu.eg`)
