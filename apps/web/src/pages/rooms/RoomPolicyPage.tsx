@@ -2,9 +2,8 @@ import { useRef, useState, type FormEvent } from "react";
 import type { StaffRoomPolicy } from "../../shared/api/staff-rooms";
 import { QueryState } from "../../shared/ui/QueryState";
 import {
-  detailLabel,
   fieldInput,
-  filterGrid,
+  contentPanel,
   glassButton,
   pageIntro,
   pageTitle,
@@ -119,48 +118,97 @@ function PolicyForm({
     }
   }
   return (
-    <form onSubmit={(event) => void submit(event)} className="space-y-5">
-      <p className="max-w-3xl text-sm text-muted">
+    <form
+      onSubmit={(event) => void submit(event)}
+      className={`${contentPanel} max-w-3xl overflow-hidden`}
+    >
+      <p className="border-b border-line px-4 py-3 text-sm leading-relaxed text-muted sm:px-5">
         These limits apply to new student reservations. Opening hours, timetable conflicts and
         existing bookings are checked separately. Existing reservations are retained when limits
         change.
       </p>
-      <fieldset disabled={pending} className={filterGrid}>
+      <fieldset disabled={pending} className="divide-y divide-line">
+        <legend className="sr-only">Booking limits</legend>
         {(
           [
-            ["incrementMinutes", "Booking increment (minutes)", 5, 120],
-            ["maxDurationMinutes", "Maximum duration (minutes)", 5, 720],
-            ["advanceDays", "Booking horizon (days)", 1, 365],
-            ["maxUpcomingBookings", "Upcoming bookings per student", 1, 100],
+            [
+              "incrementMinutes",
+              "Booking increment",
+              "Start and end times snap to this step.",
+              "min",
+              5,
+              120,
+            ],
+            [
+              "maxDurationMinutes",
+              "Maximum duration",
+              "The longest single booking.",
+              "min",
+              5,
+              720,
+            ],
+            ["advanceDays", "Booking horizon", "How far ahead students can book.", "days", 1, 365],
+            [
+              "maxUpcomingBookings",
+              "Upcoming bookings per student",
+              "Pending hall requests count toward this.",
+              "bookings",
+              1,
+              100,
+            ],
           ] as const
-        ).map(([key, label, min, max]) => (
-          <div key={key}>
-            <label htmlFor={`policy-${key}`} className={detailLabel}>
-              {label}
-            </label>
-            <input
-              id={`policy-${key}`}
-              className={fieldInput}
-              type="number"
-              min={min}
-              max={max}
-              step={1}
-              required
-              value={values[key]}
-              onChange={(event) =>
-                setValues((current) => ({ ...current, [key]: event.target.value }))
-              }
-            />
+        ).map(([key, label, help, unit, min, max]) => (
+          <div
+            key={key}
+            className="grid gap-2 px-4 py-3.5 sm:grid-cols-[minmax(0,1fr)_12rem] sm:items-center sm:px-5"
+          >
+            <div className="min-w-0">
+              <label htmlFor={`policy-${key}`} className="text-sm font-semibold text-ink">
+                {label}
+                {unit !== "bookings" && (
+                  <span className="sr-only"> ({unit === "min" ? "minutes" : unit})</span>
+                )}
+              </label>
+              <p id={`policy-${key}-help`} className="mt-0.5 text-sm text-muted">
+                {help}
+              </p>
+            </div>
+            <div className="relative flex items-center">
+              <input
+                id={`policy-${key}`}
+                className={`${fieldInput} pr-20 tabular-nums`}
+                type="number"
+                min={min}
+                max={max}
+                step={1}
+                required
+                aria-describedby={`policy-${key}-help`}
+                value={values[key]}
+                onChange={(event) =>
+                  setValues((current) => ({ ...current, [key]: event.target.value }))
+                }
+              />
+              <span
+                className="pointer-events-none absolute right-3 text-sm text-muted"
+                aria-hidden="true"
+              >
+                {unit}
+              </span>
+            </div>
           </div>
         ))}
       </fieldset>
-      <StaffRoomError error={error} />
-      {notice && (
-        <p role="status" className="rounded-lg border border-line bg-wash p-4 text-sm">
-          {notice}
-        </p>
+      {(error || notice) && (
+        <div className="space-y-2 border-t border-line px-4 py-3 sm:px-5">
+          <StaffRoomError error={error} />
+          {notice && (
+            <p role="status" className="text-sm text-secondary">
+              {notice}
+            </p>
+          )}
+        </div>
       )}
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap items-center gap-3 border-t border-line bg-surface/60 px-4 py-3 sm:px-5">
         <button
           type="submit"
           className={`${primaryButton} aria-disabled:opacity-60`}
@@ -174,13 +222,11 @@ function PolicyForm({
           className={glassButton}
           disabled={pending}
           onClick={() => void replace()}
+          title="Replaces unsaved entries with the latest saved values"
         >
           Reload current limits
         </button>
       </div>
-      <p className="text-xs text-muted">
-        Reload current limits replaces your unsaved entries with the latest saved values.
-      </p>
     </form>
   );
 }

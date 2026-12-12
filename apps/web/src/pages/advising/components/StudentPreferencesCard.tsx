@@ -181,6 +181,12 @@ export function StudentPreferencesCard({
         retry={() => preferencesQuery.refetch()}
       />
 
+      {data === null && (
+        <p className="mt-2 text-sm text-muted">
+          No current advising term is set for this student, so there are no preferences to show.
+        </p>
+      )}
+
       {data && (
         <div className={compact ? "mt-2 space-y-2" : "mt-4 space-y-4"}>
           <div

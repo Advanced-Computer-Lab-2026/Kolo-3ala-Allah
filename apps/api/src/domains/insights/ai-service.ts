@@ -462,6 +462,7 @@ const STUDENT_RECOMMENDATION_SYSTEM_PROMPT = [
   "- Prioritize `isMandatory: true` courses before optional courses when credit hours are limited.",
   "- Every item in `nextSteps` MUST include a concrete, specific `citedFact` grounded in the provided record.",
   "- Refer to the student generically ('the student'). Never invent a name, ID, or email.",
+  "- Write for university staff in plain English. Never mention input field names such as `rulesContext`, `eligibleCourses` or `bachelorEligibility`.",
   "- Output is advisory only and never changes records, statuses, schedules, or workflows.",
 ].join("\n");
 
@@ -1075,7 +1076,7 @@ export function sanitizeStudentRecommendationsByRules(
   const assessment =
     rawAssessment && !assessmentViolatesRules
       ? rawAssessment
-      : `Rule-grounded assessment based on ${fallbackFact}.`;
+      : `Based on the academic rules for this record. ${fallbackFact}.`;
 
   return {
     assessment,

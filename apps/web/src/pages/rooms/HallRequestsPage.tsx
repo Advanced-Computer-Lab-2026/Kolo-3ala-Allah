@@ -6,11 +6,13 @@ import { getStaffRoom } from "../../shared/api/staff-rooms";
 import type { HallRequest, HallFilters } from "../../shared/api/halls";
 import { QueryState } from "../../shared/ui/QueryState";
 import { EmptyState } from "../../shared/ui/EmptyState";
+import { Icon } from "../../shared/ui/Icon";
 import {
   badge,
   contentPanel,
   fieldInput,
   glassButton,
+  iconButton,
   primaryButton,
   pageIntro,
   pageTitle,
@@ -109,35 +111,35 @@ export function HallRequestsContent({ staff = false }: { staff?: boolean }) {
         </h1>
       </header>
       <RoomNavigation staff={staff} />
-      <p className="mb-3 max-w-prose text-sm text-muted">
-        Pending requests do not reserve the hall. Approval checks current availability and booking
-        limits.
-      </p>
-      <div className="mb-3 flex flex-wrap items-end gap-3">
-        <label className="min-w-0 text-sm">
+      <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <label className="flex items-center gap-2 text-sm font-medium text-muted">
           Status
-          <select
-            className={fieldInput}
-            value={validTarget ? "all" : status}
-            onChange={(event) => {
-              setParams({});
-              setStatus(event.target.value as typeof status);
-              setOffset(0);
-            }}
-          >
-            {Object.entries({ all: "All statuses", ...labels }).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
+          <span className="w-48">
+            <select
+              className={fieldInput}
+              value={validTarget ? "all" : status}
+              onChange={(event) => {
+                setParams({});
+                setStatus(event.target.value as typeof status);
+                setOffset(0);
+              }}
+            >
+              {Object.entries({ all: "All statuses", ...labels }).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </span>
         </label>
         <button
-          className={glassButton}
+          className={iconButton}
+          title="Refresh"
           disabled={query.isFetching}
           onClick={() => void query.refetch()}
         >
-          Refresh requests
+          <Icon name="refresh" className="size-4" />
+          <span className="sr-only">Refresh requests</span>
         </button>
         {target && (
           <button
@@ -150,6 +152,10 @@ export function HallRequestsContent({ staff = false }: { staff?: boolean }) {
             Show all requests
           </button>
         )}
+        <p className="max-w-sm text-xs leading-relaxed text-muted sm:ml-auto sm:text-right">
+          Pending requests do not reserve the hall. Approval checks current availability and booking
+          limits.
+        </p>
       </div>
       {notice && (
         <p role="status" className="mb-4 border border-line bg-wash p-4 text-sm">
@@ -282,34 +288,36 @@ export function HallRequestsContent({ staff = false }: { staff?: boolean }) {
                 </ul>
               )}
               {!query.data.items.length && (
-                <EmptyState
-                  compact
-                  icon="location"
-                  title={
-                    validTarget
-                      ? "Request not found"
-                      : status === "all"
-                        ? staff
-                          ? "No hall requests yet"
-                          : "You haven’t requested a hall yet"
-                        : `No ${labels[status].toLowerCase()} requests`
-                  }
-                  action={
-                    !staff && !validTarget && status === "all" ? (
-                      <Link className={primaryButton} to="/rooms/halls">
-                        Request a hall
-                      </Link>
-                    ) : undefined
-                  }
-                >
-                  {validTarget
-                    ? "This request is unavailable or you do not have access to it."
-                    : status !== "all"
-                      ? "Choose another status to see the rest."
-                      : staff
-                        ? "Requests from advisors and club heads appear here for approval."
-                        : "Requests you send for lecture halls appear here with their approval status."}
-                </EmptyState>
+                <div className={contentPanel}>
+                  <EmptyState
+                    compact
+                    icon="location"
+                    title={
+                      validTarget
+                        ? "Request not found"
+                        : status === "all"
+                          ? staff
+                            ? "No hall requests yet"
+                            : "You haven’t requested a hall yet"
+                          : `No ${labels[status].toLowerCase()} requests`
+                    }
+                    action={
+                      !staff && !validTarget && status === "all" ? (
+                        <Link className={primaryButton} to="/rooms/halls">
+                          Request a hall
+                        </Link>
+                      ) : undefined
+                    }
+                  >
+                    {validTarget
+                      ? "This request is unavailable or you do not have access to it."
+                      : status !== "all"
+                        ? "Choose another status to see the rest."
+                        : staff
+                          ? "Requests from advisors and club heads appear here for approval."
+                          : "Requests you send for lecture halls appear here with their approval status."}
+                  </EmptyState>
+                </div>
               )}
               <RoomPagination
                 offset={validTarget ? 0 : offset}

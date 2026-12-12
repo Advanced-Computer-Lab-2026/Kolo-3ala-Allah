@@ -31,6 +31,9 @@ export const iconButton =
   "grid size-11 shrink-0 place-items-center rounded-lg text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-wash hover:text-ink active:scale-[0.92] active:duration-75";
 export const fieldInput =
   "min-h-11 w-full min-w-0 rounded-lg border border-line bg-white px-3 py-2.5 text-base text-ink shadow-[0_1px_2px_#202c3908] transition-[border-color,box-shadow,background-color,transform] duration-200 ease-out placeholder:text-muted hover:border-accent/45 hover:shadow-[0_4px_12px_-6px_#202c3926] active:scale-[0.995] focus:border-accent focus:shadow-[0_0_0_4px_#17675f1f,0_4px_12px_-6px_#17675f40] focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-surface disabled:text-muted disabled:shadow-none disabled:hover:border-line sm:text-sm";
+/** One option in a segmented control; mark the current one with aria-pressed. */
+export const segmentButton =
+  "inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-muted transition-colors duration-150 hover:bg-wash hover:text-ink aria-pressed:bg-wash aria-pressed:text-secondary motion-reduce:transition-none";
 export const filterGrid =
   "grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3 [&>div]:min-w-0";
 export const pageIntro =

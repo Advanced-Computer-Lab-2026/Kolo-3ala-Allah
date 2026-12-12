@@ -39,7 +39,7 @@ export function DraftTimetableBuilder({
 
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
           className={primaryButton}

@@ -417,7 +417,7 @@ export function SearchBar({
         aria-expanded={open}
         title="Open Chronos AI chat"
         onClick={onOpenAi ?? onOpen}
-        className="hidden h-7 shrink-0 items-center gap-1 rounded-md bg-secondary px-2 text-[11px] leading-4 font-semibold text-white shadow-sm transition-[background-color,transform] duration-150 ease-out hover:bg-accent hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none md:inline-flex"
+        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-secondary px-2 text-[11px] leading-4 font-semibold text-white shadow-sm transition-[background-color,transform] duration-150 ease-out hover:bg-accent hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
       >
         <Icon name="sparkles" className="size-3.5" />
         AI

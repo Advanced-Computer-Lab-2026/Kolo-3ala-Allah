@@ -292,6 +292,12 @@ export function RequestsPage() {
             <Icon name="calendar" />
             Timetable
           </Link>
+          {isNormalStudent && (
+            <a href="#smart-matches" className={glassButton}>
+              <Icon name="swap" />
+              Smart matches
+            </a>
+          )}
         </div>
       </div>
 
@@ -561,7 +567,11 @@ export function RequestsPage() {
         </>
       )}
 
-      {isNormalStudent && <MarketplaceSection />}
+      {isNormalStudent && (
+        <div id="smart-matches" className="scroll-mt-24">
+          <MarketplaceSection />
+        </div>
+      )}
 
       {isNormalStudent && (
         <section

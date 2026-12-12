@@ -601,7 +601,7 @@ describe("staff room management workflows", () => {
     failList = false;
     rooms = [];
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await screen.findByText("No rooms in this view.");
+    await screen.findByText("No rooms in this view");
   });
   it.each(["normal-student", "advising-student", "advisor"])(
     "does not fetch staff owner details or expose staff navigation to %s",
