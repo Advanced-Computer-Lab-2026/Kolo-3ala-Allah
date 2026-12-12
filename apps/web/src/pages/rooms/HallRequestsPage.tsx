@@ -3,11 +3,8 @@ import { Link, Navigate, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useAccount } from "../accounts/session";
 import { getStaffRoom } from "../../shared/api/staff-rooms";
-import { RoomApiError, roomErrorMessage } from "../../shared/api/rooms";
 import type { HallRequest, HallFilters } from "../../shared/api/halls";
-import { advisorEventQuery } from "../../shared/api/events";
 import { QueryState } from "../../shared/ui/QueryState";
-import { Dialog, DialogClose } from "../../shared/ui/Dialog";
 import {
   badge,
   contentPanel,
@@ -18,10 +15,10 @@ import {
   pageTitle,
   sectionHeading,
 } from "../../shared/ui/styles";
-import { useHallAction, useHallRequests } from "./hall-queries";
+import { useHallRequests } from "./hall-queries";
 import { ReserveRoomContent } from "./ReserveRoomPage";
 import { RoomNavigation } from "./components/RoomNavigation";
-import { StaffRoomError } from "./components/StaffRoomError";
+import { HallDecisionDialog } from "./components/HallDecisionDialog";
 import { ReviewRoomDialog } from "./components/ReviewRoomDialog";
 import { RoomPagination } from "./components/RoomPagination";
 import { cairoDate, roomDate, roomDateTimeRange, roomSlotTime, useRoomNow } from "./time";
@@ -47,58 +44,8 @@ function HallAccess({ staff = false, children }: { staff?: boolean; children: Re
 export function RequestHallPage() {
   return (
     <HallAccess>
-      <HallPicker />
+      <ReserveRoomContent hall />
     </HallAccess>
-  );
-}
-
-function HallPicker() {
-  const [params] = useSearchParams();
-  const eventId = params.get("eventId");
-  const account = useAccount().data;
-  if (eventId === null) return <ReserveRoomContent hall />;
-  if (account?.role !== "advisor") return <Navigate to="/" replace />;
-  if (!/^[a-f\d]{24}$/i.test(eventId)) {
-    return (
-      <div>
-        <Link className={glassButton} to="/events">
-          Back to events
-        </Link>
-        <p role="alert" className="mt-4">
-          This event link is invalid.
-        </p>
-      </div>
-    );
-  }
-  return <EventHallPicker key={`${account.id}:${eventId}`} userId={account.id} eventId={eventId} />;
-}
-
-function EventHallPicker({ userId, eventId }: { userId: string; eventId: string }) {
-  const event = useQuery({
-    ...advisorEventQuery(userId, eventId),
-    refetchInterval: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  });
-  if (event.data?.booking.actions.canRequestHall && !event.isError) {
-    return <ReserveRoomContent hall event={event.data} />;
-  }
-  return (
-    <div>
-      <Link className={`${glassButton} mb-4`} to={`/events/${eventId}`}>
-        Back to event
-      </Link>
-      <QueryState
-        pending={event.isPending}
-        error={event.isError}
-        retry={event.refetch}
-        pendingMessage="Loading event…"
-        errorMessage={event.error?.message ?? "Could not load this event."}
-      />
-      {event.data && !event.isError && (
-        <p>This event already has an active hall request or reservation.</p>
-      )}
-    </div>
   );
 }
 export function HallRequestsPage() {
@@ -245,9 +192,24 @@ export function HallRequestsContent({ staff = false }: { staff?: boolean }) {
                             {labels[current]}
                           </span>
                         </div>
-                        {staff && record.eventId && (
+                        {record.eventId && (
                           <p className="text-sm [overflow-wrap:anywhere]">
-                            Event: {record.eventTitle ?? "Event title unavailable"}
+                            Event:{" "}
+                            {staff ? (
+                              (record.eventTitle ?? "Event title unavailable")
+                            ) : (
+                              <Link
+                                className="inline-flex min-h-11 items-center text-secondary underline"
+                                to={{
+                                  search: new URLSearchParams({
+                                    ...Object.fromEntries(params),
+                                    events: record.eventId,
+                                  }).toString(),
+                                }}
+                              >
+                                {record.eventTitle ?? "View attached event"}
+                              </Link>
+                            )}
                           </p>
                         )}
                         {staff && (
@@ -382,125 +344,5 @@ export function HallRequestsContent({ staff = false }: { staff?: boolean }) {
         />
       )}
     </div>
-  );
-}
-export function HallDecisionDialog({
-  record,
-  action,
-  onClose,
-  onReload,
-  onDone,
-}: {
-  record: HallRequest;
-  action: "approve" | "reject" | "withdraw";
-  onClose: () => void;
-  onReload: () => void;
-  onDone: (record: HallRequest) => void;
-}) {
-  const mutation = useHallAction(),
-    busy = useRef(false);
-  const [reason, setReason] = useState(""),
-    [error, setError] = useState<unknown>(null),
-    [blocked, setBlocked] = useState(false),
-    [uncertain, setUncertain] = useState(false);
-  return (
-    <Dialog
-      labelledBy="hall-decision-title"
-      onClose={onClose}
-      dismissible={!mutation.isPending}
-      className="max-w-lg"
-    >
-      <h2 id="hall-decision-title" className="break-words text-xl font-semibold">
-        {action === "approve" ? "Approve" : action === "reject" ? "Reject" : "Withdraw"}{" "}
-        {record.roomCode} request
-      </h2>
-      <p className="mt-3 text-sm">{roomDateTimeRange(record.startsAt, record.endsAt)}</p>
-      <p className="mt-3 text-sm text-muted">
-        {action === "approve"
-          ? "Approval confirms a reservation if eligibility, availability and booking limits still allow it."
-          : "The request and its history will be retained."}
-      </p>
-      <form
-        className="mt-5 space-y-4"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          if (busy.current || blocked || (action === "reject" && !reason.trim())) return;
-          busy.current = true;
-          setError(null);
-          try {
-            const result = await mutation.mutateAsync(
-              action === "withdraw"
-                ? { id: record.id, revision: record.revision, decision: "withdraw" }
-                : {
-                    id: record.id,
-                    body:
-                      action === "reject"
-                        ? { revision: record.revision, decision: "reject", reason: reason.trim() }
-                        : { revision: record.revision, decision: "approve" },
-                  },
-            );
-            onDone(result);
-          } catch (failure) {
-            setError(failure);
-            setBlocked(failure instanceof RoomApiError && [403, 404, 409].includes(failure.status));
-            setUncertain(!(failure instanceof RoomApiError) || failure.status >= 500);
-          } finally {
-            busy.current = false;
-          }
-        }}
-      >
-        {action === "reject" && (
-          <label className="block text-sm">
-            Reason for rejection
-            <textarea
-              className={fieldInput}
-              required
-              maxLength={500}
-              rows={3}
-              disabled={mutation.isPending}
-              readOnly={uncertain}
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-            />
-          </label>
-        )}
-        <StaffRoomError
-          error={
-            error
-              ? roomErrorMessage(error, "Could not save the hall decision. Please try again.")
-              : null
-          }
-        />
-        {uncertain && (
-          <p className="text-sm text-muted">
-            The outcome is uncertain. Retry the same action or reload the current request before
-            making another decision.
-          </p>
-        )}
-        {blocked && (
-          <button type="button" className={glassButton} onClick={onReload}>
-            Reload request
-          </button>
-        )}
-        <div className="flex flex-wrap justify-end gap-3 border-t border-line pt-4">
-          <DialogClose className={glassButton} disabled={mutation.isPending}>
-            Close
-          </DialogClose>
-          <button
-            type="submit"
-            className={primaryButton}
-            disabled={blocked || mutation.isPending || (action === "reject" && !reason.trim())}
-          >
-            {mutation.isPending
-              ? "Saving…"
-              : action === "approve"
-                ? "Approve request"
-                : action === "reject"
-                  ? "Reject request"
-                  : "Withdraw request"}
-          </button>
-        </div>
-      </form>
-    </Dialog>
   );
 }

@@ -239,11 +239,10 @@ export function createHallRequestService(runtime: { now?: () => Date } = {}) {
           .lean(),
         HallRequest.countDocuments(filter),
       ]);
-      const eventTitles = staff
-        ? await getEventTitles(
-            records.flatMap((record) => (record.eventId ? [record.eventId] : [])),
-          )
-        : null;
+      const eventTitles = await getEventTitles(
+        records.flatMap((record) => (record.eventId ? [record.eventId] : [])),
+        staff ? undefined : actor.id,
+      );
       return {
         items: await Promise.all(
           records.map(async (record) => {
@@ -255,9 +254,7 @@ export function createHallRequestService(runtime: { now?: () => Date } = {}) {
               ...view(record, now),
               organizerName: record.organizerName ?? identity?.fullName ?? null,
               organizerEmail: record.organizerEmail ?? identity?.email ?? null,
-              ...(eventTitles && record.eventId
-                ? { eventTitle: eventTitles.get(record.eventId) ?? null }
-                : {}),
+              ...(record.eventId ? { eventTitle: eventTitles.get(record.eventId) ?? null } : {}),
             };
           }),
         ),

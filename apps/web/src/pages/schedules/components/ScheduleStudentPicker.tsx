@@ -194,12 +194,9 @@ export function ScheduleStudentSwitcher({
   onChange: (studentId: string | null) => void;
 }) {
   return (
-    <section
-      className="mb-5 flex flex-col gap-3 border-b border-line pb-5 sm:flex-row sm:items-end"
-      aria-label="Choose student"
-    >
-      <div className="min-w-0 sm:max-w-xl sm:flex-1">
-        <label htmlFor="schedule-student" className="mb-2 block text-xs font-semibold">
+    <section className="mb-2 flex flex-wrap items-end gap-2" aria-label="Choose student">
+      <div className="min-w-0 basis-full sm:max-w-md sm:flex-1">
+        <label htmlFor="schedule-student" className="mb-1 block text-xs font-semibold">
           {label}
         </label>
         <select

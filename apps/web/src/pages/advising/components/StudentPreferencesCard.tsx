@@ -10,6 +10,7 @@ export type StudentPreferencesCardProps = {
   studentId: string;
   className?: string;
   embedded?: boolean;
+  compact?: boolean;
 };
 
 type PreferencePresentation = {
@@ -112,40 +113,46 @@ export function StudentPreferencesCard({
   studentId,
   className = "",
   embedded = false,
+  compact = false,
 }: StudentPreferencesCardProps) {
   const preferencesQuery = useStudentSchedulingPreferences(studentId);
   const data = preferencesQuery.data;
   const hasSubmission = Boolean(data && (data.revision > 0 || data.updatedAt));
+  const inline = embedded || compact;
 
   return (
     <section
       aria-label="Student scheduling preferences"
-      className={`${embedded ? "border-t border-line py-5" : `${glassPanel} p-5 sm:p-6`} ${className}`}
+      className={`${compact ? "px-3 py-2.5 sm:px-4" : embedded ? "border-t border-line py-5" : `${glassPanel} p-5 sm:p-6`} ${className}`}
     >
       <div
-        className={`flex flex-wrap items-start justify-between gap-3 ${embedded ? "" : "border-b border-line pb-4"}`}
+        className={`flex flex-wrap items-start gap-x-4 gap-y-2 ${compact ? "" : "justify-between"} ${inline ? "" : "border-b border-line pb-4"}`}
       >
         <div className="min-w-0">
           <h2
             className={
-              embedded
+              inline
                 ? "text-sm font-semibold text-ink"
                 : "text-lg font-bold tracking-tight text-ink"
             }
           >
             Submitted Scheduling Preferences
           </h2>
-          <p className="mt-0.5 text-sm text-muted">
-            Advisory preferences submitted by the student for the current advising term.
-          </p>
+          {!compact && (
+            <p className="mt-0.5 text-sm text-muted">
+              Advisory preferences submitted by the student for the current advising term.
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {data && (
             <>
-              <span className="rounded-full border border-line bg-white px-2.5 py-1 text-xs font-semibold text-secondary">
-                {data.academicTerm.name}
-              </span>
+              {!compact && (
+                <span className="rounded-full border border-line bg-white px-2.5 py-1 text-xs font-semibold text-secondary">
+                  {data.academicTerm.name}
+                </span>
+              )}
               <span className="rounded-full bg-surface px-2.5 py-1 text-xs font-medium text-muted tabular-nums">
                 {data.updatedAt
                   ? `Last updated ${formatInstant(data.updatedAt)}`
@@ -175,10 +182,10 @@ export function StudentPreferencesCard({
       />
 
       {data && (
-        <div className="mt-4 space-y-4">
+        <div className={compact ? "mt-2 space-y-2" : "mt-4 space-y-4"}>
           <div
             className={
-              embedded
+              inline
                 ? "border-l-2 border-accent/40 pl-3 text-sm text-muted"
                 : "rounded-lg border border-line bg-surface p-3 text-sm text-ink"
             }
@@ -192,17 +199,23 @@ export function StudentPreferencesCard({
           {data.preferences.length === 0 ? (
             <div
               data-testid="preferences-empty-state"
-              className="rounded-xl border border-line bg-surface p-5 text-center"
+              className={compact ? "" : "rounded-xl border border-line bg-surface p-5 text-center"}
             >
-              <div className="mx-auto mb-2 flex size-9 items-center justify-center rounded-lg bg-wash text-muted">
-                <Icon name="calendar" />
-              </div>
+              {!compact && (
+                <div className="mx-auto mb-2 flex size-9 items-center justify-center rounded-lg bg-wash text-muted">
+                  <Icon name="calendar" />
+                </div>
+              )}
               <h3 className="text-sm font-semibold text-ink">
                 {hasSubmission
                   ? "No ranked preferences submitted"
                   : "No scheduling preferences submitted"}
               </h3>
-              <p className="mx-auto mt-1 max-w-md text-sm text-muted">
+              <p
+                className={
+                  compact ? "text-sm text-muted" : "mx-auto mt-1 max-w-md text-sm text-muted"
+                }
+              >
                 {hasSubmission
                   ? "This student submitted no ranked preferences. Their note is shown below; preferences are optional and their absence does not block schedule creation or updates."
                   : "This student has not submitted any scheduling preferences for this term. Preferences are optional and their absence does not block schedule creation or updates. A student who submitted no preferences may still receive a schedule."}
@@ -231,21 +244,23 @@ export function StudentPreferencesCard({
             </div>
           )}
 
-          <div className="border-t border-line pt-4">
-            <h4 className="mb-1 text-sm font-semibold text-ink">Student Note</h4>
-            {data.note.trim() ? (
-              <p
-                data-testid="student-preference-note"
-                className="text-sm text-ink whitespace-pre-wrap"
-              >
-                “{data.note}”
-              </p>
-            ) : (
-              <p className="text-sm text-muted">
-                No supplementary preference note submitted by the student.
-              </p>
-            )}
-          </div>
+          {(!compact || data.note.trim()) && (
+            <div className={compact ? "border-t border-line pt-2" : "border-t border-line pt-4"}>
+              <h4 className="mb-1 text-sm font-semibold text-ink">Student Note</h4>
+              {data.note.trim() ? (
+                <p
+                  data-testid="student-preference-note"
+                  className="text-sm text-ink whitespace-pre-wrap"
+                >
+                  “{data.note}”
+                </p>
+              ) : (
+                <p className="text-sm text-muted">
+                  No supplementary preference note submitted by the student.
+                </p>
+              )}
+            </div>
+          )}
         </div>
       )}
     </section>

@@ -1,6 +1,6 @@
 import { PendingWorkPage, ScheduleHistoryPage } from "../pages/schedules/ActivityPages";
 import { lazy, Suspense } from "react";
-import { Navigate, Outlet, Route, Routes, useLocation } from "react-router";
+import { Navigate, Outlet, Route, Routes, useLocation, useParams } from "react-router";
 import { useAccount } from "../pages/accounts/session";
 import { WorkspaceLayout } from "./WorkspaceLayout";
 import { glassButton } from "../shared/ui/styles";
@@ -15,9 +15,6 @@ const SchedulingPreferencesPage = lazy(() =>
 
 const HomePage = lazy(() =>
   import("../pages/home/HomePage").then((m) => ({ default: m.HomePage })),
-);
-const EventsPage = lazy(() =>
-  import("../pages/events/EventsPage").then((m) => ({ default: m.EventsPage })),
 );
 const RequestHallPage = lazy(() =>
   import("../pages/rooms/HallRequestsPage").then((m) => ({ default: m.RequestHallPage })),
@@ -198,6 +195,19 @@ function RequireAccount() {
   return <Outlet />;
 }
 
+function LegacyEventsRedirect() {
+  const { eventId } = useParams();
+  const account = useAccount().data;
+  return (
+    <Navigate
+      replace
+      to={
+        account?.role === "advisor" ? `/rooms?events=${encodeURIComponent(eventId ?? "all")}` : "/"
+      }
+    />
+  );
+}
+
 export function App() {
   return (
     <>
@@ -218,8 +228,7 @@ export function App() {
                 <Route path="/ai-agents" element={<AiAgentsPage />} />
                 <Route path="/notifications" element={<NotificationsPage />} />
                 <Route path="/rooms/halls" element={<RequestHallPage />} />
-                <Route path="/events" element={<EventsPage />} />
-                <Route path="/events/:eventId" element={<EventsPage />} />
+                <Route path="/events/:eventId?" element={<LegacyEventsRedirect />} />
                 <Route path="/clubs" element={<ClubsPage />} />
                 <Route path="/rooms/hall-requests" element={<HallRequestsPage />} />
                 <Route path="/room-management/hall-requests" element={<StaffHallRequestsPage />} />

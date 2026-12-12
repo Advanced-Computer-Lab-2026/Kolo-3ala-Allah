@@ -7,8 +7,12 @@ import { workspaceNavigation } from "../../app/WorkspaceLayout";
 import { apiClient } from "../../shared/api/client";
 import type { AdvisorEvent } from "../../shared/api/events";
 import type { HallRequest } from "../../shared/api/halls";
-import { RequestHallPage, StaffHallRequestsPage } from "../rooms/HallRequestsPage";
-import { EventsPage } from "./EventsPage";
+import {
+  HallRequestsPage,
+  RequestHallPage,
+  StaffHallRequestsPage,
+} from "../rooms/HallRequestsPage";
+import { RoomNavigation } from "../rooms/components/RoomNavigation";
 
 const account = vi.hoisted(() => ({ id: "advisor-1", role: "advisor", clubHead: false }));
 vi.mock("../accounts/session", () => ({
@@ -54,15 +58,16 @@ function submittedBody(call: number) {
   const options = vi.mocked(apiClient.POST).mock.calls[call]?.[1] as { body?: unknown } | undefined;
   return options?.body;
 }
-function mount(path = "/events") {
+function mount(path = "/rooms?events=all") {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/" element={<h1>Home</h1>} />
-          <Route path="/events" element={<EventsPage />} />
-          <Route path="/events/:eventId" element={<EventsPage />} />
+          <Route path="/rooms" element={<RoomNavigation />} />
+          <Route path="/rooms/reservations" element={<RoomNavigation />} />
+          <Route path="/rooms/hall-requests" element={<HallRequestsPage />} />
           <Route path="/rooms/halls" element={<RequestHallPage />} />
           <Route path="/room-management/hall-requests" element={<StaffHallRequestsPage />} />
         </Routes>
@@ -139,8 +144,9 @@ it.each(["coordinator", "administrator", "normal-student", "advising-student"])(
     expect(workspaceNavigation("advisor").some(({ to }) => to === "/rooms")).toBe(true);
     expect(workspaceNavigation(role, true).some(({ to }) => to === "/events")).toBe(false);
     account.role = role;
-    mount(`/events/${id}`);
-    expect(screen.getByRole("heading", { name: "Home" })).toBeTruthy();
+    mount(`/rooms?events=${id}`);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Events" })).toBeNull();
     expect(apiClient.GET).not.toHaveBeenCalled();
   },
 );
@@ -148,12 +154,20 @@ it.each(["coordinator", "administrator", "normal-student", "advising-student"])(
 it("loads the event list, recovers from failure and renders an empty result", async () => {
   items = [];
   vi.mocked(apiClient.GET).mockResolvedValueOnce(failure("Unavailable", 500));
-  mount();
-  expect(screen.getByRole("navigation", { name: "Room booking" }).textContent).toContain("Events");
+  mount("/rooms/reservations");
+  expect(
+    within(screen.getByRole("navigation", { name: "Room booking" })).queryByText("Events"),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Events" }));
+  expect(screen.getByRole("dialog", { name: "Events" }).getAttribute("data-placement")).toBe(
+    "drawer",
+  );
   expect(screen.getByRole("status").textContent).toContain("Loading your events");
   expect((await screen.findByRole("alert")).textContent).toContain("Could not load your events");
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await screen.findByText(/haven’t created any events/);
+  fireEvent.click(screen.getByRole("button", { name: "Close events" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
 it("validates, retains a failed create draft, then creates and edits the event", async () => {
@@ -170,7 +184,7 @@ it("validates, retains a failed create draft, then creates and edits the event",
   });
   mount();
   fireEvent.click(screen.getByRole("button", { name: "Create event" }));
-  const dialog = within(screen.getByRole("dialog"));
+  const dialog = within(screen.getByRole("dialog", { name: "Create event" }));
   const title = dialog.getByLabelText("Title") as HTMLInputElement;
   const description = dialog.getByLabelText("Description (optional)") as HTMLTextAreaElement;
   const submit = () => fireEvent.click(dialog.getByRole("button", { name: "Create event" }));
@@ -219,17 +233,21 @@ it("opens the shared picker for the selected event and retries with the same eve
       return ok(request, 201);
     });
   mount();
-  fireEvent.click(await screen.findByRole("link", { name: "Research workshop" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Research workshop" }));
   fireEvent.click(await screen.findByRole("link", { name: "Request hall" }));
-  expect(await screen.findByRole("link", { name: "Research workshop" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Request a hall" })).toBeTruthy();
   const start = await screen.findByLabelText("Start time for H1");
   fireEvent.change(start, { target: { value: request.startsAt } });
   fireEvent.click(screen.getByRole("button", { name: "Request H1" }));
   fireEvent.change(screen.getByLabelText("Purpose"), { target: { value: request.purpose } });
   fireEvent.click(screen.getByRole("button", { name: "Submit hall request" }));
+  const attach = screen.getByLabelText("Attach an event (optional)") as HTMLSelectElement;
+  expect(attach.value).toBe(id);
   const retry = await screen.findByRole("button", { name: "Retry hall request" });
+  expect(attach.disabled).toBe(true);
   expect((screen.getByLabelText("Purpose") as HTMLTextAreaElement).value).toBe(request.purpose);
   fireEvent.click(retry);
+  fireEvent.click(await screen.findByRole("link", { name: "View event" }));
   await screen.findByText("Pending staff approval");
   expect(apiClient.POST).toHaveBeenCalledTimes(2);
   const [first] = vi.mocked(apiClient.POST).mock.calls;
@@ -250,12 +268,58 @@ it("opens the shared picker for the selected event and retries with the same eve
   expect(screen.queryByText("Confirmed")).toBeNull();
 });
 
-it("blocks the linked picker when the event is unavailable", async () => {
-  vi.mocked(apiClient.GET).mockResolvedValueOnce(failure("Event not found.", 404));
+it("leaves the hall workflow available when a linked event is unavailable", async () => {
+  items = [];
   mount(`/rooms/halls?eventId=${id}`);
-  await screen.findByText("Event not found.");
-  expect(screen.queryByLabelText("Date (Cairo)")).toBeNull();
-  expect(apiClient.GET).toHaveBeenCalledTimes(1);
+  await openHallRequest();
+  await screen.findByText(/That event is unavailable/);
+  const submit = screen.getByRole("button", { name: "Submit hall request" }) as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText("Attach an event (optional)"), { target: { value: "" } });
+  expect(submit.disabled).toBe(false);
+});
+
+async function openHallRequest() {
+  fireEvent.change(await screen.findByLabelText("Start time for H1"), {
+    target: { value: request.startsAt },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Request H1" }));
+  fireEvent.change(screen.getByLabelText("Purpose"), { target: { value: request.purpose } });
+}
+
+it("attaches only eligible events from the regular hall form", async () => {
+  items = [
+    event,
+    {
+      ...event,
+      id: "a31000000000000000000005",
+      title: "Busy workshop",
+      booking: {
+        ...event.booking,
+        status: "confirmed",
+        actions: { ...event.booking.actions, canRequestHall: false },
+      },
+    },
+  ];
+  vi.mocked(apiClient.POST).mockResolvedValueOnce(ok(request, 201));
+  mount("/rooms/halls");
+  await openHallRequest();
+  expect(screen.getByRole("button", { name: "Events" })).toBeTruthy();
+  await screen.findByRole("option", { name: "Research workshop" });
+  expect(screen.queryByRole("option", { name: "Busy workshop" })).toBeNull();
+  fireEvent.change(screen.getByLabelText("Attach an event (optional)"), { target: { value: id } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit hall request" }));
+  await screen.findByText(/request submitted for staff approval/);
+  expect(submittedBody(0)).toHaveProperty("eventId", id);
+});
+
+it("opens the attached event from the owner's hall history without leaving the request", async () => {
+  mount(`/rooms/hall-requests?request=${request.id}`);
+  const link = await screen.findByRole("link", { name: "Research workshop" });
+  expect(link.getAttribute("href")).toContain(`request=${request.id}`);
+  fireEvent.click(link);
+  await screen.findByRole("dialog", { name: "Research workshop" });
+  expect(screen.getByRole("heading", { name: "My hall requests" })).toBeTruthy();
 });
 
 it.each([
@@ -267,7 +331,7 @@ it.each([
 ] as const)("renders %s and honors the rebooking flag", async (status, label) => {
   event.booking.status = status;
   event.booking.request = { ...request, reason: "Fictional reason" };
-  mount(`/events/${id}`);
+  mount(`/rooms?events=${id}`);
   await screen.findByText(label);
   expect(screen.getByText(/Fictional reason/)).toBeTruthy();
   expect(screen.getByRole("link", { name: "Request hall" }).getAttribute("href")).toContain(id);
@@ -295,10 +359,12 @@ it("withdraws using the request revision and refreshes the event for rebooking",
     };
     return ok(event.booking.request);
   });
-  mount(`/events/${id}`);
+  mount(`/rooms?events=${id}`);
   fireEvent.click(await screen.findByRole("button", { name: "Withdraw request" }));
   fireEvent.click(
-    within(screen.getByRole("dialog")).getByRole("button", { name: "Withdraw request" }),
+    within(screen.getByRole("dialog", { name: /Withdraw H1 request/ })).getByRole("button", {
+      name: "Withdraw request",
+    }),
   );
   await screen.findByText("Request withdrawn");
   await screen.findByRole("link", { name: "Request hall" });
@@ -353,7 +419,7 @@ it("shows a confirmed reservation and refreshes the event after cancellation", a
     };
     return ok(event.booking.reservation);
   });
-  mount(`/events/${id}`);
+  mount(`/rooms?events=${id}`);
   await screen.findByText("Confirmed");
   expect(screen.getByText(/Building Main/)).toBeTruthy();
   expect(screen.getByRole("link", { name: "View reservation" }).getAttribute("href")).toBe(
@@ -361,7 +427,7 @@ it("shows a confirmed reservation and refreshes the event after cancellation", a
   );
   expect(screen.queryByRole("link", { name: "Request hall" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Cancel reservation" }));
-  const dialog = within(screen.getByRole("dialog"));
+  const dialog = within(screen.getByRole("dialog", { name: /Cancel/ }));
   fireEvent.change(dialog.getByLabelText("Reason (optional)"), {
     target: { value: "Rescheduling" },
   });
@@ -390,5 +456,8 @@ it.each(["advisor", "normal-student"])(
     fireEvent.click(screen.getByRole("button", { name: "Submit hall request" }));
     await screen.findByText(/request submitted for staff approval/);
     expect(submittedBody(0)).not.toHaveProperty("eventId");
+    if (role === "normal-student") {
+      expect(apiClient.GET).not.toHaveBeenCalledWith("/api/events", expect.anything());
+    }
   },
 );

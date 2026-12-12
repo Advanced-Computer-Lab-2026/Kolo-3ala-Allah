@@ -120,7 +120,7 @@ None.
 | ----------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Omar Ahmed        | `chronos.normal-student@student.guc.edu.eg`   | Book a study room, find the exact booking, then cancel it. History starts with a completed booking. |
 | Mohamed Salah     | `chronos.advising-student@student.guc.edu.eg` | View separate booking history and verify that another student's booking stays private.              |
-| Dr. Nadia Hassan  | `chronos.advisor@guc.edu.eg`                  | Open Course planning workshop in Events and request a hall.                                         |
+| Dr. Nadia Hassan  | `chronos.advisor@guc.edu.eg`                  | Attach Course planning workshop to a hall request and follow approval in the Events drawer.         |
 | Dr. Karim Mostafa | `chronos.coordinator@guc.edu.eg`              | Review the hall queue and approve or reject a request.                                              |
 | Salma Adel        | `chronos.administrator@guc.edu.eg`            | Manage the catalogue, room permissions and booking limits.                                          |
 

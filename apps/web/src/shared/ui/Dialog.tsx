@@ -157,6 +157,7 @@ export function Dialog({
             finishClose();
         }}
         onCancel={(event) => {
+          if (event.target !== event.currentTarget) return;
           event.preventDefault();
           requestClose();
         }}
@@ -172,6 +173,11 @@ export function Dialog({
             requestClose();
         }}
         onKeyDown={(event) => {
+          if (
+            event.target instanceof Element &&
+            event.target.closest("dialog") !== event.currentTarget
+          )
+            return;
           if (event.key === "Escape") {
             event.preventDefault();
             requestClose();

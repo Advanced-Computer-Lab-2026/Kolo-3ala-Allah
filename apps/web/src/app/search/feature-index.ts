@@ -72,7 +72,7 @@ const pageDetails: Record<string, PageDetails> = {
     description: "View your room bookings and cancel future reservations.",
     keywords: ["room", "booking", "reservation", "cancel", "history"],
   },
-  "/events": {
+  "/rooms?events=all": {
     description: "Manage advising events and their hall requests.",
     keywords: ["event", "hall", "seminar", "workshop", "room booking"],
   },
@@ -241,7 +241,8 @@ function extraPages(role: string | undefined, clubHead: boolean): PageLink[] {
     );
   if (role === "advisor" || role === "normal-student" || role === "advising-student")
     pages.push({ to: "/rooms/reservations", label: "My reservations", icon: "calendar" });
-  if (role === "advisor") pages.push({ to: "/events", label: "Events", icon: "calendar" });
+  if (role === "advisor")
+    pages.push({ to: "/rooms?events=all", label: "Events", icon: "calendar" });
   if (role === "advisor" || clubHead)
     pages.push(
       { to: "/rooms/halls", label: "Request a hall", icon: "location" },

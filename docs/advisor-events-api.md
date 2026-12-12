@@ -1,6 +1,8 @@
 # Advisor events API
 
-Advisors open Events from Room booking. Approved hall requests link to the exact
+Advisors open the Events drawer from any Room booking tab. They can start a hall
+request from an event or attach an eligible event while submitting a hall request.
+Staff approval confirms the booking. Approved requests link to the exact
 owner-scoped reservation in My reservations.
 
 Active advisors can create an event with `POST /api/events`, list their events
@@ -16,8 +18,8 @@ Submit a hall request using `POST /api/rooms/hall-requests` with the usual hall
 request fields and an optional `eventId`. A new request returns `201`. An
 identical retry returns `200` and the existing request. Reusing a request key
 with different details or submitting a new key while the event already has an
-active request or reservation returns `409`. Staff queue results include
-`eventId` and the current `eventTitle` for linked requests. The title is
+active request or reservation returns `409`. Staff queue and advisor history
+results include `eventId` and the current `eventTitle` for linked requests. The title is
 `null` if the event record is missing. Use the existing requests list, decision,
 withdrawal and reservation cancellation endpoints for those workflows.
 

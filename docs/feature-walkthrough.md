@@ -33,10 +33,13 @@ requires confirmation in the assistant panel.
    matching record in **My reservations**. The full list shows each booking's
    date, time and status. Cancel the future booking and find it under **History**.
 3. As Dr. Nadia Hassan (`chronos.advisor@guc.edu.eg`), open **Room booking →
-   Events → Course planning workshop** and request LC-301.
+   Request a hall**. Select a time for LC-301, then choose **Course planning
+   workshop** under **Attach an event (optional)** and submit. Open **Events**
+   from any Room booking tab to see the pending request in the right-hand drawer.
 4. As Dr. Karim Mostafa (`chronos.coordinator@guc.edu.eg`), approve the request
    from **Manage rooms → Hall requests**. Return to Nadia's profile and use
-   **My hall requests → View reservation** to open the confirmed booking.
+   **My hall requests → View reservation** to open the confirmed booking. The
+   event in the drawer now shows the confirmed hall and time.
 
 The booking forms show hours in Cairo. LC-214 seats 8, LC-216 seats 18 and LC-301
 seats 60. The three rooms use the 08:00–21:00 booking window. See the

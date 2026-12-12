@@ -218,6 +218,10 @@ it("normalizes event IDs, scopes submissions, and preserves request-key replay",
   expect((await requests.list(staff, hallRequestQuerySchema.parse({}))).items).toMatchObject([
     { eventId: event.id, eventTitle: "Updated title" },
   ]);
+  expect((await requests.list(advisor, hallRequestQuerySchema.parse({}))).items).toMatchObject([
+    { eventId: event.id, eventTitle: "Updated title" },
+  ]);
+  expect((await requests.list(other, hallRequestQuerySchema.parse({}))).items).toEqual([]);
   await AccountIdentity.updateOne({ _id: advisor.id }, { active: false });
   await expect(requests.submit(advisor, payload)).rejects.toMatchObject({ status: 403 });
   expect(await HallRequest.countDocuments()).toBe(1);

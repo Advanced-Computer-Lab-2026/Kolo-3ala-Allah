@@ -7,39 +7,55 @@ import { SessionCard } from "../../../shared/ui/SessionCard";
 export function CalendarGrid({
   sessions,
   embedded = false,
+  compact = false,
 }: {
   sessions: CalendarSession[];
   embedded?: boolean;
+  compact?: boolean;
 }) {
-  const rows = calendarRows(sessions);
+  const rows = calendarRows(sessions, compact);
+  const days = compact
+    ? calendarDays.filter(({ day }) => sessions.some((session) => session.day === day))
+    : calendarDays;
+  const dayColumns = compact
+    ? `3.75rem repeat(${days.length}, minmax(7.75rem, 1fr))`
+    : "76px repeat(7, minmax(0, 1fr))";
+  const columns = "grid grid-cols-(--timetable-day-columns) gap-x-px";
   return (
     <div className={embedded ? "" : `${glassPanel} p-4 sm:p-5`}>
-      <p className="mb-4 text-xs leading-relaxed text-muted">
+      <p className={`${compact ? "mb-2" : "mb-4"} text-xs leading-relaxed text-muted`}>
         Weekly recurring times · Africa/Cairo · {sessions.length} sessions
         <span className="ml-2">
           · Scroll sideways to see every day, or use Day list. Select a meeting for details.
         </span>
       </p>
       <div
-        className="overflow-x-auto pb-4"
+        className={compact ? "overflow-x-auto" : "overflow-x-auto pb-4"}
         tabIndex={0}
         role="region"
         aria-label="Weekly calendar, scroll horizontally for all days"
       >
-        <div className="min-w-[1120px]">
-          <div className="mb-3 grid grid-cols-[76px_repeat(7,minmax(0,1fr))] gap-x-2">
+        <div
+          className={compact ? "" : "min-w-[1120px]"}
+          style={{ "--timetable-day-columns": dayColumns } as CSSProperties}
+        >
+          <div className={`${columns} ${compact ? "bg-wash" : "mb-3 gap-x-2"}`}>
             <span className="self-center text-xs font-semibold text-muted">TIME</span>
-            {calendarDays.map(({ day, name }) => (
+            {days.map(({ day, name }) => (
               <h2
                 key={day}
-                className="rounded-xl border border-neutral-200 bg-white py-3 text-center text-xs font-semibold"
+                className={
+                  compact
+                    ? "py-1.5 text-center text-xs font-semibold"
+                    : "rounded-xl border border-neutral-200 bg-white py-3 text-center text-xs font-semibold"
+                }
               >
                 {name}
               </h2>
             ))}
           </div>
           <div
-            className="grid grid-cols-[76px_repeat(7,minmax(0,1fr))] gap-x-2 border-b border-line"
+            className={`${columns} ${compact ? "" : "gap-x-2"} border-b border-line`}
             style={{ gridTemplateRows: rows.map((row) => `${row.height}px`).join(" ") }}
           >
             {rows.map((row, index) => (
@@ -54,7 +70,7 @@ export function CalendarGrid({
                 </div>
               </div>
             ))}
-            {calendarDays.map(({ day, name }, dayIndex) => {
+            {days.map(({ day, name }, dayIndex) => {
               const lanes = sessionLanes(sessions.filter((s) => s.day === day));
               return (
                 <div

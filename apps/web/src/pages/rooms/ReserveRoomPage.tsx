@@ -1,10 +1,9 @@
 import { submitHallRequest, type HallBooking, type HallRequest } from "../../shared/api/halls";
-import { eventQueryKey, type AdvisorEvent } from "../../shared/api/events";
+import { eventQueryKey } from "../../shared/api/events";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { QueryState } from "../../shared/ui/QueryState";
-import { Icon } from "../../shared/ui/Icon";
 import { notify } from "../../shared/ui/messages";
 import {
   contentPanel,
@@ -13,7 +12,6 @@ import {
   fieldInput,
   glassButton,
   pageTitle,
-  textLink,
 } from "../../shared/ui/styles";
 import {
   roomErrorMessage,
@@ -37,6 +35,7 @@ import { RoomResult } from "./components/RoomResult";
 import { RoomPagination } from "./components/RoomPagination";
 import { RoomFacilityPicker } from "./components/RoomFacilityPicker";
 import { calendarDateLabel } from "./month";
+import { useAccount } from "../accounts/session";
 
 export function ReserveRoomPage() {
   return (
@@ -45,22 +44,14 @@ export function ReserveRoomPage() {
     </StudentRoomsOnly>
   );
 }
-type HallEvent = Pick<AdvisorEvent, "id" | "title">;
-
-export function ReserveRoomContent({ hall = false, event }: { hall?: boolean; event?: HallEvent }) {
+export function ReserveRoomContent({ hall = false }: { hall?: boolean }) {
   const policy = useRoomPolicy(true);
   return (
     <div className="mx-auto max-w-3xl">
-      {event && (
-        <Link className={`${textLink} min-h-11 max-w-full`} to={`/events/${event.id}`}>
-          <Icon name="chevronLeft" className="shrink-0" />
-          <span className="wrap-anywhere">{event.title}</span>
-        </Link>
-      )}
       <header className="mb-3">
         <h1 className={pageTitle}>{hall ? "Request a hall" : "Reserve a room"}</h1>
       </header>
-      {!event && <RoomNavigation />}
+      <RoomNavigation />
       <QueryState
         pending={policy.isPending}
         error={policy.isError}
@@ -71,21 +62,15 @@ export function ReserveRoomContent({ hall = false, event }: { hall?: boolean; ev
           "Could not load booking rules. Please try again.",
         )}
       />
-      {policy.data && <RoomSearchForm policy={policy.data} hall={hall} eventId={event?.id} />}
+      {policy.data && <RoomSearchForm policy={policy.data} hall={hall} />}
     </div>
   );
 }
-export function RoomSearchForm({
-  policy,
-  hall = false,
-  eventId,
-}: {
-  policy: RoomPolicy;
-  hall?: boolean;
-  eventId?: string | undefined;
-}) {
+export function RoomSearchForm({ policy, hall = false }: { policy: RoomPolicy; hall?: boolean }) {
   const cache = useQueryClient();
-  const navigate = useNavigate();
+  const account = useAccount().data;
+  const [params, setParams] = useSearchParams();
+  const hallAdvisorId = hall && account?.role === "advisor" ? account.id : undefined;
   const [hallSuccess, setHallSuccess] = useState<HallRequest | null>(null);
   const now = useRoomNow(),
     today = cairoDate(now),
@@ -251,9 +236,17 @@ export function RoomSearchForm({
             ? "request submitted for staff approval; the hall is not reserved"
             : hallSuccess.status}
           .{" "}
-          <Link to="/rooms/hall-requests" className="underline">
+          <Link to={`/rooms/hall-requests?request=${hallSuccess.id}`} className="underline">
             View hall requests
           </Link>
+          {hallSuccess.eventId && (
+            <>
+              {" · "}
+              <Link to={`?events=${hallSuccess.eventId}`} className="underline">
+                View event
+              </Link>
+            </>
+          )}
         </p>
       )}
       {success && (
@@ -375,12 +368,18 @@ export function RoomSearchForm({
             ? {
                 requestHall: async (body: HallBooking) => {
                   const record = await submitHallRequest(body);
-                  if (eventId) {
-                    void cache.invalidateQueries({ queryKey: eventQueryKey, refetchType: "none" });
-                    void cache.invalidateQueries({ queryKey: ["rooms"] });
-                    notify.success("Hall request submitted.");
-                    navigate(`/events/${eventId}`);
-                    return;
+                  if (record.eventId) {
+                    void cache.invalidateQueries({ queryKey: eventQueryKey });
+                  }
+                  if (params.has("eventId")) {
+                    setParams(
+                      (current) => {
+                        const next = new URLSearchParams(current);
+                        next.delete("eventId");
+                        return next;
+                      },
+                      { replace: true, preventScrollReset: true },
+                    );
                   }
                   setHallSuccess(record);
                   setSelection(null);
@@ -391,7 +390,8 @@ export function RoomSearchForm({
               }
             : {})}
           selection={selection}
-          eventId={eventId}
+          hallAdvisorId={hallAdvisorId}
+          initialEventId={hallAdvisorId ? (params.get("eventId") ?? undefined) : undefined}
           purpose={purpose}
           setPurpose={setPurpose}
           onClose={() => setSelection(null)}

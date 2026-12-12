@@ -57,7 +57,9 @@ in Notifications. This workflow does not enroll a student in academic courses.
 ## Advisor: personal booking with the same limits
 
 Sign in as `rooms.advisor@guc.edu.eg`. **Room booking** includes **Reserve a room**,
-**My reservations**, and **Events**. Search the printed date, one hour, two people, Whiteboard;
+**My reservations**, **Request a hall** and **My hall requests**. Each tab has a
+separate **Events** button that opens the advisor's drawer. For **Reserve a room**,
+search the printed date, one hour, two people, Whiteboard;
 book LA-101 at 11:00–12:00 with purpose **Advising consultation**.
 This is adjacent to the normal student's booking and is allowed.
 
@@ -65,6 +67,11 @@ Expected result: one personal reservation and confirmation notice. The advisor
 has the same limits, conflict rules, reservation list, history and future cancellation
 rights as students. The advisor cannot access staff room management, other
 organizers' details or staff cancellation. Keep this booking for the closure.
+
+For a lecture hall, select a time under **Request a hall**. Choose an owned event
+under **Attach an event (optional)** before submitting. The advisor can check the
+request in the Events drawer or My hall requests. Staff approval confirms the
+reservation for the selected event.
 
 ## Coordinator: calendar oversight and closure recovery
 
