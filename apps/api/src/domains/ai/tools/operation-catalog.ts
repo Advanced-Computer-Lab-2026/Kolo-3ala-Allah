@@ -28,7 +28,7 @@ export interface ChronosOperation {
 interface OperationMeta {
   allowedRoles: readonly AiRole[];
   requirementIds: readonly number[];
-  /** Defaults to true. Marketplace confirmation/decline/scan set false. */
+  /** Defaults to true. Set false for operations that stay in the application UI. */
   chatExecutable?: boolean;
 }
 
@@ -727,6 +727,27 @@ const OPERATION_METADATA: Record<string, OperationMeta> = {
   "PATCH /api/events/{eventId}": {
     allowedRoles: ["advisor"],
     requirementIds: [],
+  },
+  // These event workflows require an active advisor or club head and stay in the Events UI.
+  "PUT /api/events/{eventId}/schedule": {
+    allowedRoles: STUDENTS_AND_ADVISOR,
+    requirementIds: [],
+    chatExecutable: false,
+  },
+  "POST /api/events/{eventId}/attendees": {
+    allowedRoles: STUDENTS_AND_ADVISOR,
+    requirementIds: [],
+    chatExecutable: false,
+  },
+  "PATCH /api/events/{eventId}/attendees/{attendeeId}": {
+    allowedRoles: STUDENTS_AND_ADVISOR,
+    requirementIds: [],
+    chatExecutable: false,
+  },
+  "DELETE /api/events/{eventId}/attendees/{attendeeId}": {
+    allowedRoles: STUDENTS_AND_ADVISOR,
+    requirementIds: [],
+    chatExecutable: false,
   },
 
   // Student clubs

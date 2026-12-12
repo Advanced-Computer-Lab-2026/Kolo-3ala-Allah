@@ -181,6 +181,22 @@ describe("operation-catalog", () => {
     }
   });
 
+  it.each([
+    ["PUT", "/api/events/{eventId}/schedule"],
+    ["POST", "/api/events/{eventId}/attendees"],
+    ["PATCH", "/api/events/{eventId}/attendees/{attendeeId}"],
+    ["DELETE", "/api/events/{eventId}/attendees/{attendeeId}"],
+  ] as const)("role-maps %s %s and keeps it in the Events UI", (method, path) => {
+    const operation = getChronosOperationCatalog().find(
+      (op) => op.method === method && op.path === path,
+    );
+    expect(operation?.allowedRoles).toEqual(["normal-student", "advising-student", "advisor"]);
+    expect(operation?.chatExecutable).toBe(false);
+    expect(
+      findAllowedOperation("advisor", method, path.replace(/\{\w+\}/g, "507f1f77bcf86cd799439011")),
+    ).toBeNull();
+  });
+
   it("keeps marketplace mutations role-mapped but not chatbot-executable", () => {
     const catalog = getChronosOperationCatalog();
     const confirm = catalog.find(
