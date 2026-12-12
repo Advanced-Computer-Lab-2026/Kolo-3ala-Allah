@@ -411,6 +411,37 @@ export function StudentDetailsDrawer({
               <CreditHourAllowance allowance={student.creditHourAllowance} />
             </PanelSection>
 
+            {isAdvisingStudent && isAdvisingStaff && (
+              <PanelSection title="Bachelor project eligibility">
+                {student.bachelorProjectEligibility ? (
+                  <DetailRows>
+                    <DetailRow label="Eligibility">
+                      <span
+                        className={
+                          student.bachelorProjectEligibility.eligible ? badge.success : badge.danger
+                        }
+                      >
+                        {student.bachelorProjectEligibility.eligible ? "Eligible" : "Not eligible"}
+                      </span>
+                    </DetailRow>
+                    <DetailRow label="Failed courses">
+                      {student.bachelorProjectEligibility.failedCourses.join(", ") || "None"}
+                    </DetailRow>
+                    <DetailRow label="Missing courses">
+                      {student.bachelorProjectEligibility.missingCourses.join(", ") || "None"}
+                    </DetailRow>
+                    <DetailRow label="English requirements">
+                      {student.bachelorProjectEligibility.englishComplete
+                        ? "Completed"
+                        : "Not completed"}
+                    </DetailRow>
+                  </DetailRows>
+                ) : (
+                  <p className="text-sm text-muted">Bachelor project eligibility is unavailable.</p>
+                )}
+              </PanelSection>
+            )}
+
             {canRequestExtraCreditHours(role, student.studentType) && (
               <ExtraCreditHoursForm studentId={studentId} />
             )}

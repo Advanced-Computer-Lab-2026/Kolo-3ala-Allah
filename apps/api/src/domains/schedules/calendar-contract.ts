@@ -9,6 +9,7 @@ const studentSchema = z.object({
   studentId: z.string().nullable(),
   studentType: z.enum(["normal-student", "advising-student"]),
 });
+
 export const calendarSessionSchema = z.object({
   id: z.string(),
   courseCode: z.string(),
@@ -22,6 +23,7 @@ export const calendarSessionSchema = z.object({
   room: z.string(),
   instructor: z.string().nullable(),
 });
+
 export type CalendarSession = z.infer<typeof calendarSessionSchema>;
 export const weeklyScheduleSchema = z.object({
   student: studentSchema,
@@ -66,6 +68,11 @@ export const weeklyScheduleSchema = z.object({
           remainingHours: z.number().int().nullable(),
         })
         .optional(),
+      bachelorProject: z
+        .object({
+          selectedTerm: z.enum(["winter", "spring"]),
+        })
+        .optional(),
     })
     .nullable(),
 });
@@ -91,6 +98,7 @@ export const draftCourseSlotsParamsSchema = removeDraftCourseParamsSchema;
 export const removeDraftCourseSlotParamsSchema = removeDraftCourseParamsSchema.extend({
   component: z.enum(components),
 });
+
 export const removeDraftCourseSlotBodySchema = z
   .object({
     expectedRevision: z.number().int().positive(),
@@ -106,9 +114,14 @@ export const addDraftCourseBodySchema = z.object({
     .regex(/^[A-Za-z0-9][A-Za-z0-9 .+/&-]*$/, "Course code is invalid."),
   expectedRevision: z.number().int().positive(),
 });
+export const addBachelorProjectBodySchema = z.object({
+  selectedTerm: z.enum(["winter", "spring"]),
+  expectedRevision: z.number().int().positive(),
+});
 export const saveDraftScheduleBodySchema = z.object({
   expectedRevision: z.number().int().positive().optional(),
 });
+
 export const markScheduleReadyBodySchema = z
   .object({ expectedRevision: z.number().int().positive() })
   .strict();
@@ -304,7 +317,7 @@ export function registerSchedulesOpenApi(registry: OpenAPIRegistry) {
       400: { description: "Invalid request or non-advising student", content: message },
       401: { description: "Authentication required" },
       403: { description: "Advisor or Coordinator access required", content: message },
-      404: { description: "Student, term or schedule not found", content: message },
+      404: { description: "Student, term or draft schedule not found", content: message },
       409: {
         description:
           "Schedule is stale, invalid, not review-ready, or blocked by pending requests or unresolved extra-hours decisions",
@@ -442,6 +455,51 @@ export function registerSchedulesOpenApi(registry: OpenAPIRegistry) {
       404: { description: "Student, draft, course, or offering not found" },
       409: {
         description: "Course is mandatory, already present, ineligible, stale, or unavailable",
+      },
+      500: { description: "Service unavailable" },
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/schedules/students/{studentId}/mandatory-draft-courses",
+    summary: "Add a mandatory course to an advising student's draft schedule",
+    request: {
+      params: studentParameterSchema,
+      body: { required: true, content: json(addDraftCourseBodySchema) },
+    },
+    responses: {
+      200: {
+        description: "Updated advising schedule",
+        content: json(weeklyScheduleSchema),
+      },
+      400: { description: "Invalid course or revision", content: message },
+      401: { description: "Authentication required" },
+      403: { description: "Advisor or Coordinator access required", content: message },
+      404: { description: "Student, course, or schedule not found", content: message },
+      409: { description: "Course addition conflict", content: message },
+      500: { description: "Service unavailable" },
+    },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/schedules/students/{studentId}/bachelor-project",
+    summary: "Add the bachelor project to an eligible advising student's schedule",
+    request: {
+      params: studentParameterSchema,
+      body: { required: true, content: json(addBachelorProjectBodySchema) },
+    },
+    responses: {
+      200: {
+        description: "Updated advising schedule",
+        content: json(weeklyScheduleSchema),
+      },
+      400: { description: "Invalid student, term, or revision", content: message },
+      401: { description: "Authentication required" },
+      403: { description: "Advisor or Coordinator access required", content: message },
+      404: { description: "Student, term, or schedule not found", content: message },
+      409: {
+        description: "Student is ineligible, project already added, or revision conflict",
+        content: message,
       },
       500: { description: "Service unavailable" },
     },
