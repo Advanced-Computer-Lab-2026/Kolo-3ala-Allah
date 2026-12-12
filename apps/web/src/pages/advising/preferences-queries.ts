@@ -43,6 +43,8 @@ async function loadStudentPreferences(studentId: string) {
     "/api/advising/students/{studentId}/preferences",
     { params: { path: { studentId } } },
   );
+  // No current advising term (or no advising record) means there is nothing to show.
+  if (response.status === 404) return null;
   if (!data || !response.ok)
     throw new Error(error?.message ?? "Could not load student scheduling preferences.");
   return data;

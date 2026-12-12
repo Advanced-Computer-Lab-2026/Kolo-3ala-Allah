@@ -71,7 +71,7 @@ export function RoomResult({
             onChange={(event) => setStart(event.target.value)}
             disabled={disabled || options.length === 0}
           >
-            <option value="">Choose a start time</option>
+            <option value="">Choose a time</option>
             {start && !available && (
               <option value={start} disabled>
                 {Date.parse(start) <= now
@@ -103,7 +103,7 @@ export function RoomResult({
         </div>
         {options.length === 0 && (
           <p className="mt-2 text-sm text-muted">
-            No future start times remain. Refresh availability.
+            No start times are left on this day. Choose a later date.
           </p>
         )}
       </div>

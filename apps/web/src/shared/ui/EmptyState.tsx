@@ -22,7 +22,7 @@ export function EmptyState({
 }) {
   return (
     <div
-      className={`mx-auto flex max-w-md flex-col items-center text-center ${compact ? "py-8" : "py-12"}`}
+      className={`mx-auto flex max-w-md flex-col items-center px-5 text-center ${compact ? "py-8" : "py-12"}`}
     >
       <span className={`${softIcon} ${emptyIcon}`} aria-hidden="true">
         <Icon name={icon} />
