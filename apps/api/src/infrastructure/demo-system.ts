@@ -4,10 +4,14 @@ import {
   provisionDemoSlotChangeRequests,
   provisionPresentationSwapHistory,
 } from "../domains/requests/demo-requests.js";
-import { provisionDemoMarketplace } from "../domains/requests/demo-marketplace.js";
+import {
+  deleteRetiredMarketplaceState,
+  provisionDemoMarketplace,
+} from "../domains/requests/demo-marketplace.js";
 import type { Auth } from "./auth.js";
 import { provisionDemoReq117 } from "../domains/notifications/demo-req117.js";
-import { provisionDemoUsers } from "./demo-users.js";
+import { getTaggedDemoIdentityIds, provisionDemoUsers } from "./demo-users.js";
+import { demoSeedTag } from "./demo-fixtures.js";
 import { provisionDemoProfiles } from "../domains/accounts/demo-profiles.js";
 import { provisionDemoProbation } from "../domains/accounts/demo-probation.js";
 import { getReferencedAcademicTermIds } from "../domains/accounts/service.js";
@@ -20,6 +24,8 @@ import {
   initDemoReq119Notifications,
 } from "../domains/notifications/demo-req119.js";
 import { provisionDemoReminderTerm, provisionDemoTerm } from "../domains/terms/demo-terms.js";
+import { AcademicTerm } from "../domains/terms/model.js";
+import { deleteRetiredOfferingTermMutations } from "../domains/offerings/mutation.js";
 import { provisionDemoCourses } from "../domains/courses/demo-courses.js";
 import {
   provisionDemoOfferings,
@@ -44,7 +50,15 @@ import {
 import { provisionDemoReq120 } from "../domains/notifications/demo-req120.js";
 import { provisionCampusExitExamCases } from "../domains/graduation/demo-req120.js";
 import { provisionDemoLectureHalls } from "../domains/rooms/demo-lecture-halls.js";
-import { provisionPresentationRooms } from "../domains/rooms/presentation-rooms.js";
+import {
+  deletePresentationRoomActivity,
+  deleteUnusedPresentationRooms,
+  provisionPresentationRooms,
+} from "../domains/rooms/presentation-rooms.js";
+import { AiConversation } from "../domains/ai/model.js";
+import { CalendarConnection } from "../domains/calendar/model.js";
+import { InsightAnalysisCache, TermStudentRecommendation } from "../domains/insights/model.js";
+import { Notification } from "../domains/notifications/model.js";
 import { getTermOfferings } from "../domains/offerings/service.js";
 import {
   previewDemoLocationChanges,
@@ -70,6 +84,7 @@ export async function provisionDemoSystem(
 ) {
   if (process.env.NODE_ENV === "production")
     throw new Error("Demo initialization cannot run in production.");
+  const fixtureUserIds = mode === "delete" ? await getTaggedDemoIdentityIds(auth) : [];
 
   // Create identities first so profiles can reference the demo advisor.
   // Cleanup needs those same identities to locate only our tagged fixtures.
@@ -84,7 +99,7 @@ export async function provisionDemoSystem(
   // Marketplace matches reference demo swap preferences and schedules.
   if (mode === "delete") await provisionDemoMarketplace(auth, mode);
   if (mode === "delete") await provisionPresentationSwapHistory(auth, mode);
-  if (mode === "delete") await provisionPresentationRooms(auth, mode);
+  if (mode === "delete") await deletePresentationRoomActivity(fixtureUserIds);
   // REQ-118 history references demo terms, so it is removed before term cleanup below.
   if (mode === "delete") await provisionDemoProbation(auth, mode);
   // REQ-117 cleanup reads demo profiles, so it runs before profiles are removed.
@@ -127,13 +142,14 @@ export async function provisionDemoSystem(
       await provisionCampusExitExamCases(auth, mode);
       await provisionCampusSlotChangeHistory(auth);
     }
+    await provisionPresentationRooms(auth);
     // After schedules and open preferences exist, propose marketplace matches.
     await provisionDemoMarketplace(auth, mode);
     await provisionPresentationSwapHistory(auth, mode);
     if (includeTimetableBuilder) await provisionTimetableBuilderDemo(auth, password);
     if (includeInsights) await provisionDemoInsights(auth, "create", password);
-    await provisionPresentationRooms(auth, mode);
   } else {
+    const initialFixtureTerms = await AcademicTerm.find({ seedTag: demoSeedTag }).distinct("_id");
     await provisionDemoSchedules(auth, mode);
     const protectedReferences = await getProtectedDemoReferences();
     const transcriptReferences = await getRetainedTranscriptReferences();
@@ -152,6 +168,15 @@ export async function provisionDemoSystem(
     await provisionDemoReminderTerm(mode, termIds);
     if (includeTimetableBuilder) await deleteTimetableBuilderDemoTerm(termIds);
     if (includeInsights) await deleteDemoInsightsTerm(termIds);
+    const retainedTerms = new Set(
+      (await AcademicTerm.find({ _id: { $in: initialFixtureTerms } }).distinct("_id")).map(String),
+    );
+    const retiredTermIds = initialFixtureTerms.map(String).filter((id) => !retainedTerms.has(id));
+    await deleteUnusedPresentationRooms();
+    await Promise.all([
+      deleteRetiredOfferingTermMutations(retiredTermIds),
+      deleteRetiredMarketplaceState(retiredTermIds, fixtureUserIds),
+    ]);
     await provisionDemoCourses(mode, [
       ...protectedReferences.courseCodes,
       ...transcriptReferences.courseCodes,
@@ -159,6 +184,18 @@ export async function provisionDemoSystem(
       ...(await getRetainedAdvisingCourseCodes()),
     ]);
   }
-  if (mode === "delete") await provisionDemoReq120(auth, mode);
-  if (mode === "delete") await provisionDemoUsers(auth, mode);
+  if (mode === "delete") {
+    await provisionDemoReq120(auth, mode);
+    const owners = { $in: fixtureUserIds };
+    await Promise.all([
+      Notification.deleteMany({ recipientUserId: owners }),
+      AiConversation.deleteMany({ userId: owners }),
+      CalendarConnection.deleteMany({ _id: owners }),
+      InsightAnalysisCache.deleteMany({
+        $or: [{ ownerUserId: owners }, { studentUserId: owners }],
+      }),
+      TermStudentRecommendation.deleteMany({ studentUserId: owners }),
+    ]);
+    await provisionDemoUsers(auth, mode);
+  }
 }

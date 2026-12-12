@@ -81,8 +81,9 @@ student accounts (`advising-student` through `advising-student-18` in `demo-fixt
 one welcome notification for each tagged demo account. It
 fills missing demo profiles and skips existing academic data; running it again
 does not duplicate or unread an existing welcome notification. `demo:delete`
-removes those tagged demo profiles and that exact welcome event before removing
-the demo accounts. Neither command changes unrelated users or their inboxes.
+removes the initialized profiles and the seeded account inboxes before removing
+the accounts. Unrelated users and their inboxes are preserved. See the
+[account reference](account-reference.md) for the current roster.
 `users:create` and `users:delete` use the same initializer for compatibility.
 
 `pnpm check` runs the ordinary domain/HTTP tests. To include the real MongoDB
@@ -414,13 +415,16 @@ built by the producers' builders and go to the demo Coordinator only:
 The examples use fixed `chronos-demo-req120-v1-*` event IDs, so reruns do not duplicate them
 or reset read state. `demo:init` also seeds a complete **draft** plan for Salma Nasser
 (64-10012) to submit live. Seeded plans are created through the REQ-103 service and pass the
-validation a submission re-runs.
+validation a submission re-runs. Mariam El-Sayed starts with an accepted plan.
+Farida Mahmoud has a second pending exit exam. Mariam Samir and Rana Nabil
+provide approved and rejected exit-exam history. See the
+[Advising Students roster](account-reference.md#advising-students).
 
 `pnpm demo:delete` removes those seeded plans, the exit-exam and extra-hours requests and the
 failed record, plus every REQ-120 notification in the demo Coordinator's inbox (seeded or
 produced live), before it deletes the demo accounts. Other users and their notifications are
-untouched. Records that demo actors create live carry no seed tag and remain, as for other
-workflows.
+preserved. The [reset instructions](feature-walkthrough.md#reset-the-local-data)
+cover local activity owned by the seeded accounts.
 
 Live walkthrough, using the demo password from `SEED_USER_PASSWORD`:
 

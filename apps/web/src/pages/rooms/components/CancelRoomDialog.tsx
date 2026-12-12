@@ -9,7 +9,7 @@ import {
 } from "../../../shared/ui/styles";
 import { RoomApiError, roomErrorMessage, type RoomReservation } from "../../../shared/api/rooms";
 import { useCancelRoomReservation } from "../queries";
-import { roomDate, roomTime } from "../time";
+import { roomDateTimeRange } from "../time";
 
 export function CancelRoomDialog({
   reservation,
@@ -80,11 +80,7 @@ export function CancelRoomDialog({
       <h2 id="cancel-room-title" className="text-xl font-semibold">
         Cancel reservation for {reservation.roomCode ?? "this room"}?
       </h2>
-      <p className="mt-3 text-sm">
-        {roomDate(reservation.startsAt)}
-        <br />
-        {roomTime(reservation.startsAt)}–{roomTime(reservation.endsAt)} · Cairo
-      </p>
+      <p className="mt-3 text-sm">{roomDateTimeRange(reservation.startsAt, reservation.endsAt)}</p>
       <p className="mt-3 text-sm text-muted">
         This releases the space for other bookings. The reservation stays in your history.
       </p>

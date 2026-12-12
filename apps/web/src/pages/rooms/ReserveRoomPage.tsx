@@ -25,8 +25,7 @@ import { useRoomAvailability, useRoomPolicy } from "./queries";
 import {
   cairoDate,
   durationLabel,
-  roomDate,
-  roomTime,
+  roomDateTimeRange,
   shiftDate,
   useRoomNow,
   validDate,
@@ -120,7 +119,7 @@ export function RoomSearchForm({
   );
   const validationError =
     !validDate(date) || date < today || date > lastDate
-      ? `Choose a Cairo date from ${today} through ${lastDate}.`
+      ? `Choose a date from ${today} through ${lastDate}.`
       : !durations.includes(duration)
         ? "Booking rules changed. Choose a valid duration."
         : !Number.isInteger(Number(attendance)) ||
@@ -236,7 +235,7 @@ export function RoomSearchForm({
           <p className="border-t border-line pt-3 text-sm leading-relaxed text-muted">
             Book up to {durationLabel(policy.maxDurationMinutes)} at a time, {policy.advanceDays}{" "}
             days ahead. You may hold {policy.maxUpcomingBookings} upcoming or ongoing reservations,
-            including future pending hall requests. All times are in Cairo.
+            including future pending hall requests.
           </p>
           {validationError && (
             <p role="alert" className="mt-3 text-sm text-red-800">
@@ -266,14 +265,11 @@ export function RoomSearchForm({
                 ? "This reservation was cancelled"
                 : "This reservation has ended"}
           </p>
-          <p className="mt-1">
-            {roomDate(success.startsAt)} · {roomTime(success.startsAt)}–{roomTime(success.endsAt)}
-          </p>
+          <p className="mt-1">{roomDateTimeRange(success.startsAt, success.endsAt)}</p>
           <Link
             to={{
               pathname: "/rooms/reservations",
               search: new URLSearchParams({
-                date: cairoDate(Date.parse(success.startsAt)),
                 reservation: success.id,
               }).toString(),
             }}

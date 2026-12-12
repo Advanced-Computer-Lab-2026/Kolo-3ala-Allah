@@ -192,7 +192,7 @@ function RoomCatalogue() {
                   <ul className="mt-2 text-xs text-muted">
                     {room.openingHours.map((hour, index) => (
                       <li key={index}>
-                        {weekDays[hour.day]} {hour.startTime}–{hour.endTime} · Cairo
+                        {weekDays[hour.day]} {hour.startTime}–{hour.endTime}
                       </li>
                     ))}
                   </ul>

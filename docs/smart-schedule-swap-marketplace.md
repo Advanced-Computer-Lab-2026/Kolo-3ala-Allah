@@ -183,14 +183,7 @@ Open `http://localhost:5173`.
 
 ### 5. Demo accounts (fictional)
 
-| Role / scenario   | Name            | Email                                              |
-| ----------------- | --------------- | -------------------------------------------------- |
-| Circular A        | Layla Farouk    | `chronos.marketplace-student-a@student.guc.edu.eg` |
-| Circular B        | Youssef Mansour | `chronos.marketplace-student-b@student.guc.edu.eg` |
-| Circular C        | Nour El-Din     | `chronos.marketplace-student-c@student.guc.edu.eg` |
-| Direct (optional) | Omar Ahmed      | `chronos.normal-student@student.guc.edu.eg`        |
-| Direct (optional) | Mina Youssef    | `chronos.normal-student-2@student.guc.edu.eg`      |
-| Coordinator       | (demo staff)    | `chronos.coordinator@guc.edu.eg`                   |
+See the [smart swap roster](account-reference.md#smart-schedule-swap) for the exact logins and group moves. Use Dr. Karim Mostafa for coordinator oversight.
 
 Password: the `SEED_USER_PASSWORD` value chosen above.
 

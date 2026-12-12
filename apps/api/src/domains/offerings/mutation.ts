@@ -13,6 +13,10 @@ const mutationSchema = new Schema({
 });
 const OfferingTermMutation = mongoose.model("OfferingTermMutation", mutationSchema);
 
+export function deleteRetiredOfferingTermMutations(termIds: readonly string[]) {
+  return OfferingTermMutation.deleteMany({ _id: { $in: termIds } });
+}
+
 /** Offline location correction must not reconcile seats or rewrite enrollment. */
 export async function acquireOfferingLocationMutation(
   academicTermId: string,

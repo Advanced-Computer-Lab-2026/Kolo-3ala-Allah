@@ -28,7 +28,7 @@ import {
 import { HallDecisionDialog } from "../rooms/HallRequestsPage";
 import { RoomNavigation } from "../rooms/components/RoomNavigation";
 import { CancelRoomDialog } from "../rooms/components/CancelRoomDialog";
-import { cairoDate, roomDate, roomTime } from "../rooms/time";
+import { roomDate, roomDateTimeRange, roomSlotTime } from "../rooms/time";
 
 const statusLabels = {
   "not-requested": "No hall requested",
@@ -127,7 +127,7 @@ function EventList({ userId }: { userId: string }) {
                           <span className="mt-1 block wrap-anywhere text-xs text-muted">
                             {slot.roomCode && `${slot.roomCode} · `}
                             <time dateTime={slot.startsAt}>
-                              {roomDate(slot.startsAt)} · {roomTime(slot.startsAt)} Cairo
+                              {roomDate(slot.startsAt)} · {roomSlotTime(slot.startsAt)}
                             </time>
                           </span>
                         )}
@@ -221,18 +221,7 @@ function EventDetail({ userId, eventId }: { userId: string; eventId: string }) {
                   {slot.roomCode ?? request?.roomCode ?? "Hall details unavailable"}
                   {reservation?.building && ` · Building ${reservation.building}`}
                 </p>
-                <p>
-                  <time dateTime={slot.startsAt}>
-                    {roomDate(slot.startsAt)} · {roomTime(slot.startsAt)}
-                  </time>
-                  {" – "}
-                  <time dateTime={slot.endsAt}>
-                    {cairoDate(Date.parse(slot.startsAt)) !== cairoDate(Date.parse(slot.endsAt)) &&
-                      `${roomDate(slot.endsAt)} · `}
-                    {roomTime(slot.endsAt)}
-                  </time>
-                  {" · Cairo"}
-                </p>
+                <p>{roomDateTimeRange(slot.startsAt, slot.endsAt)}</p>
               </div>
             )}
             {request?.reason && (
@@ -262,7 +251,7 @@ function EventDetail({ userId, eventId }: { userId: string; eventId: string }) {
               {reservation && (
                 <Link
                   className={`${textLink} min-h-11`}
-                  to={`/rooms/reservations?date=${cairoDate(Date.parse(reservation.startsAt))}&reservation=${reservation.id}`}
+                  to={`/rooms/reservations?reservation=${reservation.id}`}
                 >
                   View reservation
                 </Link>

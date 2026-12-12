@@ -11,7 +11,7 @@ import {
 } from "../../../shared/ui/styles";
 import { useCreateStaffBlock } from "../staff-queries";
 import { cairoWallInstants } from "../staff-time";
-import { roomDate, roomTime } from "../time";
+import { roomDate, roomTime, roomTimeWithOffset } from "../time";
 import { StaffRoomPicker } from "./StaffRoomPicker";
 import { StaffRoomError } from "./StaffRoomError";
 import { RoomManagementError } from "../../../shared/api/room-conflicts";
@@ -86,8 +86,7 @@ export function RoomBlockDialog({
       </h2>
       <p className="mt-2 text-sm text-muted">
         Creating this closure automatically cancels overlapping future reservations and sends each
-        organizer the closure reason. An ongoing reservation blocks the closure. All times are in
-        Cairo.
+        organizer the closure reason. An ongoing reservation blocks the closure.
       </p>
       <form onSubmit={(event) => void submit(event)} className="mt-5 space-y-4">
         <StaffRoomPicker
@@ -100,9 +99,10 @@ export function RoomBlockDialog({
           disabled={pending || uncertain}
         />
         <fieldset className={filterGrid} disabled={pending || uncertain}>
+          <legend className="mb-2 text-sm text-muted">Closure dates and times (Cairo)</legend>
           <div>
             <label htmlFor="block-start" className={detailLabel}>
-              Closure starts (Cairo)
+              Closure starts
             </label>
             <input
               id="block-start"
@@ -125,7 +125,7 @@ export function RoomBlockDialog({
               <p id="block-start-help" className="mt-1 text-xs text-muted">
                 {startsAt
                   ? `${roomDate(startsAt)} · ${roomTime(startsAt)}`
-                  : "Choose a Cairo date and time."}
+                  : "Choose a start date and time."}
               </p>
             )}
             {starts.length > 1 && (
@@ -140,7 +140,7 @@ export function RoomBlockDialog({
                   <option value="">Choose the UTC offset</option>
                   {starts.map((instant) => (
                     <option key={instant} value={instant}>
-                      {roomTime(instant)}
+                      {roomTimeWithOffset(instant)}
                     </option>
                   ))}
                 </select>
@@ -149,7 +149,7 @@ export function RoomBlockDialog({
           </div>
           <div>
             <label htmlFor="block-end" className={detailLabel}>
-              Closure ends (Cairo)
+              Closure ends
             </label>
             <input
               id="block-end"
@@ -172,7 +172,7 @@ export function RoomBlockDialog({
               <p id="block-end-help" className="mt-1 text-xs text-muted">
                 {endsAt
                   ? `${roomDate(endsAt)} · ${roomTime(endsAt)}`
-                  : "Choose a Cairo date and time."}
+                  : "Choose an end date and time."}
               </p>
             )}
             {ends.length > 1 && (
@@ -187,7 +187,7 @@ export function RoomBlockDialog({
                   <option value="">Choose the UTC offset</option>
                   {ends.map((instant) => (
                     <option key={instant} value={instant}>
-                      {roomTime(instant)}
+                      {roomTimeWithOffset(instant)}
                     </option>
                   ))}
                 </select>

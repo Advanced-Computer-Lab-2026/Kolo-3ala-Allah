@@ -19,7 +19,7 @@ import { StaffRoomPicker } from "./components/StaffRoomPicker";
 import { RoomBlockDialog } from "./components/RoomBlockDialog";
 import { StaffReasonDialog } from "./components/StaffReasonDialog";
 import { RoomPagination } from "./components/RoomPagination";
-import { roomDate, roomTime, useRoomNow } from "./time";
+import { roomDate, roomDateTimeRange, roomSlotTime, useRoomNow } from "./time";
 
 export function RoomClosuresPage() {
   return (
@@ -116,7 +116,7 @@ function ClosuresContent() {
           </div>
           <div>
             <label htmlFor="closure-to" className={detailLabel}>
-              Through date (Cairo)
+              Through date
             </label>
             <input
               id="closure-to"
@@ -155,7 +155,7 @@ function ClosuresContent() {
       {query.data && !query.isError && (
         <section aria-label="Room closure records" aria-busy={query.isFetching}>
           <p className="text-sm text-muted">
-            {query.data.total} {query.data.total === 1 ? "closure" : "closures"} · Cairo times
+            {query.data.total} {query.data.total === 1 ? "closure" : "closures"}
           </p>
           <ul className="mt-3 divide-y divide-divider rounded-lg border border-divider bg-white px-3 sm:px-4">
             {query.data.items.map((block) => {
@@ -190,8 +190,7 @@ function ClosuresContent() {
                       {block.building ?? "Building not recorded"}
                     </p>
                     <p className="mt-2 text-sm">
-                      {roomDate(block.startsAt)} {roomTime(block.startsAt)} –{" "}
-                      {roomDate(block.endsAt)} {roomTime(block.endsAt)}
+                      {roomDateTimeRange(block.startsAt, block.endsAt)}
                     </p>
                     <p className="mt-2 break-words text-sm">
                       {block.reason ?? "Reason not recorded"}
@@ -214,7 +213,7 @@ function ClosuresContent() {
                       className={`${glassButton} self-start`}
                       disabled={query.isFetching}
                       onClick={() => setSelected(block)}
-                      aria-label={`Remove closure for ${block.roomCode ?? "this room"} on ${roomDate(block.startsAt)} at ${roomTime(block.startsAt)}`}
+                      aria-label={`Remove closure for ${block.roomCode ?? "this room"} on ${roomDate(block.startsAt)} at ${roomSlotTime(block.startsAt)}`}
                     >
                       Remove closure
                     </button>
@@ -252,10 +251,8 @@ function ClosuresContent() {
           title={`Remove closure for ${selected.roomCode ?? "this room"}?`}
           description={
             <>
-              {roomDate(selected.startsAt)} {roomTime(selected.startsAt)} –{" "}
-              {roomDate(selected.endsAt)} {roomTime(selected.endsAt)} · Cairo. This reopens the
-              interval to booking, subject to teaching schedules and reservations. History is
-              retained.
+              {roomDateTimeRange(selected.startsAt, selected.endsAt)}. This reopens the interval to
+              booking, subject to teaching schedules and reservations. History is retained.
             </>
           }
           actionLabel="Remove closure"

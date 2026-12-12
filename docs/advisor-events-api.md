@@ -1,5 +1,8 @@
 # Advisor events API
 
+Advisors open Events from Room booking. Approved hall requests link to the exact
+owner-scoped reservation in My reservations.
+
 Active advisors can create an event with `POST /api/events`, list their events
 with `GET /api/events`, and read or edit an owned event with
 `GET /api/events/{eventId}` or `PATCH /api/events/{eventId}`. Creation returns

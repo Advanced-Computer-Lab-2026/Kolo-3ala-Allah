@@ -234,7 +234,9 @@ export async function provisionDemoSchedules(
           if (scenario === "not-started") continue;
           const normal = fixture.role === "normal-student";
           const normalGroupNumber =
-            fixture.key === "normal-student-2" || fixture.key === "marketplace-student-b"
+            fixture.key === "normal-student-2" ||
+            fixture.key === "normal-student-3" ||
+            fixture.key === "marketplace-student-b"
               ? "2"
               : fixture.key === "marketplace-student-c"
                 ? "3"

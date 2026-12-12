@@ -465,7 +465,7 @@ describe("staff room management workflows", () => {
     fireEvent.change(screen.getByLabelText("From date (Cairo)"), {
       target: { value: "2026-12-09" },
     });
-    fireEvent.change(screen.getByLabelText("Through date (Cairo)"), {
+    fireEvent.change(screen.getByLabelText("Through date"), {
       target: { value: "2026-12-10" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Apply reservation filters" }));
@@ -506,10 +506,10 @@ describe("staff room management workflows", () => {
   it("creates Cairo closures, retains history and requires a reason to remove one", async () => {
     mount(`/room-management/closures?room=${fictionalRoom.id}`);
     fireEvent.click(await screen.findByRole("button", { name: "Create closure" }));
-    fireEvent.change(screen.getByLabelText("Closure starts (Cairo)"), {
+    fireEvent.change(screen.getByLabelText("Closure starts"), {
       target: { value: "2026-12-09T12:00" },
     });
-    fireEvent.change(screen.getByLabelText("Closure ends (Cairo)"), {
+    fireEvent.change(screen.getByLabelText("Closure ends"), {
       target: { value: "2026-12-09T13:00" },
     });
     fireEvent.change(screen.getByLabelText("Closure reason"), { target: { value: "Maintenance" } });
@@ -543,10 +543,10 @@ describe("staff room management workflows", () => {
     ];
     mount(`/room-management/closures?room=${fictionalRoom.id}`);
     fireEvent.click(await screen.findByRole("button", { name: "Create closure" }));
-    fireEvent.change(screen.getByLabelText("Closure starts (Cairo)"), {
+    fireEvent.change(screen.getByLabelText("Closure starts"), {
       target: { value: "2026-12-09T10:00" },
     });
-    fireEvent.change(screen.getByLabelText("Closure ends (Cairo)"), {
+    fireEvent.change(screen.getByLabelText("Closure ends"), {
       target: { value: "2026-12-09T11:00" },
     });
     fireEvent.change(screen.getByLabelText("Closure reason"), {

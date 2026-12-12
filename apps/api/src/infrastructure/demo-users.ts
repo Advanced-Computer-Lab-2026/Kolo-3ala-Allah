@@ -8,6 +8,15 @@ import {
 } from "./demo-fixtures.js";
 
 const seedTag = demoSeedTag;
+
+export async function getTaggedDemoIdentityIds(auth: Auth): Promise<string[]> {
+  const { adapter } = await auth.$context;
+  const records = await adapter.findMany<{ id: string }>({
+    model: "user",
+    where: [{ field: "seedTag", value: seedTag }],
+  });
+  return records.map(({ id }) => id);
+}
 export async function findTaggedDemoUser(auth: Auth, key: string) {
   const fixture = demoUsers.find((user) => user.key === key);
   if (!fixture) return null;

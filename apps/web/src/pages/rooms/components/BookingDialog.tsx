@@ -16,7 +16,7 @@ import {
   type RoomReservation,
 } from "../../../shared/api/rooms";
 import { useReserveRoom } from "../queries";
-import { roomDate, roomTime } from "../time";
+import { roomDateTimeRange } from "../time";
 
 export type RoomSelection = {
   room: AvailableRoom;
@@ -142,11 +142,7 @@ export function BookingDialog({
         </div>
         <div className="sm:col-span-2">
           <dt className="text-muted">Cairo date and time</dt>
-          <dd>
-            {roomDate(selection.startsAt)}
-            <br />
-            {roomTime(selection.startsAt)} – {roomTime(selection.endsAt)}
-          </dd>
+          <dd>{roomDateTimeRange(selection.startsAt, selection.endsAt)}</dd>
         </div>
       </dl>
       {requestHall && (

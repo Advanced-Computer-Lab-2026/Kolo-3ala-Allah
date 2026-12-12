@@ -7,6 +7,9 @@ export async function readDemoLocationOfferings(session: ClientSession | null = 
   return CourseOffering.find({}).sort({ _id: 1 }).session(session).lean();
 }
 export type DemoLocationOffering = Awaited<ReturnType<typeof readDemoLocationOfferings>>[number];
+export function readOfferingRoomLabels(session: ClientSession) {
+  return CourseOffering.distinct("slots.room").session(session);
+}
 export async function writeDemoLocations(
   offering: DemoLocationOffering,
   locations: ReadonlyMap<string, string>,

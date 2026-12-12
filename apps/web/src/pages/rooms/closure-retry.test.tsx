@@ -29,10 +29,10 @@ it("warns about cancellation and reuses its key after an uncertain response", as
   const done = vi.fn();
   render(<RoomBlockDialog roomId="room" onClose={vi.fn()} onDone={done} />);
   expect(screen.getByText(/automatically cancels overlapping future/)).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("Closure starts (Cairo)"), {
+  fireEvent.change(screen.getByLabelText("Closure starts"), {
     target: { value: "2026-12-09T10:00" },
   });
-  fireEvent.change(screen.getByLabelText("Closure ends (Cairo)"), {
+  fireEvent.change(screen.getByLabelText("Closure ends"), {
     target: { value: "2026-12-09T11:00" },
   });
   fireEvent.change(screen.getByLabelText("Closure reason"), {

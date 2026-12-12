@@ -65,6 +65,9 @@ export const demoUsers: DemoUser[] = [
   ...(process.env.CHRONOS_DEMO_SWAP_FIXTURES === "true"
     ? [{ key: "normal-student-2", role: "normal-student" as const, name: "Mina Youssef" }]
     : []),
+  ...(process.env.CHRONOS_DEMO_NONMATCHING_SWAP_FIXTURE === "true"
+    ? [{ key: "normal-student-3", role: "normal-student" as const, name: "Hana Adel" }]
+    : []),
   ...(process.env.CHRONOS_DEMO_MARKETPLACE_FIXTURES === "true"
     ? [
         {

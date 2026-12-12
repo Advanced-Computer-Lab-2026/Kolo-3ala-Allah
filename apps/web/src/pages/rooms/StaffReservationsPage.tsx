@@ -26,6 +26,8 @@ import {
   cairoDate,
   validDate,
   roomDate,
+  roomDateTimeRange,
+  roomSlotTime,
   roomTime,
   useRoomNow,
   reservationStatus,
@@ -187,7 +189,7 @@ function ReservationsContent() {
             </div>
             <div>
               <label htmlFor="reservation-to" className={detailLabel}>
-                Through date (Cairo)
+                Through date
               </label>
               <input
                 id="reservation-to"
@@ -266,8 +268,7 @@ function ReservationsContent() {
           {query.data && !query.isError && (
             <section aria-label="Staff reservation records" aria-busy={query.isFetching}>
               <p className="text-sm text-muted">
-                {dayRecords.length} {dayRecords.length === 1 ? "reservation" : "reservations"} ·
-                Cairo times
+                {dayRecords.length} {dayRecords.length === 1 ? "reservation" : "reservations"}
               </p>
               <ul className="mt-3 divide-y divide-divider rounded-lg border border-divider bg-white px-3 sm:px-4">
                 {items.map((record) => {
@@ -297,8 +298,7 @@ function ReservationsContent() {
                           {record.attendance !== null ? ` · ${record.attendance} people` : ""}
                         </p>
                         <p className="mt-2 text-sm">
-                          {roomDate(record.startsAt)} · {roomTime(record.startsAt)} –{" "}
-                          {roomTime(record.endsAt)}
+                          {roomDateTimeRange(record.startsAt, record.endsAt)}
                         </p>
                         <dl className="mt-3 space-y-2 text-sm">
                           <div>
@@ -345,7 +345,7 @@ function ReservationsContent() {
                           className={`${glassButton} self-start`}
                           disabled={query.isFetching}
                           onClick={() => setSelected(record)}
-                          aria-label={`Cancel reservation for ${record.roomCode ?? "this room"} on ${roomDate(record.startsAt)} at ${roomTime(record.startsAt)}`}
+                          aria-label={`Cancel reservation for ${record.roomCode ?? "this room"} on ${roomDate(record.startsAt)} at ${roomSlotTime(record.startsAt)}`}
                         >
                           Cancel reservation
                         </button>
@@ -380,9 +380,9 @@ function ReservationsContent() {
           title={`Cancel reservation for ${selected.roomCode ?? "this room"}?`}
           description={
             <>
-              {selected.organizer?.fullName ?? "Organizer"} · {roomDate(selected.startsAt)}{" "}
-              {roomTime(selected.startsAt)} – {roomTime(selected.endsAt)} · Cairo. The organizer
-              will receive the reason. History is retained.
+              {selected.organizer?.fullName ?? "Organizer"} ·{" "}
+              {roomDateTimeRange(selected.startsAt, selected.endsAt)}. The organizer will receive
+              the reason. History is retained.
             </>
           }
           actionLabel="Cancel reservation"

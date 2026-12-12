@@ -222,7 +222,7 @@ it("opens the shared picker for the selected event and retries with the same eve
   fireEvent.click(await screen.findByRole("link", { name: "Research workshop" }));
   fireEvent.click(await screen.findByRole("link", { name: "Request hall" }));
   expect(await screen.findByRole("link", { name: "Research workshop" })).toBeTruthy();
-  const start = await screen.findByLabelText("Start time for H1 (Cairo)");
+  const start = await screen.findByLabelText("Start time for H1");
   fireEvent.change(start, { target: { value: request.startsAt } });
   fireEvent.click(screen.getByRole("button", { name: "Request H1" }));
   fireEvent.change(screen.getByLabelText("Purpose"), { target: { value: request.purpose } });
@@ -357,7 +357,7 @@ it("shows a confirmed reservation and refreshes the event after cancellation", a
   await screen.findByText("Confirmed");
   expect(screen.getByText(/Building Main/)).toBeTruthy();
   expect(screen.getByRole("link", { name: "View reservation" }).getAttribute("href")).toBe(
-    `/rooms/reservations?date=2090-01-01&reservation=${reservation.id}`,
+    `/rooms/reservations?reservation=${reservation.id}`,
   );
   expect(screen.queryByRole("link", { name: "Request hall" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Cancel reservation" }));
@@ -382,7 +382,7 @@ it.each(["advisor", "normal-student"])(
     account.clubHead = role === "normal-student";
     vi.mocked(apiClient.POST).mockResolvedValueOnce(ok({ ...request, eventId: undefined }, 201));
     mount("/rooms/halls");
-    fireEvent.change(await screen.findByLabelText("Start time for H1 (Cairo)"), {
+    fireEvent.change(await screen.findByLabelText("Start time for H1"), {
       target: { value: request.startsAt },
     });
     fireEvent.click(screen.getByRole("button", { name: "Request H1" }));

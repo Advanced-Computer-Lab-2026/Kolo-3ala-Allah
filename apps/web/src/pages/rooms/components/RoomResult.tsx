@@ -7,7 +7,7 @@ import {
   primaryButton,
   subsectionHeading,
 } from "../../../shared/ui/styles";
-import { roomStartOptions, roomTime } from "../time";
+import { roomSlotTime, roomStartOptions } from "../time";
 import type { RoomSelection } from "./BookingDialog";
 
 export function RoomResult({
@@ -53,13 +53,15 @@ export function RoomResult({
         <p className="mt-2 text-sm leading-relaxed text-muted">
           Available:{" "}
           {room.intervals
-            .map((interval) => `${roomTime(interval.startsAt)}–${roomTime(interval.endsAt)}`)
+            .map(
+              (interval) => `${roomSlotTime(interval.startsAt)}–${roomSlotTime(interval.endsAt)}`,
+            )
             .join("; ")}
         </p>
       </div>
       <div className="min-w-0 border-t border-line pt-3">
         <label htmlFor={`room-start-${room.id}`} className={detailLabel}>
-          Start time for {room.code} (Cairo)
+          Start time for {room.code}
         </label>
         <div className="flex flex-wrap items-end gap-2">
           <select
@@ -79,7 +81,7 @@ export function RoomResult({
             )}
             {options.map((value) => (
               <option key={value} value={value}>
-                {roomTime(value)}
+                {roomSlotTime(value)}
               </option>
             ))}
           </select>

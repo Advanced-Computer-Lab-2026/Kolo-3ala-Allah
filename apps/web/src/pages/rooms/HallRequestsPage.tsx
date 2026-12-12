@@ -10,11 +10,13 @@ import { QueryState } from "../../shared/ui/QueryState";
 import { Dialog, DialogClose } from "../../shared/ui/Dialog";
 import {
   badge,
+  contentPanel,
   fieldInput,
   glassButton,
   primaryButton,
   pageIntro,
   pageTitle,
+  sectionHeading,
 } from "../../shared/ui/styles";
 import { useHallAction, useHallRequests } from "./hall-queries";
 import { ReserveRoomContent } from "./ReserveRoomPage";
@@ -22,7 +24,7 @@ import { RoomNavigation } from "./components/RoomNavigation";
 import { StaffRoomError } from "./components/StaffRoomError";
 import { ReviewRoomDialog } from "./components/ReviewRoomDialog";
 import { RoomPagination } from "./components/RoomPagination";
-import { cairoDate, roomDate, roomTime, useRoomNow } from "./time";
+import { cairoDate, roomDate, roomDateTimeRange, roomSlotTime, useRoomNow } from "./time";
 
 function HallAccess({ staff = false, children }: { staff?: boolean; children: ReactNode }) {
   const account = useAccount();
@@ -217,111 +219,110 @@ export function HallRequestsContent({ staff = false }: { staff?: boolean }) {
           />
           {query.data && !query.isError && (
             <>
-              <p className="text-sm text-muted">
+              <p className="mb-2 text-sm text-muted">
                 {query.data.total} {query.data.total === 1 ? "request" : "requests"}
               </p>
-              <ul className="divide-y divide-divider rounded-lg border border-divider bg-white px-3 sm:px-4">
-                {query.data.items.map((record) => {
-                  const current =
-                    record.status === "pending" && Date.parse(record.startsAt) <= now
-                      ? "expired"
-                      : record.status;
-                  return (
-                    <li key={record.id} className="min-w-0 space-y-3 py-5">
-                      <div className="flex flex-wrap items-center gap-3">
-                        <h2 className="break-words text-lg font-bold text-ink">
-                          {record.roomCode}
-                        </h2>
-                        <span
-                          className={
-                            current === "approved"
-                              ? badge.success
-                              : current === "rejected"
-                                ? badge.danger
-                                : badge.neutral
-                          }
-                        >
-                          {labels[current]}
-                        </span>
-                      </div>
-                      {staff && record.eventId && (
-                        <p className="text-sm [overflow-wrap:anywhere]">
-                          Event: {record.eventTitle ?? "Event title unavailable"}
+              {query.data.items.length > 0 && (
+                <ul className={`${contentPanel} divide-y divide-line px-3 sm:px-4`}>
+                  {query.data.items.map((record) => {
+                    const current =
+                      record.status === "pending" && Date.parse(record.startsAt) <= now
+                        ? "expired"
+                        : record.status;
+                    return (
+                      <li key={record.id} className="min-w-0 space-y-2 py-4">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <h2 className={`${sectionHeading} wrap-anywhere`}>{record.roomCode}</h2>
+                          <span
+                            className={
+                              current === "approved"
+                                ? badge.success
+                                : current === "rejected"
+                                  ? badge.danger
+                                  : badge.neutral
+                            }
+                          >
+                            {labels[current]}
+                          </span>
+                        </div>
+                        {staff && record.eventId && (
+                          <p className="text-sm [overflow-wrap:anywhere]">
+                            Event: {record.eventTitle ?? "Event title unavailable"}
+                          </p>
+                        )}
+                        {staff && (
+                          <p className="break-words text-sm">
+                            {record.organizerName || "Advisor account unavailable"}
+                            {record.organizerEmail && (
+                              <span className="text-muted"> · {record.organizerEmail}</span>
+                            )}
+                          </p>
+                        )}
+                        <p className="text-sm">
+                          {roomDateTimeRange(record.startsAt, record.endsAt)} · {record.attendance}{" "}
+                          {record.attendance === 1 ? "person" : "people"}
                         </p>
-                      )}
-                      {staff && (
-                        <p className="break-words text-sm">
-                          {record.organizerName || "Advisor account unavailable"}
-                          {record.organizerEmail && (
-                            <span className="text-muted"> · {record.organizerEmail}</span>
-                          )}
-                        </p>
-                      )}
-                      <p className="text-sm">
-                        {roomDate(record.startsAt)} · {roomTime(record.startsAt)}–
-                        {roomTime(record.endsAt)} · Cairo · {record.attendance} people
-                      </p>
-                      <p className="break-words whitespace-pre-wrap text-sm">{record.purpose}</p>
-                      {record.reason && (
-                        <p className="break-words text-sm">Reason: {record.reason}</p>
-                      )}
-                      {record.decidedAt && (
-                        <p className="text-xs text-muted">
-                          Updated {roomDate(record.decidedAt)} at {roomTime(record.decidedAt)} ·
-                          Cairo
-                        </p>
-                      )}
-                      <div className="flex flex-wrap gap-2">
-                        {current === "pending" &&
-                          (staff ? (
-                            <>
-                              <button
-                                className={primaryButton}
-                                disabled={query.isFetching}
-                                onClick={() => setSelected({ record, action: "approve" })}
-                              >
-                                Approve<span className="sr-only"> {record.roomCode}</span>
-                              </button>
+                        <p className="break-words whitespace-pre-wrap text-sm">{record.purpose}</p>
+                        {record.reason && (
+                          <p className="break-words text-sm">Reason: {record.reason}</p>
+                        )}
+                        {record.decidedAt && (
+                          <p className="text-xs text-muted">
+                            Updated {roomDate(record.decidedAt)} at {roomSlotTime(record.decidedAt)}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap gap-2">
+                          {current === "pending" &&
+                            (staff ? (
+                              <>
+                                <button
+                                  className={primaryButton}
+                                  disabled={query.isFetching}
+                                  onClick={() => setSelected({ record, action: "approve" })}
+                                >
+                                  Approve<span className="sr-only"> {record.roomCode}</span>
+                                </button>
+                                <button
+                                  className={glassButton}
+                                  disabled={query.isFetching}
+                                  onClick={() => setSelected({ record, action: "reject" })}
+                                >
+                                  Reject<span className="sr-only"> {record.roomCode}</span>
+                                </button>
+                              </>
+                            ) : (
                               <button
                                 className={glassButton}
                                 disabled={query.isFetching}
-                                onClick={() => setSelected({ record, action: "reject" })}
+                                onClick={() => setSelected({ record, action: "withdraw" })}
                               >
-                                Reject<span className="sr-only"> {record.roomCode}</span>
+                                Withdraw<span className="sr-only"> {record.roomCode}</span>
                               </button>
-                            </>
-                          ) : (
-                            <button
-                              className={glassButton}
-                              disabled={query.isFetching}
-                              onClick={() => setSelected({ record, action: "withdraw" })}
-                            >
-                              Withdraw<span className="sr-only"> {record.roomCode}</span>
+                            ))}
+                          {staff && (
+                            <button className={glassButton} onClick={() => setInspect(record)}>
+                              Inspect availability
+                              <span className="sr-only"> for {record.roomCode}</span>
                             </button>
-                          ))}
-                        {staff && (
-                          <button className={glassButton} onClick={() => setInspect(record)}>
-                            Inspect availability
-                            <span className="sr-only"> for {record.roomCode}</span>
-                          </button>
-                        )}
-                        {record.reservationId && (
-                          <Link
-                            className={glassButton}
-                            to={
-                              staff
-                                ? `/room-management/reservations?reservation=${record.reservationId}`
-                                : "/rooms/reservations"
-                            }
-                          >
-                            View reservation
-                          </Link>
-                        )}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
+                          )}
+                          {record.reservationId && (
+                            <Link
+                              className={glassButton}
+                              to={
+                                staff
+                                  ? `/room-management/reservations?reservation=${record.reservationId}`
+                                  : `/rooms/reservations?reservation=${record.reservationId}`
+                              }
+                            >
+                              View reservation
+                            </Link>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
               {!query.data.items.length && (
                 <p className="py-6 text-sm text-muted">
                   {validTarget
@@ -413,9 +414,7 @@ export function HallDecisionDialog({
         {action === "approve" ? "Approve" : action === "reject" ? "Reject" : "Withdraw"}{" "}
         {record.roomCode} request
       </h2>
-      <p className="mt-3 text-sm">
-        {roomDate(record.startsAt)} · {roomTime(record.startsAt)}–{roomTime(record.endsAt)} · Cairo
-      </p>
+      <p className="mt-3 text-sm">{roomDateTimeRange(record.startsAt, record.endsAt)}</p>
       <p className="mt-3 text-sm text-muted">
         {action === "approve"
           ? "Approval confirms a reservation if eligibility, availability and booking limits still allow it."

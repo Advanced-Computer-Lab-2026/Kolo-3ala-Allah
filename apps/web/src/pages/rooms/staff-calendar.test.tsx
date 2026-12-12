@@ -131,7 +131,7 @@ it("applies room/status/date filters to month counts, clamps selection and reset
   });
   fireEvent.change(screen.getByLabelText("Reservation status"), { target: { value: "cancelled" } });
   fireEvent.change(screen.getByLabelText("From date (Cairo)"), { target: { value: "2026-12-09" } });
-  fireEvent.change(screen.getByLabelText("Through date (Cairo)"), {
+  fireEvent.change(screen.getByLabelText("Through date"), {
     target: { value: "2026-12-10" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Apply reservation filters" }));

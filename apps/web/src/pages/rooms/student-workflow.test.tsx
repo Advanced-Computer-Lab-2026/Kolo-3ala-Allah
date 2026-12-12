@@ -37,7 +37,7 @@ const room: AvailableRoom = {
   intervals: [{ startsAt: "2026-12-09T08:00:00.000Z", endsAt: "2026-12-09T11:00:00.000Z" }],
 };
 const booking: RoomReservation = {
-  id: "booking-fiction",
+  id: "60927d530653c83ef38e7811",
   roomId: room.id,
   roomCode: room.code,
   building: room.building,
@@ -89,14 +89,16 @@ beforeEach(() => {
         response: new Response(),
       } as never;
     }
-    const filters = (options as { params?: { query?: { view?: string; offset?: number } } })?.params
-      ?.query;
+    const filters = (
+      options as { params?: { query?: { reservationId?: string; view?: string; offset?: number } } }
+    )?.params?.query;
     const view = filters?.view,
       offset = filters?.offset ?? 0;
     const items = records.filter(
       (record) =>
-        view === "all" ||
-        (view === "history" ? record.status !== "confirmed" : record.status === "confirmed"),
+        (!filters?.reservationId || record.id === filters.reservationId) &&
+        (view === "all" ||
+          (view === "history" ? record.status !== "confirmed" : record.status === "confirmed")),
     );
     return {
       data: { items: items.slice(offset, offset + 10), total: items.length, limit: 10, offset },
@@ -127,9 +129,6 @@ function mount(path = "/rooms") {
   );
   return client;
 }
-async function chooseBookingDay() {
-  fireEvent.click(await screen.findByRole("button", { name: /^Wednesday, 9 December 2026/ }));
-}
 async function search() {
   await screen.findByLabelText("Date (Cairo)");
   fireEvent.change(screen.getByLabelText("Date (Cairo)"), { target: { value: "2026-12-09" } });
@@ -137,8 +136,8 @@ async function search() {
 }
 async function choose() {
   await search();
-  await screen.findByLabelText("Start time for Study 101 (Cairo)");
-  fireEvent.change(screen.getByLabelText("Start time for Study 101 (Cairo)"), {
+  await screen.findByLabelText("Start time for Study 101");
+  fireEvent.change(screen.getByLabelText("Start time for Study 101"), {
     target: { value: booking.startsAt },
   });
   fireEvent.click(screen.getByRole("button", { name: "Reserve Study 101" }));
@@ -202,23 +201,20 @@ describe("student reservation workflow", () => {
       roomCode: `Study ${index + 1}`,
     }));
     mount("/rooms/reservations");
-    await chooseBookingDay();
     await screen.findByRole("heading", { name: "Study 1" });
     expect(screen.queryByRole("heading", { name: "Study 11" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await screen.findByRole("heading", { name: "Study 11" });
     expect(screen.queryByRole("heading", { name: "Study 1" })).toBeNull();
     expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "History" }));
-    await screen.findByText("No reservations in this view on this day.", { exact: false });
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "history" } });
+    await screen.findByText("No reservations match this status.", { exact: false });
     expect(calls(vi.mocked(apiClient.GET)).at(-1)?.[1]).toMatchObject({
       params: {
         query: {
           view: "history",
-          dateFrom: "2026-12-01",
-          dateTo: "2026-12-31",
           offset: 0,
-          limit: 100,
+          limit: 10,
         },
       },
     });
@@ -254,7 +250,7 @@ describe("student reservation workflow", () => {
       expect(client.getQueryState(["notification-unread-count"])?.isInvalidated).toBe(true);
       fireEvent.click(screen.getByRole("link", { name: "View My reservations" }));
       await screen.findByText("Project discussion");
-      expect(screen.getByRole("heading", { name: "Wednesday, 9 December 2026" })).toBeTruthy();
+      expect(screen.getByText(/Wed, 9 Dec 2026/)).toBeTruthy();
       expect(screen.getByText("Confirmed")).toBeTruthy();
     },
   );
@@ -275,7 +271,7 @@ describe("student reservation workflow", () => {
           JSON.stringify(options).includes('"facilities":["Whiteboard","Projector"]'),
       ),
     ).toBe(true);
-    fireEvent.change(screen.getByLabelText("Start time for Study 101 (Cairo)"), {
+    fireEvent.change(screen.getByLabelText("Start time for Study 101"), {
       target: { value: booking.startsAt },
     });
     fireEvent.change(screen.getByLabelText("Duration"), { target: { value: "60" } });
@@ -292,9 +288,7 @@ describe("student reservation workflow", () => {
     expect(screen.queryByRole("button", { name: "Find available rooms" })).toBeNull();
     expect(screen.queryByText("Apply the updated filters to see availability.")).toBeNull();
     await screen.findByRole("heading", { name: room.code });
-    expect(
-      (screen.getByLabelText("Start time for Study 101 (Cairo)") as HTMLSelectElement).value,
-    ).toBe("");
+    expect((screen.getByLabelText("Start time for Study 101") as HTMLSelectElement).value).toBe("");
   });
   it("recovers from search failures and provides an honest empty result", async () => {
     failSearch = true;
@@ -363,7 +357,7 @@ describe("student reservation workflow", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Choose another time" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    fireEvent.change(screen.getByLabelText("Start time for Study 101 (Cairo)"), {
+    fireEvent.change(screen.getByLabelText("Start time for Study 101"), {
       target: { value: "2026-12-09T08:15:00.000Z" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Reserve Study 101" }));
@@ -385,7 +379,6 @@ describe("student reservation workflow", () => {
       return { data: cancelled, response: new Response() } as never;
     });
     mount("/rooms/reservations");
-    await chooseBookingDay();
     fireEvent.click(
       await screen.findByRole("button", { name: /Cancel reservation for Study 101/ }),
     );
@@ -402,8 +395,8 @@ describe("student reservation workflow", () => {
       body: { reason: "Meeting moved" },
     });
     expect(screen.getByRole("heading", { name: "Study 102" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "History" }));
-    await screen.findByText("Cancellation reason: Meeting moved");
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "history" } });
+    await screen.findByText("Reason: Meeting moved");
     expect(screen.getByText("Cancelled")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Cancel reservation for/ })).toBeNull();
   });
@@ -417,7 +410,6 @@ describe("student reservation workflow", () => {
         response: new Response(),
       } as never);
     mount("/rooms/reservations");
-    await chooseBookingDay();
     fireEvent.click(
       await screen.findByRole("button", { name: /Cancel reservation for Study 101/ }),
     );
@@ -453,10 +445,7 @@ describe("student reservation workflow", () => {
     ];
     mount("/rooms/reservations");
     await screen.findByText("In progress");
-    fireEvent.click(screen.getByRole("button", { name: "All" }));
-    fireEvent.click(await screen.findByRole("button", { name: /^Monday, 7 December 2026/ }));
     await screen.findByText("Completed");
-    await chooseBookingDay();
     expect(await screen.findByText("Cancelled")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Cancel reservation for/ })).toBeNull();
   });

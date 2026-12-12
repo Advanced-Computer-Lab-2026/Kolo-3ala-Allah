@@ -2,24 +2,35 @@ import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { QueryState } from "../../shared/ui/QueryState";
 import { notify } from "../../shared/ui/messages";
-import { badge, glassButton, pageTitle } from "../../shared/ui/styles";
-import { roomErrorMessage, type RoomReservation } from "../../shared/api/rooms";
-import { useMyRoomMonth } from "./queries";
-import { RoomMonthCalendar } from "./components/RoomMonthCalendar";
-import { calendarDateLabel, monthCells, reservationsOnDate } from "./month";
 import {
-  cairoDate,
+  badge,
+  contentPanel,
+  fieldInput,
+  glassButton,
+  pageIntro,
+  pageTitle,
+  sectionHeading,
+} from "../../shared/ui/styles";
+import {
+  roomErrorMessage,
+  type ReservationFilters,
+  type RoomReservation,
+} from "../../shared/api/rooms";
+import { useMyRoomReservations } from "./queries";
+import {
   canCancelReservation,
   reservationStatus,
   roomDate,
-  roomTime,
+  roomDateTimeRange,
+  roomSlotTime,
   useRoomNow,
-  validDate,
 } from "./time";
 import { StudentRoomsOnly } from "./components/StudentRoomsOnly";
 import { RoomNavigation } from "./components/RoomNavigation";
 import { CancelRoomDialog } from "./components/CancelRoomDialog";
 import { RoomPagination } from "./components/RoomPagination";
+
+const pageSize = 10;
 
 export function MyReservationsPage() {
   return (
@@ -28,107 +39,93 @@ export function MyReservationsPage() {
     </StudentRoomsOnly>
   );
 }
+
 function MyReservationsContent() {
   const [params, setParams] = useSearchParams();
-  const linkedDate = params.get("date");
   const target = params.get("reservation");
-  const now = useRoomNow(),
-    today = cairoDate(now);
-  const [selectedDate, setDate] = useState(today);
-  const date = linkedDate && validDate(linkedDate) ? linkedDate : selectedDate;
-  const [view, setView] = useState<"upcoming" | "history" | "all">(target ? "all" : "upcoming"),
-    [offset, setOffset] = useState(0),
-    [selected, setSelected] = useState<RoomReservation | null>(null),
-    [cancelled, setCancelled] = useState<RoomReservation | null>(null);
+  const validTarget = target && /^[a-f\d]{24}$/i.test(target) ? target : null;
+  const [view, setView] = useState<NonNullable<ReservationFilters["view"]>>("all");
+  const [offset, setOffset] = useState(0);
+  const [selected, setSelected] = useState<RoomReservation | null>(null);
+  const [notice, setNotice] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
-  const query = useMyRoomMonth(date, view);
-  const dayRecords = reservationsOnDate(query.data ?? [], date);
-  const linkedRecord = target ? dayRecords.find((record) => record.id === target) : undefined;
-  const orderedRecords = linkedRecord
-    ? [linkedRecord, ...dayRecords.filter((record) => record.id !== target)]
-    : dayRecords;
-  const pageOffset = Math.min(offset, Math.max(0, Math.floor((dayRecords.length - 1) / 10) * 10));
-  const items = orderedRecords.slice(pageOffset, pageOffset + 10);
-  const counts =
-    query.data && !query.isError
-      ? Object.fromEntries(
-          monthCells(date)
-            .filter((day): day is string => day !== null)
-            .map((day) => [day, reservationsOnDate(query.data, day).length]),
-        )
-      : undefined;
-  function chooseDate(value: string) {
-    if (linkedDate || target) setParams({});
-    setDate(value);
-    setOffset(0);
-  }
+  const now = useRoomNow();
+  const query = useMyRoomReservations(
+    validTarget
+      ? { reservationId: validTarget, view: "all", limit: pageSize, offset: 0 }
+      : { view, limit: pageSize, offset },
+    !target || !!validTarget,
+  );
+
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
   }, []);
+  useEffect(() => {
+    if (!target && query.data && offset > 0 && offset >= query.data.total) {
+      setOffset(Math.max(0, Math.ceil(query.data.total / pageSize) - 1) * pageSize);
+    }
+  }, [offset, query.data, target]);
+
+  function changeView(value: NonNullable<ReservationFilters["view"]>) {
+    setParams({});
+    setView(value);
+    setOffset(0);
+  }
+
   function done(record: RoomReservation) {
     setSelected(null);
-    setCancelled(record);
-    setOffset(0);
+    setNotice(`Reservation for ${record.roomCode ?? "the room"} cancelled. It remains in History.`);
     notify.success(`Reservation for ${record.roomCode ?? "the room"} cancelled.`);
     requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }));
   }
+
   return (
     <div className="mx-auto max-w-4xl">
-      <header className="mb-3">
+      <header className={pageIntro}>
         <h1 className={pageTitle} ref={heading} tabIndex={-1}>
           My reservations
         </h1>
       </header>
       <RoomNavigation />
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div role="group" aria-label="Filter reservations" className="flex flex-wrap gap-2">
-          {(
-            [
-              ["upcoming", "Upcoming"],
-              ["history", "History"],
-              ["all", "All"],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              className={`${glassButton} ${view === value ? "border-accent bg-wash text-secondary" : ""}`}
-              aria-pressed={view === value}
-              onClick={() => {
-                setView(value);
-                setOffset(0);
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+      <div className="mb-3 flex flex-wrap items-end gap-3">
+        <label className="min-w-0 text-sm">
+          Status
+          <select
+            className={fieldInput}
+            value={target ? "all" : view}
+            onChange={(event) => changeView(event.target.value as typeof view)}
+          >
+            <option value="all">All statuses</option>
+            <option value="upcoming">Upcoming and in progress</option>
+            <option value="history">History</option>
+          </select>
+        </label>
+        {!target && (
+          <button
+            className={glassButton}
+            disabled={query.isFetching}
+            onClick={() => void query.refetch()}
+          >
+            Refresh reservations
+          </button>
+        )}
+        {target && (
+          <button className={glassButton} onClick={() => changeView("all")}>
+            Show all reservations
+          </button>
+        )}
       </div>
-      <p className="mb-4 text-sm text-muted">
-        All times are in Cairo. Only future reservations can be cancelled.
-      </p>
-      {cancelled && (
+      {notice && (
         <p role="status" className="mb-4 rounded-lg border border-line bg-wash p-4 text-sm">
-          Reservation for {cancelled.roomCode ?? "the room"} cancelled. It remains in History.
+          {notice}
         </p>
       )}
-      <div className="min-w-0 space-y-3">
-        <details className="max-w-lg">
-          <summary className={`${glassButton} cursor-pointer`}>Choose a reservation date</summary>
-          <div className="mt-2">
-            <RoomMonthCalendar
-              value={date}
-              onChange={chooseDate}
-              today={today}
-              counts={counts}
-              busy={query.isFetching}
-            />
-          </div>
-        </details>
-        <div className="min-w-0 rounded-xl border border-line bg-white p-3 sm:p-4">
-          <h2 className="mb-3 text-lg font-semibold text-ink" aria-live="polite">
-            {calendarDateLabel(date)}
-          </h2>
+      {target && !validTarget ? (
+        <p role="alert">
+          This reservation link is invalid. Choose Show all reservations to continue.
+        </p>
+      ) : (
+        <>
           <QueryState
             pending={query.isPending}
             error={query.isError}
@@ -139,122 +136,87 @@ function MyReservationsContent() {
               "Could not load your reservations. Please try again.",
             )}
           />
-          {query.isFetching && !query.isPending && (
-            <p role="status" className="mb-3 text-sm text-muted">
-              Refreshing reservations…
-            </p>
-          )}
           {query.data && !query.isError && (
             <section aria-label="Your room reservations" aria-busy={query.isFetching}>
-              <p role="status" className="text-sm text-muted">
-                {dayRecords.length}{" "}
-                {view === "upcoming"
-                  ? "upcoming or ongoing"
-                  : view === "history"
-                    ? "past or cancelled"
-                    : "total"}{" "}
-                {dayRecords.length === 1 ? "reservation" : "reservations"}
+              <p role="status" className="mb-2 text-sm text-muted">
+                {query.data.total} {query.data.total === 1 ? "reservation" : "reservations"}
               </p>
-              {dayRecords.length === 0 && (
-                <p className="py-8 text-sm text-muted">
-                  {view === "upcoming"
-                    ? "You have no upcoming reservations on this day."
-                    : "No reservations in this view on this day."}{" "}
-                </p>
-              )}
-              <ul className="mt-3 divide-y divide-line border-t border-line">
-                {items.map((reservation) => {
-                  const status = reservationStatus(reservation, now);
-                  return (
-                    <li
-                      key={reservation.id}
-                      className="grid min-w-0 gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto]"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h2 className="break-words text-base font-semibold text-ink">
+              {query.data.items.length ? (
+                <ul className={`${contentPanel} divide-y divide-line px-3 sm:px-4`}>
+                  {query.data.items.map((reservation) => {
+                    const status = reservationStatus(reservation, now);
+                    return (
+                      <li key={reservation.id} className="min-w-0 space-y-2 py-4">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <h2 className={`${sectionHeading} wrap-anywhere`}>
                             {reservation.roomCode ?? "Room details unavailable"}
                           </h2>
                           <span
                             className={
-                              status === "Cancelled"
-                                ? badge.neutral
-                                : status === "Completed"
-                                  ? badge.neutral
-                                  : badge.accent
+                              status === "Confirmed" || status === "In progress"
+                                ? badge.accent
+                                : badge.neutral
                             }
                           >
                             {status}
                           </span>
-                          {reservation.id === target && (
-                            <span className={badge.neutral}>Linked reservation</span>
-                          )}
                         </div>
-                        <p className="mt-1 break-words text-sm text-muted">
-                          {reservation.building
-                            ? `Building ${reservation.building}`
-                            : "Building not recorded"}
-                          {reservation.attendance !== null
-                            ? ` · ${reservation.attendance} ${reservation.attendance === 1 ? "person" : "people"}`
-                            : ""}
+                        <p className="text-sm">
+                          {roomDateTimeRange(reservation.startsAt, reservation.endsAt)}
+                          {reservation.attendance !== null &&
+                            ` · ${reservation.attendance} ${reservation.attendance === 1 ? "person" : "people"}`}
                         </p>
-                        <p className="mt-2 text-sm">
-                          <time dateTime={reservation.startsAt}>
-                            {roomDate(reservation.startsAt)} · {roomTime(reservation.startsAt)}
-                          </time>
-                          –<time dateTime={reservation.endsAt}>{roomTime(reservation.endsAt)}</time>
-                        </p>
-                        <p className="mt-2 break-words text-sm">
+                        {reservation.building && (
+                          <p className="wrap-anywhere text-sm text-muted">{reservation.building}</p>
+                        )}
+                        <p className="wrap-anywhere whitespace-pre-wrap text-sm">
                           {reservation.purpose ?? "Purpose not recorded"}
                         </p>
                         {reservation.cancellationReason && (
-                          <p className="mt-2 break-words text-sm text-muted">
-                            Cancellation reason: {reservation.cancellationReason}
+                          <p className="wrap-anywhere text-sm">
+                            Reason: {reservation.cancellationReason}
                           </p>
                         )}
-                        {status === "In progress" && (
-                          <p className="mt-2 text-xs text-muted">
-                            This reservation has started and can no longer be cancelled.
-                          </p>
-                        )}
-                      </div>
-                      {canCancelReservation(reservation, now) && (
-                        <div className="self-start">
+                        {canCancelReservation(reservation, now) && (
                           <button
                             type="button"
                             className={glassButton}
                             disabled={query.isFetching}
                             onClick={() => setSelected(reservation)}
-                            aria-label={`Cancel reservation for ${reservation.roomCode ?? "this room"} on ${roomDate(reservation.startsAt)} at ${roomTime(reservation.startsAt)}`}
+                            aria-label={`Cancel reservation for ${reservation.roomCode ?? "this room"} on ${roomDate(reservation.startsAt)} at ${roomSlotTime(reservation.startsAt)}`}
                           >
                             Cancel reservation
                           </button>
-                        </div>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="py-6 text-sm text-muted">
+                  {target
+                    ? "This reservation is unavailable or you do not have access to it."
+                    : "No reservations match this status."}
+                </p>
+              )}
               <RoomPagination
-                offset={pageOffset}
-                count={items.length}
-                total={dayRecords.length}
-                limit={10}
+                offset={target ? 0 : offset}
+                count={query.data.items.length}
+                total={query.data.total}
+                limit={pageSize}
                 pending={query.isFetching}
                 onPage={setOffset}
               />
             </section>
           )}
-        </div>
-      </div>
+        </>
+      )}
       {selected && (
         <CancelRoomDialog
           reservation={selected}
           onClose={() => setSelected(null)}
           onDone={done}
-          onStale={() => {
-            void query.refetch();
-          }}
+          onStale={() => void query.refetch()}
         />
       )}
     </div>

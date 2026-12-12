@@ -4,6 +4,7 @@ import {
   cairoDate,
   reservationStatus,
   roomStartOptions,
+  roomSlotTime,
   roomTime,
   shiftDate,
   validDate,
@@ -51,8 +52,7 @@ describe("Cairo reservation times", () => {
       0,
     );
     expect(starts).toHaveLength(3);
-    expect(roomTime(starts[0]!)).toContain("01:00");
-    expect(roomTime(starts[0]!)).toContain("GMT+3");
+    expect(roomSlotTime(starts[0]!)).toBe("01:00");
   });
   it("keeps repeated autumn times distinct with explicit offsets", () => {
     const starts = roomStartOptions(
@@ -63,8 +63,9 @@ describe("Cairo reservation times", () => {
     );
     expect(starts).toContain("2026-10-29T20:00:00.000Z");
     expect(starts).toContain("2026-10-29T21:00:00.000Z");
-    expect(roomTime("2026-10-29T20:00:00Z")).toContain("23:00 GMT+3");
-    expect(roomTime("2026-10-29T21:00:00Z")).toContain("23:00 GMT+2");
+    expect(roomTime("2026-10-29T20:00:00Z")).toBe("23:00");
+    expect(roomSlotTime("2026-10-29T20:00:00Z")).toBe("23:00 GMT+3");
+    expect(roomSlotTime("2026-10-29T21:00:00Z")).toBe("23:00 GMT+2");
     expect(new Set(starts).size).toBe(starts.length);
   });
   it("derives completion and cancellation eligibility without a background job", () => {

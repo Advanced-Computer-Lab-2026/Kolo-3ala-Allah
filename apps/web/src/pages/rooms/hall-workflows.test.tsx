@@ -153,8 +153,8 @@ it("updates hall availability automatically while retaining explicit staff-appro
   );
   expect(apiClient.POST).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
-  await screen.findByLabelText(`Start time for ${request.roomCode} (Cairo)`);
-  fireEvent.change(screen.getByLabelText(`Start time for ${request.roomCode} (Cairo)`), {
+  await screen.findByLabelText(`Start time for ${request.roomCode}`);
+  fireEvent.change(screen.getByLabelText(`Start time for ${request.roomCode}`), {
     target: { value: new Date(request.startsAt).toISOString() },
   });
   fireEvent.click(screen.getByRole("button", { name: `Request ${request.roomCode}` }));
