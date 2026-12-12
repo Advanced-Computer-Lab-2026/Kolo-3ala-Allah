@@ -117,13 +117,16 @@ describe("student room availability API", () => {
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ message: "Choose 30-minute increments." });
   });
-  it("registers student availability in OpenAPI while leaving it outside unreviewed chatbot workflows", () => {
+  it("registers role-scoped student availability in OpenAPI and the reviewed operation catalog", () => {
     expect(generateOpenApiDocument().paths!["/api/rooms/availability"]!.get).toBeDefined();
     expect(
-      getChronosOperationCatalog().some(
-        (operation) => operation.path === "/api/rooms/availability",
-      ),
-    ).toBe(false);
-    expect(findAllowedOperation("normal-student", "GET", "/api/rooms/availability")).toBeNull();
+      getChronosOperationCatalog()
+        .filter((operation) => operation.path === "/api/rooms/availability")
+        .map((operation) => `${operation.method} ${operation.path}`),
+    ).toEqual(["GET /api/rooms/availability"]);
+    expect(
+      findAllowedOperation("normal-student", "GET", "/api/rooms/availability")?.allowedRoles,
+    ).toEqual(["normal-student", "advising-student", "advisor"]);
+    expect(findAllowedOperation("coordinator", "GET", "/api/rooms/availability")).toBeNull();
   });
 });

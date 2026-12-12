@@ -48,7 +48,7 @@ export function RoomFacilityPicker({
   return (
     <div
       ref={root}
-      className="min-w-0"
+      className="relative min-w-0"
       onBlur={(event) => {
         if (
           event.relatedTarget instanceof Node &&
@@ -102,7 +102,10 @@ export function RoomFacilityPicker({
         </div>
       )}
       {open && !disabled && (
-        <div id={`${id}-choices`} className="mt-2 rounded-lg border border-line bg-white p-2">
+        <div
+          id={`${id}-choices`}
+          className="absolute z-20 mt-1 w-full min-w-0 rounded-lg border border-line bg-white p-2 shadow-lg"
+        >
           <fieldset aria-label={label} className="max-h-60 overflow-y-auto overscroll-contain">
             {options.map((option) => {
               const key = option.trim().toLowerCase(),

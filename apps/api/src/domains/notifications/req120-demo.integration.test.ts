@@ -116,6 +116,20 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         byType.get("graduation.plan-submitted")!.source!.entityId,
       ).lean();
       expect(plan).toMatchObject({ studentUserId: id("advising-student-6"), status: "submitted" });
+      const acceptedPlan = await GraduationPlan.findOne({
+        studentUserId: id("advising-student-2"),
+        seedTag: { $ne: null },
+      }).lean();
+      expect(acceptedPlan).toMatchObject({
+        status: "accepted",
+        decidedBy: coordinatorId,
+      });
+      expect(
+        await Notification.countDocuments({
+          recipientUserId: id("advising-student-2"),
+          eventId: `graduation:plan:${acceptedPlan!._id}:accepted`,
+        }),
+      ).toBe(1);
       expect(byType.get("graduation.plan-submitted")!.actionUrl).toBe(
         `/graduation-plan?student=${id("advising-student-6")}`,
       );
@@ -295,6 +309,12 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         expect.objectContaining({ eventId: "unrelated-req120-event", recipientUserId: stranger }),
       ]);
       expect(await GraduationPlan.countDocuments({ seedTag: { $ne: null } })).toBe(0);
+      expect(
+        await Notification.countDocuments({
+          eventId: { $regex: /^graduation:plan:.+:accepted$/ },
+          recipientUserId: id("advising-student-2"),
+        }),
+      ).toBe(0);
       expect(await ExitExamRequest.countDocuments({ seedTag: { $ne: null } })).toBe(0);
       expect(await ExtraHoursRequest.countDocuments({ seedTag: { $ne: null } })).toBe(0);
       expect(await AcademicCourseRecord.countDocuments({ seedTag: { $ne: null } })).toBe(0);

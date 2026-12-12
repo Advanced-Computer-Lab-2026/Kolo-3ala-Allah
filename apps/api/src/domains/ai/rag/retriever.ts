@@ -173,6 +173,30 @@ const DOMAIN_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
   builder: ["timetable", "draft", "advising", "preview", "group"],
   confirm: ["confirmation", "action", "approve", "cancel"],
   mcp: ["agent", "connect", "ai"],
+  insight: ["insights", "trend", "analytics", "recommendation", "probation", "gpa", "advisory"],
+  insights: ["insight", "trend", "analytics", "recommendation", "probation", "gpa", "advisory"],
+  trend: ["trends", "insight", "insights", "analytics", "gpa", "probation", "progress"],
+  trends: ["trend", "insight", "insights", "analytics", "gpa", "probation", "progress"],
+  analytics: ["insight", "insights", "trend", "trends", "gpa", "probation", "recommendation"],
+  "gpa trend": ["insight", "insights", "trend", "gpa", "probation", "analytics"],
+  "probation trend": ["insight", "insights", "trend", "probation", "standing", "analytics"],
+  recommendation: ["recommendations", "insight", "insights", "advisory", "semester", "regenerate"],
+  recommendations: ["recommendation", "insight", "insights", "advisory", "semester", "regenerate"],
+  "semester recommendation": [
+    "recommendation",
+    "recommendations",
+    "notification",
+    "term",
+    "insight",
+    "insights",
+    "advisory",
+  ],
+  "at-risk": ["probation", "flagged", "insight", "insights", "trend", "failed", "behind"],
+  risk: ["at-risk", "probation", "flagged", "insight", "insights", "trend", "behind"],
+  "out of date": ["stale", "outdated", "cached", "regenerate", "insight", "insights"],
+  stale: ["outdated", "cached", "regenerate", "insight", "insights", "recommendation"],
+  outdated: ["stale", "cached", "regenerate", "insight", "insights", "recommendation"],
+  regenerate: ["refresh", "cached", "stale", "insight", "insights", "recommendation", "confirm"],
 };
 
 const BM25_K1 = 1.5;
@@ -244,6 +268,21 @@ function expandQueryTerms(query: string): Map<string, number> {
       for (const synonym of synonyms) {
         for (const synToken of tokenize(synonym)) {
           addWeight(synToken, 0.45);
+        }
+      }
+    }
+  }
+
+  const normalizedQuery = query.toLowerCase().replace(/-/g, " ");
+  for (const [key, synonyms] of Object.entries(DOMAIN_SYNONYMS)) {
+    if (!key.includes(" ") && !key.includes("-")) {
+      continue;
+    }
+    const normalizedKey = key.replace(/-/g, " ");
+    if (normalizedQuery.includes(normalizedKey)) {
+      for (const synonym of synonyms) {
+        for (const synToken of tokenize(synonym)) {
+          addWeight(synToken, 0.55);
         }
       }
     }

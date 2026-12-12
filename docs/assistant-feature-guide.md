@@ -204,6 +204,90 @@ administrators use
 `POST /api/finance/extra-hours/financial-records/{requestId}/reversal` and
 `POST /api/finance/extra-hours/financial-records/{requestId}/reversal-request/decline`.
 
+## Academic insights and recommendations
+
+Academic insights help authorized staff follow multi-term academic trends and
+request AI-assisted summaries, and give students a once-per-term advisory
+notification. Access follows least privilege and is enforced by Chronos on
+every request:
+
+- **Advisors** see only their assigned students (`assignedAdvisorId`). This is
+  stricter than the general advising roster; an advisor cannot view trends,
+  flagged lists, cached analyses or recommendations for unassigned students.
+- **Coordinators** see all students, both normal and advising.
+- **Administrators** see the whole university.
+- **Normal students and advising students** cannot open the **Academic
+  insights** page (`/insights`) or read any staff group analysis or staff
+  per-student recommendations. Students can read only their own per-semester
+  recommendation notifications.
+
+Filters by major, semester, student type or academic term narrow the viewer's
+scope and never widen it.
+
+On the **Academic insights** page (`/insights`), staff view per-term trends
+calculated from recorded academic results and workflow records:
+
+- **Term GPA trends:** weighted by catalogue credit hours from recorded course
+  and makeup attempts. On the GUC scale a lower GPA is better, and academic
+  probation starts at GPA 3.70 or above.
+- **Academic standing transitions:** how many students moved onto probation,
+  stayed on probation or recovered to good academic standing each term.
+- **Course outcomes:** pass, fail and makeup rates per course and term.
+- **Credit-hour progress:** completed credit hours compared against expected
+  hours for each student's semester.
+- **Bachelor project eligibility gaps:** students missing semester 1–6 courses
+  or incomplete English and RPW requirements.
+- **Advising overview:** breakdown of advising reasons, time spent in each
+  workflow status and current blocking steps.
+- **Expandable summaries:** flagged groups (such as students on probation,
+  with repeated course failures, behind on expected hours or blocked in
+  advising) expand to readable student names and flag reasons within the
+  viewer's scope, and open each student's details panel.
+
+Staff can request on-demand AI analyses:
+
+- **Group analysis** on the **Academic insights** page (`/insights`) analyzes
+  aggregated metrics only (never student names, student IDs or emails), cites
+  the metric behind each conclusion and labels possible causes as suggestions.
+- **Per-student recommendations** on a student's details panel are grounded in
+  Chronos academic rules first (eligible courses, prerequisites, offering
+  seasons, credit-hour allowance, bachelor eligibility and workflow status)
+  and also show the student's per-semester notification history.
+- **Regenerating:** staff can regenerate a cached group analysis or
+  per-student recommendation on demand. Regenerating replaces the cached entry
+  for that scope. When requested in chat, regenerating always asks for
+  confirmation first. Students cannot regenerate analyses.
+
+**Per-semester student notifications:** active normal students and advising
+students who have recorded results from at least one completed term receive
+one advisory recommendation notification at the start of each Winter and
+Spring term (`Africa/Cairo` time, before the term's advising deadline). Each
+notification gives 1–3 concrete, rule-grounded next steps (such as eligible
+courses, missing English or RPW requirements, or probation hour limits) in an
+encouraging, factual tone. It never includes risk scores, failure predictions,
+comparisons with other students or staff-only assessment notes. Students with
+no recorded results are skipped.
+
+**Out of date (stale) cached insights:** every cached group analysis,
+per-student recommendation and per-semester recommendation records its UTC
+generation time, AI model and latest source record date. If underlying grades,
+makeups, academic standing, current semester, advisor assignment or workflow
+status change after generation, the cached insight is marked **Out of date**
+until staff regenerate it.
+
+**Advisory only:** all AI insights and recommendations are labelled as
+AI-generated with their model and generation time. They are advisory only and
+never change academic records, standings, schedules or workflows.
+
+Assistant tools: staff (advisors, coordinators and administrators) use
+`get_insights_summary` (scoped trends and cached group analysis),
+`get_student_recommendations` (scoped student rule context, cached
+recommendation and semester history) and `regenerate_insights_analysis`
+(requires confirmation). Staff can also expand a flagged summary through
+`execute_chronos_operation` using `GET /api/insights/summaries/{summaryId}`.
+Students (normal and advising) use `get_my_term_recommendation` to read only
+their own per-semester recommendations.
+
 ## Connecting an external AI agent
 
 Signed-in users can connect their own MCP-capable AI agent to Chronos on the

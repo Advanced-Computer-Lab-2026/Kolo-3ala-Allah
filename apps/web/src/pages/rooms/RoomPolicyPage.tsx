@@ -11,7 +11,8 @@ import {
   spinner,
 } from "../../shared/ui/styles";
 import { useStaffRoomPolicy, useEditStaffRoomPolicy } from "./staff-queries";
-import { StaffRoomsOnly, StaffRoomNavigation } from "./components/StaffRoomsOnly";
+import { StaffRoomsOnly } from "./components/StaffRoomsOnly";
+import { RoomNavigation } from "./components/RoomNavigation";
 import { StaffRoomError } from "./components/StaffRoomError";
 
 export function RoomPolicyPage() {
@@ -26,7 +27,7 @@ function PolicyContent() {
   return (
     <div className="mx-auto max-w-4xl">
       <h1 className={`${pageTitle} mb-6`}>Room booking limits</h1>
-      <StaffRoomNavigation />
+      <RoomNavigation staff />
       <QueryState pending={query.isPending} error={query.isError} retry={() => query.refetch()} />
       {query.data && (
         <PolicyForm

@@ -230,17 +230,29 @@ describe("room staff HTTP permissions, privacy and validation", () => {
       expect(await response.json()).toEqual({ message: "Reservation cannot be cancelled." });
     },
   );
-  it("registers five staff operations without changing the reviewed chatbot catalogue", () => {
+  it("registers the five reviewed staff operations with staff-only scope", () => {
     const paths = generateOpenApiDocument().paths!;
     expect(paths["/api/rooms/staff/reservations"]!.get).toBeDefined();
     expect(paths["/api/rooms/staff/reservations/{reservationId}/cancel"]!.post).toBeDefined();
     expect(paths["/api/rooms/staff/blocks"]!.get).toBeDefined();
     expect(paths["/api/rooms/staff/blocks"]!.post).toBeDefined();
     expect(paths["/api/rooms/staff/blocks/{blockId}/remove"]!.post).toBeDefined();
+    const operations = getChronosOperationCatalog().filter((operation) =>
+      operation.path.startsWith("/api/rooms/staff/"),
+    );
+    expect(operations.map((operation) => `${operation.method} ${operation.path}`).sort()).toEqual([
+      "GET /api/rooms/staff/blocks",
+      "GET /api/rooms/staff/reservations",
+      "POST /api/rooms/staff/blocks",
+      "POST /api/rooms/staff/blocks/{blockId}/remove",
+      "POST /api/rooms/staff/reservations/{reservationId}/cancel",
+    ]);
     expect(
-      getChronosOperationCatalog().some((operation) =>
-        operation.path.startsWith("/api/rooms/staff/"),
+      operations.every(
+        (operation) =>
+          JSON.stringify(operation.allowedRoles) ===
+          JSON.stringify(["coordinator", "administrator"]),
       ),
-    ).toBe(false);
+    ).toBe(true);
   });
 });

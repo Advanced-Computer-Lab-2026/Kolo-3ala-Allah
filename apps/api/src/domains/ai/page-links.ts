@@ -259,6 +259,32 @@ const pages: readonly PageDescriptor[] = [
     keywords: ["mandatory", "removal", "mandatory_course_removal"],
     requirements: [65, 66, 67, 68, 69],
   },
+  {
+    to: "/insights",
+    title: "Academic insights",
+    description:
+      "Scoped per-term academic trends, expandable flagged summaries, and on-demand AI group analysis.",
+    roles: ["advisor", "coordinator", "administrator"],
+    keywords: [
+      "insight",
+      "insights",
+      "trend",
+      "trends",
+      "analytics",
+      "probation",
+      "gpa",
+      "recommendation",
+      "recommendations",
+      "at-risk",
+      "progress",
+      "bachelor eligibility",
+      "out of date",
+      "regenerate",
+      "get_insights_summary",
+      "get_student_recommendations",
+      "regenerate_insights_analysis",
+    ],
+  },
 ];
 
 export function selectSuggestedPages(options: {

@@ -11,7 +11,10 @@ import {
   req117DemoCoordinatorNoticeCount,
   req117DemoExampleCount,
 } from "../domains/notifications/demo-req117.js";
-import { req120DemoEventIds } from "../domains/notifications/demo-req120.js";
+import {
+  req120AcceptedPlanNoticeCount,
+  req120DemoEventIds,
+} from "../domains/notifications/demo-req120.js";
 import { weeklyScheduleSchema } from "../domains/schedules/calendar-contract.js";
 import { attendedYearsSchema, transcriptSchema } from "../domains/transcripts/contract.js";
 import { walletSummarySchema } from "../domains/finance/contract.js";
@@ -117,18 +120,19 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("demo scenario acceptance", () =>
     const key = "advising-student-2";
     const first = notificationPageSchema.parse(await read(key, "/notifications?limit=20"));
     expect(first.items).toHaveLength(20);
-    expect(first.unreadCount).toBe(13);
+    expect(first.unreadCount).toBe(14);
+    expect(first.items.some((item) => item.type === "graduation.plan-accepted")).toBe(true);
     expect(first.nextCursor).not.toBeNull();
     const second = notificationPageSchema.parse(
       await read(key, `/notifications?limit=20&cursor=${encodeURIComponent(first.nextCursor!)}`),
     );
-    expect(second.items).toHaveLength(5);
+    expect(second.items).toHaveLength(6);
     expect(second.nextCursor).toBeNull();
-    expect(new Set([...first.items, ...second.items].map((item) => item.id)).size).toBe(25);
+    expect(new Set([...first.items, ...second.items].map((item) => item.id)).size).toBe(26);
     const unread = notificationPageSchema.parse(
       await read(key, "/notifications?filter=unread&limit=50"),
     );
-    expect(unread.items).toHaveLength(13);
+    expect(unread.items).toHaveLength(14);
     expect(unread.items.every((item) => item.readAt === null)).toBe(true);
     const target = unread.items[0]!;
     expect(
@@ -153,7 +157,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("demo scenario acceptance", () =>
       "Tester edited demo transaction label",
     );
     expect((await Notification.findById(target.id).lean())!.readAt).toEqual(readAt);
-    expect((await read(key, "/notifications/unread-count")).unreadCount).toBe(12);
+    expect((await read(key, "/notifications/unread-count")).unreadCount).toBe(13);
     // REQ-119 demo advisor examples are verified in req119-demo.integration.test.ts.
     // 24 pagination examples, the REQ-117 student examples and one REQ-120 example per
     // event type for the Coordinator.
@@ -164,7 +168,8 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("demo scenario acceptance", () =>
         24 +
         req117DemoExampleCount() +
         Object.keys(req120DemoEventIds).length +
-        req117DemoCoordinatorNoticeCount,
+        req117DemoCoordinatorNoticeCount +
+        req120AcceptedPlanNoticeCount,
     );
   }, 30_000);
 

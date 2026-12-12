@@ -1071,11 +1071,6 @@ export function AssistantPanel({
                                         </span>
                                       )}
                                     </span>
-                                    {entry.requirementId !== undefined && (
-                                      <span className={`${badge.neutral} tabular-nums`}>
-                                        Req {entry.requirementId}
-                                      </span>
-                                    )}
                                     <Icon
                                       name="arrow"
                                       className="size-4 shrink-0 text-muted transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-secondary motion-reduce:transition-none"

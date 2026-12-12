@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { useState } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -23,12 +23,12 @@ afterEach(() => {
   clients.splice(0).forEach((c) => c.clear());
   vi.restoreAllMocks();
 });
-function mount(page: React.ReactNode) {
+function mount(page: React.ReactNode, path = "/") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   clients.push(client);
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>{page}</MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>{page}</MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -126,7 +126,8 @@ it.each(["normal-student", "advising-student", "advisor"])(
         response: new Response(),
       } as never;
     });
-    mount(<MyReservationsPage />);
+    mount(<MyReservationsPage />, "/rooms/reservations");
+    fireEvent.click(screen.getByText("Choose a reservation date"));
     const day = await screen.findByRole("button", {
       name: "Wednesday, 9 December 2026, 101 reservations",
     });
@@ -137,7 +138,13 @@ it.each(["normal-student", "advising-student", "advisor"])(
     await screen.findByText("Meeting 10");
     expect(screen.queryByText("Meeting 0")).toBeNull();
     expect(screen.queryByRole("button", { name: "Refresh reservations" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Reserve a room" })).toBeNull();
+    const navigation = within(screen.getByRole("navigation", { name: "Room booking" }));
+    expect(navigation.getByRole("link", { name: "Reserve a room" }).getAttribute("href")).toBe(
+      "/rooms",
+    );
+    expect(
+      navigation.getByRole("link", { name: "My reservations" }).getAttribute("aria-current"),
+    ).toBe("page");
   },
 );
 it("keeps failed month loads recoverable without showing invented zero counts", async () => {
@@ -152,10 +159,11 @@ it("keeps failed month loads recoverable without showing invented zero counts", 
   await screen.findByText("Could not load your reservations. Please try again.");
   expect(screen.queryByRole("button", { name: /0 reservations/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  fireEvent.click(screen.getByText("Choose a reservation date"));
   await screen.findByRole("button", { name: "Tuesday, 8 December 2026, 0 reservations" });
   expect(get).toHaveBeenCalledTimes(2);
 });
-it("uses calendar selection for availability and removes the header reservations button", async () => {
+it("uses one date field for availability and links to personal reservations", async () => {
   const get = vi.spyOn(apiClient, "GET").mockImplementation(
     async (path) =>
       ({
@@ -174,8 +182,9 @@ it("uses calendar selection for availability and removes the header reservations
       }) as never,
   );
   mount(<ReserveRoomPage />);
-  fireEvent.click(await screen.findByRole("button", { name: "Wednesday, 9 December 2026" }));
-  expect((screen.getByLabelText("Date (Cairo)") as HTMLInputElement).value).toBe("2026-12-09");
+  const date = await screen.findByLabelText("Date (Cairo)");
+  fireEvent.change(date, { target: { value: "2026-12-09" } });
+  expect((date as HTMLInputElement).value).toBe("2026-12-09");
   await screen.findByText(/No rooms match these filters/);
   expect(
     (get.mock.calls as unknown as Array<[string, unknown]>)
@@ -184,5 +193,8 @@ it("uses calendar selection for availability and removes the header reservations
   ).toMatchObject({
     params: { query: { date: "2026-12-09" } },
   });
-  expect(screen.queryByRole("link", { name: "My reservations" })).toBeNull();
+  const navigation = within(screen.getByRole("navigation", { name: "Room booking" }));
+  expect(navigation.getByRole("link", { name: "My reservations" }).getAttribute("href")).toBe(
+    "/rooms/reservations",
+  );
 });

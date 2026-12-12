@@ -1,17 +1,57 @@
 import type { Auth } from "../../infrastructure/auth.js";
+import { createHash } from "node:crypto";
 import { comparisonDemoStudent, demoSeedTag } from "../../infrastructure/demo-fixtures.js";
-import { getTaggedDemoUsers } from "../../infrastructure/demo-users.js";
+import { findTaggedDemoUser, getTaggedDemoUsers } from "../../infrastructure/demo-users.js";
 import { getStudentProfile } from "../accounts/service.js";
 import { calendarService } from "../schedules/calendar-service.js";
 import { demoTermId } from "../terms/demo-terms.js";
 import { getAcademicTerm, isBeforeTermDeadline } from "../terms/service.js";
-import { SlotChangeRequest } from "./model.js";
+import { SlotChangeRequest, SwapRequest } from "./model.js";
 import { requestsService } from "./service.js";
 
 const comparisonPreferenceNotes = {
-  lab: "Demo comparison: inspect the available alternative lab group.",
-  lecture: "Demo comparison: inspect the alternative lecture's timetable clash.",
+  lab: "Please move my lab to a later group if a seat is available.",
+  lecture: "I would prefer an earlier lecture if it fits my timetable.",
 } as const;
+
+export async function provisionPresentationSwapHistory(auth: Auth, mode: "create" | "delete") {
+  if (mode === "delete") {
+    await SwapRequest.deleteMany({ seedTag: demoSeedTag });
+    return;
+  }
+
+  const user = await findTaggedDemoUser(auth, "normal-student-2");
+  if (!user) return;
+  const profile = await getStudentProfile(user.id);
+  if (profile?.seedTag !== demoSeedTag) return;
+  const open = await SwapRequest.findOne({ requester: profile._id, status: "Open" }).lean();
+  if (!open) return;
+  for (const [index, status] of (["Withdrawn", "Expired"] as const).entries()) {
+    const id = createHash("sha256")
+      .update(`swap-history:${user.id}:${status}`)
+      .digest("hex")
+      .slice(0, 24);
+    const date = new Date(open.createdAt.getTime() - (index + 1) * 86_400_000);
+    await SwapRequest.updateOne(
+      { _id: id, seedTag: demoSeedTag },
+      {
+        $setOnInsert: {
+          requester: open.requester,
+          academicTermId: open.academicTermId,
+          currentGroup: open.currentGroup,
+          currentGroupTemplateId: open.currentGroupTemplateId,
+          currentSchedule: open.currentSchedule,
+          desiredGroups: open.desiredGroups,
+          desiredGroupTemplateIds: open.desiredGroupTemplateIds,
+          status,
+          createdAt: date,
+          updatedAt: date,
+        },
+      },
+      { upsert: true, timestamps: false, runValidators: true },
+    );
+  }
+}
 
 /**
  * Remove every slot-change request of the tagged comparison demo student (the REQ-40 Pending
@@ -65,4 +105,45 @@ export async function provisionDemoSlotChangeRequests(auth: Auth) {
       preferenceNote: comparisonPreferenceNotes[component],
     });
   }
+}
+
+export async function provisionCampusSlotChangeHistory(auth: Auth) {
+  const student = await findTaggedDemoUser(auth, comparisonDemoStudent.key);
+  if (!student) return;
+  const profile = await getStudentProfile(student.id);
+  if (profile?.seedTag !== demoSeedTag || !profile.assignedAdvisorId) return;
+  const request = await SlotChangeRequest.findOne({
+    requester: profile._id,
+    academicTermId: demoTermId,
+    status: "Pending",
+    componentType: "lab",
+  }).lean();
+  if (!request) return;
+  const id = createHash("sha256")
+    .update(`slot-change-history:${student.id}`)
+    .digest("hex")
+    .slice(0, 24);
+  const reviewedAt = new Date(request.createdAt.getTime() - 86_400_000);
+  await SlotChangeRequest.updateOne(
+    { _id: id, requester: profile._id },
+    {
+      $setOnInsert: {
+        requester: profile._id,
+        academicTermId: request.academicTermId,
+        scheduleId: request.scheduleId,
+        scheduleRevision: request.scheduleRevision,
+        courseCode: request.courseCode,
+        componentType: request.componentType,
+        currentSlot: request.currentSlot,
+        preferenceNote: "Please move the lab to the last group on Tuesday.",
+        responseNote: "That group has reached capacity.",
+        reviewedBy: profile.assignedAdvisorId,
+        status: "Rejected",
+        reviewedAt,
+        createdAt: new Date(reviewedAt.getTime() - 86_400_000),
+        updatedAt: reviewedAt,
+      },
+    },
+    { upsert: true, runValidators: true, timestamps: false },
+  );
 }

@@ -10,18 +10,23 @@ import {
   type AdvisorEvent,
 } from "../../shared/api/events";
 import { Dialog, DialogClose } from "../../shared/ui/Dialog";
+import { Icon } from "../../shared/ui/Icon";
 import { notify } from "../../shared/ui/messages";
 import { QueryState } from "../../shared/ui/QueryState";
 import {
   badge,
+  contentPanel,
+  sectionHeading,
   detailLabel,
   fieldInput,
   glassButton,
-  pageIntro,
+  iconLean,
   pageTitle,
   primaryButton,
+  textLink,
 } from "../../shared/ui/styles";
 import { HallDecisionDialog } from "../rooms/HallRequestsPage";
+import { RoomNavigation } from "../rooms/components/RoomNavigation";
 import { CancelRoomDialog } from "../rooms/components/CancelRoomDialog";
 import { cairoDate, roomDate, roomTime } from "../rooms/time";
 
@@ -37,11 +42,15 @@ const statusLabels = {
 } satisfies Record<AdvisorEvent["booking"]["status"], string>;
 
 function BookingStatus({ status }: { status: AdvisorEvent["booking"]["status"] }) {
-  return (
-    <span className={status === "confirmed" ? badge.success : badge.neutral}>
-      {statusLabels[status]}
-    </span>
-  );
+  const tone =
+    status === "confirmed"
+      ? badge.success
+      : status === "pending"
+        ? badge.warning
+        : status === "rejected" || status === "cancelled"
+          ? badge.danger
+          : badge.neutral;
+  return <span className={tone}>{statusLabels[status]}</span>;
 }
 
 export function EventsPage() {
@@ -77,13 +86,14 @@ function EventList({ userId }: { userId: string }) {
   const [creating, setCreating] = useState(false);
   const navigate = useNavigate();
   return (
-    <div className="mx-auto max-w-6xl">
-      <header className={pageIntro}>
+    <div className="mx-auto max-w-3xl">
+      <header className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
         <h1 className={pageTitle}>Events</h1>
         <button className={primaryButton} onClick={() => setCreating(true)}>
           Create event
         </button>
       </header>
+      <RoomNavigation />
       <QueryState
         pending={query.isPending}
         error={query.isError}
@@ -94,18 +104,46 @@ function EventList({ userId }: { userId: string }) {
       {query.data &&
         !query.isError &&
         (query.data.items.length ? (
-          <ul className="divide-y divide-line border-y border-line">
-            {query.data.items.map((event) => (
-              <li key={event.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <Link
-                  to={`/events/${event.id}`}
-                  className={`${glassButton} min-w-0 whitespace-normal text-left [overflow-wrap:anywhere]`}
-                >
-                  {event.title}
-                </Link>
-                <BookingStatus status={event.booking.status} />
-              </li>
-            ))}
+          <ul className={`${contentPanel} divide-y divide-line`}>
+            {query.data.items.map((event) => {
+              const slot = event.booking.reservation ?? event.booking.request;
+              return (
+                <li key={event.id}>
+                  <Link
+                    to={`/events/${event.id}`}
+                    aria-labelledby={`event-title-${event.id}`}
+                    aria-describedby={`event-booking-${event.id}`}
+                    className="group flex min-h-11 min-w-0 items-center gap-2 rounded-lg px-4 py-2.5 text-left transition-colors duration-150 hover:bg-wash focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none sm:px-5"
+                  >
+                    <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1">
+                      <div className="min-w-0">
+                        <span
+                          id={`event-title-${event.id}`}
+                          className="block wrap-anywhere text-sm font-semibold text-ink"
+                        >
+                          {event.title}
+                        </span>
+                        {slot && (
+                          <span className="mt-1 block wrap-anywhere text-xs text-muted">
+                            {slot.roomCode && `${slot.roomCode} · `}
+                            <time dateTime={slot.startsAt}>
+                              {roomDate(slot.startsAt)} · {roomTime(slot.startsAt)} Cairo
+                            </time>
+                          </span>
+                        )}
+                      </div>
+                      <span id={`event-booking-${event.id}`}>
+                        <BookingStatus status={event.booking.status} />
+                      </span>
+                    </div>
+                    <Icon
+                      name="chevronRight"
+                      className={`${iconLean} size-4 text-muted motion-reduce:transition-none`}
+                    />
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         ) : (
           <p className="text-sm text-muted">You haven’t created any events yet.</p>
@@ -139,8 +177,9 @@ function EventDetail({ userId, eventId }: { userId: string; eventId: string }) {
     requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }));
   }
   return (
-    <div className="mx-auto max-w-6xl">
-      <Link className={`${glassButton} mb-4`} to="/events">
+    <div className="mx-auto max-w-3xl">
+      <Link className={`${textLink} mb-1 min-h-11`} to="/events">
+        <Icon name="chevronLeft" />
         Back to events
       </Link>
       <QueryState
@@ -152,7 +191,7 @@ function EventDetail({ userId, eventId }: { userId: string; eventId: string }) {
       />
       {event && booking && (
         <>
-          <header className={pageIntro}>
+          <header className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
             <h1
               ref={heading}
               tabIndex={-1}
@@ -165,20 +204,19 @@ function EventDetail({ userId, eventId }: { userId: string; eventId: string }) {
             </button>
           </header>
           {event.description && (
-            <p className="mb-6 whitespace-pre-wrap [overflow-wrap:anywhere]">{event.description}</p>
+            <p className="mb-4 max-w-prose whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-muted">
+              {event.description}
+            </p>
           )}
-          <section
-            aria-labelledby="event-booking-title"
-            className="space-y-3 border-y border-line py-5"
-          >
-            <div className="flex flex-wrap items-center gap-3">
-              <h2 id="event-booking-title" className="text-lg font-semibold">
+          <section aria-labelledby="event-booking-title" className={contentPanel}>
+            <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2.5">
+              <h2 id="event-booking-title" className={sectionHeading}>
                 Hall booking
               </h2>
               <BookingStatus status={booking.status} />
             </div>
             {slot && (
-              <div className="space-y-1 text-sm [overflow-wrap:anywhere]">
+              <div className="space-y-1 px-4 pt-3 text-sm wrap-anywhere">
                 <p>
                   {slot.roomCode ?? request?.roomCode ?? "Hall details unavailable"}
                   {reservation?.building && ` · Building ${reservation.building}`}
@@ -198,29 +236,32 @@ function EventDetail({ userId, eventId }: { userId: string; eventId: string }) {
               </div>
             )}
             {request?.reason && (
-              <p className="text-sm [overflow-wrap:anywhere]">
+              <p className="px-4 pt-2 text-sm wrap-anywhere">
                 Request decision reason: {request.reason}
               </p>
             )}
             {reservation?.cancellationReason && (
-              <p className="text-sm [overflow-wrap:anywhere]">
+              <p className="px-4 pt-2 text-sm wrap-anywhere">
                 Cancellation reason: {reservation.cancellationReason}
               </p>
             )}
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
               {booking.actions.canRequestHall && (
                 <Link className={primaryButton} to={`/rooms/halls?eventId=${event.id}`}>
                   Request hall
                 </Link>
               )}
               {request && (
-                <Link className={glassButton} to={`/rooms/hall-requests?request=${request.id}`}>
+                <Link
+                  className={`${textLink} min-h-11`}
+                  to={`/rooms/hall-requests?request=${request.id}`}
+                >
                   View hall request
                 </Link>
               )}
               {reservation && (
                 <Link
-                  className={glassButton}
+                  className={`${textLink} min-h-11`}
                   to={`/rooms/reservations?date=${cairoDate(Date.parse(reservation.startsAt))}&reservation=${reservation.id}`}
                 >
                   View reservation

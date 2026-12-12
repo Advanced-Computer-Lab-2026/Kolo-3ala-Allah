@@ -70,6 +70,7 @@ const swapRequestSchema = new Schema(
       ref: "SwapMarketplaceMatch",
       default: null,
     },
+    seedTag: { type: String, default: null },
   },
   { timestamps: true },
 );

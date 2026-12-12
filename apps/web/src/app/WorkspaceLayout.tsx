@@ -42,16 +42,8 @@ export function workspaceNavigation(role?: string, clubHead = false): Navigation
     icon: "calendar",
     group: student ? "My studies" : "Academic work",
   });
-  if (student || role === "advisor")
-    items.push(
-      { to: "/rooms", label: "Reserve a room", icon: "location", group: "Campus" },
-      { to: "/rooms/reservations", label: "My reservations", icon: "calendar", group: "Campus" },
-    );
-  if (clubHead)
-    items.push(
-      { to: "/rooms/halls", label: "Request a hall", icon: "location", group: "Campus" },
-      { to: "/rooms/hall-requests", label: "My hall requests", icon: "calendar", group: "Campus" },
-    );
+  if (student || role === "advisor" || clubHead)
+    items.push({ to: "/rooms", label: "Room booking", icon: "location", group: "Campus" });
   if (student)
     items.push({
       to: "/schedule",
@@ -75,10 +67,11 @@ export function workspaceNavigation(role?: string, clubHead = false): Navigation
       { to: "/scheduling-preferences", label: "Preferences", icon: "sliders", group: "My studies" },
       { to: "/wallet", label: "Wallet", icon: "wallet", group: "My account" },
     );
-  if (role === "advisor")
-    items.push({ to: "/events", label: "Events", icon: "calendar", group: "Campus" });
   if (["advisor", "coordinator", "administrator"].includes(role ?? ""))
-    items.push({ to: "/roster", label: "Students", icon: "users", group: "Academic work" });
+    items.push(
+      { to: "/roster", label: "Students", icon: "users", group: "Academic work" },
+      { to: "/insights", label: "Academic insights", icon: "sparkles", group: "Academic work" },
+    );
   if (role === "coordinator")
     items.push({
       to: "/pending-work",
@@ -87,21 +80,12 @@ export function workspaceNavigation(role?: string, clubHead = false): Navigation
       group: "Academic work",
     });
   if (role === "coordinator" || role === "administrator")
-    items.push(
-      {
-        to: "/room-management/hall-requests",
-        label: "Hall requests",
-        icon: "location",
-        group: "Campus",
-      },
-      { to: "/room-management", label: "Rooms", icon: "location", group: "Campus" },
-      {
-        to: "/room-management/reservations",
-        label: "Room reservations",
-        icon: "calendar",
-        group: "Campus",
-      },
-    );
+    items.push({
+      to: "/room-management",
+      label: "Manage rooms",
+      icon: "location",
+      group: "Campus",
+    });
   if (role === "coordinator" || role === "administrator")
     items.push({
       to: "/schedule-history",
@@ -189,16 +173,16 @@ function Navigation({
                     // Match exactly when another destination lives under this path,
                     // so /extra-hours stays inactive on /extra-hours/financial-records.
                     end={
-                      item.to === "/room-management"
-                        ? pathname.startsWith("/room-management/reservations") ||
-                          pathname.startsWith("/room-management/hall-requests")
-                        : item.to === "/" ||
-                          items.some((other) => other.to.startsWith(`${item.to}/`))
+                      item.to === "/" || items.some((other) => other.to.startsWith(`${item.to}/`))
                     }
                     onClick={onNavigate}
                     title={collapsed ? item.label : undefined}
+                    data-section-active={
+                      item.to === "/rooms" && /^\/events(?:\/|$)/.test(pathname) ? true : undefined
+                    }
                     className={
                       "flex h-11 w-full items-center rounded-lg px-3 text-sm font-medium text-muted transition-[gap,background-color,color,transform] duration-200 ease-out active:scale-[0.98] motion-reduce:transition-none [&_svg]:shrink-0 hover:bg-wash hover:text-ink aria-[current=page]:bg-accent aria-[current=page]:text-white aria-[current=page]:hover:bg-secondary aria-[current=page]:hover:text-white " +
+                      "data-section-active:bg-accent data-section-active:text-white data-section-active:hover:bg-secondary data-section-active:hover:text-white " +
                       (collapsed ? "gap-0" : "gap-3")
                     }
                   >
@@ -532,6 +516,7 @@ export function WorkspaceLayout() {
       )}
       <FeatureSearch
         role={account.data?.role}
+        clubHead={clubHead}
         navigation={items}
         open={searchOpen}
         initialMode={searchInitialMode}

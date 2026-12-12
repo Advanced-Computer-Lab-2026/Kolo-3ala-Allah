@@ -71,7 +71,7 @@ export async function provisionDemoReminderTerm(
     {
       $setOnInsert: {
         _id: demoReminderTermId,
-        name: "Summer 2026/2027 advising reminder demo",
+        name: "Summer 2027",
         academicYear: "2026/2027",
         season: "summer",
         timezone: "Africa/Cairo",
@@ -88,7 +88,7 @@ export async function provisionDemoReminderTerm(
   const deadline = new Date(Date.now() + demoReminderDeadlineHours * 60 * 60 * 1000);
   return AcademicTerm.findOneAndUpdate(
     { _id: demoReminderTermId, seedTag: demoSeedTag },
-    { $set: { advisingDeadline: deadline, swapDeadline: deadline } },
+    { $set: { name: "Summer 2027", advisingDeadline: deadline, swapDeadline: deadline } },
     { returnDocument: "after", runValidators: true },
   ).lean();
 }

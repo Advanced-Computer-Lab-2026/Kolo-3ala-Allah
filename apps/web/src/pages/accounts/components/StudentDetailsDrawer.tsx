@@ -15,6 +15,7 @@ import { rememberPlace, rememberStudent } from "../../../shared/recent-students"
 import { useAccount } from "../session";
 import { notify } from "../../../shared/ui/messages";
 import { StudentPreferencesCard } from "../../advising/components/StudentPreferencesCard";
+import { StudentRecommendationsSection } from "../../insights/components/StudentRecommendationsSection";
 import { canRequestExtraCreditHours, ExtraCreditHoursForm } from "./ExtraCreditHoursForm";
 import { Icon } from "../../../shared/ui/Icon";
 import { CountUp } from "../../../shared/ui/CountUp";
@@ -413,6 +414,13 @@ export function StudentDetailsDrawer({
             {canRequestExtraCreditHours(role, student.studentType) && (
               <ExtraCreditHoursForm studentId={studentId} />
             )}
+
+            <StudentRecommendationsSection
+              studentId={student.id}
+              role={role}
+              viewerId={viewerId}
+              assignedAdvisorId={student.assignedAdvisor?.id ?? null}
+            />
 
             {canViewMandatoryCandidates && (
               <StudentPreferencesCard studentId={studentId} embedded />

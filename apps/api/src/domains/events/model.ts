@@ -5,6 +5,7 @@ const eventSchema = new Schema(
     title: { type: String, required: true, trim: true },
     description: { type: String, default: "", trim: true },
     ownerUserId: { type: String, required: true },
+    seedTag: { type: String },
   },
   { timestamps: true },
 );

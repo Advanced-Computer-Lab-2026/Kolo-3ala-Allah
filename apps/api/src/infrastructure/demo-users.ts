@@ -1,5 +1,11 @@
 import type { Auth } from "./auth.js";
-import { demoUsers, demoEmail, demoSeedTag, type DemoUser } from "./demo-fixtures.js";
+import {
+  demoUsers,
+  demoEmail,
+  demoSeedTag,
+  legacyDemoEmails,
+  type DemoUser,
+} from "./demo-fixtures.js";
 
 const seedTag = demoSeedTag;
 export async function findTaggedDemoUser(auth: Auth, key: string) {
@@ -7,8 +13,21 @@ export async function findTaggedDemoUser(auth: Auth, key: string) {
   if (!fixture) return null;
   const context = await auth.$context;
   const email = demoEmail(fixture);
-  const found = await context.internalAdapter.findUserByEmail(email);
+  const current = await context.internalAdapter.findUserByEmail(email);
+  const found =
+    current && (current.user as { seedTag?: string }).seedTag === seedTag
+      ? current
+      : await findLegacyTaggedUser(auth, fixture);
   return found && (found.user as { seedTag?: string }).seedTag === seedTag ? found.user : null;
+}
+
+async function findLegacyTaggedUser(auth: Auth, fixture: DemoUser) {
+  const context = await auth.$context;
+  for (const email of legacyDemoEmails(fixture)) {
+    const found = await context.internalAdapter.findUserByEmail(email);
+    if (found && (found.user as { seedTag?: string }).seedTag === seedTag) return found;
+  }
+  return null;
 }
 
 export async function provisionDemoUsers(
@@ -23,20 +42,37 @@ export async function provisionDemoUsers(
   for (const fixture of fixtures) {
     const { role } = fixture;
     const email = demoEmail(fixture);
-    const existing = await context.internalAdapter.findUserByEmail(email);
+    let existingUser = (await context.internalAdapter.findUserByEmail(email))?.user;
+    if (!existingUser && mode === "create") {
+      const legacy = await findLegacyTaggedUser(auth, fixture);
+      if (legacy) {
+        existingUser = await context.internalAdapter.updateUser(legacy.user.id, { email });
+        await context.internalAdapter.deleteVerificationByIdentifier(
+          `forget-password-otp-${legacy.user.email}`,
+        );
+      }
+    }
     if (mode === "delete") {
-      if (existing && (existing.user as { seedTag?: string }).seedTag === seedTag) {
-        await context.internalAdapter.deleteUser(existing.user.id);
+      if (existingUser && (existingUser as { seedTag?: string }).seedTag === seedTag) {
+        await context.internalAdapter.deleteUser(existingUser.id);
         await context.internalAdapter.deleteVerificationByIdentifier(
           `forget-password-otp-${email}`,
         );
         console.log(`Deleted ${email}`);
+      } else {
+        const legacy = await findLegacyTaggedUser(auth, fixture);
+        if (legacy) {
+          await context.internalAdapter.deleteUser(legacy.user.id);
+          await context.internalAdapter.deleteVerificationByIdentifier(
+            `forget-password-otp-${legacy.user.email}`,
+          );
+        }
       }
       continue;
     }
-    if (existing) {
-      if ((existing.user as { seedTag?: string }).seedTag === seedTag)
-        await context.internalAdapter.updateUser(existing.user.id, { name: fixture.name });
+    if (existingUser) {
+      if ((existingUser as { seedTag?: string }).seedTag === seedTag)
+        await context.internalAdapter.updateUser(existingUser.id, { name: fixture.name });
       console.log(`Skipped existing ${email}`);
       continue;
     }
@@ -74,7 +110,11 @@ export async function getTaggedDemoUsers(auth: Auth, fixtures: readonly DemoUser
   }[] = [];
   for (const fixture of fixtures) {
     const context = await auth.$context;
-    const found = await context.internalAdapter.findUserByEmail(demoEmail(fixture));
+    const current = await context.internalAdapter.findUserByEmail(demoEmail(fixture));
+    const found =
+      current && (current.user as { seedTag?: string }).seedTag === seedTag
+        ? current
+        : await findLegacyTaggedUser(auth, fixture);
     const user =
       found && (found.user as { seedTag?: string }).seedTag === seedTag ? found.user : null;
     if (user) entries.push({ fixture, user });

@@ -15,7 +15,8 @@ import {
   primaryButton,
 } from "../../shared/ui/styles";
 import { useRoomDiscovery, useStaffRooms } from "./staff-queries";
-import { StaffRoomsOnly, StaffRoomNavigation } from "./components/StaffRoomsOnly";
+import { StaffRoomsOnly } from "./components/StaffRoomsOnly";
+import { RoomNavigation } from "./components/RoomNavigation";
 import { StaffRoomPicker } from "./components/StaffRoomPicker";
 import { StaffRoomError } from "./components/StaffRoomError";
 import { RoomEditorDialog } from "./components/RoomEditorDialog";
@@ -71,7 +72,7 @@ function RoomCatalogue() {
           Add a room
         </button>
       </header>
-      <StaffRoomNavigation />
+      <RoomNavigation staff />
       <div role="group" aria-label="Room catalogue views" className="mb-4 flex flex-wrap gap-2">
         {[
           ["catalogue", "Room catalogue"],
@@ -162,7 +163,7 @@ function RoomCatalogue() {
           <p className="text-sm text-muted">
             {rooms.data.total} {rooms.data.total === 1 ? "room" : "rooms"}
           </p>
-          <ul className="mt-3 divide-y divide-line border-y border-line">
+          <ul className="mt-3 divide-y divide-divider rounded-lg border border-divider bg-white px-3 sm:px-4">
             {rooms.data.items.map((room) => (
               <li
                 key={room.id}
@@ -170,7 +171,7 @@ function RoomCatalogue() {
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="break-words text-lg font-semibold">{room.code}</h2>
+                    <h2 className="break-words text-lg font-bold text-ink">{room.code}</h2>
                     <span className={room.bookable ? badge.success : badge.neutral}>
                       {!room.active
                         ? "Archived"
@@ -241,14 +242,14 @@ function RoomCatalogue() {
             {candidates.data.total} unmapped teaching-room{" "}
             {candidates.data.total === 1 ? "label" : "labels"}
           </p>
-          <ul className="mt-3 divide-y divide-line border-y border-line">
+          <ul className="mt-3 divide-y divide-divider rounded-lg border border-divider bg-white px-3 sm:px-4">
             {candidates.data.items.map((candidate) => (
               <li
                 key={candidate.label}
                 className="flex min-w-0 flex-wrap items-start justify-between gap-4 py-5"
               >
                 <div className="min-w-0">
-                  <h2 className="break-words text-lg font-semibold">{candidate.label}</h2>
+                  <h2 className="break-words text-lg font-bold text-ink">{candidate.label}</h2>
                   <p className="mt-2 break-words text-sm text-muted">
                     {candidate.aliases.join(" · ")}
                   </p>

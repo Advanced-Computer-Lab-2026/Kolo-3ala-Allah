@@ -136,7 +136,7 @@ afterEach(() => {
 it.each(["coordinator", "administrator", "normal-student", "advising-student"])(
   "gates event navigation and direct routes for %s",
   (role) => {
-    expect(workspaceNavigation("advisor").some(({ to }) => to === "/events")).toBe(true);
+    expect(workspaceNavigation("advisor").some(({ to }) => to === "/rooms")).toBe(true);
     expect(workspaceNavigation(role, true).some(({ to }) => to === "/events")).toBe(false);
     account.role = role;
     mount(`/events/${id}`);
@@ -149,6 +149,7 @@ it("loads the event list, recovers from failure and renders an empty result", as
   items = [];
   vi.mocked(apiClient.GET).mockResolvedValueOnce(failure("Unavailable", 500));
   mount();
+  expect(screen.getByRole("navigation", { name: "Room booking" }).textContent).toContain("Events");
   expect(screen.getByRole("status").textContent).toContain("Loading your events");
   expect((await screen.findByRole("alert")).textContent).toContain("Could not load your events");
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));

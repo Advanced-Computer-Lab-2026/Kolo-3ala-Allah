@@ -17,15 +17,13 @@ Sources consulted on 28 October 2026:
 
 ## Implemented design conventions
 
-- **Reserve a room (10 December 2026)**: Following the user's supplied screenshot,
-  place date, duration, attendance and facilities beside the calendar at desktop
-  widths, stacking them below it on smaller screens. Availability loads on entry
-  and updates with valid selections without a search submission. Keep input focus,
-  reset result pagination and start-time selections when filters change, and pause
-  searches for invalid input. The optional refresh action still reloads live data.
-  Request a hall uses the same layout and automatic availability updates. Hall
-  request submission still requires explicit confirmation and staff approval.
-  Booking and approval rules are unchanged. No new external design source was used.
+- **Room booking** uses one date field with duration, attendance and facilities
+  nearby. Room and hall availability share this form and update as valid filters
+  change. Time choices expand within the room list. The personal reservation
+  calendar opens on demand. Advisors reach Events and linked hall requests from
+  the same Room booking navigation.
+- **Academic insights** uses the Home section-heading style. Findings stay in
+  quieter expandable rows below the summary and trend sections.
 
 - **Shared shell**: Full-height desktop sidebar (`#fafaf7`) with `Chronos` branding, edge collapse toggle, coordinated 250 ms width/offset/label transitions, and vertical account options menu. Mobile navigation drawer displays `Chronos` and exposes `Sign out` directly beside account details. The root reserves `scrollbar-gutter: stable` so modal scroll locking does not shift page geometry.
 - **Account access (`/login`, `/reset-password`)**: Warm-paper (`#fafaf7`) desktop split panel with `Chronos` mark, a small teal accent rule (`h-0.5 w-10 bg-accent`) above the editorial serif statement, and Cairo time (`Africa/Cairo`) footer. The right side presents an unboxed minimal form (`max-w-[440px] xl:max-w-[460px]`) framed by top and bottom `border-line` hairlines, explicit field labels, 16 px input text, subtle SVG icons, one password-reset entry point, no email-domain toggle buttons, and a paste-friendly six-digit reset code input.

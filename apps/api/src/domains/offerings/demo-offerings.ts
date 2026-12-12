@@ -63,7 +63,7 @@ export async function provisionDemoOfferings(
             component === "lab"
               ? `Lab ${Math.floor(current / 3) + 1}`
               : `C${Math.floor(current / 3) + 1}.101`,
-          instructor: `Demo instructor — ${code}`,
+          instructor: "Dr. Amr Farouk",
           maximumCapacity: 40,
           assignedStudentCount: 0,
         };

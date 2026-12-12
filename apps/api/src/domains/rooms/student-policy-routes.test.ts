@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../app.js";
 import type { Auth } from "../../infrastructure/auth.js";
 import { generateOpenApiDocument } from "../../openapi.js";
-import { findAllowedOperation } from "../ai/tools/operation-catalog.js";
+import { findAllowedOperation, getChronosOperationCatalog } from "../ai/tools/operation-catalog.js";
 import { roomService } from "./service.js";
 import { getStudentRoomPolicy } from "./student-policy-routes.js";
 
@@ -77,8 +77,16 @@ describe("student booking policy", () => {
     });
     expect(await getStudentRoomPolicy()).toEqual(policy);
   });
-  it("documents the endpoint while keeping it out of unreviewed chatbot operations", () => {
+  it("documents the endpoint and exposes only its reviewed student and advisor roles", () => {
     expect(generateOpenApiDocument().paths!["/api/rooms/booking-policy"]!.get).toBeDefined();
-    expect(findAllowedOperation("normal-student", "GET", "/api/rooms/booking-policy")).toBeNull();
+    expect(
+      getChronosOperationCatalog()
+        .filter((operation) => operation.path === "/api/rooms/booking-policy")
+        .map((operation) => `${operation.method} ${operation.path}`),
+    ).toEqual(["GET /api/rooms/booking-policy"]);
+    expect(
+      findAllowedOperation("normal-student", "GET", "/api/rooms/booking-policy")?.allowedRoles,
+    ).toEqual(["normal-student", "advising-student", "advisor"]);
+    expect(findAllowedOperation("administrator", "GET", "/api/rooms/booking-policy")).toBeNull();
   });
 });

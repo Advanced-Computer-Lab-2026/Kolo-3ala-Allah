@@ -10,6 +10,8 @@ import {
   getChronosOperationCatalog,
 } from "./operation-catalog.js";
 import { offeringTermQuerySchema } from "../../offerings/contract.js";
+import { selectSuggestedPages } from "../page-links.js";
+import { buildChronosSystemPrompt } from "../system-prompt.js";
 import { buildToolsForCaller } from "./registry.js";
 
 function createTestExpressApp() {
@@ -481,5 +483,539 @@ describe("list_offerings tool", () => {
     const termId = "507f1f77bcf86cd799439011";
     const result = await tool.execute({ academicTermId: termId }, { caller });
     expect(result).toMatchObject({ ok: true, data: [{ academicTermId: termId }] });
+  });
+});
+
+describe("academic insights operation catalog, tools, page links, and system prompt", () => {
+  const allCallers: Record<AiCaller["role"], AiCaller> = {
+    "normal-student": {
+      id: "stu-norm-1",
+      role: "normal-student",
+      email: "norm@student.guc.edu.eg",
+      name: "Normal Student",
+    },
+    "advising-student": {
+      id: "stu-adv-1",
+      role: "advising-student",
+      email: "advstu@student.guc.edu.eg",
+      name: "Advising Student",
+    },
+    advisor: {
+      id: "adv-1",
+      role: "advisor",
+      email: "advisor@guc.edu.eg",
+      name: "Advisor One",
+    },
+    coordinator: {
+      id: "coord-1",
+      role: "coordinator",
+      email: "coord@guc.edu.eg",
+      name: "Coordinator",
+    },
+    administrator: {
+      id: "adm-1",
+      role: "administrator",
+      email: "admin@guc.edu.eg",
+      name: "Administrator",
+    },
+  };
+
+  function createInsightsMockApp() {
+    const app = express();
+    app.use(express.json());
+
+    app.get("/api/insights/trends", (req, res) => {
+      res.json({
+        scope: {
+          role: "advisor",
+          scopeType: "advisor-assigned",
+          label: "Your assigned students",
+          studentCount: 2,
+          totalScopeStudentCount: 3,
+          filters: {
+            major: req.query.major ?? null,
+            semester: req.query.semester ? Number(req.query.semester) : null,
+            studentType: req.query.studentType ?? null,
+            academicTermId: req.query.academicTermId ?? null,
+          },
+          termCount: 2,
+          termsCovered: [],
+        },
+        filterOptions: { majors: ["CS"], semesters: [5], terms: [], studentTypes: [] },
+        gpaTrend: [
+          {
+            academicTermId: "507f1f77bcf86cd799439011",
+            termName: "Winter 2025",
+            academicYear: "2025/2026",
+            season: "winter",
+            startsAt: "2025-09-20T00:00:00.000Z",
+            averageGpa: 2.85,
+            studentCount: 2,
+            probationCount: 1,
+            goodStandingCount: 1,
+          },
+        ],
+        standingTransitions: [],
+        courseRates: [],
+        progress: {
+          evaluatedStudentCount: 2,
+          missingDataCount: 0,
+          onTrackCount: 1,
+          behindCount: 1,
+          averageCompletedHours: 70,
+          averageExpectedHours: 80,
+          buckets: [],
+        },
+        bachelorEligibility: {
+          evaluatedStudentCount: 2,
+          eligibleCount: 0,
+          ineligibleCount: 2,
+          notApplicableCount: 0,
+          missingSem1To6Count: 2,
+          missingEnglishRpwCount: 1,
+          failedLimitExceededCount: 0,
+        },
+        advising: {
+          advisingStudentCount: 2,
+          reasonBreakdown: [],
+          workflowStatuses: [],
+          blockingSteps: [],
+        },
+        summaries: [
+          {
+            id: "probation-current",
+            category: "gpa-probation",
+            title: "1 student currently on probation",
+            description: "Students with GPA >= 3.70.",
+            count: 1,
+            severity: "warning",
+          },
+        ],
+        latestRecordAt: "2026-12-10T12:00:00.000Z",
+      });
+    });
+
+    app.get("/api/insights/group-analysis", (req, res) => {
+      res.json({
+        scope: {
+          role: "advisor",
+          scopeType: "advisor-assigned",
+          label: "Your assigned students",
+          studentCount: 2,
+          filters: {
+            major: req.query.major ?? null,
+            semester: req.query.semester ? Number(req.query.semester) : null,
+            studentType: req.query.studentType ?? null,
+            academicTermId: req.query.academicTermId ?? null,
+          },
+        },
+        canRegenerate: true,
+        analysis: {
+          summary: "One assigned student is on probation.",
+          conclusions: [
+            {
+              text: "Probation concentration in semester 5.",
+              citedMetric: "probationCount=1",
+              isHypothesis: false,
+            },
+          ],
+          recommendedActions: [],
+          scopeKey: "advisor:adv-1|major=*|semester=*|studentType=*|term=*",
+          model: "gemini-2.5-flash",
+          generatedAt: "2026-12-09T10:00:00.000Z",
+          latestRecordAt: "2026-12-10T12:00:00.000Z",
+          isStale: true,
+          staleReason: "New course results were recorded after this analysis was generated.",
+          advisoryNotice:
+            "AI-generated advisory guidance. It does not change academic records, statuses, schedules, or workflows.",
+        },
+      });
+    });
+
+    app.post("/api/insights/group-analysis/regenerate", (req, res) => {
+      res.json({
+        scope: {
+          role: "advisor",
+          scopeType: "advisor-assigned",
+          label: "Your assigned students",
+          studentCount: 2,
+          filters: {
+            major: req.body?.major ?? null,
+            semester: req.body?.semester ?? null,
+            studentType: req.body?.studentType ?? null,
+            academicTermId: req.body?.academicTermId ?? null,
+          },
+        },
+        canRegenerate: true,
+        analysis: {
+          summary: "Refreshed group analysis.",
+          conclusions: [],
+          recommendedActions: [],
+          scopeKey: "advisor:adv-1|major=CS|semester=*|studentType=*|term=*",
+          model: "gemini-2.5-flash",
+          generatedAt: "2026-12-11T15:00:00.000Z",
+          latestRecordAt: "2026-12-10T12:00:00.000Z",
+          isStale: false,
+          staleReason: null,
+          advisoryNotice:
+            "AI-generated advisory guidance. It does not change academic records, statuses, schedules, or workflows.",
+        },
+      });
+    });
+
+    app.get("/api/insights/students/:studentId/recommendations", (req, res) => {
+      if (req.params.studentId === "64-99999") {
+        res.status(403).json({
+          message: "You can only view academic recommendations for students assigned to you.",
+        });
+        return;
+      }
+      res.json({
+        student: {
+          id: "stu-assigned-1",
+          studentId: req.params.studentId,
+          fullName: "Assigned Student",
+          studentType: "advising-student",
+          major: "CS",
+          currentSemester: 5,
+          academicStanding: "probation",
+        },
+        canRegenerate: true,
+        rulesContext: {
+          targetTerm: null,
+          creditHourAllowance: { standardHours: 24, allowedHours: 18, reductionPercent: 25 },
+          eligibleCourses: [],
+          bachelorEligibility: null,
+          workflowStatus: "awaiting-advisor",
+          blockingStep: "advisor-draft",
+        },
+        recommendation: {
+          assessment: "Prioritize mandatory repeats within the 18-hour probation cap.",
+          nextSteps: [],
+          scopeKey: "advisor:adv-1|student=stu-assigned-1",
+          model: "gemini-2.5-flash",
+          generatedAt: "2026-12-08T08:00:00.000Z",
+          latestRecordAt: "2026-12-09T09:00:00.000Z",
+          isStale: true,
+          staleReason: "Standing changed after generation.",
+          advisoryNotice:
+            "AI-generated advisory guidance. It does not change academic records, statuses, schedules, or workflows.",
+        },
+        semesterHistory: [],
+      });
+    });
+
+    app.post("/api/insights/students/:studentId/recommendations/regenerate", (req, res) => {
+      if (req.params.studentId === "64-99999") {
+        res.status(403).json({
+          message: "You can only view academic recommendations for students assigned to you.",
+        });
+        return;
+      }
+      res.json({
+        student: {
+          id: "stu-assigned-1",
+          studentId: req.params.studentId,
+          fullName: "Assigned Student",
+          studentType: "advising-student",
+          major: "CS",
+          currentSemester: 5,
+          academicStanding: "probation",
+        },
+        canRegenerate: true,
+        rulesContext: {
+          targetTerm: null,
+          creditHourAllowance: { standardHours: 24, allowedHours: 18, reductionPercent: 25 },
+          eligibleCourses: [],
+          bachelorEligibility: null,
+          workflowStatus: "awaiting-advisor",
+          blockingStep: "advisor-draft",
+        },
+        recommendation: {
+          assessment: "Freshly regenerated recommendation.",
+          nextSteps: [],
+          scopeKey: "advisor:adv-1|student=stu-assigned-1",
+          model: "gemini-2.5-flash",
+          generatedAt: "2026-12-11T16:00:00.000Z",
+          latestRecordAt: "2026-12-09T09:00:00.000Z",
+          isStale: false,
+          staleReason: null,
+          advisoryNotice:
+            "AI-generated advisory guidance. It does not change academic records, statuses, schedules, or workflows.",
+        },
+        semesterHistory: [],
+      });
+    });
+
+    app.get("/api/insights/me/term-recommendations", (_req, res) => {
+      const latest = {
+        id: "rec-term-1",
+        academicTermId: "507f1f77bcf86cd799439011",
+        termName: "Spring 2026",
+        academicYear: "2025/2026",
+        termSeason: "spring",
+        title: "Spring 2026 academic next steps",
+        body: "Focus on your eligible core courses this term.",
+        steps: [
+          {
+            summary: "Complete RPW",
+            detail: "Complete RPW to meet bachelor project eligibility.",
+            factBasis: "RPW not yet completed",
+            actionUrl: "/academic-history",
+          },
+        ],
+        actionUrl: "/academic-history",
+        model: "gemini-2.5-flash",
+        generatedAt: "2026-12-10T06:00:00.000Z",
+        latestRecordAt: "2026-12-09T12:00:00.000Z",
+        notifiedAt: "2026-12-10T06:00:05.000Z",
+        isStale: false,
+        advisoryNotice:
+          "AI-generated advisory guidance. It does not change academic records, statuses, schedules, or workflows.",
+      };
+      res.json({ latest, history: [latest] });
+    });
+
+    return app;
+  }
+
+  it("maps all 7 /api/insights/* endpoints in the operation catalog with exact roles and mutation flags", () => {
+    const staffRoles: AiCaller["role"][] = ["advisor", "coordinator", "administrator"];
+    const studentRoles: AiCaller["role"][] = ["normal-student", "advising-student"];
+
+    const staffEndpoints = [
+      { method: "GET", path: "/api/insights/trends", mutates: false },
+      { method: "GET", path: "/api/insights/summaries/probation-current", mutates: false },
+      { method: "GET", path: "/api/insights/group-analysis", mutates: false },
+      { method: "POST", path: "/api/insights/group-analysis/regenerate", mutates: true },
+      { method: "GET", path: "/api/insights/students/64-10002/recommendations", mutates: false },
+      {
+        method: "POST",
+        path: "/api/insights/students/64-10002/recommendations/regenerate",
+        mutates: true,
+      },
+    ] as const;
+
+    for (const ep of staffEndpoints) {
+      for (const role of staffRoles) {
+        const op = findAllowedOperation(role, ep.method, ep.path);
+        expect(op, `${role} ${ep.method} ${ep.path}`).not.toBeNull();
+        expect(op?.mutatesData).toBe(ep.mutates);
+      }
+      for (const role of studentRoles) {
+        expect(
+          findAllowedOperation(role, ep.method, ep.path),
+          `student ${role} must not access ${ep.method} ${ep.path}`,
+        ).toBeNull();
+      }
+    }
+
+    for (const role of studentRoles) {
+      const op = findAllowedOperation(role, "GET", "/api/insights/me/term-recommendations");
+      expect(op, `${role} GET /api/insights/me/term-recommendations`).not.toBeNull();
+      expect(op?.mutatesData).toBe(false);
+    }
+    for (const role of staffRoles) {
+      expect(
+        findAllowedOperation(role, "GET", "/api/insights/me/term-recommendations"),
+        `staff ${role} must not access student term recommendations`,
+      ).toBeNull();
+    }
+  });
+
+  it("exposes exact insights tool lists per role", () => {
+    const app = createInsightsMockApp();
+    const toolNamesFor = (role: AiCaller["role"]) =>
+      buildToolsForCaller(allCallers[role], {
+        app,
+        requestContext: { cookieHeader: `session=${role}` },
+        lookupRequirement: () => undefined,
+      }).map((t) => t.name);
+
+    for (const studentRole of ["normal-student", "advising-student"] as const) {
+      const names = toolNamesFor(studentRole);
+      expect(names).toContain("get_my_term_recommendation");
+      expect(names).not.toContain("get_insights_summary");
+      expect(names).not.toContain("get_student_recommendations");
+      expect(names).not.toContain("regenerate_insights_analysis");
+    }
+
+    for (const staffRole of ["advisor", "coordinator", "administrator"] as const) {
+      const names = toolNamesFor(staffRole);
+      expect(names).toContain("get_insights_summary");
+      expect(names).toContain("get_student_recommendations");
+      expect(names).toContain("regenerate_insights_analysis");
+      expect(names).not.toContain("get_my_term_recommendation");
+    }
+  });
+
+  it("surfaces generatedAt and isStale in get_insights_summary, get_student_recommendations, and get_my_term_recommendation", async () => {
+    const app = createInsightsMockApp();
+    const advisorTools = buildToolsForCaller(allCallers.advisor, {
+      app,
+      requestContext: { cookieHeader: "session=advisor" },
+      lookupRequirement: () => undefined,
+    });
+
+    const summaryTool = advisorTools.find((t) => t.name === "get_insights_summary")!;
+    expect(summaryTool.mutatesData).toBe(false);
+    const summaryRes = await summaryTool.execute(
+      { major: "CS", semester: 5 },
+      { caller: allCallers.advisor },
+    );
+    expect(summaryRes.ok).toBe(true);
+    expect(summaryRes.data).toMatchObject({
+      generatedAt: "2026-12-09T10:00:00.000Z",
+      isStale: true,
+      staleReason: "New course results were recorded after this analysis was generated.",
+      model: "gemini-2.5-flash",
+      trendsSummary: {
+        termCount: 2,
+        studentCount: 2,
+        latestGpaTrendPoint: expect.objectContaining({ termName: "Winter 2025", averageGpa: 2.85 }),
+      },
+    });
+
+    const studentRecTool = advisorTools.find((t) => t.name === "get_student_recommendations")!;
+    expect(studentRecTool.mutatesData).toBe(false);
+    const studentRecRes = await studentRecTool.execute(
+      { studentId: "64-10002" },
+      { caller: allCallers.advisor },
+    );
+    expect(studentRecRes.ok).toBe(true);
+    expect(studentRecRes.data).toMatchObject({
+      generatedAt: "2026-12-08T08:00:00.000Z",
+      isStale: true,
+      staleReason: "Standing changed after generation.",
+      model: "gemini-2.5-flash",
+      student: expect.objectContaining({ studentId: "64-10002" }),
+    });
+
+    // Scope enforcement: 403 for unassigned student returns ok: false and leaks no student data
+    const forbiddenRes = await studentRecTool.execute(
+      { studentId: "64-99999" },
+      { caller: allCallers.advisor },
+    );
+    expect(forbiddenRes.ok).toBe(false);
+    expect(forbiddenRes.error).toMatch(/assigned to you/i);
+    expect(forbiddenRes.data).toBeUndefined();
+
+    // Student term recommendation tool
+    const studentTools = buildToolsForCaller(allCallers["normal-student"], {
+      app,
+      requestContext: { cookieHeader: "session=student" },
+      lookupRequirement: () => undefined,
+    });
+    const myTermTool = studentTools.find((t) => t.name === "get_my_term_recommendation")!;
+    expect(myTermTool.mutatesData).toBe(false);
+    const myTermRes = await myTermTool.execute({}, { caller: allCallers["normal-student"] });
+    expect(myTermRes.ok).toBe(true);
+    expect(myTermRes.data).toMatchObject({
+      generatedAt: "2026-12-10T06:00:00.000Z",
+      isStale: false,
+      model: "gemini-2.5-flash",
+      latest: expect.objectContaining({ termName: "Spring 2026" }),
+    });
+  });
+
+  it("requires confirmation for regenerate_insights_analysis and dispatches both group and student targets", async () => {
+    const app = createInsightsMockApp();
+    const advisorTools = buildToolsForCaller(allCallers.advisor, {
+      app,
+      requestContext: { cookieHeader: "session=advisor" },
+      lookupRequirement: () => undefined,
+    });
+    const regenTool = advisorTools.find((t) => t.name === "regenerate_insights_analysis")!;
+
+    expect(regenTool.mutatesData).toBe(true);
+    expect(regenTool.requiresConfirmation?.({ target: "group" })).toBe(true);
+    expect(regenTool.requiresConfirmation?.({ target: "student", studentId: "64-10002" })).toBe(
+      true,
+    );
+    expect(regenTool.describeCall?.({ target: "group", major: "CS" })).toBe(
+      "Regenerate AI group insights analysis for your current scope (major: CS)",
+    );
+    expect(regenTool.describeCall?.({ target: "student", studentId: "64-10002" })).toBe(
+      "Regenerate AI recommendations for student 64-10002",
+    );
+
+    const groupRes = await regenTool.execute(
+      { target: "group", major: "CS" },
+      { caller: allCallers.advisor },
+    );
+    expect(groupRes.ok).toBe(true);
+    expect(groupRes.data).toMatchObject({
+      target: "group",
+      generatedAt: "2026-12-11T15:00:00.000Z",
+      isStale: false,
+      model: "gemini-2.5-flash",
+    });
+
+    const studentRes = await regenTool.execute(
+      { target: "student", studentId: "64-10002" },
+      { caller: allCallers.advisor },
+    );
+    expect(studentRes.ok).toBe(true);
+    expect(studentRes.data).toMatchObject({
+      target: "student",
+      generatedAt: "2026-12-11T16:00:00.000Z",
+      isStale: false,
+      model: "gemini-2.5-flash",
+    });
+
+    const missingStudentId = await regenTool.execute(
+      { target: "student" },
+      { caller: allCallers.advisor },
+    );
+    expect(missingStudentId.ok).toBe(false);
+
+    const forbiddenStudent = await regenTool.execute(
+      { target: "student", studentId: "64-99999" },
+      { caller: allCallers.advisor },
+    );
+    expect(forbiddenStudent.ok).toBe(false);
+    expect(forbiddenStudent.data).toBeUndefined();
+  });
+
+  it("suggests /insights only for staff roles and never for students", () => {
+    const query = "show academic insights, gpa trend, probation trend, and at-risk recommendations";
+    for (const staffRole of ["advisor", "coordinator", "administrator"] as const) {
+      const pages = selectSuggestedPages({
+        role: staffRole,
+        query,
+        requirementIds: [],
+        toolNames: ["get_insights_summary"],
+      });
+      expect(
+        pages.some((p) => p.to === "/insights"),
+        `expected /insights for ${staffRole}`,
+      ).toBe(true);
+    }
+
+    for (const studentRole of ["normal-student", "advising-student"] as const) {
+      const pages = selectSuggestedPages({
+        role: studentRole,
+        query,
+        requirementIds: [],
+        toolNames: ["get_my_term_recommendation"],
+      });
+      expect(
+        pages.some((p) => p.to === "/insights"),
+        `must never suggest /insights for ${studentRole}`,
+      ).toBe(false);
+    }
+  });
+
+  it("includes freshness disclosure, staleness regeneration, advisory-only, and scope rules in the system prompt", () => {
+    const prompt = buildChronosSystemPrompt({
+      caller: allCallers.advisor,
+      retrievedContext: "",
+    });
+    expect(prompt).toContain("## Academic Insights & Freshness Rules");
+    expect(prompt).toContain("generatedAt");
+    expect(prompt).toContain("isStale");
+    expect(prompt).toContain("regenerate_insights_analysis");
+    expect(prompt).toMatch(/never regenerate silently/i);
+    expect(prompt).toMatch(/advisory only/i);
   });
 });

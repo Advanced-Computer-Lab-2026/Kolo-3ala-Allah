@@ -2,9 +2,20 @@ import { Course } from "./model.js";
 import { curriculumFixtures } from "./curriculum-fixtures.js";
 import { demoSeedTag } from "../../infrastructure/demo-fixtures.js";
 
-export const demoElectiveFixtures = Array.from({ length: 10 }, (_, i) => ({
-  code: `DEMO-E${String(i + 1).padStart(2, "0")}`,
-  name: `Demo elective ${i + 1}`,
+export const demoElectiveFixtures = [
+  "Cloud Application Engineering",
+  "Data Visualization",
+  "Mobile Systems Design",
+  "Applied Cryptography",
+  "Interactive Media Design",
+  "Distributed Computing",
+  "Software Quality Engineering",
+  "Digital Audio Processing",
+  "Computer Graphics Applications",
+  "Human–Computer Interaction",
+].map((name, i) => ({
+  code: `MET ${921 + i}`,
+  name,
   creditHours: 4,
   courseType: "elective" as const,
   faculty: "MET",

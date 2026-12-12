@@ -31,7 +31,7 @@ export const demoReq119NotificationTypes = [
 /** Fixture that submits and withdraws one example request through REQ-40/REQ-42. */
 export const demoReq119WithdrawnExample = {
   studentKey: "advising-student-11",
-  preferenceNote: "Demo REQ-119: example request withdrawn by the student.",
+  preferenceNote: "Please move my lab to an earlier session if a seat opens.",
 } as const;
 
 type DemoEntry = Awaited<ReturnType<typeof getTaggedDemoUsers>>[number];

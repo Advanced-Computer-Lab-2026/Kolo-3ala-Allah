@@ -200,16 +200,31 @@ describe("student reservation HTTP contract", () => {
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ conflicts });
   });
-  it("registers all three operations while keeping them out of chatbot execution", () => {
+  it("registers all three role-scoped reservation operations for confirmed assistant execution", () => {
     const paths = generateOpenApiDocument().paths!;
     expect(paths["/api/rooms/reservations"]!.post!.responses).toHaveProperty("201");
     expect(paths["/api/rooms/reservations"]!.post!.responses).toHaveProperty("200");
     expect(paths["/api/rooms/reservations"]!.get).toBeDefined();
     expect(paths["/api/rooms/reservations/{reservationId}/cancel"]!.post).toBeDefined();
+    const operations = getChronosOperationCatalog().filter((operation) =>
+      operation.path.startsWith("/api/rooms/reservations"),
+    );
+    expect(operations.map((operation) => `${operation.method} ${operation.path}`).sort()).toEqual([
+      "GET /api/rooms/reservations",
+      "POST /api/rooms/reservations",
+      "POST /api/rooms/reservations/{reservationId}/cancel",
+    ]);
     expect(
-      getChronosOperationCatalog().some((operation) =>
-        operation.path.startsWith("/api/rooms/reservations"),
+      operations.every(
+        (operation) =>
+          JSON.stringify(operation.allowedRoles) ===
+          JSON.stringify(["normal-student", "advising-student", "advisor"]),
       ),
-    ).toBe(false);
+    ).toBe(true);
+    expect(
+      operations
+        .filter((operation) => operation.method !== "GET")
+        .every((operation) => operation.mutatesData),
+    ).toBe(true);
   });
 });

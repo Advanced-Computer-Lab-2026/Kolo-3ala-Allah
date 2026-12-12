@@ -2,6 +2,7 @@ import type { Auth } from "../../infrastructure/auth.js";
 import { Types } from "mongoose";
 import { demoSeedTag } from "../../infrastructure/demo-fixtures.js";
 import { getTaggedDemoUsers } from "../../infrastructure/demo-users.js";
+import { campusTeachingRoomLabel } from "../../infrastructure/demo-room-labels.js";
 import { Course } from "../courses/model.js";
 import { createCourseCodeReferenceLookup } from "../courses/service.js";
 import { components } from "../offerings/contract.js";
@@ -188,9 +189,8 @@ async function provisionSummerOfferings(academicTermId: string, now: Date) {
           day,
           startTime: "09:00",
           endTime: "11:00",
-          room:
-            component === "lab" ? `Demo Lab ${courseIndex + 1}` : `Demo C${courseIndex + 1}.101`,
-          instructor: `Demo summer instructor — ${code}`,
+          room: campusTeachingRoomLabel(component, courseIndex + 1),
+          instructor: "Dr. Manal Youssef",
           maximumCapacity: 40,
           assignedStudentCount: 0,
         };

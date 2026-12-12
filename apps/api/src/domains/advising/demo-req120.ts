@@ -25,7 +25,7 @@ export async function provisionReq120DemoAdvisingRecords(
         courseCode: req120DemoExitExamCourseCode,
         status: "failed",
         grade: "F",
-        academicTermLabel: "Demo historical attempt",
+        academicTermLabel: "Winter 2025",
         attemptedAt: new Date("2026-02-06T09:00:00.000Z"),
         seedTag: demoSeedTag,
         demoRecordKey: failedRecordKey,

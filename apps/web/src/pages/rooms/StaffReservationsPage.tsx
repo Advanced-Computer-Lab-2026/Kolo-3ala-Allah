@@ -16,6 +16,7 @@ import {
   useStaffReservationMonth,
 } from "./staff-queries";
 import { StaffRoomsOnly } from "./components/StaffRoomsOnly";
+import { RoomNavigation } from "./components/RoomNavigation";
 import { RoomMonthCalendar } from "./components/RoomMonthCalendar";
 import { calendarDateLabel, monthCells, reservationsOnDate } from "./month";
 import { StaffRoomPicker } from "./components/StaffRoomPicker";
@@ -115,6 +116,7 @@ function ReservationsContent() {
       <h1 className={`${pageTitle} mb-6`} ref={heading} tabIndex={-1}>
         Room reservations
       </h1>
+      <RoomNavigation staff />
       {target && !validTarget && (
         <p role="alert" className="mb-4 text-sm text-red-800">
           This reservation link is invalid. Use the filters below.
@@ -218,9 +220,15 @@ function ReservationsContent() {
           </div>
         </form>
       )}
-      {!validTarget && (
-        <>
-          <div className="mb-6 max-w-lg">
+      <div
+        className={
+          validTarget
+            ? ""
+            : "grid min-w-0 grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(18rem,23rem)_minmax(0,1fr)] xl:gap-7"
+        }
+      >
+        {!validTarget && (
+          <div className="w-full max-w-lg">
             <RoomMonthCalendar
               value={date}
               onChange={chooseDate}
@@ -231,135 +239,142 @@ function ReservationsContent() {
               busy={query.isFetching}
             />
           </div>
-          <h2 className="mb-3 text-lg font-semibold" aria-live="polite">
-            {calendarDateLabel(date)}
-          </h2>
-        </>
-      )}
-      {notice && (
-        <p role="status" className="mb-4 rounded-lg border border-line bg-wash p-4 text-sm">
-          {notice}
-        </p>
-      )}
-      <QueryState
-        pending={query.isPending}
-        error={query.isError}
-        retry={() => query.refetch()}
-        pendingMessage="Loading room reservations…"
-        errorMessage="Could not load room reservations. Please try again."
-      />
-      {query.isFetching && !query.isPending && (
-        <p role="status" className="mb-3 text-sm text-muted">
-          Refreshing room reservations…
-        </p>
-      )}
-      {query.data && !query.isError && (
-        <section aria-label="Staff reservation records" aria-busy={query.isFetching}>
-          <p className="text-sm text-muted">
-            {dayRecords.length} {dayRecords.length === 1 ? "reservation" : "reservations"} · Cairo
-            times
-          </p>
-          <ul className="mt-3 divide-y divide-line border-y border-line">
-            {items.map((record) => {
-              const label = reservationStatus(record, now);
-              return (
-                <li
-                  key={record.id}
-                  className="grid min-w-0 gap-4 py-5 sm:grid-cols-[minmax(0,1fr)_auto]"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="break-words text-lg font-semibold">
-                        {record.roomCode ?? "Room details unavailable"}
-                      </h2>
-                      <span
-                        className={
-                          label === "Confirmed" || label === "In progress"
-                            ? badge.accent
-                            : badge.neutral
-                        }
-                      >
-                        {label}
-                      </span>
-                    </div>
-                    <p className="mt-1 break-words text-sm text-muted">
-                      {record.building ?? "Building not recorded"}
-                      {record.attendance !== null ? ` · ${record.attendance} people` : ""}
-                    </p>
-                    <p className="mt-2 text-sm">
-                      {roomDate(record.startsAt)} · {roomTime(record.startsAt)} –{" "}
-                      {roomTime(record.endsAt)}
-                    </p>
-                    <dl className="mt-3 space-y-2 text-sm">
-                      <div>
-                        <dt className="text-muted">Organizer</dt>
-                        <dd className="break-words">
-                          {record.organizer?.fullName ?? "Name not recorded"}
-                          {record.organizer?.email && <> · {record.organizer.email}</>}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-muted">Purpose</dt>
-                        <dd className="break-words">{record.purpose ?? "Purpose not recorded"}</dd>
-                      </div>
-                      {record.status === "cancelled" && (
-                        <div>
-                          <dt className="text-muted">Cancellation</dt>
-                          <dd className="break-words">
-                            {record.cancellationReason ?? "Reason not recorded"} ·{" "}
-                            {record.cancelledByName ??
-                              record.cancelledByEmail ??
-                              "Actor not recorded"}
-                            {record.cancelledAt && (
-                              <>
-                                {" "}
-                                · {roomDate(record.cancelledAt)} {roomTime(record.cancelledAt)}
-                              </>
-                            )}
-                          </dd>
-                        </div>
-                      )}
-                    </dl>
-                    {label === "In progress" && (
-                      <p className="mt-3 text-sm text-muted">
-                        This booking has started. Choose a compatible change or wait for it to end.
-                      </p>
-                    )}
-                  </div>
-                  {canCancelReservation(record, now) && (
-                    <button
-                      type="button"
-                      className={`${glassButton} self-start`}
-                      disabled={query.isFetching}
-                      onClick={() => setSelected(record)}
-                      aria-label={`Cancel reservation for ${record.roomCode ?? "this room"} on ${roomDate(record.startsAt)} at ${roomTime(record.startsAt)}`}
-                    >
-                      Cancel reservation
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          {!dayRecords.length && (
-            <p className="py-7 text-sm text-muted">
-              {validTarget
-                ? "This reservation was not found. Refresh or use the reservation filters."
-                : "No reservations match these filters on this day."}
+        )}
+        <div className="min-w-0 rounded-xl border border-divider bg-white p-3 sm:p-5">
+          {!validTarget && (
+            <h2 className="mb-3 text-lg font-bold text-ink" aria-live="polite">
+              {calendarDateLabel(date)}
+            </h2>
+          )}
+          {notice && (
+            <p role="status" className="mb-4 rounded-lg border border-line bg-wash p-4 text-sm">
+              {notice}
             </p>
           )}
-          {!validTarget && (
-            <RoomPagination
-              offset={pageOffset}
-              count={items.length}
-              total={dayRecords.length}
-              limit={10}
-              pending={query.isFetching}
-              onPage={setOffset}
-            />
+          <QueryState
+            pending={query.isPending}
+            error={query.isError}
+            retry={() => query.refetch()}
+            pendingMessage="Loading room reservations…"
+            errorMessage="Could not load room reservations. Please try again."
+          />
+          {query.isFetching && !query.isPending && (
+            <p role="status" className="mb-3 text-sm text-muted">
+              Refreshing room reservations…
+            </p>
           )}
-        </section>
-      )}
+          {query.data && !query.isError && (
+            <section aria-label="Staff reservation records" aria-busy={query.isFetching}>
+              <p className="text-sm text-muted">
+                {dayRecords.length} {dayRecords.length === 1 ? "reservation" : "reservations"} ·
+                Cairo times
+              </p>
+              <ul className="mt-3 divide-y divide-divider rounded-lg border border-divider bg-white px-3 sm:px-4">
+                {items.map((record) => {
+                  const label = reservationStatus(record, now);
+                  return (
+                    <li
+                      key={record.id}
+                      className="grid min-w-0 gap-4 py-5 sm:grid-cols-[minmax(0,1fr)_auto]"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="break-words text-base font-bold text-ink">
+                            {record.roomCode ?? "Room details unavailable"}
+                          </h2>
+                          <span
+                            className={
+                              label === "Confirmed" || label === "In progress"
+                                ? badge.accent
+                                : badge.neutral
+                            }
+                          >
+                            {label}
+                          </span>
+                        </div>
+                        <p className="mt-1 break-words text-sm text-muted">
+                          {record.building ?? "Building not recorded"}
+                          {record.attendance !== null ? ` · ${record.attendance} people` : ""}
+                        </p>
+                        <p className="mt-2 text-sm">
+                          {roomDate(record.startsAt)} · {roomTime(record.startsAt)} –{" "}
+                          {roomTime(record.endsAt)}
+                        </p>
+                        <dl className="mt-3 space-y-2 text-sm">
+                          <div>
+                            <dt className="text-muted">Organizer</dt>
+                            <dd className="break-words">
+                              {record.organizer?.fullName ?? "Name not recorded"}
+                              {record.organizer?.email && <> · {record.organizer.email}</>}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-muted">Purpose</dt>
+                            <dd className="break-words">
+                              {record.purpose ?? "Purpose not recorded"}
+                            </dd>
+                          </div>
+                          {record.status === "cancelled" && (
+                            <div>
+                              <dt className="text-muted">Cancellation</dt>
+                              <dd className="break-words">
+                                {record.cancellationReason ?? "Reason not recorded"} ·{" "}
+                                {record.cancelledByName ??
+                                  record.cancelledByEmail ??
+                                  "Actor not recorded"}
+                                {record.cancelledAt && (
+                                  <>
+                                    {" "}
+                                    · {roomDate(record.cancelledAt)} {roomTime(record.cancelledAt)}
+                                  </>
+                                )}
+                              </dd>
+                            </div>
+                          )}
+                        </dl>
+                        {label === "In progress" && (
+                          <p className="mt-3 text-sm text-muted">
+                            This booking has started. Choose a compatible change or wait for it to
+                            end.
+                          </p>
+                        )}
+                      </div>
+                      {canCancelReservation(record, now) && (
+                        <button
+                          type="button"
+                          className={`${glassButton} self-start`}
+                          disabled={query.isFetching}
+                          onClick={() => setSelected(record)}
+                          aria-label={`Cancel reservation for ${record.roomCode ?? "this room"} on ${roomDate(record.startsAt)} at ${roomTime(record.startsAt)}`}
+                        >
+                          Cancel reservation
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              {!dayRecords.length && (
+                <p className="py-7 text-sm text-muted">
+                  {validTarget
+                    ? "This reservation was not found. Refresh or use the reservation filters."
+                    : "No reservations match these filters on this day."}
+                </p>
+              )}
+              {!validTarget && (
+                <RoomPagination
+                  offset={pageOffset}
+                  count={items.length}
+                  total={dayRecords.length}
+                  limit={10}
+                  pending={query.isFetching}
+                  onPage={setOffset}
+                />
+              )}
+            </section>
+          )}
+        </div>
+      </div>
       {selected && (
         <StaffReasonDialog
           title={`Cancel reservation for ${selected.roomCode ?? "this room"}?`}

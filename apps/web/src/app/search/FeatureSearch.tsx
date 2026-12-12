@@ -450,19 +450,24 @@ function shortcutEvent(event: globalThis.KeyboardEvent) {
  */
 export function FeatureSearch({
   role,
+  clubHead = false,
   navigation,
   open,
   initialMode = "search",
   onOpenChange,
 }: {
   role: string | undefined;
+  clubHead?: boolean;
   navigation: PageLink[];
   open: boolean;
   initialMode?: "search" | "ai";
   onOpenChange: (open: boolean) => void;
 }) {
   const navigate = useNavigate();
-  const entries = useMemo(() => searchEntries(role, navigation), [role, navigation]);
+  const entries = useMemo(
+    () => searchEntries(role, navigation, clubHead),
+    [role, navigation, clubHead],
+  );
   const change = useRef(onOpenChange);
   change.current = onOpenChange;
 

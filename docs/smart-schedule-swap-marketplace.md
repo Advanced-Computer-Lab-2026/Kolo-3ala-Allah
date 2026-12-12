@@ -189,7 +189,7 @@ Open `http://localhost:5173`.
 | Circular B        | Youssef Mansour | `chronos.marketplace-student-b@student.guc.edu.eg` |
 | Circular C        | Nour El-Din     | `chronos.marketplace-student-c@student.guc.edu.eg` |
 | Direct (optional) | Omar Ahmed      | `chronos.normal-student@student.guc.edu.eg`        |
-| Direct (optional) | Mina Hassan     | `chronos.normal-student-2@student.guc.edu.eg`      |
+| Direct (optional) | Mina Youssef    | `chronos.normal-student-2@student.guc.edu.eg`      |
 | Coordinator       | (demo staff)    | `chronos.coordinator@guc.edu.eg`                   |
 
 Password: the `SEED_USER_PASSWORD` value chosen above.

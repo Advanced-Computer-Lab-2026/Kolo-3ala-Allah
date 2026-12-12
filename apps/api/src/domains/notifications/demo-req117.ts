@@ -55,12 +55,12 @@ export const req117DemoLiveFixtures = {
 export const req117DemoCoordinatorNoticeCount = 1;
 export const req117DemoExamplePrefix = "chronos-demo-req117-v1-";
 const pendingExtraHoursKey = "req117-pending-decision";
+const campusPaymentReference = "sandbox_8a046481c86a4a4d8f5e0193";
 
 function demoExample(event: StudentNotification): StudentNotification {
   return {
     ...event,
     eventId: `${req117DemoExamplePrefix}${event.type}`,
-    body: `${event.body} (Demo example notification.)`,
   };
 }
 
@@ -133,7 +133,7 @@ export function req117DemoExampleEvents(recipients: {
       extraHoursPaidNotification({
         request,
         method: "gateway",
-        paymentReference: "sandbox_demo_reference",
+        paymentReference: campusPaymentReference,
         paidAt: occurredAt,
       }),
       extraHoursDeferredNotification({
@@ -326,8 +326,19 @@ export async function provisionDemoReq117(auth: Auth, mode: "create" | "delete")
   for (const event of req117DemoExampleEvents({
     normalUserId: byKey.get(req117DemoExampleRecipients.normal)?.user.id,
     advisingUserId: byKey.get(req117DemoExampleRecipients.advising)?.user.id,
-  }))
+  })) {
     await notifications.publish(event);
+    const legacyBody = event.body.replace(campusPaymentReference, "sandbox_demo_reference");
+    await Notification.updateOne(
+      {
+        recipientUserId: event.recipientUserId,
+        eventId: event.eventId,
+        body: { $in: [legacyBody, `${legacyBody} (Demo example notification.)`], $ne: event.body },
+      },
+      { $set: { body: event.body } },
+      { timestamps: false },
+    );
+  }
 
   // The live swap needs a second normal student in the other group.
   if (byKey.has(req117DemoLiveFixtures.swapCompleter))

@@ -168,11 +168,19 @@ describe("shared facilities and searchable room catalogue", () => {
   it("keeps catalogue searches staff-only", async () => {
     expect((await http("normal-student", "/?q=North")).status).toBe(403);
   });
-  it("registers typed choices without adding unreviewed AI operations", () => {
+  it("registers role-scoped typed choices as a reviewed AI operation", () => {
     expect(generateOpenApiDocument().paths!["/api/rooms/facilities"]!.get).toBeTruthy();
     expect(
-      getChronosOperationCatalog().some((operation) => operation.path === "/api/rooms/facilities"),
-    ).toBe(false);
-    expect(findAllowedOperation("advisor", "GET", "/api/rooms/facilities")).toBeNull();
+      getChronosOperationCatalog()
+        .filter((operation) => operation.path === "/api/rooms/facilities")
+        .map((operation) => `${operation.method} ${operation.path}`),
+    ).toEqual(["GET /api/rooms/facilities"]);
+    expect(findAllowedOperation("advisor", "GET", "/api/rooms/facilities")?.allowedRoles).toEqual([
+      "normal-student",
+      "advising-student",
+      "advisor",
+      "coordinator",
+      "administrator",
+    ]);
   });
 });

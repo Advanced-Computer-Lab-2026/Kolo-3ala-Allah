@@ -72,6 +72,10 @@ const pageDetails: Record<string, PageDetails> = {
     description: "View your room bookings and cancel future reservations.",
     keywords: ["room", "booking", "reservation", "cancel", "history"],
   },
+  "/events": {
+    description: "Manage advising events and their hall requests.",
+    keywords: ["event", "hall", "seminar", "workshop", "room booking"],
+  },
   "/": {
     description: "Today's classes, open work and term dates.",
     keywords: ["dashboard", "overview", "today", "start"],
@@ -122,6 +126,22 @@ const pageDetails: Record<string, PageDetails> = {
   "/roster": {
     description: "Students with workflow status, search and filters.",
     keywords: ["roster", "students", "search students", "student details"],
+  },
+  "/insights": {
+    description: "Scoped academic trends, flagged student groups and on-demand AI analysis.",
+    keywords: [
+      "insights",
+      "academic insights",
+      "trends",
+      "analytics",
+      "gpa trend",
+      "probation",
+      "pass rate",
+      "bachelor eligibility",
+      "ai analysis",
+      "recommendations",
+      "at-risk",
+    ],
   },
   "/pending-work": {
     description: "Students and requests waiting on a workflow step.",
@@ -206,7 +226,7 @@ const pageDetails: Record<string, PageDetails> = {
 };
 
 /** Destinations outside the sidebar: the account menu, the bell and page links. */
-function extraPages(role: string | undefined): PageLink[] {
+function extraPages(role: string | undefined, clubHead: boolean): PageLink[] {
   const pages: PageLink[] = [
     { to: "/profile", label: "My profile", icon: "person" },
     { to: "/notifications", label: "Notifications", icon: "bell" },
@@ -214,10 +234,15 @@ function extraPages(role: string | undefined): PageLink[] {
   ];
   if (role === "administrator" || role === "coordinator")
     pages.push(
+      { to: "/room-management/reservations", label: "Room reservations", icon: "calendar" },
+      { to: "/room-management/hall-requests", label: "Hall approval requests", icon: "location" },
       { to: "/room-management/closures", label: "Room closures", icon: "location" },
       { to: "/room-management/policy", label: "Room booking limits", icon: "sliders" },
     );
-  if (role === "advisor")
+  if (role === "advisor" || role === "normal-student" || role === "advising-student")
+    pages.push({ to: "/rooms/reservations", label: "My reservations", icon: "calendar" });
+  if (role === "advisor") pages.push({ to: "/events", label: "Events", icon: "calendar" });
+  if (role === "advisor" || clubHead)
     pages.push(
       { to: "/rooms/halls", label: "Request a hall", icon: "location" },
       { to: "/rooms/hall-requests", label: "My hall requests", icon: "location" },
@@ -1044,9 +1069,13 @@ const outsideWorkspace: Record<number, string> = {
   118: "Sent to your university email",
 };
 
-export function searchEntries(role: string | undefined, navigation: PageLink[]): SearchEntry[] {
+export function searchEntries(
+  role: string | undefined,
+  navigation: PageLink[],
+  clubHead = false,
+): SearchEntry[] {
   const pages = [...navigation];
-  for (const page of extraPages(role))
+  for (const page of extraPages(role, clubHead))
     if (!pages.some((existing) => existing.to === page.to)) pages.push(page);
   const byPath = new Map(pages.map((page) => [page.to, page]));
   const entries: SearchEntry[] = pages.map((page) => ({

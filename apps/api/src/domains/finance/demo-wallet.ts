@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import type { Auth } from "../../infrastructure/auth.js";
 import { demoSeedTag } from "../../infrastructure/demo-fixtures.js";
 import { getTaggedDemoUsers } from "../../infrastructure/demo-users.js";
 import { getStudentProfile } from "../accounts/service.js";
+import { curriculumFixtures } from "../courses/curriculum-fixtures.js";
 import { eligibilitySnapshotFromEvaluation } from "./extra-credit-hours.js";
 import {
   DeferredCharge,
@@ -25,9 +27,24 @@ function demoEligibilitySnapshot(requestedHours: number) {
 }
 
 const financeDemoStudentPrefix = "finance-demo-student-";
+const financeCourseCodesByHours: readonly (readonly string[])[] = [
+  ["CHEMp 102"],
+  ["EDPT 201"],
+  ["CSEN 503"],
+  ["PHYS 101"],
+  ["CSEN 501"],
+  ["EDPT 201", "DMET 501"],
+  ["MATH 203"],
+  ["CSEN 601", "EDPT 201"],
+  ["CSEN 501", "CSEN 503"],
+];
 
 function financeDemoNumber(key: string) {
   return Number(key.slice(financeDemoStudentPrefix.length));
+}
+
+function seedPaymentReference(key: string) {
+  return `sandbox_${createHash("sha256").update(key).digest("hex").slice(0, 24)}`;
 }
 
 async function provisionBulkFinanceDemoRecord(
@@ -47,29 +64,29 @@ async function provisionBulkFinanceDemoRecord(
   const reversalType =
     status === "cancelled" ? (recordKind === 6 ? "refund" : "deferred-charge-cancellation") : null;
   const totalCost = requestedHours * pricePerHour;
+  const legacyCourseCode = `DEMO ${500 + (index % 6)}`;
+  const courses = financeCourseCodesByHours[index % financeCourseCodesByHours.length]!.map(
+    (code) => {
+      const course = curriculumFixtures.find((entry) => entry.code === code)!;
+      return {
+        courseCode: code,
+        courseName: course.name,
+        creditHours: course.creditHours,
+        pricePerHour,
+        subtotal: course.creditHours * pricePerHour,
+      };
+    },
+  );
+  const activeCourseCodes = courses.map((course) => course.courseCode);
   const demoKey = `bulk-finance-${index}`;
   const query = { studentUserId, seedTag: demoSeedTag, demoKey };
+  const gatewayPaymentReference = seedPaymentReference(`bulk-payment:${index}`);
   const request = {
     ...query,
     advisorUserId: advisorUserId ?? null,
     academicTermId: demoTermId,
     status,
-    courses: [
-      {
-        courseCode: `DEMO ${500 + (index % 6)}`,
-        courseName: [
-          "Applied Algorithms",
-          "Software Engineering",
-          "Database Systems",
-          "Computer Networks",
-          "Data Visualization",
-          "Information Security",
-        ][index % 6]!,
-        creditHours: requestedHours,
-        pricePerHour,
-        subtotal: totalCost,
-      },
-    ],
+    courses,
     requestedHours,
     totalCost,
     eligibilitySnapshot: demoEligibilitySnapshot(requestedHours),
@@ -81,11 +98,9 @@ async function provisionBulkFinanceDemoRecord(
             `2026-${String(1 + (index % 11)).padStart(2, "0")}-16T09:00:00.000Z`,
           ),
           activatedCreditHours: requestedHours,
-          activeCourseCodes: [`DEMO ${500 + (index % 6)}`],
+          activeCourseCodes,
           paymentMethod,
-          ...(paymentMethod === "gateway"
-            ? { gatewayPaymentReference: `chronos-demo-bulk-gateway-${index}` }
-            : {}),
+          ...(paymentMethod === "gateway" ? { gatewayPaymentReference } : {}),
         }
       : status === "deferred"
         ? {}
@@ -103,6 +118,23 @@ async function provisionBulkFinanceDemoRecord(
     { upsert: true, returnDocument: "after", runValidators: true },
   );
   if (!savedRequest) throw new Error(`Bulk finance demo request ${demoKey} was not created.`);
+  await ExtraHoursRequest.updateOne(
+    { ...query, gatewayPaymentReference: `chronos-demo-bulk-gateway-${index}` },
+    { $set: { gatewayPaymentReference } },
+    { timestamps: false },
+  );
+  await ExtraHoursRequest.updateOne(
+    { ...query, _id: savedRequest._id, "courses.courseCode": legacyCourseCode },
+    {
+      $set: {
+        courses,
+        ...(savedRequest.activeCourseCodes?.includes(legacyCourseCode)
+          ? { activeCourseCodes }
+          : {}),
+      },
+    },
+    { runValidators: true, timestamps: false, overwriteImmutable: true },
+  );
   await ExtraHoursRequest.updateOne(
     { _id: savedRequest._id, studentUserId },
     { $set: { status, reversalType } },
@@ -176,7 +208,7 @@ async function provisionBulkFinanceDemoRecord(
       {
         $set: {
           paymentMethod: "gateway",
-          gatewayPaymentReference: `chronos-demo-bulk-refund-${studentUserId}-${index}`,
+          gatewayPaymentReference: seedPaymentReference(`bulk-reversal:${index}`),
           activatedAt: savedRequest.activatedAt ?? savedRequest.createdAt ?? new Date(),
         },
       },
@@ -264,6 +296,7 @@ async function provisionReversalDemoRequests(studentUserId: string, advisorUserI
     seedTag: demoSeedTag,
     demoKey: "reversal-paid-gateway",
   };
+  const gatewayPaymentReference = seedPaymentReference(`reversal-payment:${studentUserId}`);
   await ExtraHoursRequest.updateOne(
     paidQuery,
     {
@@ -286,7 +319,7 @@ async function provisionReversalDemoRequests(studentUserId: string, advisorUserI
         eligibilitySnapshot: demoEligibilitySnapshot(6),
         approvedAt: new Date("2026-11-02T09:00:00.000Z"),
         paymentMethod: "gateway",
-        gatewayPaymentReference: `chronos-demo-reversal-paid-${studentUserId}`,
+        gatewayPaymentReference,
         activatedAt: new Date("2026-11-03T10:00:00.000Z"),
         activatedCreditHours: 6,
         activeCourseCodes: ["CSEN 503"],
@@ -294,6 +327,11 @@ async function provisionReversalDemoRequests(studentUserId: string, advisorUserI
       },
     },
     { upsert: true, runValidators: true },
+  );
+  await ExtraHoursRequest.updateOne(
+    { ...paidQuery, gatewayPaymentReference: `chronos-demo-reversal-paid-${studentUserId}` },
+    { $set: { gatewayPaymentReference } },
+    { timestamps: false },
   );
 
   const installmentQuery = {
@@ -768,6 +806,39 @@ export async function provisionDemoWallets(auth: Auth, mode: "create" | "delete"
         { $set: { gatewayPaymentStatus: "cancelled", gatewayPaymentAttempts: 1 } },
         { runValidators: true },
       );
+
+      const failedGatewayQuery = {
+        studentUserId: user.id,
+        seedTag: demoSeedTag,
+        demoKey: "req91-gateway-failed-attempt",
+      };
+      await ExtraHoursRequest.updateOne(
+        failedGatewayQuery,
+        {
+          $setOnInsert: {
+            ...failedGatewayQuery,
+            academicTermId: demoTermId,
+            status: "awaiting-payment-choice",
+            courses: [
+              {
+                courseCode: "CSEN 502",
+                courseName: "Theory of Computation",
+                creditHours: 6,
+                pricePerHour: 100,
+                subtotal: 600,
+              },
+            ],
+            requestedHours: 6,
+            totalCost: 600,
+            eligibilitySnapshot: demoEligibilitySnapshot(6),
+            approvedAt: new Date("2026-11-07T10:00:00.000Z"),
+            gatewayPaymentStatus: "failed",
+            gatewayPaymentAttempts: 1,
+          },
+        },
+        { upsert: true, runValidators: true },
+      );
+      await ensureTaggedDemoEligibilitySnapshot(failedGatewayQuery, 6);
     }
 
     // Without a tagged demo Advisor (for example, an occupied untagged email), the reversal

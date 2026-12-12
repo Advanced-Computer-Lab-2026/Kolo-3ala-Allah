@@ -96,6 +96,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
   () => {
     const databaseName = `chronos_req117_test_${randomUUID().replaceAll("-", "")}`;
     let auth: Auth;
+    let seededAcceptanceEvent: string;
     const accounts = new Map<string, CurrentAccount>();
     const account = (key: string) => {
       const found = accounts.get(key);
@@ -106,7 +107,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
     async function events(filter: Record<string, unknown> = {}) {
       return Notification.find({
         type: { $in: [...req117NotificationTypes] },
-        eventId: { $not: new RegExp(`^${req117DemoExamplePrefix}`) },
+        eventId: { $nin: [new RegExp(`^${req117DemoExamplePrefix}`), seededAcceptanceEvent] },
         ...filter,
       }).lean();
     }
@@ -124,6 +125,11 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       auth = createAuth(mongoose.connection, async () => {});
       await Notification.init();
       await provisionDemoSystem(auth, "create", "Req117TestOnly123!");
+      const accepted = await GraduationPlan.findOne({ seedTag: demoSeedTag, status: "accepted" })
+        .select("_id")
+        .lean();
+      expect(accepted).not.toBeNull();
+      seededAcceptanceEvent = `graduation:plan:${accepted!._id}:accepted`;
       for (const { fixture, user } of await getTaggedDemoUsers(auth))
         accounts.set(fixture.key, {
           id: user.id,
