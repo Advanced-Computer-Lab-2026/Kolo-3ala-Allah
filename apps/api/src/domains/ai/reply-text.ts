@@ -1,4 +1,4 @@
-const reference = String.raw`\b(?:REQ(?:S|UIREMENTS?)?)\.?[ \t]*[-_–—]?[ \t]*#?[ \t]*\d+\b`;
+const reference = String.raw`\b(?:REQ(?:S|UIREMENTS?)?)\.?[ \t]*(?:[-_–—][ \t\r\n]*)?(?:#[ \t]*)?\d+\b`;
 const number = String.raw`#?\d+\b`;
 const references = String.raw`${reference}(?:[ \t]*(?:[,/;–—-]|\band\b|&|\bthrough\b)[ \t]*(?:${reference}|${number}))*(?:\+)?`;
 const citation = new RegExp(
@@ -6,7 +6,7 @@ const citation = new RegExp(
     "`" +
     references +
     "`" +
-    String.raw`|${references})`,
+    String.raw`|${references}|\bREQS?\b)`,
   "gi",
 );
 

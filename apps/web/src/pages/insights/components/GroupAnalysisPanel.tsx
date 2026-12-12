@@ -3,7 +3,6 @@ import {
   badge,
   contentPanel,
   glassButton,
-  sectionHeading,
   spinner,
   subsectionHeading,
 } from "../../../shared/ui/styles";
@@ -32,7 +31,10 @@ export function GroupAnalysisPanel({
   return (
     <section aria-labelledby="insights-group-ai-heading" className={`${contentPanel} min-w-0`}>
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-3 sm:px-5">
-        <h2 id="insights-group-ai-heading" className={`${sectionHeading} flex items-center gap-2`}>
+        <h2
+          id="insights-group-ai-heading"
+          className={`text-lg font-semibold flex items-center gap-2`}
+        >
           <Icon name="sparkles" className="size-4 text-accent" />
           AI summary
         </h2>

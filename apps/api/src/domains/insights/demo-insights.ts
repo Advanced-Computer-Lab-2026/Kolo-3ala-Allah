@@ -1047,6 +1047,7 @@ export async function provisionDemoInsights(
     if (scenario.workflowSteps && scenario.workflowSteps.length > 0) {
       const actorId = assignedAdvisorId ?? advisorA.id;
       const sourceId = `insights-demo-schedule:${scenario.key}`;
+      const reopenReason = "Reopened to review the student's schedule.";
       await ScheduleWorkflow.updateOne(
         { studentUserId: user.id, academicTermId: currentTermId },
         {
@@ -1061,10 +1062,7 @@ export async function provisionDemoInsights(
               actorRole: "advisor",
               sourceId,
               revision: step.action === "reopened" ? 2 : 1,
-              reason:
-                step.action === "reopened"
-                  ? "Reopened for insights demo workflow timing review."
-                  : null,
+              reason: step.action === "reopened" ? reopenReason : null,
               actorName:
                 scenario.assignedAdvisorKey === "insights-advisor-b"
                   ? "Dr. Laila Abdelrahman"
@@ -1074,6 +1072,19 @@ export async function provisionDemoInsights(
           },
         },
         { upsert: true, runValidators: true },
+      );
+      await ScheduleWorkflow.updateOne(
+        { studentUserId: user.id, academicTermId: currentTermId, seedTag: demoSeedTag },
+        { $set: { "actions.$[action].reason": reopenReason } },
+        {
+          arrayFilters: [
+            {
+              "action.sourceId": sourceId,
+              "action.reason": "Reopened for insights demo workflow timing review.",
+            },
+          ],
+          timestamps: false,
+        },
       );
     }
   }

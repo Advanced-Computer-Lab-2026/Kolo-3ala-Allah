@@ -1,14 +1,7 @@
 import { useState } from "react";
 import { Icon } from "../../../shared/ui/Icon";
 import { humanize } from "../../../shared/ui/labels";
-import {
-  badge,
-  contentPanel,
-  glassButton,
-  sectionHeading,
-  iconLean,
-  spinner,
-} from "../../../shared/ui/styles";
+import { badge, contentPanel, glassButton, iconLean, spinner } from "../../../shared/ui/styles";
 import {
   useInsightsSummaryDetail,
   type InsightsFilters,
@@ -112,7 +105,7 @@ export function ExpandableSummaryList({
   return (
     <section aria-labelledby="insights-summaries-heading" className={`${contentPanel} min-w-0`}>
       <div className="border-b border-line px-4 py-3 sm:px-5">
-        <h2 id="insights-summaries-heading" className={sectionHeading}>
+        <h2 id="insights-summaries-heading" className="text-lg font-semibold">
           Flagged student groups
         </h2>
       </div>
@@ -135,7 +128,7 @@ export function ExpandableSummaryList({
                   onClick={() => setExpanded(isExpanded ? null : summary.id)}
                   className="group flex min-h-11 w-full items-center justify-between gap-3 px-4 py-3 sm:px-5 text-left transition-[background-color] duration-150 ease-out hover:bg-surface/70 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
                 >
-                  <span className="min-w-0 flex-1 wrap-anywhere text-base font-semibold text-ink">
+                  <span className="min-w-0 flex-1 wrap-anywhere text-sm font-semibold text-ink">
                     {summary.title}
                   </span>
                   <Icon

@@ -18,7 +18,7 @@ export const demoCsRemaining10 = [
   "CSEN 1001",
   "CSEN 1002",
   "CSEN 1003",
-  "DEMO-E01",
+  "MET 921",
 ] as const;
 
 export const demoDmetRemaining10 = [
@@ -31,7 +31,7 @@ export const demoDmetRemaining10 = [
   "DMET 1001",
   "DMET 1002",
   "DMET 1003",
-  "DEMO-E01",
+  "MET 921",
 ] as const;
 
 const allDemoCourses = [...curriculumFixtures, ...demoElectiveFixtures];

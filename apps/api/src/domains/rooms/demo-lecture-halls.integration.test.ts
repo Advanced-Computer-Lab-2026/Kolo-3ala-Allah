@@ -18,7 +18,8 @@ beforeAll(async () => {
     dbName: "chronos_demo_halls_test",
     monitorCommands: true,
   });
-  await Promise.all([Room.init(), CourseOffering.init(), RoomBlock.init(), RoomReservation.init()]);
+  // Wait for Mongoose startup so its index creation is outside the read-only preview check.
+  await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
 }, 60_000);
 beforeEach(async () => {
   await Promise.all([
@@ -108,7 +109,7 @@ it("previews without writes and inserts typed, closed halls without relocating l
       bookable: false,
       reviewedAt: null,
       facilities: [],
-      building: "Fictional lecture halls",
+      building: "Lecture Centre",
     });
   expect(await CourseOffering.find().lean()).toEqual(before);
   const view = roomSchema.parse(await roomService.getRoom(result.created[0]!.id));

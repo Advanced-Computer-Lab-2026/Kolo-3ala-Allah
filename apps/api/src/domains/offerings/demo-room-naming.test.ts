@@ -55,7 +55,8 @@ it("generates clean physical locations while retaining all three groups and less
 });
 it.each([
   ["C1.101 (G2)", "C1.101"],
-  [" Demo C1.101 (g3) ", "Demo C1.101"],
+  [" Demo C1.101 (g3) ", "Classroom C1.101"],
+  ["Demo Lab 4", "Computing Lab 4"],
   ["C1.101(G12)", "C1.101"],
   ["Lab 1 (G2)", "Lab 1"],
   ["C1.101 (G2) (G3)", "C1.101"],

@@ -167,7 +167,7 @@ it("keeps adjacency and relocates true simultaneous physical-room collisions", a
   const p = await previewDemoLocationChanges();
   expect(p.newRooms).toHaveLength(1);
   expect(p.changes.find((change) => change.slotId === "a")?.after).toBe("C1.101");
-  expect(p.changes.find((change) => change.slotId === "b")?.after).toBe("Demo C1.101");
+  expect(p.changes.find((change) => change.slotId === "b")?.after).toBe("Classroom C1.101");
   expect(p.changes.find((change) => change.slotId === "c")?.after).toBe("C1.101");
   await applyDemoLocationChanges(p.fingerprint);
   expect((await previewDemoLocationChanges()).changes).toEqual([]);
@@ -406,7 +406,7 @@ it("treats non-demo suffixed teaching as the same physical room without rewritin
   const fixed = await offering(t.id, "OTHER", [slot("fixed", "tutorial", "C1.101 (G9)")], null);
   await offering(t.id, "DEMO", [slot("move", "tutorial", "C1.101 (G2)")]);
   const p = await previewDemoLocationChanges();
-  expect(p.changes[0]?.after).toBe("Demo C1.101");
+  expect(p.changes[0]?.after).toBe("Classroom C1.101");
   await applyDemoLocationChanges(p.fingerprint);
   expect(await CourseOffering.findById(fixed._id).lean()).toEqual(fixed.toObject());
 });

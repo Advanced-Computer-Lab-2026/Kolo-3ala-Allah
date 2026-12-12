@@ -5,6 +5,7 @@ import { isTrustedRequestOrigin } from "../../infrastructure/request-origin.js";
 import type { AiCaller, AiProvider, AiRole } from "../../infrastructure/ai/index.js";
 import { aiChatRequestSchema, aiConversationIdParamsSchema } from "./contract.js";
 import { serveChronosMcp } from "./mcp.js";
+import { removeRequirementReferences } from "./reply-text.js";
 import { createAiService, mapAiErrorToHttp, type AiService } from "./service.js";
 
 function extractCaller(res: Response): AiCaller {
@@ -144,7 +145,7 @@ export function aiRouter(
       res.json(result);
     } catch (error) {
       const mapped = mapAiErrorToHttp(error);
-      res.status(mapped.status).json({ message: mapped.message });
+      res.status(mapped.status).json({ message: removeRequirementReferences(mapped.message) });
     }
   });
 
@@ -198,7 +199,7 @@ export function aiRouter(
         const mapped = mapAiErrorToHttp(error);
         sendEvent({
           type: "error",
-          message: mapped.message,
+          message: removeRequirementReferences(mapped.message),
           code: String(mapped.status),
         });
       }

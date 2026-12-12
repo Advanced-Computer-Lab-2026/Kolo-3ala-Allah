@@ -37,7 +37,6 @@ import { BookingDialog, type RoomSelection } from "./components/BookingDialog";
 import { RoomResult } from "./components/RoomResult";
 import { RoomPagination } from "./components/RoomPagination";
 import { RoomFacilityPicker } from "./components/RoomFacilityPicker";
-import { RoomMonthCalendar } from "./components/RoomMonthCalendar";
 import { calendarDateLabel } from "./month";
 
 export function ReserveRoomPage() {
@@ -170,92 +169,80 @@ export function RoomSearchForm({
         onSubmit={(event) => event.preventDefault()}
         aria-label={hall ? "Find available halls" : "Find available rooms"}
       >
-        <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-          <div className="min-w-0">
-            <RoomMonthCalendar
-              value={date || today}
-              onChange={setDate}
-              today={today}
-              min={today}
-              max={lastDate}
-              automaticResults
-            />
-          </div>
-          <div className={`${contentPanel} min-w-0 space-y-3 p-3 sm:p-4`}>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label htmlFor="room-date" className={detailLabel}>
-                  Date (Cairo)
-                </label>
-                <input
-                  id="room-date"
-                  className={fieldInput}
-                  type="date"
-                  value={date}
-                  min={today}
-                  max={lastDate}
-                  required
-                  onChange={(event) => setDate(event.target.value)}
-                />
-              </div>
-              <div>
-                <label htmlFor="room-duration" className={detailLabel}>
-                  Duration
-                </label>
-                <select
-                  id="room-duration"
-                  className={fieldInput}
-                  value={duration}
-                  onChange={(event) => setDuration(Number(event.target.value))}
-                >
-                  {!durations.includes(duration) && (
-                    <option value={duration} disabled>
-                      Choose a new duration
-                    </option>
-                  )}
-                  {durations.map((value) => (
-                    <option key={value} value={value}>
-                      {durationLabel(value)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="room-attendance" className={detailLabel}>
-                  Number of people
-                </label>
-                <input
-                  id="room-attendance"
-                  className={fieldInput}
-                  type="number"
-                  min={1}
-                  max={10000}
-                  step={1}
-                  required
-                  inputMode="numeric"
-                  value={attendance}
-                  onChange={(event) => setAttendance(event.target.value)}
-                />
-              </div>
-              <div>
-                <RoomFacilityPicker
-                  label="Required facilities (optional)"
-                  value={facilities}
-                  onChange={setFacilities}
-                />
-              </div>
+        <div className={`${contentPanel} min-w-0 space-y-3 p-3 sm:p-4`}>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <label htmlFor="room-date" className={detailLabel}>
+                Date (Cairo)
+              </label>
+              <input
+                id="room-date"
+                className={fieldInput}
+                type="date"
+                value={date}
+                min={today}
+                max={lastDate}
+                required
+                onChange={(event) => setDate(event.target.value)}
+              />
             </div>
-            <p className="border-t border-line pt-3 text-sm leading-relaxed text-muted">
-              Book up to {durationLabel(policy.maxDurationMinutes)} at a time, {policy.advanceDays}{" "}
-              days ahead. You may hold {policy.maxUpcomingBookings} upcoming or ongoing
-              reservations, including future pending hall requests. All times are in Cairo.
-            </p>
-            {validationError && (
-              <p role="alert" className="mt-3 text-sm text-red-800">
-                {validationError}
-              </p>
-            )}
+            <div>
+              <label htmlFor="room-duration" className={detailLabel}>
+                Duration
+              </label>
+              <select
+                id="room-duration"
+                className={fieldInput}
+                value={duration}
+                onChange={(event) => setDuration(Number(event.target.value))}
+              >
+                {!durations.includes(duration) && (
+                  <option value={duration} disabled>
+                    Choose a new duration
+                  </option>
+                )}
+                {durations.map((value) => (
+                  <option key={value} value={value}>
+                    {durationLabel(value)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="room-attendance" className={detailLabel}>
+                Number of people
+              </label>
+              <input
+                id="room-attendance"
+                className={fieldInput}
+                type="number"
+                min={1}
+                max={10000}
+                step={1}
+                required
+                inputMode="numeric"
+                value={attendance}
+                onChange={(event) => setAttendance(event.target.value)}
+              />
+            </div>
+            <div>
+              <RoomFacilityPicker
+                label="Required facilities (optional)"
+                value={facilities}
+                onChange={setFacilities}
+              />
+            </div>
           </div>
+          <p className="border-t border-line pt-3 text-sm leading-relaxed text-muted">
+            Book up to {durationLabel(policy.maxDurationMinutes)} at a time, {policy.advanceDays}{" "}
+            days ahead. You may hold {policy.maxUpcomingBookings} upcoming or ongoing reservations,
+            including future pending hall requests. All times are in Cairo.
+          </p>
+          {validationError && (
+            <p role="alert" className="mt-3 text-sm text-red-800">
+              {validationError}
+            </p>
+          )}
         </div>
       </form>
       {hallSuccess && (
@@ -283,7 +270,13 @@ export function RoomSearchForm({
             {roomDate(success.startsAt)} · {roomTime(success.startsAt)}–{roomTime(success.endsAt)}
           </p>
           <Link
-            to="/rooms/reservations"
+            to={{
+              pathname: "/rooms/reservations",
+              search: new URLSearchParams({
+                date: cairoDate(Date.parse(success.startsAt)),
+                reservation: success.id,
+              }).toString(),
+            }}
             className="mt-2 inline-flex min-h-11 items-center font-semibold text-secondary underline"
           >
             View My reservations

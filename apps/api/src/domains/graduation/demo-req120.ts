@@ -1,4 +1,7 @@
+import type { Auth } from "../../infrastructure/auth.js";
 import { demoSeedTag } from "../../infrastructure/demo-fixtures.js";
+import { findTaggedDemoUser } from "../../infrastructure/demo-users.js";
+import { getStudentProfile } from "../accounts/service.js";
 import type { CreateGraduationPlanInput, GraduationPlanContext } from "./contract.js";
 import { ExitExamRequest, GraduationPlan } from "./model.js";
 import { graduationPlanService } from "./service.js";
@@ -11,6 +14,7 @@ import { graduationPlanService } from "./service.js";
 type Season = "winter" | "spring" | "summer";
 const seasons: Season[] = ["winter", "spring", "summer"];
 const exampleSubmittedAt = new Date("2026-11-10T09:00:00.000Z");
+const acceptedExampleSubmittedAt = new Date("2026-11-12T09:00:00.000Z");
 const exampleExitExamRequestedAt = new Date("2026-11-11T09:00:00.000Z");
 
 /**
@@ -51,11 +55,23 @@ export function buildCompleteDemoPlanTerms(
 }
 
 async function seedPlan(
-  student: { userId: string; advisorUserId: string },
-  status: "draft" | "submitted",
+  student: { userId: string; advisorUserId: string; coordinatorUserId?: string },
+  status: "draft" | "submitted" | "accepted",
 ) {
   const existing = await GraduationPlan.findOne({ studentUserId: student.userId }).lean();
-  if (existing) return existing.seedTag === demoSeedTag ? existing : null;
+  if (existing) {
+    if (existing.seedTag !== demoSeedTag) return null;
+    if (
+      status === "accepted" &&
+      existing.status === "submitted" &&
+      existing.submittedAt?.getTime() === acceptedExampleSubmittedAt.getTime() &&
+      student.coordinatorUserId
+    ) {
+      await acceptSeedPlan(student.coordinatorUserId, existing._id.toString());
+      return GraduationPlan.findById(existing._id).lean();
+    }
+    return existing;
+  }
   const actor = { role: "advisor", id: student.advisorUserId };
   const context = await graduationPlanService.getPlanContext(student.userId, actor);
   const terms = buildCompleteDemoPlanTerms(context);
@@ -67,8 +83,23 @@ async function seedPlan(
     studentUserId: student.userId,
     terms,
   });
+  if (status === "accepted") {
+    if (!student.coordinatorUserId)
+      throw new Error("An accepted graduation plan requires the demo Coordinator.");
+    await GraduationPlan.updateOne(
+      { _id: plan.id, status: "draft" },
+      {
+        $set: {
+          status: "submitted",
+          submittedAt: acceptedExampleSubmittedAt,
+          seedTag: demoSeedTag,
+        },
+      },
+    );
+    await acceptSeedPlan(student.coordinatorUserId, plan.id);
+  }
   return GraduationPlan.findOneAndUpdate(
-    { _id: plan.id, status: "draft" },
+    { _id: plan.id, status: status === "accepted" ? "accepted" : "draft" },
     {
       $set: {
         seedTag: demoSeedTag,
@@ -77,6 +108,13 @@ async function seedPlan(
     },
     { returnDocument: "after" },
   ).lean();
+}
+
+async function acceptSeedPlan(coordinatorId: string, planId: string) {
+  await graduationPlanService.decidePlan(coordinatorId, planId, {
+    decision: "accepted",
+    responseNote: "The remaining courses fit within the one-year graduation window.",
+  });
 }
 
 /**
@@ -88,6 +126,7 @@ async function seedPlan(
 export async function provisionReq120DemoGraduationRecords(students: {
   submitted: { userId: string; advisorUserId: string } | null;
   draft: { userId: string; advisorUserId: string } | null;
+  accepted: { userId: string; advisorUserId: string; coordinatorUserId: string } | null;
   exitExam: {
     userId: string;
     advisorUserId: string;
@@ -96,6 +135,7 @@ export async function provisionReq120DemoGraduationRecords(students: {
 }) {
   const submitted = students.submitted ? await seedPlan(students.submitted, "submitted") : null;
   const draft = students.draft ? await seedPlan(students.draft, "draft") : null;
+  const accepted = students.accepted ? await seedPlan(students.accepted, "accepted") : null;
   let exitExam = null;
   if (students.exitExam) {
     const { userId, advisorUserId, courseCode } = students.exitExam;
@@ -120,7 +160,7 @@ export async function provisionReq120DemoGraduationRecords(students: {
       studentUserId: userId,
     }).lean();
   }
-  return { submitted, draft, exitExam };
+  return { submitted, draft, accepted, exitExam };
 }
 
 export async function deleteReq120DemoGraduationRecords(studentUserIds: readonly string[]) {
@@ -128,4 +168,56 @@ export async function deleteReq120DemoGraduationRecords(studentUserIds: readonly
   const filter = { seedTag: demoSeedTag, studentUserId: { $in: [...studentUserIds] } };
   await GraduationPlan.deleteMany(filter);
   await ExitExamRequest.deleteMany(filter);
+}
+
+const campusExitExamCases = [
+  { key: "advising-student-7", status: "pending", responseNote: null },
+  {
+    key: "advising-student-13",
+    status: "approved",
+    responseNote: "The department confirmed the exit-exam sitting for this course.",
+  },
+  {
+    key: "advising-student-14",
+    status: "rejected",
+    responseNote: "The course can be completed within the student's remaining terms.",
+  },
+] as const;
+const campusExitExamTag = "chronos-campus-exit-exams-v1";
+
+export async function provisionCampusExitExamCases(auth: Auth, mode: "create" | "delete") {
+  if (mode === "delete") {
+    await ExitExamRequest.deleteMany({ seedTag: campusExitExamTag });
+    return;
+  }
+
+  const coordinator = await findTaggedDemoUser(auth, "coordinator");
+  if (!coordinator) return;
+  for (const { key, status, responseNote } of campusExitExamCases) {
+    const student = await findTaggedDemoUser(auth, key);
+    if (!student) continue;
+    const profile = await getStudentProfile(student.id);
+    if (profile?.seedTag !== demoSeedTag || !profile.assignedAdvisorId) continue;
+    const courseCode = profile.major === "DMET" ? "DMET 601" : "CSEN 603";
+    const decidedAt = status === "pending" ? null : acceptedExampleSubmittedAt;
+    await ExitExamRequest.updateOne(
+      { studentUserId: student.id, seedTag: campusExitExamTag },
+      {
+        $setOnInsert: {
+          studentUserId: student.id,
+          seedTag: campusExitExamTag,
+          advisorUserId: profile.assignedAdvisorId,
+          courseCode,
+          status,
+          reason: "Request to complete the remaining course by exit exam before graduation.",
+          responseNote,
+          decidedAt,
+          decidedBy: decidedAt ? coordinator.id : null,
+          createdAt: exampleExitExamRequestedAt,
+          updatedAt: decidedAt ?? exampleExitExamRequestedAt,
+        },
+      },
+      { upsert: true, runValidators: true, timestamps: false },
+    );
+  }
 }

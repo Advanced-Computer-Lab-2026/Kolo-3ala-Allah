@@ -23,8 +23,8 @@ export function getStarterPromptsForRole(role: ChronosRole): StarterPrompt[] {
         { label: "Unread notifications", prompt: "Check my unread notifications." },
         { label: "Group swap options", prompt: "What group swap destinations am I eligible for?" },
         {
-          label: "About Requirement 36",
-          prompt: "Explain Requirement 36 and check if I can do it.",
+          label: "Study rooms",
+          prompt: "Find rooms I can reserve tomorrow for a small study group.",
         },
       ];
     case "advising-student":
@@ -52,8 +52,8 @@ export function getStarterPromptsForRole(role: ChronosRole): StarterPrompt[] {
         },
         { label: "Graduation plans", prompt: "List my graduation plans and their current status." },
         {
-          label: "Check Requirement 70",
-          prompt: "Explain Requirement 70 and how to check eligible courses.",
+          label: "Eligible courses",
+          prompt: "How can I check a student's eligible courses when drafting a schedule?",
         },
       ];
     case "coordinator":

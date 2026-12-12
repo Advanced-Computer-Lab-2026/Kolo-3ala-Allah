@@ -92,7 +92,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         expect(event.recipientUserId).toBe(
           id(swap ? req117DemoExampleRecipients.normal : req117DemoExampleRecipients.advising),
         );
-        expect(event.body).toContain("Demo example notification.");
+        expect(event.body).not.toMatch(/demo|example notification/i);
         expect(event.actionUrl).toMatch(/^\/(requests|schedule|wallet|my-graduation-plan)$/);
       }
     });

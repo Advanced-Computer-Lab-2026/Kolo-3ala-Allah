@@ -1,5 +1,9 @@
 # Room reservations: final demonstration workflows
 
+For accounts and rooms initialized by `pnpm demo:init`, follow the
+[live walkthrough](feature-walkthrough.md). The steps below use the separate
+disposable room runner.
+
 Use the [isolated demonstration setup](room-reservations-delivery.md#disposable-fictional-demonstration).
 These accounts and room codes belong to that disposable runner. They are not
 promised records in the team's normal database: a teaching label such as
@@ -38,18 +42,17 @@ Both administrators and coordinators can manage these settings.
 
 ## Normal student: search and reserve
 
-Sign in as `rooms.normal@student.guc.edu.eg`. Open **Reserve a room** in Campus
-navigation. Select the printed date in the Saturday-first calendar, choose one
-hour and four people, then select Whiteboard and Projector in Required facilities.
-Press **Find available rooms**. Select DEMO-101 at 10:00 Cairo and reserve it with
+Sign in as `rooms.normal@student.guc.edu.eg`. Open **Room booking** in Campus
+navigation. Enter the printed date, choose one hour and four people, then select
+Whiteboard and Projector under Facilities. Availability updates automatically.
+Open the time choices for DEMO-101 and reserve 10:00 Cairo with
 purpose **Fictional design project meeting**. Confirmation is required before the
 booking is created. Double submission or an unchanged retry must not create a
 second reservation. Another booking cannot take the same room/time.
 
 Open **My reservations** through navigation or the contextual confirmation link.
-Select the booking date to see the count and 10:00–11:00 agenda entry. The page has
-no Reserve a room or Refresh reservations button; queries refresh automatically
-and provide retry on failure. Keep this booking for the closure demonstration.
+Open **Choose a reservation date** and select the booking date to see the count
+and the 10:00–11:00 agenda entry. Keep this booking for the closure walkthrough.
 
 ## Advising student: own bookings and cancellation
 
@@ -70,8 +73,8 @@ in Notifications. This workflow does not enroll a student in academic courses.
 
 ## Advisor: personal booking with the same limits
 
-Sign in as `rooms.advisor@guc.edu.eg`. Campus navigation includes **Reserve a room**
-and **My reservations**. Search the printed date, one hour, two people, Whiteboard;
+Sign in as `rooms.advisor@guc.edu.eg`. **Room booking** includes **Reserve a room**,
+**My reservations**, and **Events**. Search the printed date, one hour, two people, Whiteboard;
 book DEMO-101 at 11:00–12:00 with purpose **Fictional advising consultation**.
 This is adjacent to the normal student's booking and is allowed.
 

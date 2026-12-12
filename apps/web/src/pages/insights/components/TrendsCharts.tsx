@@ -3,7 +3,6 @@ import {
   badge,
   cellSecondary,
   contentPanel,
-  sectionHeading,
   subsectionHeading,
   table,
   tableBody,
@@ -119,7 +118,7 @@ export function TrendsCharts({ trends }: { trends: InsightsTrendsResponse }) {
     <section aria-labelledby="insights-trends-heading" className={`${contentPanel} min-w-0`}>
       <h2
         id="insights-trends-heading"
-        className={`${sectionHeading} border-b border-line px-4 py-3 sm:px-5`}
+        className={`text-lg font-semibold border-b border-line px-4 py-3 sm:px-5`}
       >
         Academic trends
       </h2>

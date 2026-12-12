@@ -62,7 +62,7 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         expect.objectContaining({
           courseCode: "CSEN 401",
           sourceStatuses: ["failed"],
-          latestAcademicTermLabel: "Demo historical attempt 2",
+          latestAcademicTermLabel: "Winter 2025",
           mandatory: true,
         }),
       ]);

@@ -253,8 +253,8 @@ describe("student reservation workflow", () => {
       expect(client.getQueryState(["notifications"])?.isInvalidated).toBe(true);
       expect(client.getQueryState(["notification-unread-count"])?.isInvalidated).toBe(true);
       fireEvent.click(screen.getByRole("link", { name: "View My reservations" }));
-      await chooseBookingDay();
       await screen.findByText("Project discussion");
+      expect(screen.getByRole("heading", { name: "Wednesday, 9 December 2026" })).toBeTruthy();
       expect(screen.getByText("Confirmed")).toBeTruthy();
     },
   );

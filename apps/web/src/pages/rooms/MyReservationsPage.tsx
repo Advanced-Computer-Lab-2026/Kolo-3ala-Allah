@@ -112,16 +112,19 @@ function MyReservationsContent() {
           Reservation for {cancelled.roomCode ?? "the room"} cancelled. It remains in History.
         </p>
       )}
-      <div className="grid min-w-0 grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-        <div className="w-full max-w-lg">
-          <RoomMonthCalendar
-            value={date}
-            onChange={chooseDate}
-            today={today}
-            counts={counts}
-            busy={query.isFetching}
-          />
-        </div>
+      <div className="min-w-0 space-y-3">
+        <details className="max-w-lg">
+          <summary className={`${glassButton} cursor-pointer`}>Choose a reservation date</summary>
+          <div className="mt-2">
+            <RoomMonthCalendar
+              value={date}
+              onChange={chooseDate}
+              today={today}
+              counts={counts}
+              busy={query.isFetching}
+            />
+          </div>
+        </details>
         <div className="min-w-0 rounded-xl border border-line bg-white p-3 sm:p-4">
           <h2 className="mb-3 text-lg font-semibold text-ink" aria-live="polite">
             {calendarDateLabel(date)}

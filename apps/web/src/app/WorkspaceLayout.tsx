@@ -67,8 +67,6 @@ export function workspaceNavigation(role?: string, clubHead = false): Navigation
       { to: "/scheduling-preferences", label: "Preferences", icon: "sliders", group: "My studies" },
       { to: "/wallet", label: "Wallet", icon: "wallet", group: "My account" },
     );
-  if (role === "advisor")
-    items.push({ to: "/events", label: "Events", icon: "calendar", group: "Campus" });
   if (["advisor", "coordinator", "administrator"].includes(role ?? ""))
     items.push(
       { to: "/roster", label: "Students", icon: "users", group: "Academic work" },
@@ -145,6 +143,7 @@ function Navigation({
   onNavigate?: () => void;
   collapsed?: boolean;
 }) {
+  const { pathname } = useLocation();
   return (
     <nav aria-label="Main navigation" className="space-y-6">
       {[...new Set(items.map((item) => item.group))].map((group) => (
@@ -178,8 +177,12 @@ function Navigation({
                     }
                     onClick={onNavigate}
                     title={collapsed ? item.label : undefined}
+                    data-section-active={
+                      item.to === "/rooms" && /^\/events(?:\/|$)/.test(pathname) ? true : undefined
+                    }
                     className={
                       "flex h-11 w-full items-center rounded-lg px-3 text-sm font-medium text-muted transition-[gap,background-color,color,transform] duration-200 ease-out active:scale-[0.98] motion-reduce:transition-none [&_svg]:shrink-0 hover:bg-wash hover:text-ink aria-[current=page]:bg-accent aria-[current=page]:text-white aria-[current=page]:hover:bg-secondary aria-[current=page]:hover:text-white " +
+                      "data-section-active:bg-accent data-section-active:text-white data-section-active:hover:bg-secondary data-section-active:hover:text-white " +
                       (collapsed ? "gap-0" : "gap-3")
                     }
                   >

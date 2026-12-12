@@ -187,10 +187,8 @@ describe("AI domain routes & end-to-end agentic execution", () => {
             rawModelParts: [],
           };
         }
-        options.onTextDelta?.("Your profile is ready (RE");
-        options.onTextDelta?.(
-          "Q-4).\nHere is your profile, Ali Hassan (58-1001, CSEN Semester 5).",
-        );
+        options.onTextDelta?.("Your profile is ready (REQ-\n");
+        options.onTextDelta?.("4).\nHere is your profile, Ali Hassan (58-1001, CSEN Semester 5).");
         return {
           text: "Your profile is ready (REQ-4).\nHere is your profile, Ali Hassan (58-1001, CSEN Semester 5).",
           toolCalls: [],
@@ -227,7 +225,7 @@ describe("AI domain routes & end-to-end agentic execution", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/event-stream");
     const rawSse = await res.text();
-    expect(rawSse).not.toMatch(/REQ-4|\(RE"/);
+    expect(rawSse).not.toMatch(/REQ-|\(RE"/);
     const events = rawSse
       .split("\n\n")
       .filter((frame) => frame.startsWith("data: "))

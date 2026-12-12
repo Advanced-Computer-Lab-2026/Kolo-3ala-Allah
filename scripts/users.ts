@@ -12,6 +12,7 @@ export async function manageUsers(mode: "create" | "delete") {
     await provisionDemoSystem(auth, mode, process.env.SEED_USER_PASSWORD, {
       includeTimetableBuilder: true,
       includeInsights: true,
+      includeCampusCases: true,
     });
     console.log(
       mode === "create"

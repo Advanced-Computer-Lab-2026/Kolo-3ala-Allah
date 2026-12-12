@@ -3,7 +3,7 @@ import type { Server } from "node:http";
 import mongoose from "mongoose";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAuth, type Auth } from "./auth.js";
-import { findTaggedDemoUser, getTaggedDemoUsers } from "./demo-users.js";
+import { findTaggedDemoUser, getTaggedDemoUsers, provisionDemoUsers } from "./demo-users.js";
 import { provisionDemoSystem } from "./demo-system.js";
 import { StudentProfile } from "../domains/accounts/model.js";
 import { getOwnProfile, getAllStudents } from "../domains/accounts/service.js";
@@ -14,10 +14,19 @@ import {
   req117DemoCoordinatorNoticeCount,
   req117DemoExampleCount,
 } from "../domains/notifications/demo-req117.js";
-import { req120DemoEventIds } from "../domains/notifications/demo-req120.js";
+import {
+  req120AcceptedPlanNoticeCount,
+  req120DemoEventIds,
+} from "../domains/notifications/demo-req120.js";
 import { createNotificationService, notifications } from "../domains/notifications/service.js";
 import { demoReq119NotificationTypes } from "../domains/notifications/demo-req119.js";
-import { demoUsers, demoSeedTag } from "./demo-fixtures.js";
+import {
+  demoUsers,
+  demoSeedTag,
+  demoEmail,
+  financeStudentFixtures,
+  legacyDemoEmails,
+} from "./demo-fixtures.js";
 import {
   StudentSchedule,
   ScheduleWorkflow,
@@ -113,7 +122,8 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         demoUsers.length +
           demoPaginationEventIds.length +
           req117DemoExampleCount() +
-          req120ExampleCount,
+          req120ExampleCount +
+          req120AcceptedPlanNoticeCount,
       );
       expect(
         await mongoose.connection
@@ -195,6 +205,30 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
       );
       // Twelve original varied transcripts plus the three REQ-118 probation students' own.
       expect(new Set(signatures).size).toBe(15);
+    });
+
+    it("migrates a tagged legacy bulk-finance email without replacing its account", async () => {
+      const fixture = financeStudentFixtures[0]!;
+      const oldEmail = legacyDemoEmails(fixture)[0]!;
+      const context = await auth.$context;
+      const legacy = await context.internalAdapter.createUser(
+        {
+          email: oldEmail,
+          name: fixture.name,
+          emailVerified: true,
+          role: fixture.role,
+          active: true,
+          advisorMembershipActive: false,
+          seedTag: demoSeedTag,
+        },
+        { method: "admin" },
+      );
+
+      await provisionDemoUsers(auth, "create", "DemoPassword123!", [fixture]);
+
+      const current = await context.internalAdapter.findUserByEmail(demoEmail(fixture));
+      expect(current?.user.id).toBe(legacy.id);
+      expect(await context.internalAdapter.findUserByEmail(oldEmail)).toBeNull();
     });
 
     it("seeds Rana's editable REQ-76 draft and preserves its assignments on rerun", async () => {
@@ -722,7 +756,8 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         demoUsers.length +
           demoPaginationEventIds.length +
           req117DemoExampleCount() +
-          req120ExampleCount,
+          req120ExampleCount +
+          req120AcceptedPlanNoticeCount,
       );
       expect((await Notification.findById(welcome.id))?.readAt).toEqual(readAt);
     });
@@ -769,7 +804,8 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)(
         demoUsers.length +
           demoPaginationEventIds.length +
           req117DemoExampleCount() +
-          req120ExampleCount,
+          req120ExampleCount +
+          req120AcceptedPlanNoticeCount,
       );
       const advising = (await findTaggedDemoUser(auth, "advising-student"))!;
       expect(

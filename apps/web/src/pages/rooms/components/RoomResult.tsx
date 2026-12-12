@@ -37,7 +37,7 @@ export function RoomResult({
   const available = options.includes(start);
   return (
     <article
-      className={`${contentPanel} mt-2 grid min-w-0 grid-cols-1 gap-3 p-3 sm:p-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]`}
+      className={`${contentPanel} mt-2 min-w-0 space-y-3 p-3 sm:p-4`}
       aria-labelledby={`room-${room.id}`}
     >
       <div className="min-w-0">
@@ -57,51 +57,53 @@ export function RoomResult({
             .join("; ")}
         </p>
       </div>
-      <div className="min-w-0 border-t border-line pt-2 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-3">
+      <div className="min-w-0 border-t border-line pt-3">
         <label htmlFor={`room-start-${room.id}`} className={detailLabel}>
           Start time for {room.code} (Cairo)
         </label>
-        <select
-          id={`room-start-${room.id}`}
-          className={fieldInput}
-          value={start}
-          onChange={(event) => setStart(event.target.value)}
-          disabled={disabled || options.length === 0}
-        >
-          <option value="">Choose a start time</option>
-          {start && !available && (
-            <option value={start} disabled>
-              {Date.parse(start) <= now
-                ? "Selected time has passed"
-                : "Selected time is no longer available"}
-            </option>
-          )}
-          {options.map((value) => (
-            <option key={value} value={value}>
-              {roomTime(value)}
-            </option>
-          ))}
-        </select>
+        <div className="flex flex-wrap items-end gap-2">
+          <select
+            id={`room-start-${room.id}`}
+            className={`${fieldInput} min-w-0 flex-1 sm:min-w-48`}
+            value={start}
+            onChange={(event) => setStart(event.target.value)}
+            disabled={disabled || options.length === 0}
+          >
+            <option value="">Choose a start time</option>
+            {start && !available && (
+              <option value={start} disabled>
+                {Date.parse(start) <= now
+                  ? "Selected time has passed"
+                  : "Selected time is no longer available"}
+              </option>
+            )}
+            {options.map((value) => (
+              <option key={value} value={value}>
+                {roomTime(value)}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className={primaryButton}
+            disabled={disabled || !available}
+            onClick={() =>
+              onSelect({
+                room,
+                startsAt: start,
+                endsAt: new Date(Date.parse(start) + duration * 60000).toISOString(),
+                attendance,
+              })
+            }
+          >
+            {hall ? "Request" : "Reserve"} {room.code}
+          </button>
+        </div>
         {options.length === 0 && (
           <p className="mt-2 text-sm text-muted">
             No future start times remain. Refresh availability.
           </p>
         )}
-        <button
-          type="button"
-          className={`${primaryButton} mt-2 w-full`}
-          disabled={disabled || !available}
-          onClick={() =>
-            onSelect({
-              room,
-              startsAt: start,
-              endsAt: new Date(Date.parse(start) + duration * 60000).toISOString(),
-              attendance,
-            })
-          }
-        >
-          {hall ? "Request" : "Reserve"} {room.code}
-        </button>
       </div>
     </article>
   );

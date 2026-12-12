@@ -1,6 +1,8 @@
 import {
   deleteDemoSlotChangeRequests,
+  provisionCampusSlotChangeHistory,
   provisionDemoSlotChangeRequests,
+  provisionPresentationSwapHistory,
 } from "../domains/requests/demo-requests.js";
 import { provisionDemoMarketplace } from "../domains/requests/demo-marketplace.js";
 import type { Auth } from "./auth.js";
@@ -40,7 +42,9 @@ import {
   provisionDemoAdvisingRecords,
 } from "../domains/advising/demo-records.js";
 import { provisionDemoReq120 } from "../domains/notifications/demo-req120.js";
+import { provisionCampusExitExamCases } from "../domains/graduation/demo-req120.js";
 import { provisionDemoLectureHalls } from "../domains/rooms/demo-lecture-halls.js";
+import { provisionPresentationRooms } from "../domains/rooms/presentation-rooms.js";
 import { getTermOfferings } from "../domains/offerings/service.js";
 import {
   previewDemoLocationChanges,
@@ -62,7 +66,7 @@ export async function provisionDemoSystem(
   auth: Auth,
   mode: "create" | "delete",
   password?: string,
-  { includeTimetableBuilder = false, includeInsights = false } = {},
+  { includeTimetableBuilder = false, includeInsights = false, includeCampusCases = false } = {},
 ) {
   if (process.env.NODE_ENV === "production")
     throw new Error("Demo initialization cannot run in production.");
@@ -76,8 +80,11 @@ export async function provisionDemoSystem(
   if (mode === "delete") await deleteDemoDeadlineReminderNotifications();
   // REQ-40 samples belong to a demo profile, so they are removed before profiles are deleted.
   if (mode === "delete") await deleteDemoSlotChangeRequests(auth);
+  if (mode === "delete" && includeCampusCases) await provisionCampusExitExamCases(auth, mode);
   // Marketplace matches reference demo swap preferences and schedules.
   if (mode === "delete") await provisionDemoMarketplace(auth, mode);
+  if (mode === "delete") await provisionPresentationSwapHistory(auth, mode);
+  if (mode === "delete") await provisionPresentationRooms(auth, mode);
   // REQ-118 history references demo terms, so it is removed before term cleanup below.
   if (mode === "delete") await provisionDemoProbation(auth, mode);
   // REQ-117 cleanup reads demo profiles, so it runs before profiles are removed.
@@ -116,10 +123,16 @@ export async function provisionDemoSystem(
     await initDemoReq119Notifications(auth);
     await provisionDemoReq117(auth, mode);
     await provisionDemoReq120(auth, mode);
+    if (includeCampusCases) {
+      await provisionCampusExitExamCases(auth, mode);
+      await provisionCampusSlotChangeHistory(auth);
+    }
     // After schedules and open preferences exist, propose marketplace matches.
     await provisionDemoMarketplace(auth, mode);
+    await provisionPresentationSwapHistory(auth, mode);
     if (includeTimetableBuilder) await provisionTimetableBuilderDemo(auth, password);
     if (includeInsights) await provisionDemoInsights(auth, "create", password);
+    await provisionPresentationRooms(auth, mode);
   } else {
     await provisionDemoSchedules(auth, mode);
     const protectedReferences = await getProtectedDemoReferences();

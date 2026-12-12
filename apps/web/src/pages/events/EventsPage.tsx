@@ -26,6 +26,7 @@ import {
   textLink,
 } from "../../shared/ui/styles";
 import { HallDecisionDialog } from "../rooms/HallRequestsPage";
+import { RoomNavigation } from "../rooms/components/RoomNavigation";
 import { CancelRoomDialog } from "../rooms/components/CancelRoomDialog";
 import { cairoDate, roomDate, roomTime } from "../rooms/time";
 
@@ -92,6 +93,7 @@ function EventList({ userId }: { userId: string }) {
           Create event
         </button>
       </header>
+      <RoomNavigation />
       <QueryState
         pending={query.isPending}
         error={query.isError}

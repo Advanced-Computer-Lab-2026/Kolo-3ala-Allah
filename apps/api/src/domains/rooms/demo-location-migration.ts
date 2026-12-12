@@ -86,7 +86,7 @@ export async function applyDemoLocationChanges(
         current.report.newRooms.map((room) => ({
           ...room,
           seedTag: demoSeedTag,
-          building: "Fictional demo locations",
+          building: "Teaching Centre",
           aliases: [room.code],
           aliasKeys: [room.code.toLowerCase()],
           active: true,

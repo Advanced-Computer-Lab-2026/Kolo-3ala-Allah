@@ -292,6 +292,41 @@ describe.skipIf(!process.env.MONGODB_TEST_URI)("REQ-92 seeded demo workflow", ()
     expect(await WalletAccount.countDocuments({ seedTag: demoSeedTag })).toBe(0);
   }, 15_000);
 
+  it("seeds both a failed gateway attempt and a retryable cancelled attempt", async () => {
+    await provisionDemoWallets(auth, "create");
+    const student = (await getTaggedDemoUsers(auth)).find(
+      ({ fixture }) => fixture.key === "advising-student-12",
+    );
+    if (!student) throw new Error("Gateway retry fixture was not created.");
+    const attempts = await ExtraHoursRequest.find({
+      studentUserId: student.user.id,
+      seedTag: demoSeedTag,
+      demoKey: { $in: ["req91-gateway-failed-attempt", "req91-gateway-choice"] },
+    })
+      .select("demoKey status totalCost gatewayPaymentStatus gatewayPaymentAttempts")
+      .lean();
+    expect(attempts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          demoKey: "req91-gateway-failed-attempt",
+          status: "awaiting-payment-choice",
+          totalCost: 600,
+          gatewayPaymentStatus: "failed",
+          gatewayPaymentAttempts: 1,
+        }),
+        expect.objectContaining({
+          demoKey: "req91-gateway-choice",
+          status: "awaiting-payment-choice",
+          totalCost: 600,
+          gatewayPaymentStatus: "cancelled",
+          gatewayPaymentAttempts: 1,
+        }),
+      ]),
+    );
+    const wallet = await WalletAccount.findOne({ userId: student.user.id }).lean();
+    expect(wallet?.balance).toBe(250);
+  });
+
   it("starts real Stripe test Checkout without using the wallet", async () => {
     await provisionDemoWallets(auth, "create");
     const gatewayStudent = (await getTaggedDemoUsers(auth)).find(

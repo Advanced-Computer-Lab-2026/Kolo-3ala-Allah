@@ -5,6 +5,10 @@ export type DemoUser = {
   key: string;
   role: (typeof roles)[number];
   name: string;
+  /** Optional public login handle; internal fixture keys remain stable for seed ownership. */
+  loginAlias?: string;
+  /** Tagged legacy addresses that can be migrated in place to the current login. */
+  legacyLoginAliases?: readonly string[];
   scheduleScenario?: "review-ready" | "draft" | "req76-slot-assignment" | "deadline-reminder";
 };
 
@@ -15,11 +19,46 @@ export const comparisonDemoStudent: DemoUser = {
   scheduleScenario: "review-ready",
 };
 
-const financeDemoFixtures: DemoUser[] = Array.from({ length: 100 }, (_, i) => ({
-  key: `finance-demo-student-${i + 1}`,
-  role: "advising-student" as const,
-  name: `Finance Demo Student ${String(i + 1).padStart(3, "0")}`,
-}));
+const financeStudentGivenNames = [
+  "Yasmine",
+  "Omar",
+  "Nourhan",
+  "Tarek",
+  "Salma",
+  "Karim",
+  "Farah",
+  "Amr",
+  "Dina",
+  "Hany",
+  "Mariam",
+  "Seif",
+  "Laila",
+  "Hossam",
+  "Nada",
+  "Malak",
+  "Fady",
+  "Rania",
+  "Bassem",
+  "Jana",
+  "Youssef",
+  "Reem",
+  "Mina",
+  "Habiba",
+  "Khaled",
+];
+const financeStudentFamilyNames = ["Khalil", "El-Sayed", "Fathy", "Hassan"];
+
+export const financeStudentFixtures: DemoUser[] = Array.from({ length: 100 }, (_, i) => {
+  const number = i + 1;
+  const suffix = String(number).padStart(3, "0");
+  return {
+    key: `finance-demo-student-${number}`,
+    role: "advising-student",
+    name: `${financeStudentGivenNames[i % financeStudentGivenNames.length]} ${financeStudentFamilyNames[Math.floor(i / financeStudentGivenNames.length)]}`,
+    loginAlias: `finance-student-${suffix}`,
+    legacyLoginAliases: [`finance-demo-student-${number}`],
+  };
+});
 
 export const demoUsers: DemoUser[] = [
   { key: "normal-student", role: "normal-student", name: "Omar Ahmed" },
@@ -92,9 +131,15 @@ export const demoUsers: DemoUser[] = [
   ...["Dr. Amr Farouk", "Dr. Manal Youssef", "Dr. Hany Adel", "Dr. Tamer Ibrahim"].map(
     (name, i) => ({ key: `advisor-${i + 2}`, role: "advisor" as const, name }),
   ),
-  ...(process.env.VITEST || process.env.NODE_ENV === "test" ? [] : financeDemoFixtures),
+  ...(process.env.VITEST || process.env.NODE_ENV === "test" ? [] : financeStudentFixtures),
 ];
 
 export function demoEmail(fixture: Pick<DemoUser, "key" | "role">) {
-  return `chronos.${fixture.key}@${fixture.role.endsWith("student") ? "student.guc.edu.eg" : "guc.edu.eg"}`;
+  const alias = "loginAlias" in fixture ? fixture.loginAlias : undefined;
+  return `chronos.${alias ?? fixture.key}@${fixture.role.endsWith("student") ? "student.guc.edu.eg" : "guc.edu.eg"}`;
+}
+
+export function legacyDemoEmails(fixture: Pick<DemoUser, "legacyLoginAliases" | "role">) {
+  const domain = fixture.role.endsWith("student") ? "student.guc.edu.eg" : "guc.edu.eg";
+  return (fixture.legacyLoginAliases ?? []).map((alias) => `chronos.${alias}@${domain}`);
 }

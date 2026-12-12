@@ -127,6 +127,7 @@ it.each(["normal-student", "advising-student", "advisor"])(
       } as never;
     });
     mount(<MyReservationsPage />, "/rooms/reservations");
+    fireEvent.click(screen.getByText("Choose a reservation date"));
     const day = await screen.findByRole("button", {
       name: "Wednesday, 9 December 2026, 101 reservations",
     });
@@ -158,10 +159,11 @@ it("keeps failed month loads recoverable without showing invented zero counts", 
   await screen.findByText("Could not load your reservations. Please try again.");
   expect(screen.queryByRole("button", { name: /0 reservations/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  fireEvent.click(screen.getByText("Choose a reservation date"));
   await screen.findByRole("button", { name: "Tuesday, 8 December 2026, 0 reservations" });
   expect(get).toHaveBeenCalledTimes(2);
 });
-it("uses calendar selection for availability and links to personal reservations", async () => {
+it("uses one date field for availability and links to personal reservations", async () => {
   const get = vi.spyOn(apiClient, "GET").mockImplementation(
     async (path) =>
       ({
@@ -180,8 +182,9 @@ it("uses calendar selection for availability and links to personal reservations"
       }) as never,
   );
   mount(<ReserveRoomPage />);
-  fireEvent.click(await screen.findByRole("button", { name: "Wednesday, 9 December 2026" }));
-  expect((screen.getByLabelText("Date (Cairo)") as HTMLInputElement).value).toBe("2026-12-09");
+  const date = await screen.findByLabelText("Date (Cairo)");
+  fireEvent.change(date, { target: { value: "2026-12-09" } });
+  expect((date as HTMLInputElement).value).toBe("2026-12-09");
   await screen.findByText(/No rooms match these filters/);
   expect(
     (get.mock.calls as unknown as Array<[string, unknown]>)

@@ -1,4 +1,5 @@
 import type { Auth } from "../../infrastructure/auth.js";
+import { demoSeedTag } from "../../infrastructure/demo-fixtures.js";
 import { getTaggedDemoUsers } from "../../infrastructure/demo-users.js";
 import { getStudentProfile } from "../accounts/service.js";
 import { findCoordinatorNoticeParties } from "../accounts/req120-coordinator-recipients.js";
@@ -25,6 +26,7 @@ import {
   deleteReq120DemoGraduationRecords,
   provisionReq120DemoGraduationRecords,
 } from "../graduation/demo-req120.js";
+import { GraduationPlan } from "../graduation/model.js";
 import {
   buildExitExamRequestedNotifications,
   buildGraduationPlanSubmittedNotifications,
@@ -56,8 +58,10 @@ export const req120DemoEventIds = {
 export const req120DemoStudentKeys = {
   submittedPlan: "advising-student-6",
   draftPlan: "advising-student-11",
+  acceptedPlan: "advising-student-2",
   pendingRequests: req120DemoExitExamStudentKey,
 } as const;
+export const req120AcceptedPlanNoticeCount = 1;
 
 // Includes the REQ-96/REQ-102 reversal request, which is produced live (no seeded example),
 // so demo cleanup removes any such notice the demo Coordinator received.
@@ -94,6 +98,22 @@ export async function provisionDemoReq120(auth: Auth, mode: "create" | "delete")
         ],
       });
     }
+    const acceptedStudentId = users.get(req120DemoStudentKeys.acceptedPlan)?.id;
+    if (acceptedStudentId) {
+      const acceptedPlan = await GraduationPlan.findOne({
+        studentUserId: acceptedStudentId,
+        seedTag: demoSeedTag,
+        status: "accepted",
+      })
+        .select("_id")
+        .lean();
+      if (acceptedPlan) {
+        await Notification.deleteOne({
+          recipientUserId: acceptedStudentId,
+          eventId: `graduation:plan:${acceptedPlan._id}:accepted`,
+        });
+      }
+    }
     await deleteReq120DemoExtraHoursRequest();
     await deleteReq120DemoGraduationRecords(
       Object.values(req120DemoStudentKeys).flatMap((key) => users.get(key)?.id ?? []),
@@ -104,9 +124,15 @@ export async function provisionDemoReq120(auth: Auth, mode: "create" | "delete")
 
   if (pendingStudentId) await provisionReq120DemoAdvisingRecords(pendingStudentId, "create");
   const pendingStudent = await assignedStudent(pendingStudentId);
+  const acceptedStudent = await assignedStudent(users.get(req120DemoStudentKeys.acceptedPlan)?.id);
+  const coordinatorUser = users.get("coordinator");
   const graduation = await provisionReq120DemoGraduationRecords({
     submitted: await assignedStudent(users.get(req120DemoStudentKeys.submittedPlan)?.id),
     draft: await assignedStudent(users.get(req120DemoStudentKeys.draftPlan)?.id),
+    accepted:
+      acceptedStudent && coordinatorUser
+        ? { ...acceptedStudent, coordinatorUserId: coordinatorUser.id }
+        : null,
     exitExam: pendingStudent
       ? { ...pendingStudent, courseCode: req120DemoExitExamCourseCode }
       : null,

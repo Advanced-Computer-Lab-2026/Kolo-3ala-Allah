@@ -4,7 +4,10 @@ import {
   nextCalendarDate,
   type TimeRange,
 } from "../../infrastructure/cairo-time.js";
-import { cleanDemoRoomLabel } from "../../infrastructure/demo-room-labels.js";
+import {
+  campusTeachingRoomLabel,
+  cleanDemoRoomLabel,
+} from "../../infrastructure/demo-room-labels.js";
 import { demoSeedTag } from "../../infrastructure/demo-fixtures.js";
 import type { DemoLocationOffering } from "../offerings/demo-location-records.js";
 import type { DemoHallInventory } from "./demo-hall-plan.js";
@@ -275,8 +278,8 @@ export function buildDemoLocationPlan(
                 (room) =>
                   room.locationType === "room" &&
                   (slot.component === "lab"
-                    ? room.code.startsWith("Demo Lab ")
-                    : room.code.startsWith("Demo C")),
+                    ? room.code.startsWith("Computing Lab ")
+                    : room.code.startsWith("Classroom C")),
               )
               .map((room) => room.code),
           ];
@@ -286,11 +289,7 @@ export function buildDemoLocationPlan(
       // assignments. Never enlarge or overwrite staff-managed room metadata.
       let number = 1;
       const codeAt = (value: number) =>
-        slot.component === "lecture"
-          ? `H${value}`
-          : slot.component === "lab"
-            ? `Demo Lab ${value}`
-            : `Demo C${value}.101`;
+        slot.component === "lecture" ? `H${value}` : campusTeachingRoomLabel(slot.component, value);
       while (reservedNames.has(key(codeAt(number)))) number++;
       const code = codeAt(number);
       const capacity = Math.max(slot.maximumCapacity, slot.assignedStudentCount);

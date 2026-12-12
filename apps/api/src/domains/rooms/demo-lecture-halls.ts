@@ -26,7 +26,7 @@ export async function provisionDemoLectureHalls() {
             ...hall,
             locationType: "lecture-hall",
             seedTag: demoSeedTag,
-            building: "Fictional lecture halls",
+            building: "Lecture Centre",
             facilities: [],
             aliases: [hall.code],
             aliasKeys: [hall.code.toLowerCase()],

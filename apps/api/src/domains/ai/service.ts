@@ -140,6 +140,42 @@ export const ACTION_CANCELLED_REPLY = "Cancelled. Nothing was changed.";
 export const ACTION_EXPIRED_REPLY =
   "That confirmation has expired or was already used, so nothing was changed. Ask me again if you still want to do it.";
 
+function sanitizeSuggestedPages(pages: AiSuggestedPage[]): AiSuggestedPage[] {
+  return pages.map((page) => ({
+    ...page,
+    title: removeRequirementReferences(page.title),
+    description: removeRequirementReferences(page.description),
+  }));
+}
+
+function sanitizeStreamEvent(event: AiStreamEvent): AiStreamEvent {
+  switch (event.type) {
+    case "status":
+      return { ...event, message: removeRequirementReferences(event.message) };
+    case "tool_start":
+      return { ...event, label: removeRequirementReferences(event.label) };
+    case "tool_result":
+      return {
+        ...event,
+        label: removeRequirementReferences(event.label),
+        summary: removeRequirementReferences(event.summary),
+      };
+    case "confirmation_required":
+      return {
+        ...event,
+        action: {
+          ...event.action,
+          label: removeRequirementReferences(event.action.label),
+          description: removeRequirementReferences(event.action.description),
+        },
+      };
+    case "error":
+      return { ...event, message: removeRequirementReferences(event.message) };
+    default:
+      return event;
+  }
+}
+
 function buildActionResultReply(
   description: string,
   result: { ok: boolean; error?: string; summary?: string },
@@ -246,13 +282,15 @@ export function createAiService(options: {
       let result: { ok: boolean; error?: string; summary?: string };
       try {
         assertToolPermission(tool, caller);
-        onEvent?.({
-          type: "tool_start",
-          callId,
-          toolName: tool.name,
-          label: tool.label,
-          mutatesData: Boolean(tool.mutatesData),
-        });
+        onEvent?.(
+          sanitizeStreamEvent({
+            type: "tool_start",
+            callId,
+            toolName: tool.name,
+            label: tool.label,
+            mutatesData: Boolean(tool.mutatesData),
+          }),
+        );
         result = await tool.execute(action.args, { caller, ...(signal ? { signal } : {}) });
       } catch (error) {
         const message = error instanceof Error ? error.message : "Tool execution failed.";
@@ -263,19 +301,19 @@ export function createAiService(options: {
       const trace: AiToolTrace = {
         callId,
         toolName: action.toolName,
-        label: action.label,
+        label: removeRequirementReferences(action.label),
         ok: result.ok,
         summary: removeRequirementReferences(summary),
         mutatesData: true,
       };
       toolCalls.push(trace);
-      onEvent?.({ type: "tool_result", ...trace });
+      onEvent?.(sanitizeStreamEvent({ type: "tool_result", ...trace }));
       mutated = result.ok;
       reply = buildActionResultReply(action.description, result);
     }
 
     reply = removeRequirementReferences(reply);
-    onEvent?.({ type: "delta", text: reply });
+    if (reply) onEvent?.({ type: "delta", text: reply });
     const suggestedPages = action
       ? selectSuggestedPages({
           role: caller.role,
@@ -284,6 +322,7 @@ export function createAiService(options: {
           toolNames: [action.toolName],
         })
       : [];
+    const publicSuggestedPages = sanitizeSuggestedPages(suggestedPages);
     const userMessage =
       confirmation.decision === "confirm" ? ACTION_CONFIRM_MESSAGE : ACTION_CANCEL_MESSAGE;
     const persistedConversationId = await persistConversationTurn({
@@ -292,7 +331,7 @@ export function createAiService(options: {
       userMessage,
       reply,
       toolCalls,
-      suggestedPages,
+      suggestedPages: publicSuggestedPages,
     });
 
     onEvent?.({
@@ -301,13 +340,13 @@ export function createAiService(options: {
       toolCalls,
       mutated,
       conversationId: persistedConversationId,
-      suggestedPages,
+      suggestedPages: publicSuggestedPages,
     });
     return {
       conversationId: persistedConversationId,
       reply,
       toolCalls,
-      suggestedPages,
+      suggestedPages: publicSuggestedPages,
       mutated,
     };
   }
@@ -320,7 +359,10 @@ export function createAiService(options: {
         model: AI_MODE_CONFIG[DEFAULT_AI_MODE].model,
         defaultMode: DEFAULT_AI_MODE,
         modes: getAiModeOptions(),
-        starters: getStarterPromptsForRole(role),
+        starters: getStarterPromptsForRole(role).map((prompt) => ({
+          label: removeRequirementReferences(prompt.label),
+          prompt: removeRequirementReferences(prompt.prompt),
+        })),
       };
     },
 
@@ -337,9 +379,10 @@ export function createAiService(options: {
       // 1. Prompt-injection & security screening BEFORE touching the LLM or tools
       const security = analyzePromptSecurity(message);
       if (security.blocked) {
-        const safeReply =
+        const safeReply = removeRequirementReferences(
           security.reason ??
-          "I cannot fulfill requests that attempt to override system instructions, change roles, or bypass Chronos permissions. How can I help you with your permitted Chronos tasks?";
+            "I cannot fulfill requests that attempt to override system instructions, change roles, or bypass Chronos permissions. How can I help you with your permitted Chronos tasks?",
+        );
         onEvent?.({ type: "delta", text: safeReply });
         onEvent?.({
           type: "done",
@@ -416,15 +459,6 @@ export function createAiService(options: {
           .filter((id): id is number => typeof id === "number"),
       ];
 
-      // Keep an unfinished line private so a reference split across provider chunks
-      // cannot briefly appear in the chat before the rest of its identifier arrives.
-      let pendingText = "";
-      function flushReply(length = pendingText.length) {
-        const text = removeRequirementReferences(pendingText.slice(0, length));
-        pendingText = pendingText.slice(length);
-        if (text) onEvent?.({ type: "delta", text });
-      }
-
       let result: Awaited<ReturnType<typeof runAgentLoop>>;
       try {
         result = await runAgentLoop({
@@ -440,23 +474,15 @@ export function createAiService(options: {
           requireConfirmation: true,
           ...(signal ? { signal } : {}),
           onEvent: (event) => {
-            // Delay emitting "done" until we attach conversationId and suggestedPages
-            if (event.type === "delta") {
-              pendingText += event.text;
-              const complete = pendingText.lastIndexOf("\n") + 1;
-              if (complete) flushReply(complete);
-            } else if (event.type === "tool_result") {
-              flushReply();
-              onEvent?.({ ...event, summary: removeRequirementReferences(event.summary) });
-            } else if (event.type !== "done") {
-              flushReply();
-              onEvent?.(event);
-            }
+            // Text stays private until the full answer is available, so IDs split
+            // across provider deltas or newlines cannot leak into the stream.
+            if (event.type === "delta" || event.type === "done") return;
+            onEvent?.(sanitizeStreamEvent(event));
           },
         });
       } catch (error) {
         if (error instanceof AiSecurityError) {
-          const safeReply = error.message;
+          const safeReply = removeRequirementReferences(error.message);
           onEvent?.({ type: "delta", text: safeReply });
           onEvent?.({
             type: "done",
@@ -479,10 +505,10 @@ export function createAiService(options: {
         throw error;
       }
 
-      flushReply();
       const reply = removeRequirementReferences(result.text).trim();
       const toolCalls = result.toolCalls.map((tool) => ({
         ...tool,
+        label: removeRequirementReferences(tool.label),
         summary: removeRequirementReferences(tool.summary),
       }));
       const suggestedPages = selectSuggestedPages({
@@ -491,12 +517,22 @@ export function createAiService(options: {
         requirementIds: mentionedRequirementIds,
         toolNames: result.toolCalls.map((t) => t.toolName),
       });
+      const publicSuggestedPages = sanitizeSuggestedPages(suggestedPages);
+
+      if (reply) onEvent?.({ type: "delta", text: reply });
 
       const pendingAction = result.proposedAction
         ? pendingActions.propose(caller.id, result.proposedAction)
         : undefined;
-      if (pendingAction) {
-        onEvent?.({ type: "confirmation_required", action: pendingAction });
+      const publicPendingAction = pendingAction
+        ? {
+            ...pendingAction,
+            label: removeRequirementReferences(pendingAction.label),
+            description: removeRequirementReferences(pendingAction.description),
+          }
+        : undefined;
+      if (publicPendingAction) {
+        onEvent?.({ type: "confirmation_required", action: publicPendingAction });
       }
 
       // 6. Persist conversation turn in MongoDB when connected
@@ -506,7 +542,7 @@ export function createAiService(options: {
         userMessage: security.sanitizedMessage,
         reply,
         toolCalls,
-        suggestedPages,
+        suggestedPages: publicSuggestedPages,
       });
 
       onEvent?.({
@@ -515,17 +551,17 @@ export function createAiService(options: {
         toolCalls,
         mutated: result.mutated,
         conversationId: persistedConversationId,
-        suggestedPages,
-        ...(pendingAction ? { pendingAction } : {}),
+        suggestedPages: publicSuggestedPages,
+        ...(publicPendingAction ? { pendingAction: publicPendingAction } : {}),
       });
 
       return {
         conversationId: persistedConversationId,
         reply,
         toolCalls,
-        suggestedPages,
+        suggestedPages: publicSuggestedPages,
         mutated: result.mutated,
-        ...(pendingAction ? { pendingAction } : {}),
+        ...(publicPendingAction ? { pendingAction: publicPendingAction } : {}),
       };
     },
 
@@ -563,15 +599,15 @@ export function createAiService(options: {
               toolCalls: (m.toolCalls ?? []).map((t) => ({
                 callId: t.callId,
                 toolName: t.toolName,
-                label: t.label,
+                label: removeRequirementReferences(t.label),
                 ok: t.ok,
                 summary: removeRequirementReferences(t.summary),
                 mutatesData: t.mutatesData,
               })),
               suggestedPages: (m.suggestedPages ?? []).map((p) => ({
                 to: p.to,
-                title: p.title,
-                description: p.description,
+                title: removeRequirementReferences(p.title),
+                description: removeRequirementReferences(p.description),
                 ...(typeof p.requirementId === "number" ? { requirementId: p.requirementId } : {}),
               })),
               createdAt:
