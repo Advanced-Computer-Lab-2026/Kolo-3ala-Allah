@@ -195,32 +195,34 @@ function MyReservationsContent() {
                   })}
                 </ul>
               ) : (
-                <EmptyState
-                  compact
-                  icon="calendar"
-                  title={
-                    target
-                      ? "Reservation not found"
+                <div className={contentPanel}>
+                  <EmptyState
+                    compact
+                    icon="calendar"
+                    title={
+                      target
+                        ? "Reservation not found"
+                        : view === "history"
+                          ? "No past reservations"
+                          : view === "upcoming"
+                            ? "Nothing booked ahead"
+                            : "You haven’t reserved a room yet"
+                    }
+                    action={
+                      !target && view !== "history" ? (
+                        <Link className={primaryButton} to="/rooms">
+                          Reserve a room
+                        </Link>
+                      ) : undefined
+                    }
+                  >
+                    {target
+                      ? "This reservation is unavailable or you do not have access to it."
                       : view === "history"
-                        ? "No past reservations"
-                        : view === "upcoming"
-                          ? "Nothing booked ahead"
-                          : "You haven’t reserved a room yet"
-                  }
-                  action={
-                    !target && view !== "history" ? (
-                      <Link className={primaryButton} to="/rooms">
-                        Reserve a room
-                      </Link>
-                    ) : undefined
-                  }
-                >
-                  {target
-                    ? "This reservation is unavailable or you do not have access to it."
-                    : view === "history"
-                      ? "Completed and cancelled reservations appear here."
-                      : "Find a free room by date and time, then reserve it in one step."}
-                </EmptyState>
+                        ? "Completed and cancelled reservations appear here."
+                        : "Find a free room by date and time, then reserve it in one step."}
+                  </EmptyState>
+                </div>
               )}
               <RoomPagination
                 offset={target ? 0 : offset}

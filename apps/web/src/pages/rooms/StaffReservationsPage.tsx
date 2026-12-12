@@ -3,14 +3,17 @@ import { useSearchParams } from "react-router";
 import type { StaffReservation, StaffReservationFilters } from "../../shared/api/staff-rooms";
 import { QueryState } from "../../shared/ui/QueryState";
 import { EmptyState } from "../../shared/ui/EmptyState";
+import { Icon } from "../../shared/ui/Icon";
 import {
   badge,
+  contentPanel,
   detailLabel,
   fieldInput,
-  filterGrid,
   glassButton,
+  iconButton,
   pageIntro,
   pageTitle,
+  primaryButton,
 } from "../../shared/ui/styles";
 import {
   useCancelStaffReservation,
@@ -58,7 +61,8 @@ function ReservationsContent() {
     [filters, setFilters] = useState<StaffReservationFilters>({ status: "upcoming" }),
     [selected, setSelected] = useState<StaffReservation | null>(null),
     [notice, setNotice] = useState(""),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [datesOpen, setDatesOpen] = useState(false);
   const targetQuery = useStaffReservations(
       {
         ...(validTarget ? { reservationId: validTarget } : {}),
@@ -150,9 +154,9 @@ function ReservationsContent() {
         <form
           aria-label="Filter staff reservations"
           onSubmit={search}
-          className="mb-6 space-y-4 border-b border-line pb-5"
+          className={`${contentPanel} mb-5 space-y-3 p-3 sm:p-4`}
         >
-          <div className={filterGrid}>
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,11rem)_auto] sm:items-end">
             <StaffRoomPicker value={roomId} onChange={setRoomId} />
             <div>
               <label htmlFor="staff-reservation-status" className={detailLabel}>
@@ -177,6 +181,42 @@ function ReservationsContent() {
                 ))}
               </select>
             </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className={glassButton}
+                aria-expanded={datesOpen}
+                aria-controls="reservation-date-range"
+                onClick={() => setDatesOpen((open) => !open)}
+              >
+                <Icon name="calendar" className="size-4 shrink-0" />
+                Dates
+                {(dateFrom || dateTo) && (
+                  <span className="size-2 rounded-full bg-accent">
+                    <span className="sr-only"> (set)</span>
+                  </span>
+                )}
+              </button>
+              <button className={primaryButton} type="submit" disabled={query.isFetching}>
+                Apply<span className="sr-only"> reservation filters</span>
+              </button>
+              <button
+                className={iconButton}
+                type="button"
+                title="Refresh"
+                disabled={query.isFetching}
+                onClick={() => void query.refetch()}
+              >
+                <Icon name="refresh" className="size-4" />
+                <span className="sr-only">Refresh reservations</span>
+              </button>
+            </div>
+          </div>
+          <div
+            id="reservation-date-range"
+            hidden={!datesOpen}
+            className="grid gap-3 border-t border-line pt-3 sm:grid-cols-2"
+          >
             <div>
               <label htmlFor="reservation-from" className={detailLabel}>
                 From date (Cairo)
@@ -211,30 +251,17 @@ function ReservationsContent() {
               {error}
             </p>
           )}
-          <div className="flex flex-wrap gap-3">
-            <button className={glassButton} type="submit" disabled={query.isFetching}>
-              Apply reservation filters
-            </button>
-            <button
-              className={glassButton}
-              type="button"
-              disabled={query.isFetching}
-              onClick={() => void query.refetch()}
-            >
-              Refresh reservations
-            </button>
-          </div>
         </form>
       )}
       <div
         className={
           validTarget
             ? ""
-            : "grid min-w-0 grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(18rem,23rem)_minmax(0,1fr)] xl:gap-7"
+            : "grid min-w-0 grid-cols-1 items-start gap-5 lg:grid-cols-[22.5rem_minmax(0,1fr)] lg:gap-6"
         }
       >
         {!validTarget && (
-          <div className="w-full max-w-lg">
+          <div className="w-full max-w-lg lg:sticky lg:top-4">
             <RoomMonthCalendar
               value={date}
               onChange={chooseDate}
@@ -246,9 +273,9 @@ function ReservationsContent() {
             />
           </div>
         )}
-        <div className="min-w-0 rounded-xl border border-divider bg-white p-3 sm:p-5">
+        <div className={`${contentPanel} min-w-0 p-4 sm:p-5`}>
           {!validTarget && (
-            <h2 className="mb-3 text-lg font-bold text-ink" aria-live="polite">
+            <h2 className="text-lg font-semibold text-ink" aria-live="polite">
               {calendarDateLabel(date)}
             </h2>
           )}
@@ -271,16 +298,20 @@ function ReservationsContent() {
           )}
           {query.data && !query.isError && (
             <section aria-label="Staff reservation records" aria-busy={query.isFetching}>
-              <p className="text-sm text-muted">
+              <p className={dayRecords.length ? "text-sm text-muted" : "sr-only"}>
                 {dayRecords.length} {dayRecords.length === 1 ? "reservation" : "reservations"}
               </p>
-              <ul className="mt-3 divide-y divide-divider rounded-lg border border-divider bg-white px-3 sm:px-4">
+              <ul
+                className={
+                  items.length ? "mt-3 divide-y divide-line border-t border-line" : "hidden"
+                }
+              >
                 {items.map((record) => {
                   const label = reservationStatus(record, now);
                   return (
                     <li
                       key={record.id}
-                      className="grid min-w-0 gap-4 py-5 sm:grid-cols-[minmax(0,1fr)_auto]"
+                      className="grid min-w-0 gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_auto]"
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">

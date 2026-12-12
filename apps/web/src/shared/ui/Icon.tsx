@@ -10,6 +10,7 @@ const paths = {
   download: "M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5",
   upload: "M12 16V4m-5 5 5-5 5 5M4 16v5h16v-5",
   plus: "M12 5v14M5 12h14",
+  refresh: "M21 12a9 9 0 1 1-2.64-6.36L21 8M21 3v5h-5",
   pencil: "M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4",
   print: "M6 9V3h12v6M6 17H3v-7h18v7h-3M6 14h12v7H6zM17 11h.01",
   home: "m3 10 9-7 9 7M5 9v11h5v-6h4v6h5V9",
