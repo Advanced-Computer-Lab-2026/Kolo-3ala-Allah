@@ -3,7 +3,13 @@ import { QueryClientContext } from "@tanstack/react-query";
 import { Icon } from "../../../shared/ui/Icon";
 import { humanize } from "../../../shared/ui/labels";
 import { DetailRow, DetailRows, PanelSection } from "../../../shared/ui/SidePanel";
-import { badge, glassButton, primaryButton, spinner } from "../../../shared/ui/styles";
+import {
+  badge,
+  glassButton,
+  primaryButton,
+  spinner,
+  subsectionHeading,
+} from "../../../shared/ui/styles";
 import {
   formatUtcInstant,
   InsightsApiError,
@@ -78,9 +84,7 @@ function StudentRecommendationsContent({
         <div className="space-y-5">
           {/* Rule-grounded constraints summary */}
           <div className="rounded-lg border border-line bg-surface/50 p-3.5 space-y-2">
-            <h4 className="text-xs font-semibold tracking-wide text-muted uppercase">
-              Rule constraints
-            </h4>
+            <h4 className={subsectionHeading}>Rule constraints</h4>
             <DetailRows>
               <DetailRow label="Target term">
                 {rules.targetTerm
@@ -158,7 +162,7 @@ function StudentRecommendationsContent({
           {/* Cached per-student AI recommendation */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="text-sm font-semibold text-ink">Staff advisory assessment</h4>
+              <h4 className={subsectionHeading}>Staff advisory assessment</h4>
               {data.canRegenerate && (
                 <button
                   type="button"
@@ -263,7 +267,7 @@ function StudentRecommendationsContent({
 
           {/* Per-semester notifications sent to the student */}
           <div className="space-y-2.5 border-t border-line pt-4">
-            <h4 className="text-sm font-semibold text-ink">Semester notifications sent</h4>
+            <h4 className={subsectionHeading}>Semester notifications sent</h4>
             {history.length === 0 ? (
               <p className="text-sm text-muted">
                 No per-semester AI recommendation notifications have been sent to this student yet.

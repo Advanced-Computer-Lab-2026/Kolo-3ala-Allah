@@ -138,12 +138,15 @@ export function useInsightsSummaryDetail(
   });
 }
 
-export function useGroupAnalysis(filters?: InsightsFilters, enabled = true) {
+export function useGroupAnalysis(filters: InsightsFilters, enabled: boolean) {
   const query = cleanInsightsFilters(filters);
 
   return useQuery({
     queryKey: insightsGroupAnalysisQueryKey(query),
     enabled,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     queryFn: async ({ signal }) => {
       const { data, error, response } = await apiClient.GET("/api/insights/group-analysis", {
         signal,
@@ -155,34 +158,34 @@ export function useGroupAnalysis(filters?: InsightsFilters, enabled = true) {
           response.status,
         );
       }
-      return data;
-    },
-  });
-}
-
-export function useRegenerateGroupAnalysis() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async (filters?: InsightsFilters) => {
-      const body = cleanInsightsFilters(filters);
-      const { data, error, response } = await apiClient.POST(
-        "/api/insights/group-analysis/regenerate",
-        {
-          body,
-        },
-      );
-      if (!data || !response.ok) {
-        throw new InsightsApiError(
-          extractErrorMessage(error, "Could not generate group AI analysis. Please try again."),
-          response.status,
-        );
+      if (
+        !data.canRegenerate ||
+        data.scope.studentCount === 0 ||
+        (data.analysis && !data.analysis.isStale)
+      ) {
+        return { analysis: data.analysis };
       }
-      return data;
-    },
-    onSuccess: async (data, filters) => {
-      queryClient.setQueryData(insightsGroupAnalysisQueryKey(filters), data);
-      await queryClient.invalidateQueries({ queryKey: ["insights-group-analysis"] });
+
+      try {
+        const generated = await apiClient.POST("/api/insights/group-analysis/regenerate", {
+          body: query,
+          signal,
+        });
+        if (!generated.data || !generated.response.ok) {
+          throw new InsightsApiError(
+            extractErrorMessage(generated.error, "Could not generate the AI summary."),
+            generated.response.status,
+          );
+        }
+        return { analysis: generated.data.analysis };
+      } catch (error) {
+        signal.throwIfAborted();
+        return {
+          analysis: data.analysis,
+          generationError:
+            error instanceof Error ? error.message : "Could not generate the AI summary.",
+        };
+      }
     },
   });
 }

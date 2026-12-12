@@ -473,13 +473,19 @@ describe("student reservation workflow", () => {
     },
   );
   it.each(["normal-student", "advising-student", "advisor"])(
-    "makes both destinations reachable for %s",
+    "offers one room booking sidebar entry and links to personal reservations for %s",
     (role) => {
+      account.role = role;
+      mount();
       expect(
         workspaceNavigation(role)
           .filter((item) => item.to.startsWith("/rooms"))
           .map((item) => item.to),
-      ).toEqual(["/rooms", "/rooms/reservations"]);
+      ).toEqual(["/rooms"]);
+      const navigation = within(screen.getByRole("navigation", { name: "Room booking" }));
+      expect(navigation.getByRole("link", { name: "My reservations" }).getAttribute("href")).toBe(
+        "/rooms/reservations",
+      );
     },
   );
   it("links queued booking notices without changing staff or unrelated notification destinations", () => {

@@ -1,7 +1,13 @@
 import { useMemo, useState } from "react";
 import type { AvailableRoom, RoomPolicy } from "../../../shared/api/rooms";
-import { fieldInput, detailLabel, primaryButton } from "../../../shared/ui/styles";
-import { roomStartOptions, roomTime, durationLabel } from "../time";
+import {
+  contentPanel,
+  fieldInput,
+  detailLabel,
+  primaryButton,
+  subsectionHeading,
+} from "../../../shared/ui/styles";
+import { roomStartOptions, roomTime } from "../time";
 import type { RoomSelection } from "./BookingDialog";
 
 export function RoomResult({
@@ -31,27 +37,27 @@ export function RoomResult({
   const available = options.includes(start);
   return (
     <article
-      className="grid min-w-0 gap-4 border-b border-line py-5 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)]"
+      className={`${contentPanel} mt-2 grid min-w-0 grid-cols-1 gap-3 p-3 sm:p-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]`}
       aria-labelledby={`room-${room.id}`}
     >
       <div className="min-w-0">
-        <h2 id={`room-${room.id}`} className="break-words text-lg font-semibold">
+        <h3 id={`room-${room.id}`} className={`${subsectionHeading} wrap-anywhere`}>
           {room.code}
-        </h2>
+        </h3>
         <p className="mt-1 break-words text-sm text-muted">
           Building {room.building} · Up to {room.capacity} people
         </p>
         {room.facilities.length > 0 && (
           <p className="mt-2 break-words text-sm">{room.facilities.join(" · ")}</p>
         )}
-        <p className="mt-2 text-xs leading-relaxed text-muted">
+        <p className="mt-2 text-sm leading-relaxed text-muted">
           Available:{" "}
           {room.intervals
             .map((interval) => `${roomTime(interval.startsAt)}–${roomTime(interval.endsAt)}`)
             .join("; ")}
         </p>
       </div>
-      <div className="min-w-0">
+      <div className="min-w-0 border-t border-line pt-2 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-3">
         <label htmlFor={`room-start-${room.id}`} className={detailLabel}>
           Start time for {room.code} (Cairo)
         </label>
@@ -83,7 +89,7 @@ export function RoomResult({
         )}
         <button
           type="button"
-          className={`${primaryButton} mt-3 w-full`}
+          className={`${primaryButton} mt-2 w-full`}
           disabled={disabled || !available}
           onClick={() =>
             onSelect({
@@ -96,9 +102,6 @@ export function RoomResult({
         >
           {hall ? "Request" : "Reserve"} {room.code}
         </button>
-        <p className="mt-2 text-xs text-muted">
-          {durationLabel(duration)} · {attendance} {attendance === 1 ? "person" : "people"}
-        </p>
       </div>
     </article>
   );

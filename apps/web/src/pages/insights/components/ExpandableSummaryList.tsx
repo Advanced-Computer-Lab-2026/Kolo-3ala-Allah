@@ -1,19 +1,20 @@
 import { useState } from "react";
 import { Icon } from "../../../shared/ui/Icon";
 import { humanize } from "../../../shared/ui/labels";
-import { badge, glassButton, glassPanel, iconLean, spinner } from "../../../shared/ui/styles";
+import {
+  badge,
+  contentPanel,
+  glassButton,
+  sectionHeading,
+  iconLean,
+  spinner,
+} from "../../../shared/ui/styles";
 import {
   useInsightsSummaryDetail,
   type InsightsFilters,
   type InsightsSummaryId,
   type InsightsTrendsResponse,
 } from "../queries";
-
-const severityBadge: Record<InsightsTrendsResponse["summaries"][number]["severity"], string> = {
-  critical: badge.danger,
-  warning: badge.warning,
-  info: badge.accent,
-};
 
 function ExpandedSummaryStudents({
   summaryId,
@@ -64,7 +65,7 @@ function ExpandedSummaryStudents({
           <button
             type="button"
             onClick={() => onSelectStudent(student.id)}
-            className="group flex min-h-11 w-full items-center justify-between gap-3 px-4 py-3 text-left transition-[background-color] duration-150 ease-out hover:bg-wash focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+            className="group flex min-h-11 w-full items-center justify-between gap-3 px-4 py-3 text-left transition-[background-color] duration-150 ease-out hover:bg-surface focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
           >
             <div className="min-w-0 flex-1 space-y-0.5">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -106,29 +107,14 @@ export function ExpandableSummaryList({
   filters: InsightsFilters;
   onSelectStudent: (studentId: string) => void;
 }) {
-  const [expanded, setExpanded] = useState<Set<InsightsSummaryId>>(() => new Set());
-
-  const toggle = (id: InsightsSummaryId) => {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
+  const [expanded, setExpanded] = useState<InsightsSummaryId | null>(null);
 
   return (
-    <section
-      aria-labelledby="insights-summaries-heading"
-      className={`${glassPanel} overflow-hidden`}
-    >
-      <div className="border-b border-line px-5 py-4">
-        <h2 id="insights-summaries-heading" className="text-base font-semibold text-ink">
+    <section aria-labelledby="insights-summaries-heading" className={`${contentPanel} min-w-0`}>
+      <div className="border-b border-line px-4 py-3 sm:px-5">
+        <h2 id="insights-summaries-heading" className={sectionHeading}>
           Flagged student groups
         </h2>
-        <p className="mt-0.5 text-sm text-muted">
-          Expand any group to inspect the matching students in your scope and open their details.
-        </p>
       </div>
 
       {summaries.length === 0 ? (
@@ -138,7 +124,7 @@ export function ExpandableSummaryList({
       ) : (
         <ul className="divide-y divide-line">
           {summaries.map((summary) => {
-            const isExpanded = expanded.has(summary.id);
+            const isExpanded = expanded === summary.id;
             const panelId = `insights-summary-panel-${summary.id}`;
             return (
               <li key={summary.id}>
@@ -146,18 +132,12 @@ export function ExpandableSummaryList({
                   type="button"
                   aria-expanded={isExpanded}
                   aria-controls={panelId}
-                  onClick={() => toggle(summary.id)}
-                  className="group flex min-h-11 w-full items-start justify-between gap-3 px-5 py-3.5 text-left transition-[background-color] duration-150 ease-out hover:bg-surface/70 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+                  onClick={() => setExpanded(isExpanded ? null : summary.id)}
+                  className="group flex min-h-11 w-full items-center justify-between gap-3 px-4 py-3 sm:px-5 text-left transition-[background-color] duration-150 ease-out hover:bg-surface/70 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
                 >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className={`${severityBadge[summary.severity]} tabular-nums`}>
-                        {summary.count} {summary.count === 1 ? "student" : "students"}
-                      </span>
-                      <span className="text-sm font-semibold text-ink">{summary.title}</span>
-                    </div>
-                    <p className="mt-1 text-xs text-muted">{summary.description}</p>
-                  </div>
+                  <span className="min-w-0 flex-1 wrap-anywhere text-base font-semibold text-ink">
+                    {summary.title}
+                  </span>
                   <Icon
                     name="chevronRight"
                     className={`mt-0.5 size-5 shrink-0 text-muted transition-transform duration-150 ease-out motion-reduce:transition-none ${
@@ -166,15 +146,20 @@ export function ExpandableSummaryList({
                   />
                 </button>
 
-                {isExpanded && (
-                  <div id={panelId} className="motion-safe:animate-fade-in">
-                    <ExpandedSummaryStudents
-                      summaryId={summary.id}
-                      filters={filters}
-                      onSelectStudent={onSelectStudent}
-                    />
-                  </div>
-                )}
+                <div id={panelId} hidden={!isExpanded}>
+                  {isExpanded && (
+                    <>
+                      <p className="border-t border-line px-4 py-3 text-sm text-muted sm:px-5">
+                        {summary.description}
+                      </p>
+                      <ExpandedSummaryStudents
+                        summaryId={summary.id}
+                        filters={filters}
+                        onSelectStudent={onSelectStudent}
+                      />
+                    </>
+                  )}
+                </div>
               </li>
             );
           })}

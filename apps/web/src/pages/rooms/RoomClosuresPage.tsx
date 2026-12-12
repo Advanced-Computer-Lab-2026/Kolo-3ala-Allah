@@ -13,7 +13,8 @@ import {
   primaryButton,
 } from "../../shared/ui/styles";
 import { useRemoveStaffBlock, useStaffBlocks } from "./staff-queries";
-import { StaffRoomsOnly, StaffRoomNavigation } from "./components/StaffRoomsOnly";
+import { StaffRoomsOnly } from "./components/StaffRoomsOnly";
+import { RoomNavigation } from "./components/RoomNavigation";
 import { StaffRoomPicker } from "./components/StaffRoomPicker";
 import { RoomBlockDialog } from "./components/RoomBlockDialog";
 import { StaffReasonDialog } from "./components/StaffReasonDialog";
@@ -78,7 +79,7 @@ function ClosuresContent() {
           Create closure
         </button>
       </header>
-      <StaffRoomNavigation />
+      <RoomNavigation staff />
       <form
         onSubmit={search}
         aria-label="Filter room closures"
@@ -156,7 +157,7 @@ function ClosuresContent() {
           <p className="text-sm text-muted">
             {query.data.total} {query.data.total === 1 ? "closure" : "closures"} · Cairo times
           </p>
-          <ul className="mt-3 divide-y divide-line border-y border-line">
+          <ul className="mt-3 divide-y divide-divider rounded-lg border border-divider bg-white px-3 sm:px-4">
             {query.data.items.map((block) => {
               const status = !block.active
                 ? "Removed"
@@ -172,7 +173,7 @@ function ClosuresContent() {
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="break-words text-lg font-semibold">
+                      <h2 className="break-words text-lg font-bold text-ink">
                         {block.roomCode ?? "Room details unavailable"}
                       </h2>
                       <span

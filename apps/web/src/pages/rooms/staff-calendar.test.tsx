@@ -113,8 +113,10 @@ it.each(["administrator", "coordinator"])(
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await screen.findByText("Fictional task 11");
     expect(screen.queryByText("Fictional task 1")).toBeNull();
-    expect(screen.queryByRole("navigation", { name: "Room management" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Reservations" })).toBeNull();
+    const navigation = within(screen.getByRole("navigation", { name: "Room management" }));
+    expect(
+      navigation.getByRole("link", { name: "Reservations" }).getAttribute("aria-current"),
+    ).toBe("page");
   },
 );
 it("applies room/status/date filters to month counts, clamps selection and resets paging", async () => {
@@ -217,12 +219,12 @@ it.each(["normal-student", "advising-student", "advisor"])(
     expect(apiClient.GET).not.toHaveBeenCalled();
   },
 );
-it("keeps Rooms/Closures/Booking limits navigation without a Reservations tab", async () => {
+it("links to each room management view from the room directory", async () => {
   mount("/room-management");
   const nav = await screen.findByRole("navigation", { name: "Room management" });
   expect(
     within(nav)
       .getAllByRole("link")
       .map((link) => link.textContent),
-  ).toEqual(["Rooms", "Closures", "Booking limits"]);
+  ).toEqual(["Rooms", "Reservations", "Hall requests", "Closures", "Booking limits"]);
 });

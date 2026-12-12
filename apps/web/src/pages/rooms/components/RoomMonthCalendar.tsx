@@ -59,10 +59,10 @@ export function RoomMonthCalendar({
   return (
     <section
       aria-labelledby={title}
-      className="min-w-0 rounded-lg border border-line bg-surface p-3 sm:p-4"
+      className="min-w-0 rounded-xl border border-line bg-white p-3 sm:p-4"
     >
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 id={title} aria-live="polite" className="text-lg font-semibold">
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+        <h2 id={title} aria-live="polite" className="text-base font-semibold text-ink">
           {monthLabel(value)}
         </h2>
         <div className="flex gap-1">
@@ -98,7 +98,7 @@ export function RoomMonthCalendar({
         <div className="min-w-[19.25rem]">
           <div className="grid grid-cols-7 text-center" aria-label="Days of the week">
             {["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"].map((day) => (
-              <span key={day} className="py-2 text-xs font-semibold text-muted">
+              <span key={day} className="py-1.5 text-xs font-medium text-muted">
                 {day}
               </span>
             ))}
@@ -141,7 +141,7 @@ export function RoomMonthCalendar({
           </div>
         </div>
       </div>
-      <p className="mt-3 text-xs text-muted">
+      <p className="mt-2 text-xs text-muted">
         Cairo dates · Use arrow keys to choose a day.
         {counts
           ? " Numbers show reservations in this view."

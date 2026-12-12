@@ -40,6 +40,9 @@ export const eyebrow =
 export const pageTitle =
   "text-[clamp(24px,2.5vw,30px)] leading-tight font-semibold tracking-tight text-ink";
 export const pageSubtitle = "max-w-3xl text-sm leading-relaxed text-muted";
+export const contentPanel = "rounded-xl border border-line bg-white";
+export const sectionHeading = "text-lg leading-snug font-semibold text-ink";
+export const subsectionHeading = "text-base leading-snug font-semibold text-ink";
 export const textLink =
   "inline-flex min-h-8 items-center gap-1.5 text-sm font-semibold text-secondary underline decoration-accent/30 underline-offset-4 transition-[color,text-decoration-color] duration-150 hover:decoration-accent [&_svg]:size-4 [&_svg]:transition-transform [&_svg]:duration-150 hover:[&_svg]:translate-x-0.5";
 export const detailLabel = "mb-1.5 block text-xs font-medium text-muted";

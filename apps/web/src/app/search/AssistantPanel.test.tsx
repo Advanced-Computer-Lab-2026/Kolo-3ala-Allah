@@ -145,7 +145,7 @@ describe("AssistantPanel", () => {
   it("streams SSE tool_start, tool_result, chunk-split delta, markdown, and clickable page sources", async () => {
     const onOpen = vi.fn();
     const markdownReply = [
-      "Here is your update for REQ-40:",
+      "Here is your schedule update:",
       "",
       "- **Course**: CSEN 401",
       "- **Status**: Ready",
@@ -214,7 +214,7 @@ describe("AssistantPanel", () => {
 
     expect(await screen.findByText("Checked weekly schedule")).toBeTruthy();
     expect(screen.getByText(/Loaded 4 registered courses/)).toBeTruthy();
-    expect(screen.getByText("REQ-40")).toBeTruthy();
+    expect(screen.queryByText(/req[-\s]+40/i)).toBeNull();
     expect(screen.getByText("Course").tagName).toBe("STRONG");
     expect(screen.getByText(/:\s*CSEN 401/)).toBeTruthy();
     expect(screen.getByRole("table")).toBeTruthy();

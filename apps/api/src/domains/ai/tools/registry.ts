@@ -185,7 +185,7 @@ function buildAllToolDefinitions(deps: ToolRegistryDependencies): AiToolDefiniti
     // =========================================================================
     {
       name: "lookup_requirement",
-      label: "Look up requirement",
+      label: "Check workflow rules",
       description:
         "Look up any Chronos functional requirement (#1 to #128) including rules, stakeholders, whether the caller's role is permitted, and matching Chronos API operations.",
       allowedRoles: ALL_ROLES,

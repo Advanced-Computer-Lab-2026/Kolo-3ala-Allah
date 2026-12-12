@@ -453,11 +453,17 @@ describe("InsightsPage and navigation access", () => {
       const scopeSummary = await screen.findByLabelText("Active scope summary");
       expect(within(scopeSummary).getByText(scopeLabel)).toBeTruthy();
       expect(within(scopeSummary).getByText("12 students")).toBeTruthy();
-      expect(within(scopeSummary).getByText(/2 terms \(Winter 2025, Spring 2026\)/)).toBeTruthy();
+      expect(within(scopeSummary).getByText("2 terms")).toBeTruthy();
 
+      const gpa = screen.getByText("Term GPA trend").closest("details");
+      expect(gpa?.open).toBe(false);
+      gpa!.open = true;
       expect(
         screen.getByText(/Lower is better on the GUC scale \(0\.70 best, 5\.00 worst\)/),
       ).toBeTruthy();
+      expect(screen.getByText("Average GPA by term")).toBeTruthy();
+      const dataTable = screen.getByText("GPA data table").closest("details");
+      expect(dataTable?.open).toBe(false);
       expect(screen.getByText("No graded results")).toBeTruthy();
       expect(screen.getAllByText("No data").length).toBeGreaterThanOrEqual(2);
       expect(screen.queryByText("0.00")).toBeNull();
@@ -484,7 +490,7 @@ describe("InsightsPage and navigation access", () => {
     renderWithQuery(<InsightsPage />);
 
     const summaryToggle = await screen.findByRole("button", {
-      name: /2 students with 2\+ failed courses/i,
+      name: "2 students with 2+ failed courses",
     });
     expect(summaryToggle.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(summaryToggle);
@@ -498,7 +504,7 @@ describe("InsightsPage and navigation access", () => {
     expect(screen.getByText("Drawer for student-42")).toBeTruthy();
   });
 
-  it("displays cached group AI metadata, stale warning, hypothesis pill, and inline retry on regeneration failure", async () => {
+  it("refreshes stale AI on entry and keeps the cached summary with a retry if refresh fails", async () => {
     mocks.get.mockImplementation(async (path: string) => {
       if (path === "/api/insights/trends") {
         return { data: makeTrends(), response: new Response(null, { status: 200 }) };
@@ -517,24 +523,66 @@ describe("InsightsPage and navigation access", () => {
 
     renderWithQuery(<InsightsPage />);
 
-    expect(await screen.findByText(/AI-generated · Advisory only/i)).toBeTruthy();
-    expect(await screen.findByText("Out of date")).toBeTruthy();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("AI provider timed out.");
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith(
+      "/api/insights/group-analysis/regenerate",
+      expect.objectContaining({ body: {} }),
+    );
+    expect(screen.getByText("Advisory only")).toBeTruthy();
     expect(
-      screen.getByText("New course attempt results were recorded after generation."),
+      screen.getByText(/Out of date. New course attempt results were recorded after generation./),
     ).toBeTruthy();
+    const details = screen.getByText("Conclusions and recommended actions").closest("details");
+    expect(details?.open).toBe(false);
+    details!.open = true;
     expect(screen.getByText(/gemini-2\.5-flash/)).toBeTruthy();
     expect(screen.getByText(/2 Mar 2026, 14:30 UTC/)).toBeTruthy();
     expect(screen.getByText("Suggested cause")).toBeTruthy();
     expect(screen.getByText(/CSEN 401 Winter 2025 fail rate 20% \(2\/10 attempts\)/)).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
-
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("AI provider timed out.");
-    expect(within(alert).getByRole("button", { name: "Retry" })).toBeTruthy();
-    // Trends remain intact after AI failure
-    expect(screen.getByRole("heading", { name: "Term GPA trend" })).toBeTruthy();
+    expect(screen.getByText("Term GPA trend")).toBeTruthy();
+    const fresh = makeGroupAnalysis();
+    fresh.analysis = { ...fresh.analysis!, isStale: false, staleReason: null };
+    mocks.post.mockResolvedValueOnce({ data: fresh, response: new Response() });
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByText(/Out of date/)).toBeNull());
+    expect(mocks.post).toHaveBeenCalledTimes(2);
   });
+
+  it.each(["missing", "fresh", "empty"] as const)(
+    "handles %s AI data without requiring a generate button",
+    async (state) => {
+      const result = makeGroupAnalysis();
+      const fresh = {
+        ...result,
+        analysis: { ...result.analysis!, isStale: false, staleReason: null },
+      };
+      mocks.get.mockImplementation(async (path: string) => ({
+        data:
+          path === "/api/insights/trends"
+            ? makeTrends({
+                scope: { ...makeTrends().scope, studentCount: state === "empty" ? 0 : 12 },
+              })
+            : {
+                ...fresh,
+                scope: { ...result.scope, studentCount: state === "empty" ? 0 : 12 },
+                analysis: state === "fresh" ? fresh.analysis : null,
+              },
+        response: new Response(),
+      }));
+      mocks.post.mockResolvedValue({ data: fresh, response: new Response() });
+
+      renderWithQuery(<InsightsPage />);
+      if (state === "empty") {
+        expect(await screen.findByText("No students match this selection.")).toBeTruthy();
+      } else {
+        expect(await screen.findByText(fresh.analysis.summary)).toBeTruthy();
+      }
+      expect(mocks.post).toHaveBeenCalledTimes(state === "missing" ? 1 : 0);
+      expect(screen.queryByRole("button", { name: /generate/i })).toBeNull();
+    },
+  );
 });
 
 describe("StudentRecommendationsSection", () => {

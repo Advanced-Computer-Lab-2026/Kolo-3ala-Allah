@@ -27,6 +27,7 @@ import { AiConversation } from "./model.js";
 import { selectSuggestedPages } from "./page-links.js";
 import { createPendingActionStore, type PendingActionStore } from "./pending-actions.js";
 import { getChronosRagRetriever } from "./rag/retriever.js";
+import { removeRequirementReferences } from "./reply-text.js";
 import { buildChronosSystemPrompt, getStarterPromptsForRole } from "./system-prompt.js";
 import type { InternalRequestContext } from "./tools/internal-dispatch.js";
 import { buildToolsForCaller } from "./tools/registry.js";
@@ -264,7 +265,7 @@ export function createAiService(options: {
         toolName: action.toolName,
         label: action.label,
         ok: result.ok,
-        summary,
+        summary: removeRequirementReferences(summary),
         mutatesData: true,
       };
       toolCalls.push(trace);
@@ -273,6 +274,7 @@ export function createAiService(options: {
       reply = buildActionResultReply(action.description, result);
     }
 
+    reply = removeRequirementReferences(reply);
     onEvent?.({ type: "delta", text: reply });
     const suggestedPages = action
       ? selectSuggestedPages({
@@ -414,6 +416,15 @@ export function createAiService(options: {
           .filter((id): id is number => typeof id === "number"),
       ];
 
+      // Keep an unfinished line private so a reference split across provider chunks
+      // cannot briefly appear in the chat before the rest of its identifier arrives.
+      let pendingText = "";
+      function flushReply(length = pendingText.length) {
+        const text = removeRequirementReferences(pendingText.slice(0, length));
+        pendingText = pendingText.slice(length);
+        if (text) onEvent?.({ type: "delta", text });
+      }
+
       let result: Awaited<ReturnType<typeof runAgentLoop>>;
       try {
         result = await runAgentLoop({
@@ -430,7 +441,15 @@ export function createAiService(options: {
           ...(signal ? { signal } : {}),
           onEvent: (event) => {
             // Delay emitting "done" until we attach conversationId and suggestedPages
-            if (event.type !== "done") {
+            if (event.type === "delta") {
+              pendingText += event.text;
+              const complete = pendingText.lastIndexOf("\n") + 1;
+              if (complete) flushReply(complete);
+            } else if (event.type === "tool_result") {
+              flushReply();
+              onEvent?.({ ...event, summary: removeRequirementReferences(event.summary) });
+            } else if (event.type !== "done") {
+              flushReply();
               onEvent?.(event);
             }
           },
@@ -460,9 +479,15 @@ export function createAiService(options: {
         throw error;
       }
 
+      flushReply();
+      const reply = removeRequirementReferences(result.text).trim();
+      const toolCalls = result.toolCalls.map((tool) => ({
+        ...tool,
+        summary: removeRequirementReferences(tool.summary),
+      }));
       const suggestedPages = selectSuggestedPages({
         role: caller.role,
-        query: `${security.sanitizedMessage} ${result.text}`,
+        query: `${security.sanitizedMessage} ${reply}`,
         requirementIds: mentionedRequirementIds,
         toolNames: result.toolCalls.map((t) => t.toolName),
       });
@@ -479,15 +504,15 @@ export function createAiService(options: {
         conversationId: persistedConversationId,
         userId: caller.id,
         userMessage: security.sanitizedMessage,
-        reply: result.text,
-        toolCalls: result.toolCalls,
+        reply,
+        toolCalls,
         suggestedPages,
       });
 
       onEvent?.({
         type: "done",
-        text: result.text,
-        toolCalls: result.toolCalls,
+        text: reply,
+        toolCalls,
         mutated: result.mutated,
         conversationId: persistedConversationId,
         suggestedPages,
@@ -496,8 +521,8 @@ export function createAiService(options: {
 
       return {
         conversationId: persistedConversationId,
-        reply: result.text,
-        toolCalls: result.toolCalls,
+        reply,
+        toolCalls,
         suggestedPages,
         mutated: result.mutated,
         ...(pendingAction ? { pendingAction } : {}),
@@ -534,13 +559,13 @@ export function createAiService(options: {
         messages: Array.isArray(doc.messages)
           ? doc.messages.map((m) => ({
               role: m.role,
-              content: m.content,
+              content: m.role === "assistant" ? removeRequirementReferences(m.content) : m.content,
               toolCalls: (m.toolCalls ?? []).map((t) => ({
                 callId: t.callId,
                 toolName: t.toolName,
                 label: t.label,
                 ok: t.ok,
-                summary: t.summary,
+                summary: removeRequirementReferences(t.summary),
                 mutatesData: t.mutatesData,
               })),
               suggestedPages: (m.suggestedPages ?? []).map((p) => ({

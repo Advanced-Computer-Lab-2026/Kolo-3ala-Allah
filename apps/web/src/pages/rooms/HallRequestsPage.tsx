@@ -18,7 +18,7 @@ import {
 } from "../../shared/ui/styles";
 import { useHallAction, useHallRequests } from "./hall-queries";
 import { ReserveRoomContent } from "./ReserveRoomPage";
-import { StaffRoomNavigation } from "./components/StaffRoomsOnly";
+import { RoomNavigation } from "./components/RoomNavigation";
 import { StaffRoomError } from "./components/StaffRoomError";
 import { ReviewRoomDialog } from "./components/ReviewRoomDialog";
 import { RoomPagination } from "./components/RoomPagination";
@@ -152,23 +152,18 @@ export function HallRequestsContent({ staff = false }: { staff?: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null),
     now = useRoomNow();
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className={staff ? "mx-auto max-w-6xl" : "mx-auto max-w-4xl"}>
       <header className={pageIntro}>
         <h1 className={pageTitle} tabIndex={-1} ref={heading}>
           {staff ? "Hall approval requests" : "My hall requests"}
         </h1>
-        {!staff && (
-          <Link className={primaryButton} to="/rooms/halls">
-            Request a hall
-          </Link>
-        )}
       </header>
-      {staff && <StaffRoomNavigation />}
-      <p className="mb-5 text-sm text-muted">
+      <RoomNavigation staff={staff} />
+      <p className="mb-3 max-w-prose text-sm text-muted">
         Pending requests do not reserve the hall. Approval checks current availability and booking
         limits.
       </p>
-      <div className="mb-5 flex flex-wrap items-end gap-3">
+      <div className="mb-3 flex flex-wrap items-end gap-3">
         <label className="min-w-0 text-sm">
           Status
           <select
@@ -225,7 +220,7 @@ export function HallRequestsContent({ staff = false }: { staff?: boolean }) {
               <p className="text-sm text-muted">
                 {query.data.total} {query.data.total === 1 ? "request" : "requests"}
               </p>
-              <ul className="divide-y divide-line border-y border-line">
+              <ul className="divide-y divide-divider rounded-lg border border-divider bg-white px-3 sm:px-4">
                 {query.data.items.map((record) => {
                   const current =
                     record.status === "pending" && Date.parse(record.startsAt) <= now
@@ -234,7 +229,9 @@ export function HallRequestsContent({ staff = false }: { staff?: boolean }) {
                   return (
                     <li key={record.id} className="min-w-0 space-y-3 py-5">
                       <div className="flex flex-wrap items-center gap-3">
-                        <h2 className="break-words text-lg font-semibold">{record.roomCode}</h2>
+                        <h2 className="break-words text-lg font-bold text-ink">
+                          {record.roomCode}
+                        </h2>
                         <span
                           className={
                             current === "approved"

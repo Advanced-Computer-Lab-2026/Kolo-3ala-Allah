@@ -3,10 +3,11 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceLayout, workspaceNavigation } from "./WorkspaceLayout";
-const account = vi.hoisted(() => ({ role: "administrator" }));
+import { RoomNavigation } from "../pages/rooms/components/RoomNavigation";
+const account = vi.hoisted(() => ({ role: "administrator", clubHead: false }));
 const unread = vi.hoisted(() => ({ data: 2 as number | undefined }));
 vi.mock("../pages/accounts/session", () => ({
-  useAccount: () => ({ data: { role: account.role, name: "Example" } }),
+  useAccount: () => ({ data: { ...account, name: "Example" } }),
 }));
 vi.mock("../pages/accounts/LogoutButton", () => ({ LogoutButton: () => <button>Log out</button> }));
 vi.mock("../shared/api/notifications", () => ({
@@ -15,16 +16,50 @@ vi.mock("../shared/api/notifications", () => ({
 afterEach(cleanup);
 beforeEach(() => {
   unread.data = 2;
+  account.clubHead = false;
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
 });
 
 describe("role navigation", () => {
-  it("adds hall request destinations only for a club head", () => {
-    const ordinary = workspaceNavigation("normal-student").map((item) => item.to);
-    const head = workspaceNavigation("normal-student", true).map((item) => item.to);
-    expect(ordinary).not.toContain("/rooms/halls");
-    expect(head).toContain("/rooms/halls");
-    expect(head).toContain("/rooms/hall-requests");
+  it.each([
+    ["normal-student", false, false],
+    ["normal-student", true, true],
+    ["advisor", false, true],
+  ] as const)("groups booking links for %s (club head %s)", (role, clubHead, hallAccess) => {
+    account.role = role;
+    account.clubHead = clubHead;
+    const paths = workspaceNavigation(role, clubHead).filter((item) =>
+      item.to.startsWith("/rooms"),
+    );
+    expect(paths.map((item) => item.to)).toEqual(["/rooms"]);
+    render(
+      <MemoryRouter initialEntries={["/rooms/reservations"]}>
+        <RoomNavigation />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: "My reservations" }).getAttribute("aria-current")).toBe(
+      "page",
+    );
+    expect(Boolean(screen.queryByRole("link", { name: "Request a hall" }))).toBe(hallAccess);
+    expect(Boolean(screen.queryByRole("link", { name: "My hall requests" }))).toBe(hallAccess);
+  });
+  it("keeps staff tools reachable from each room management page", () => {
+    account.role = "coordinator";
+    render(
+      <MemoryRouter initialEntries={["/room-management/hall-requests"]}>
+        <RoomNavigation staff />
+      </MemoryRouter>,
+    );
+    expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "Rooms",
+      "Reservations",
+      "Hall requests",
+      "Closures",
+      "Booking limits",
+    ]);
+    expect(screen.getByRole("link", { name: "Hall requests" }).getAttribute("aria-current")).toBe(
+      "page",
+    );
   });
   it("collapses the sidebar without losing destinations and keeps sign out in account options", () => {
     account.role = "administrator";

@@ -1,12 +1,20 @@
-import { useAccount } from "../accounts/session";
 import { submitHallRequest, type HallBooking, type HallRequest } from "../../shared/api/halls";
 import { eventQueryKey, type AdvisorEvent } from "../../shared/api/events";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { QueryState } from "../../shared/ui/QueryState";
+import { Icon } from "../../shared/ui/Icon";
 import { notify } from "../../shared/ui/messages";
-import { detailLabel, fieldInput, glassButton, pageIntro, pageTitle } from "../../shared/ui/styles";
+import {
+  contentPanel,
+  detailLabel,
+  sectionHeading,
+  fieldInput,
+  glassButton,
+  pageTitle,
+  textLink,
+} from "../../shared/ui/styles";
 import {
   roomErrorMessage,
   type RoomPolicy,
@@ -24,6 +32,7 @@ import {
   validDate,
 } from "./time";
 import { StudentRoomsOnly } from "./components/StudentRoomsOnly";
+import { RoomNavigation } from "./components/RoomNavigation";
 import { BookingDialog, type RoomSelection } from "./components/BookingDialog";
 import { RoomResult } from "./components/RoomResult";
 import { RoomPagination } from "./components/RoomPagination";
@@ -42,33 +51,18 @@ type HallEvent = Pick<AdvisorEvent, "id" | "title">;
 
 export function ReserveRoomContent({ hall = false, event }: { hall?: boolean; event?: HallEvent }) {
   const policy = useRoomPolicy(true);
-  const account = useAccount();
   return (
-    <div className="mx-auto max-w-6xl">
-      <header className={pageIntro}>
-        <h1 className={pageTitle}>{hall ? "Request a hall" : "Reserve a room"}</h1>
-        {!hall && account.data?.role === "advisor" && (
-          <Link className={glassButton} to="/rooms/hall-requests">
-            Hall requests
-          </Link>
-        )}
-        {hall && (
-          <Link className={glassButton} to="/rooms/hall-requests">
-            My hall requests
-          </Link>
-        )}
-      </header>
+    <div className="mx-auto max-w-3xl">
       {event && (
-        <p className="mb-4 text-sm [overflow-wrap:anywhere]">
-          Event:{" "}
-          <Link
-            className={`${glassButton} max-w-full whitespace-normal text-left [overflow-wrap:anywhere]`}
-            to={`/events/${event.id}`}
-          >
-            {event.title}
-          </Link>
-        </p>
+        <Link className={`${textLink} min-h-11 max-w-full`} to={`/events/${event.id}`}>
+          <Icon name="chevronLeft" className="shrink-0" />
+          <span className="wrap-anywhere">{event.title}</span>
+        </Link>
       )}
+      <header className="mb-3">
+        <h1 className={pageTitle}>{hall ? "Request a hall" : "Reserve a room"}</h1>
+      </header>
+      {!event && <RoomNavigation />}
       <QueryState
         pending={policy.isPending}
         error={policy.isError}
@@ -172,17 +166,11 @@ export function RoomSearchForm({
   }
   return (
     <>
-      <p className="mb-5 max-w-3xl text-sm leading-relaxed text-muted">
-        Book up to {durationLabel(policy.maxDurationMinutes)} at a time, {policy.advanceDays} days
-        ahead. You may hold {policy.maxUpcomingBookings} upcoming or ongoing reservations, including
-        future pending hall requests. All times are in Cairo.
-      </p>
       <form
         onSubmit={(event) => event.preventDefault()}
-        className="border-b border-line pb-6"
         aria-label={hall ? "Find available halls" : "Find available rooms"}
       >
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
           <div className="min-w-0">
             <RoomMonthCalendar
               value={date || today}
@@ -193,8 +181,8 @@ export function RoomSearchForm({
               automaticResults
             />
           </div>
-          <div className="min-w-0 space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
+          <div className={`${contentPanel} min-w-0 space-y-3 p-3 sm:p-4`}>
+            <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor="room-date" className={detailLabel}>
                   Date (Cairo)
@@ -257,23 +245,16 @@ export function RoomSearchForm({
                 />
               </div>
             </div>
+            <p className="border-t border-line pt-3 text-sm leading-relaxed text-muted">
+              Book up to {durationLabel(policy.maxDurationMinutes)} at a time, {policy.advanceDays}{" "}
+              days ahead. You may hold {policy.maxUpcomingBookings} upcoming or ongoing
+              reservations, including future pending hall requests. All times are in Cairo.
+            </p>
             {validationError && (
               <p role="alert" className="mt-3 text-sm text-red-800">
                 {validationError}
               </p>
             )}
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              {submitted && (
-                <button
-                  type="button"
-                  className={glassButton}
-                  disabled={query.isFetching || dirty}
-                  onClick={() => void query.refetch()}
-                >
-                  Refresh availability
-                </button>
-              )}
-            </div>
           </div>
         </div>
       </form>
@@ -310,35 +291,41 @@ export function RoomSearchForm({
         </div>
       )}
       {submitted && (
-        <section
-          className="mt-6 min-h-40"
-          aria-labelledby="room-results-title"
-          aria-busy={query.isFetching}
-        >
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2
-              id="room-results-title"
-              ref={resultsHeading}
-              tabIndex={-1}
-              className="text-lg font-semibold"
+        <section className="mt-4" aria-labelledby="room-results-title" aria-busy={query.isFetching}>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line pb-2">
+            <div className="min-w-0">
+              <h2
+                id="room-results-title"
+                ref={resultsHeading}
+                tabIndex={-1}
+                className={sectionHeading}
+              >
+                Available {hall ? "halls" : "rooms"}
+              </h2>
+              {query.data && (
+                <p role="status" className="mt-1 text-sm text-muted">
+                  {query.data.total}{" "}
+                  {hall
+                    ? query.data.total === 1
+                      ? "hall"
+                      : "halls"
+                    : query.data.total === 1
+                      ? "room"
+                      : "rooms"}{" "}
+                  · {calendarDateLabel(submitted.date)} ·{" "}
+                  {durationLabel(submitted.durationMinutes ?? policy.incrementMinutes)}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              className={glassButton}
+              disabled={query.isFetching || dirty}
+              onClick={() => void query.refetch()}
             >
-              Available {hall ? "halls" : "rooms"}
-            </h2>
-            {query.data && (
-              <p role="status" className="text-sm text-muted">
-                {query.data.total}{" "}
-                {hall
-                  ? query.data.total === 1
-                    ? "hall"
-                    : "halls"
-                  : query.data.total === 1
-                    ? "room"
-                    : "rooms"}{" "}
-                · {submitted.date} · Cairo time
-              </p>
-            )}
+              Refresh availability
+            </button>
           </div>
-          <p className="mt-2 text-sm font-medium">{calendarDateLabel(submitted.date)}</p>
           {query.isFetching && !query.isPending && (
             <p role="status" className="mt-3 text-sm text-muted">
               Refreshing availability…
@@ -360,7 +347,7 @@ export function RoomSearchForm({
           {query.data && !query.isError && (
             <>
               {query.data.items.length === 0 && (
-                <p className="py-7 text-sm text-muted">
+                <p className="py-3 text-sm text-muted">
                   No {hall ? "halls" : "rooms"} match these filters. Try another date, duration or
                   set of facilities.
                 </p>

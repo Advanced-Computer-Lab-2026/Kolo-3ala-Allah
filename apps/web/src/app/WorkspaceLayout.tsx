@@ -42,16 +42,8 @@ export function workspaceNavigation(role?: string, clubHead = false): Navigation
     icon: "calendar",
     group: student ? "My studies" : "Academic work",
   });
-  if (student || role === "advisor")
-    items.push(
-      { to: "/rooms", label: "Reserve a room", icon: "location", group: "Campus" },
-      { to: "/rooms/reservations", label: "My reservations", icon: "calendar", group: "Campus" },
-    );
-  if (clubHead)
-    items.push(
-      { to: "/rooms/halls", label: "Request a hall", icon: "location", group: "Campus" },
-      { to: "/rooms/hall-requests", label: "My hall requests", icon: "calendar", group: "Campus" },
-    );
+  if (student || role === "advisor" || clubHead)
+    items.push({ to: "/rooms", label: "Room booking", icon: "location", group: "Campus" });
   if (student)
     items.push({
       to: "/schedule",
@@ -90,21 +82,12 @@ export function workspaceNavigation(role?: string, clubHead = false): Navigation
       group: "Academic work",
     });
   if (role === "coordinator" || role === "administrator")
-    items.push(
-      {
-        to: "/room-management/hall-requests",
-        label: "Hall requests",
-        icon: "location",
-        group: "Campus",
-      },
-      { to: "/room-management", label: "Rooms", icon: "location", group: "Campus" },
-      {
-        to: "/room-management/reservations",
-        label: "Room reservations",
-        icon: "calendar",
-        group: "Campus",
-      },
-    );
+    items.push({
+      to: "/room-management",
+      label: "Manage rooms",
+      icon: "location",
+      group: "Campus",
+    });
   if (role === "coordinator" || role === "administrator")
     items.push({
       to: "/schedule-history",
@@ -162,7 +145,6 @@ function Navigation({
   onNavigate?: () => void;
   collapsed?: boolean;
 }) {
-  const { pathname } = useLocation();
   return (
     <nav aria-label="Main navigation" className="space-y-6">
       {[...new Set(items.map((item) => item.group))].map((group) => (
@@ -192,11 +174,7 @@ function Navigation({
                     // Match exactly when another destination lives under this path,
                     // so /extra-hours stays inactive on /extra-hours/financial-records.
                     end={
-                      item.to === "/room-management"
-                        ? pathname.startsWith("/room-management/reservations") ||
-                          pathname.startsWith("/room-management/hall-requests")
-                        : item.to === "/" ||
-                          items.some((other) => other.to.startsWith(`${item.to}/`))
+                      item.to === "/" || items.some((other) => other.to.startsWith(`${item.to}/`))
                     }
                     onClick={onNavigate}
                     title={collapsed ? item.label : undefined}
@@ -535,6 +513,7 @@ export function WorkspaceLayout() {
       )}
       <FeatureSearch
         role={account.data?.role}
+        clubHead={clubHead}
         navigation={items}
         open={searchOpen}
         initialMode={searchInitialMode}

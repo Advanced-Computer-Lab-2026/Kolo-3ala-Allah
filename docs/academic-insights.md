@@ -1,7 +1,7 @@
 # Academic insights and AI recommendations
 
 Academic insights give Advisors, Coordinators, and Administrators scoped per-term trends,
-expandable flagged student groups, and on-demand AI analyses (both group-level and per-student).
+expandable flagged student groups, automatic group AI summaries, and on-demand student recommendations.
 Normal and Advising Students receive one rule-grounded AI recommendation notification per
 semester when an academic term starts.
 
@@ -148,10 +148,11 @@ Advisor's cached analysis.
 
 `evaluateCacheStaleness` marks a cached result `isStale: true` whenever `latestRecordAt` exceeds
 `generatedAt` or the cached `latestRecordAt`, or when `sourceFingerprint` changes (such as a
-student entering or leaving scope). The UI displays the UTC generation timestamp, model name,
-and an **Out of date** notice with a **Regenerate** button. If AI generation fails, trends and
-student record data continue to render and the error appears beside Regenerate without presenting
-an outdated analysis as current.
+student entering or leaving scope). Academic insights uses a fresh cached group summary when
+available. It automatically requests a summary for the current selection when the cache is missing
+or stale, the selection includes students, and the caller can generate it. If generation fails,
+the page displays a Retry action and marks any previous summary as out of date. Conclusions,
+recommended actions, model name and UTC generation time are available in the expanded summary.
 
 ## Per-semester student recommendation notifications
 
