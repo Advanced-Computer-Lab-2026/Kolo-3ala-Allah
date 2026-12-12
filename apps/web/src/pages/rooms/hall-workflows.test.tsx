@@ -130,6 +130,7 @@ it("updates hall availability automatically while retaining explicit staff-appro
   expect(screen.queryByRole("button", { name: "Find available halls" })).toBeNull();
   fireEvent.change(screen.getByLabelText("Date (Cairo)"), { target: { value: "2090-01-02" } });
   fireEvent.change(screen.getByLabelText("Duration"), { target: { value: "60" } });
+  fireEvent.click(screen.getByRole("button", { name: /Filters/ }));
   const people = screen.getByLabelText("Number of people");
   people.focus();
   fireEvent.change(people, { target: { value: "12" } });

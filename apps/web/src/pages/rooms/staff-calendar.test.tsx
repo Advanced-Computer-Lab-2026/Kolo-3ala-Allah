@@ -164,7 +164,7 @@ it("changes month requests and shows honest empty/error/retry states", async () 
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await screen.findByRole("button", { name: "Wednesday, 9 December 2026, 1 reservation" });
   fireEvent.click(screen.getByRole("button", { name: "Next month" }));
-  await screen.findByText("No reservations match these filters on this day.");
+  await screen.findByText("No reservations on this day");
   expect(requests.at(-1)).toMatchObject({ dateFrom: "2027-01-01", dateTo: "2027-01-31" });
 });
 it("keeps direct conflict targets visible outside the current month and returns to the calendar", async () => {

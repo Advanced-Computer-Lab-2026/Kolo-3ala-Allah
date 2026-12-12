@@ -1,6 +1,6 @@
 import { submitHallRequest, type HallBooking, type HallRequest } from "../../shared/api/halls";
-import { eventQueryKey } from "../../shared/api/events";
-import { useQueryClient } from "@tanstack/react-query";
+import { advisorEventsQuery, eventQueryKey } from "../../shared/api/events";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { QueryState } from "../../shared/ui/QueryState";
@@ -11,8 +11,10 @@ import {
   sectionHeading,
   fieldInput,
   glassButton,
+  pageIntro,
   pageTitle,
 } from "../../shared/ui/styles";
+import { Icon } from "../../shared/ui/Icon";
 import {
   roomErrorMessage,
   type RoomPolicy,
@@ -47,8 +49,8 @@ export function ReserveRoomPage() {
 export function ReserveRoomContent({ hall = false }: { hall?: boolean }) {
   const policy = useRoomPolicy(true);
   return (
-    <div className="mx-auto max-w-3xl">
-      <header className="mb-3">
+    <div className="mx-auto max-w-4xl">
+      <header className={pageIntro}>
         <h1 className={pageTitle}>{hall ? "Request a hall" : "Reserve a room"}</h1>
       </header>
       <RoomNavigation />
@@ -70,7 +72,15 @@ export function RoomSearchForm({ policy, hall = false }: { policy: RoomPolicy; h
   const cache = useQueryClient();
   const account = useAccount().data;
   const [params, setParams] = useSearchParams();
-  const hallAdvisorId = hall && account?.role === "advisor" ? account.id : undefined;
+  // Advisors and club heads can attach a hall request to one of their events.
+  const hallAdvisorId =
+    hall && (account?.role === "advisor" || account?.clubHead) ? account.id : undefined;
+  const linkedEventId = hallAdvisorId ? params.get("eventId") : null;
+  const organizerEvents = useQuery({
+    ...advisorEventsQuery(hallAdvisorId ?? ""),
+    enabled: !!linkedEventId,
+  });
+  const linkedEvent = organizerEvents.data?.items.find((item) => item.id === linkedEventId);
   const [hallSuccess, setHallSuccess] = useState<HallRequest | null>(null);
   const now = useRoomNow(),
     today = cairoDate(now),
@@ -78,7 +88,9 @@ export function RoomSearchForm({ policy, hall = false }: { policy: RoomPolicy; h
   const [date, setDate] = useState(today),
     [duration, setDuration] = useState(policy.incrementMinutes),
     [attendance, setAttendance] = useState("1"),
-    [facilities, setFacilities] = useState<string[]>([]);
+    [facilities, setFacilities] = useState<string[]>([]),
+    [filtersOpen, setFiltersOpen] = useState(false);
+  const activeFilters = (attendance !== "1" ? 1 : 0) + (facilities.length > 0 ? 1 : 0);
   const [submitted, setSubmitted] = useState<RoomSearch | null>(null),
     [offset, setOffset] = useState(0);
   const [selection, setSelection] = useState<RoomSelection | null>(null),
@@ -86,6 +98,26 @@ export function RoomSearchForm({ policy, hall = false }: { policy: RoomPolicy; h
     [success, setSuccess] = useState<RoomReservation | null>(null);
   const resultsHeading = useRef<HTMLHeadingElement>(null);
   const focusResults = useRef(false);
+  const prefilled = useRef<string | null>(null);
+  // Start the hall search from the event's own date, length and attendance.
+  useEffect(() => {
+    if (!linkedEvent || prefilled.current === linkedEvent.id) return;
+    prefilled.current = linkedEvent.id;
+    if (linkedEvent.startsAt && linkedEvent.endsAt) {
+      const eventDate = cairoDate(Date.parse(linkedEvent.startsAt));
+      if (eventDate >= today && eventDate <= lastDate) setDate(eventDate);
+      const minutes = (Date.parse(linkedEvent.endsAt) - Date.parse(linkedEvent.startsAt)) / 60000;
+      const rounded = Math.min(
+        policy.maxDurationMinutes,
+        Math.max(
+          policy.incrementMinutes,
+          Math.ceil(minutes / policy.incrementMinutes) * policy.incrementMinutes,
+        ),
+      );
+      setDuration(rounded);
+    }
+    if (linkedEvent.attendeeCount > 0) setAttendance(String(linkedEvent.attendeeCount));
+  }, [linkedEvent, today, lastDate, policy.maxDurationMinutes, policy.incrementMinutes]);
   const query = useRoomAvailability(
     submitted ? { ...submitted, limit: 10, offset } : null,
     true,
@@ -154,7 +186,7 @@ export function RoomSearchForm({ policy, hall = false }: { policy: RoomPolicy; h
         aria-label={hall ? "Find available halls" : "Find available rooms"}
       >
         <div className={`${contentPanel} min-w-0 space-y-3 p-3 sm:p-4`}>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
             <div>
               <label htmlFor="room-date" className={detailLabel}>
                 Date (Cairo)
@@ -192,6 +224,31 @@ export function RoomSearchForm({ policy, hall = false }: { policy: RoomPolicy; h
                 ))}
               </select>
             </div>
+            <button
+              type="button"
+              className={glassButton}
+              aria-expanded={filtersOpen}
+              aria-controls="room-filters"
+              onClick={() => setFiltersOpen((open) => !open)}
+            >
+              <Icon name="sliders" className="size-4 shrink-0" />
+              Filters
+              {activeFilters > 0 && (
+                <span className="grid min-w-5 place-items-center rounded-full bg-accent px-1.5 text-xs leading-5 text-white tabular-nums">
+                  {activeFilters}
+                </span>
+              )}
+              <Icon
+                name="chevronRight"
+                className="size-4 shrink-0 rotate-90 transition-transform duration-200 ease-out group-aria-expanded:-rotate-90 motion-reduce:transition-none"
+              />
+            </button>
+          </div>
+          <div
+            id="room-filters"
+            hidden={!filtersOpen}
+            className="grid gap-3 border-t border-line pt-3 sm:grid-cols-2"
+          >
             <div>
               <label htmlFor="room-attendance" className={detailLabel}>
                 Number of people
@@ -217,18 +274,26 @@ export function RoomSearchForm({ policy, hall = false }: { policy: RoomPolicy; h
               />
             </div>
           </div>
-          <p className="border-t border-line pt-3 text-sm leading-relaxed text-muted">
+          <p className="text-xs leading-relaxed text-muted">
             Book up to {durationLabel(policy.maxDurationMinutes)} at a time, {policy.advanceDays}{" "}
             days ahead. You may hold {policy.maxUpcomingBookings} upcoming or ongoing reservations,
             including future pending hall requests.
           </p>
           {validationError && (
-            <p role="alert" className="mt-3 text-sm text-red-800">
+            <p role="alert" className="text-sm text-red-800">
               {validationError}
             </p>
           )}
         </div>
       </form>
+      {linkedEvent && !hallSuccess && (
+        <p className="mt-3 text-sm text-muted wrap-anywhere">
+          For <span className="font-semibold text-ink">{linkedEvent.title}</span>
+          {linkedEvent.startsAt && linkedEvent.endsAt
+            ? ` · ${roomDateTimeRange(linkedEvent.startsAt, linkedEvent.endsAt)}. The event takes the time of the hall you request.`
+            : ". The event takes the time of the hall you request."}
+        </p>
+      )}
       {hallSuccess && (
         <p role="status" className="mt-5 border border-line bg-wash p-4 text-sm">
           {hallSuccess.roomCode}:{" "}
@@ -242,7 +307,7 @@ export function RoomSearchForm({ policy, hall = false }: { policy: RoomPolicy; h
           {hallSuccess.eventId && (
             <>
               {" · "}
-              <Link to={`?events=${hallSuccess.eventId}`} className="underline">
+              <Link to={`/events/${hallSuccess.eventId}`} className="underline">
                 View event
               </Link>
             </>

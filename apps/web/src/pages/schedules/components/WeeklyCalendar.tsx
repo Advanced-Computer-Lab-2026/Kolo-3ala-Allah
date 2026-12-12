@@ -17,7 +17,7 @@ export function WeeklyCalendar({ sessions }: { sessions: CalendarSession[] }) {
         <p className="text-sm text-muted">No sessions assigned yet.</p>
       ) : (
         <>
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap gap-2" role="group" aria-label="Schedule display">
               {(["calendar", "list"] as const).map((mode) => (
                 <button

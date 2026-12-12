@@ -49,7 +49,7 @@ import {
 } from "./queries";
 
 const timetableSurface = glassPanel + " min-w-0 divide-y divide-line";
-const timetableSection = "min-w-0 px-3 py-2.5 text-sm sm:px-4";
+const timetableSection = "min-w-0 px-4 py-4 text-sm sm:px-6 sm:py-5";
 
 export function SchedulesPage() {
   const account = useAccount();
@@ -152,11 +152,7 @@ export function SchedulesPage() {
   }
   return (
     <div className={`mx-auto w-full min-w-0 ${studentId || own ? "max-w-6xl" : "max-w-[1600px]"}`}>
-      <div
-        className={
-          studentId || own ? "mb-2 flex flex-wrap items-center justify-between gap-2.5" : pageIntro
-        }
-      >
+      <div className={pageIntro}>
         <div>
           <h1 className={pageTitle}>Timetable</h1>
         </div>
@@ -740,7 +736,7 @@ export function SchedulesPage() {
                   )}
                   <div className={timetableSection}>
                     <WeeklyCalendar sessions={schedule.sessions} />
-                    <p className="mt-2 text-xs text-muted">
+                    <p className="mt-3 text-xs text-muted">
                       Read-only schedule · Updated {formatInstant(schedule.updatedAt)}
                     </p>
                   </div>

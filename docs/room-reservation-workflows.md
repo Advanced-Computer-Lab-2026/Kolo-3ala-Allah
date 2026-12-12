@@ -70,7 +70,7 @@ organizers' details or staff cancellation. Keep this booking for the closure.
 
 For a lecture hall, select a time under **Request a hall**. Choose an owned event
 under **Attach an event (optional)** before submitting. The advisor can check the
-request in the Events drawer or My hall requests. Staff approval confirms the
+request on the Events page or in My hall requests. Staff approval confirms the
 reservation for the selected event.
 
 ## Coordinator: calendar oversight and closure recovery

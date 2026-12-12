@@ -158,7 +158,7 @@ it("keeps failed reservation loads recoverable without showing a count", async (
   await screen.findByText("Could not load your reservations. Please try again.");
   expect(screen.queryByText("0 reservations")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  await screen.findByText("No reservations match this status.");
+  await screen.findByText("You haven’t reserved a room yet");
   expect(get).toHaveBeenCalledTimes(2);
 });
 it("uses one date field for availability and links to personal reservations", async () => {

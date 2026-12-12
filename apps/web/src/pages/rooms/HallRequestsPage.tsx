@@ -5,6 +5,7 @@ import { useAccount } from "../accounts/session";
 import { getStaffRoom } from "../../shared/api/staff-rooms";
 import type { HallRequest, HallFilters } from "../../shared/api/halls";
 import { QueryState } from "../../shared/ui/QueryState";
+import { EmptyState } from "../../shared/ui/EmptyState";
 import {
   badge,
   contentPanel,
@@ -166,7 +167,7 @@ export function HallRequestsContent({ staff = false }: { staff?: boolean }) {
           />
           {query.data && !query.isError && (
             <>
-              <p className="mb-2 text-sm text-muted">
+              <p className={query.data.total ? "mb-2 text-sm text-muted" : "sr-only"}>
                 {query.data.total} {query.data.total === 1 ? "request" : "requests"}
               </p>
               {query.data.items.length > 0 && (
@@ -200,12 +201,7 @@ export function HallRequestsContent({ staff = false }: { staff?: boolean }) {
                             ) : (
                               <Link
                                 className="inline-flex min-h-11 items-center text-secondary underline"
-                                to={{
-                                  search: new URLSearchParams({
-                                    ...Object.fromEntries(params),
-                                    events: record.eventId,
-                                  }).toString(),
-                                }}
+                                to={`/events/${record.eventId}`}
                               >
                                 {record.eventTitle ?? "View attached event"}
                               </Link>
@@ -286,11 +282,34 @@ export function HallRequestsContent({ staff = false }: { staff?: boolean }) {
                 </ul>
               )}
               {!query.data.items.length && (
-                <p className="py-6 text-sm text-muted">
+                <EmptyState
+                  compact
+                  icon="location"
+                  title={
+                    validTarget
+                      ? "Request not found"
+                      : status === "all"
+                        ? staff
+                          ? "No hall requests yet"
+                          : "You haven’t requested a hall yet"
+                        : `No ${labels[status].toLowerCase()} requests`
+                  }
+                  action={
+                    !staff && !validTarget && status === "all" ? (
+                      <Link className={primaryButton} to="/rooms/halls">
+                        Request a hall
+                      </Link>
+                    ) : undefined
+                  }
+                >
                   {validTarget
                     ? "This request is unavailable or you do not have access to it."
-                    : "No hall requests match this status."}
-                </p>
+                    : status !== "all"
+                      ? "Choose another status to see the rest."
+                      : staff
+                        ? "Requests from advisors and club heads appear here for approval."
+                        : "Requests you send for lecture halls appear here with their approval status."}
+                </EmptyState>
               )}
               <RoomPagination
                 offset={validTarget ? 0 : offset}

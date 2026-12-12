@@ -15,3 +15,13 @@ export async function getEventTitles(eventIds: string[], ownerUserId?: string) {
     .lean();
   return new Map(events.map((event) => [event._id.toString(), event.title]));
 }
+
+/** A hall request for an event carries the event's time; keep the two in step. */
+export async function setEventWindow(
+  eventId: string,
+  startsAt: Date,
+  endsAt: Date,
+  session: ClientSession,
+) {
+  await Event.updateOne({ _id: eventId }, { $set: { startsAt, endsAt } }, { session });
+}

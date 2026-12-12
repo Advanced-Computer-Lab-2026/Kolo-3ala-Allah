@@ -18,19 +18,19 @@ export function CalendarGrid({
     ? calendarDays.filter(({ day }) => sessions.some((session) => session.day === day))
     : calendarDays;
   const dayColumns = compact
-    ? `3.75rem repeat(${days.length}, minmax(7.75rem, 1fr))`
+    ? `4rem repeat(${days.length}, minmax(7.25rem, 1fr))`
     : "76px repeat(7, minmax(0, 1fr))";
-  const columns = "grid grid-cols-(--timetable-day-columns) gap-x-px";
+  const columns = "grid grid-cols-(--timetable-day-columns) gap-x-1.5";
   return (
     <div className={embedded ? "" : `${glassPanel} p-4 sm:p-5`}>
-      <p className={`${compact ? "mb-2" : "mb-4"} text-xs leading-relaxed text-muted`}>
+      <p className={`${compact ? "mb-3" : "mb-4"} text-xs leading-relaxed text-muted`}>
         Weekly recurring times · Africa/Cairo · {sessions.length} sessions
         <span className="ml-2">
           · Scroll sideways to see every day, or use Day list. Select a meeting for details.
         </span>
       </p>
       <div
-        className={compact ? "overflow-x-auto" : "overflow-x-auto pb-4"}
+        className={compact ? "overflow-x-auto pb-1" : "overflow-x-auto pb-4"}
         tabIndex={0}
         role="region"
         aria-label="Weekly calendar, scroll horizontally for all days"
@@ -39,14 +39,14 @@ export function CalendarGrid({
           className={compact ? "" : "min-w-[1120px]"}
           style={{ "--timetable-day-columns": dayColumns } as CSSProperties}
         >
-          <div className={`${columns} ${compact ? "bg-wash" : "mb-3 gap-x-2"}`}>
+          <div className={`${columns} ${compact ? "mb-1.5" : "mb-3 gap-x-2"}`}>
             <span className="self-center text-xs font-semibold text-muted">TIME</span>
             {days.map(({ day, name }) => (
               <h2
                 key={day}
                 className={
                   compact
-                    ? "py-1.5 text-center text-xs font-semibold"
+                    ? "rounded-lg bg-wash py-2.5 text-center text-xs font-semibold"
                     : "rounded-xl border border-neutral-200 bg-white py-3 text-center text-xs font-semibold"
                 }
               >

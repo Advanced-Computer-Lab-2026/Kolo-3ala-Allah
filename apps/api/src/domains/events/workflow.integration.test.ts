@@ -375,7 +375,7 @@ it.each(["reservation", "closure"])(
   },
 );
 
-it("replays legacy advisor requests and allows standalone club-head requests only", async () => {
+it("replays legacy advisor requests and scopes club-head event requests to their own events", async () => {
   const payload = input();
   const { requestKey, ...legacyCanonical } = payload;
   const requestHash = createHash("sha256").update(JSON.stringify(legacyCanonical)).digest("hex");
@@ -401,8 +401,159 @@ it("replays legacy advisor requests and allows standalone club-head requests onl
   const club = await clubService.create({ name: "Fictional Robotics Club" });
   await clubService.assign(club.id, { studentId: "64-12345" });
   const event = await create();
-  await expect(requests.submit(head, input(event.id))).rejects.toMatchObject({ status: 403 });
+  await expect(requests.submit(head, input(event.id))).rejects.toMatchObject({
+    status: 404,
+  });
+  const own = await events.create(head, { title: "Robotics demo day" });
+  const linked = await requests.submit(head, input(own.id, "05"));
+  expect(linked.request.eventId).toBe(own.id);
+  expect((await events.get(head, own.id)).booking.status).toBe("pending");
   const standalone = await requests.submit(head, input());
   expect(standalone.request).not.toHaveProperty("eventId");
   expect((await approve(standalone.request.id)).status).toBe("approved");
+});
+
+it("takes the hall request's time and re-requests the hall when the event moves", async () => {
+  const event = await create();
+  const { request } = await requests.submit(advisor, input(event.id));
+  expect(await events.get(advisor, event.id)).toMatchObject({
+    startsAt: "2030-01-02T08:00:00.000Z",
+    endsAt: "2030-01-02T09:00:00.000Z",
+  });
+  const approved = await approve(request.id);
+  const moved = await events.schedule(advisor, event.id, {
+    startsAt: "2030-01-03T10:00:00.000Z",
+    endsAt: "2030-01-03T11:00:00.000Z",
+  });
+  expect(moved).toMatchObject({
+    startsAt: "2030-01-03T10:00:00.000Z",
+    booking: {
+      status: "pending",
+      request: {
+        startsAt: "2030-01-03T10:00:00.000Z",
+        roomId: hallId,
+        purpose: "Fictional event",
+      },
+    },
+  });
+  expect(await RoomReservation.findById(approved.reservationId).lean()).toMatchObject({
+    status: "cancelled",
+    cancellationReason: "Event moved to a new time.",
+  });
+  const released = await events.schedule(advisor, event.id, {
+    startsAt: "2030-01-04T10:00:00.000Z",
+    endsAt: "2030-01-04T11:00:00.000Z",
+    hall: "release",
+  });
+  expect(released.booking.status).toBe("withdrawn");
+  expect(released.booking.actions.canRequestHall).toBe(true);
+  expect(await HallRequest.countDocuments({ eventId: event.id, status: "pending" })).toBe(0);
+});
+
+it("rolls the whole move back when the hall is unavailable at the new time", async () => {
+  const event = await create();
+  const approved = await approve((await requests.submit(advisor, input(event.id))).request.id);
+  await roomStaff.createBlock(staff, {
+    roomId: hallId,
+    startsAt: "2030-01-03T08:00:00.000Z",
+    endsAt: "2030-01-03T09:00:00.000Z",
+    reason: "Fictional maintenance",
+    requestKey: randomUUID(),
+  });
+  await expect(
+    events.schedule(advisor, event.id, {
+      startsAt: "2030-01-03T08:00:00.000Z",
+      endsAt: "2030-01-03T09:00:00.000Z",
+    }),
+  ).rejects.toMatchObject({ status: 409 });
+  expect(await events.get(advisor, event.id)).toMatchObject({
+    startsAt: "2030-01-02T08:00:00.000Z",
+    booking: {
+      status: "confirmed",
+      reservation: { id: approved.reservationId },
+    },
+  });
+  sessionUser = advisor;
+  expect(
+    (
+      await send(`/${event.id}/schedule`, "PUT", {
+        startsAt: null,
+        endsAt: "2030-01-03T09:00:00.000Z",
+      })
+    ).status,
+  ).toBe(400);
+  const cleared = await send(`/${event.id}/schedule`, "PUT", {
+    startsAt: null,
+    endsAt: null,
+  });
+  expect(await cleared.json()).toMatchObject({
+    startsAt: null,
+    booking: { status: "cancelled" },
+  });
+});
+
+it("imports, deduplicates, marks and removes attendees for the owner only", async () => {
+  const event = await create();
+  const first = await events.importAttendees(advisor, event.id, {
+    attendees: [
+      { name: "Fictional One", email: "One@Example.test", studentId: "1" },
+      { name: "Fictional Two", email: "two@example.test", present: true },
+      { name: "Duplicate One", email: "one@example.test" },
+    ],
+  });
+  expect(first).toMatchObject({
+    added: 2,
+    skipped: 1,
+    event: { attendeeCount: 2, presentCount: 1 },
+  });
+  expect(first.event.attendees[0]).toMatchObject({
+    email: "one@example.test",
+    present: false,
+  });
+  const again = await events.importAttendees(advisor, event.id, {
+    attendees: [{ name: "Again", studentId: "1" }, { name: "Fictional Three" }],
+  });
+  expect(again).toMatchObject({
+    added: 1,
+    skipped: 1,
+    event: { attendeeCount: 3 },
+  });
+  const [one, two] = again.event.attendees;
+  const marked = await events.updateAttendee(
+    advisor,
+    { eventId: event.id, attendeeId: one!.id },
+    { present: true },
+  );
+  expect(marked.presentCount).toBe(2);
+  await expect(
+    events.updateAttendee(
+      advisor,
+      { eventId: event.id, attendeeId: one!.id },
+      { email: "two@example.test" },
+    ),
+  ).rejects.toMatchObject({ status: 409 });
+  const removed = await events.removeAttendee(advisor, {
+    eventId: event.id,
+    attendeeId: two!.id,
+  });
+  expect(removed.attendees.map(({ name }) => name)).toEqual(["Fictional One", "Fictional Three"]);
+  const replaced = await events.importAttendees(advisor, event.id, {
+    mode: "replace",
+    attendees: [{ name: "Fresh list" }],
+  });
+  expect(replaced.event.attendees.map(({ name }) => name)).toEqual(["Fresh list"]);
+  await expect(
+    events.importAttendees(other, event.id, {
+      attendees: [{ name: "Intruder" }],
+    }),
+  ).rejects.toMatchObject({ status: 404 });
+  sessionUser = advisor;
+  expect(
+    (
+      await send(`/${event.id}/attendees`, "POST", {
+        attendees: [{ name: "x", email: "bad" }],
+      })
+    ).status,
+  ).toBe(400);
+  expect((await (await send()).json()).items[0]).not.toHaveProperty("attendees");
 });

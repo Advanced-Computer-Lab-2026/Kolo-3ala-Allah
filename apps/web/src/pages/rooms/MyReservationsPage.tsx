@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { QueryState } from "../../shared/ui/QueryState";
+import { EmptyState } from "../../shared/ui/EmptyState";
 import { notify } from "../../shared/ui/messages";
 import {
   badge,
   contentPanel,
   fieldInput,
   glassButton,
+  primaryButton,
   pageIntro,
   pageTitle,
   sectionHeading,
@@ -138,7 +140,7 @@ function MyReservationsContent() {
           />
           {query.data && !query.isError && (
             <section aria-label="Your room reservations" aria-busy={query.isFetching}>
-              <p role="status" className="mb-2 text-sm text-muted">
+              <p role="status" className={query.data.total ? "mb-2 text-sm text-muted" : "sr-only"}>
                 {query.data.total} {query.data.total === 1 ? "reservation" : "reservations"}
               </p>
               {query.data.items.length ? (
@@ -193,11 +195,32 @@ function MyReservationsContent() {
                   })}
                 </ul>
               ) : (
-                <p className="py-6 text-sm text-muted">
+                <EmptyState
+                  compact
+                  icon="calendar"
+                  title={
+                    target
+                      ? "Reservation not found"
+                      : view === "history"
+                        ? "No past reservations"
+                        : view === "upcoming"
+                          ? "Nothing booked ahead"
+                          : "You haven’t reserved a room yet"
+                  }
+                  action={
+                    !target && view !== "history" ? (
+                      <Link className={primaryButton} to="/rooms">
+                        Reserve a room
+                      </Link>
+                    ) : undefined
+                  }
+                >
                   {target
                     ? "This reservation is unavailable or you do not have access to it."
-                    : "No reservations match this status."}
-                </p>
+                    : view === "history"
+                      ? "Completed and cancelled reservations appear here."
+                      : "Find a free room by date and time, then reserve it in one step."}
+                </EmptyState>
               )}
               <RoomPagination
                 offset={target ? 0 : offset}

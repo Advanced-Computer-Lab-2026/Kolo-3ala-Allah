@@ -208,7 +208,7 @@ describe("student reservation workflow", () => {
     expect(screen.queryByRole("heading", { name: "Study 1" })).toBeNull();
     expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("Status"), { target: { value: "history" } });
-    await screen.findByText("No reservations match this status.", { exact: false });
+    await screen.findByText("No past reservations");
     expect(calls(vi.mocked(apiClient.GET)).at(-1)?.[1]).toMatchObject({
       params: {
         query: {
@@ -257,6 +257,7 @@ describe("student reservation workflow", () => {
   it("automatically updates attendance, facilities and duration without a search button", async () => {
     mount();
     await screen.findByLabelText("Number of people");
+    fireEvent.click(screen.getByRole("button", { name: /Filters/ }));
     fireEvent.change(screen.getByLabelText("Number of people"), { target: { value: "6" } });
     fireEvent.click(await screen.findByLabelText(/Required facilities/));
     fireEvent.click(await screen.findByRole("checkbox", { name: "Whiteboard" }));

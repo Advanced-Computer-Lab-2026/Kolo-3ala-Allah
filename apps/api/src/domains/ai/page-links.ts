@@ -217,10 +217,11 @@ const pages: readonly PageDescriptor[] = [
     keywords: ["hall request", "my hall", "withdraw", "hall_requests"],
   },
   {
-    to: "/rooms?events=all",
+    to: "/events",
     title: "Events",
-    description: "Open your advisor events and their lecture-hall booking status in Room booking.",
-    roles: ["advisor"],
+    description:
+      "Your events (advisors and club heads): time, hall booking status and attendance list.",
+    roles: ["normal-student", "advising-student", "advisor"],
     keywords: ["event", "events", "list_my_events"],
   },
   {

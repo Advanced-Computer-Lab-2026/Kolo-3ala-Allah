@@ -33,7 +33,8 @@ export const fieldInput =
   "min-h-11 w-full min-w-0 rounded-lg border border-line bg-white px-3 py-2.5 text-base text-ink shadow-[0_1px_2px_#202c3908] transition-[border-color,box-shadow,background-color,transform] duration-200 ease-out placeholder:text-muted hover:border-accent/45 hover:shadow-[0_4px_12px_-6px_#202c3926] active:scale-[0.995] focus:border-accent focus:shadow-[0_0_0_4px_#17675f1f,0_4px_12px_-6px_#17675f40] focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-surface disabled:text-muted disabled:shadow-none disabled:hover:border-line sm:text-sm";
 export const filterGrid =
   "grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3 [&>div]:min-w-0";
-export const pageIntro = "mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3";
+export const pageIntro =
+  "mb-6 flex min-h-11 flex-wrap items-center justify-between gap-x-6 gap-y-3";
 /** Section kicker; a short accent rule draws in before it, echoing the sign-in page. */
 export const eyebrow =
   "mb-2 flex items-center gap-2 text-xs font-semibold tracking-[0.1em] text-secondary uppercase before:h-[2px] before:w-4 before:shrink-0 before:origin-left before:rounded-full before:bg-accent before:motion-safe:animate-draw-x";

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { ClientSession, InferSchemaType } from "mongoose";
 import { z } from "zod";
 import {
@@ -11,7 +11,7 @@ import { canAuthenticate } from "../accounts/policy.js";
 import { withCourseCatalogueMutation } from "../courses/mutation.js";
 import { notifications } from "../notifications/service.js";
 import { clubService } from "../clubs/service.js";
-import { getEventTitles, ownsEvent } from "../events/booking-context.js";
+import { getEventTitles, ownsEvent, setEventWindow } from "../events/booking-context.js";
 import { RoomReservation } from "./occupancy-model.js";
 import { HallRequest } from "./hall-request-model.js";
 import {
@@ -145,8 +145,6 @@ export function createHallRequestService(runtime: { now?: () => Date } = {}) {
     async submit(actor: ReservationActor, input: z.infer<typeof createHallRequestSchema>) {
       assertActor(actor);
       const parsed = createHallRequestSchema.parse(input);
-      if (parsed.eventId && actor.role !== "advisor")
-        throw new RoomBookingError(403, "Only active advisors can request a hall for an event.");
       const canonical = {
         roomId: parsed.roomId.toLowerCase(),
         startsAt: new Date(parsed.startsAt).toISOString(),
@@ -203,6 +201,13 @@ export function createHallRequestService(runtime: { now?: () => Date } = {}) {
           ],
           { session },
         );
+        if (parsed.eventId)
+          await setEventWindow(
+            parsed.eventId,
+            new Date(canonical.startsAt),
+            new Date(canonical.endsAt),
+            session,
+          );
         await notice(
           created!.toObject(),
           "submitted",
@@ -288,9 +293,9 @@ export function createHallRequestService(runtime: { now?: () => Date } = {}) {
           throw new RoomBookingError(409, "Request changed or expired. Reload it before deciding.");
         let reservationId: string | null = null;
         if (parsed.decision === "approve") {
-          const identity = record.eventId ? null : await getAccountIdentity(record.organizerId);
+          const identity = await getAccountIdentity(record.organizerId);
           const organizer =
-            record.eventId || identity?.role === "advisor"
+            identity?.role === "advisor"
               ? await claimActiveAdvisor(record.organizerId, session)
               : await clubService.claimHead(record.organizerId, session);
           if (!organizer)
@@ -394,3 +399,117 @@ export function createHallRequestService(runtime: { now?: () => Date } = {}) {
   };
 }
 export const hallRequestService = createHallRequestService();
+
+async function claimOrganizer(actor: ReservationActor, session: ClientSession) {
+  return actor.role === "advisor"
+    ? claimActiveAdvisor(actor.id, session)
+    : clubService.claimHead(actor.id, session);
+}
+
+/**
+ * Keeps an event's hall booking in step with a new event time. Runs inside the
+ * caller's catalogue mutation: the active request is withdrawn or the confirmed
+ * reservation cancelled, then (for "re-request") a new pending request for the
+ * same hall is submitted at the new time. Any failure rolls the whole move back.
+ */
+export async function rebookEventHall(
+  actor: ReservationActor,
+  eventId: string,
+  window: { startsAt: Date; endsAt: Date } | null,
+  mode: "re-request" | "release",
+  session: ClientSession,
+  now: Date,
+) {
+  const booking = (await getEventBookings([eventId], now, session)).get(eventId);
+  if (!booking || (booking.status !== "pending" && booking.status !== "confirmed")) return null;
+  const request = booking.request!;
+  const record = await HallRequest.findById(request.id).session(session).lean();
+  if (!record) return null;
+  if (booking.status === "pending") {
+    const withdrawn = await HallRequest.findOneAndUpdate(
+      { _id: record._id, status: "pending", revision: record.revision },
+      {
+        $set: { status: "withdrawn", decidedAt: now, decidedBy: actor.id },
+        $inc: { revision: 1 },
+      },
+      { session, returnDocument: "after" },
+    ).lean();
+    if (!withdrawn) throw new RoomBookingError(409, "The hall request changed. Reload and retry.");
+    await notice(withdrawn, "withdrawn", now, session);
+  } else {
+    const reservation = booking.reservation!;
+    if (!booking.actions.canCancelReservation)
+      throw new RoomBookingError(
+        409,
+        "The hall reservation has already started, so the event can no longer be moved.",
+      );
+    const cancelled = await RoomReservation.findOneAndUpdate(
+      { _id: reservation.id, status: "confirmed", startsAt: { $gt: now } },
+      {
+        $set: {
+          status: "cancelled",
+          cancelledAt: now,
+          cancelledBy: actor.id,
+          cancelledByName: actor.name?.trim() || null,
+          cancelledByEmail: actor.email,
+          cancelledByRole: actor.role,
+          cancellationReason:
+            mode === "re-request" ? "Event moved to a new time." : "Released by the organizer.",
+        },
+      },
+      { session, returnDocument: "after", runValidators: true },
+    ).lean();
+    if (!cancelled) throw new RoomBookingError(409, "The reservation changed. Reload and retry.");
+    await notifyRoomReservation(
+      "cancelled",
+      reservationView(cancelled, now),
+      cancelled.organizerId,
+      now,
+      session,
+    );
+  }
+  if (mode === "release" || !window) return null;
+  const organizer = await claimOrganizer(actor, session);
+  if (!organizer)
+    throw new RoomBookingError(403, "An active advisor or assigned club head is required.");
+  const canonical = {
+    roomId: record.roomId,
+    startsAt: window.startsAt.toISOString(),
+    endsAt: window.endsAt.toISOString(),
+    purpose: record.purpose,
+    attendance: record.attendance,
+    eventId,
+  };
+  const requestKey = randomUUID();
+  const room = await validateRoomBooking(
+    organizer,
+    { ...canonical, requestKey },
+    session,
+    now,
+    true,
+  );
+  const [created] = await HallRequest.create(
+    [
+      {
+        ...canonical,
+        startsAt: window.startsAt,
+        endsAt: window.endsAt,
+        organizerId: actor.id,
+        roomCode: room.code,
+        organizerName: organizer.name,
+        organizerEmail: organizer.email,
+        requestKey,
+        requestHash: createHash("sha256").update(JSON.stringify(canonical)).digest("hex"),
+      },
+    ],
+    { session },
+  );
+  await notice(
+    created!.toObject(),
+    "submitted",
+    now,
+    session,
+    await getHallApprovalStaffIds(session),
+  );
+  return view(created!.toObject(), now);
+}

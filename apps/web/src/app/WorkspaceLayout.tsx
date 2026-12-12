@@ -44,6 +44,8 @@ export function workspaceNavigation(role?: string, clubHead = false): Navigation
   });
   if (student || role === "advisor" || clubHead)
     items.push({ to: "/rooms", label: "Room booking", icon: "location", group: "Campus" });
+  if (role === "advisor" || clubHead)
+    items.push({ to: "/events", label: "Events", icon: "calendar", group: "Campus" });
   if (student)
     items.push({
       to: "/schedule",

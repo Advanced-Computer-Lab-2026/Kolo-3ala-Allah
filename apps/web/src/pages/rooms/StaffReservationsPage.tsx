@@ -2,12 +2,14 @@ import { useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 import type { StaffReservation, StaffReservationFilters } from "../../shared/api/staff-rooms";
 import { QueryState } from "../../shared/ui/QueryState";
+import { EmptyState } from "../../shared/ui/EmptyState";
 import {
   badge,
   detailLabel,
   fieldInput,
   filterGrid,
   glassButton,
+  pageIntro,
   pageTitle,
 } from "../../shared/ui/styles";
 import {
@@ -115,9 +117,11 @@ function ReservationsContent() {
   }
   return (
     <div className="mx-auto max-w-6xl">
-      <h1 className={`${pageTitle} mb-6`} ref={heading} tabIndex={-1}>
-        Room reservations
-      </h1>
+      <header className={pageIntro}>
+        <h1 className={pageTitle} ref={heading} tabIndex={-1}>
+          Room reservations
+        </h1>
+      </header>
       <RoomNavigation staff />
       {target && !validTarget && (
         <p role="alert" className="mb-4 text-sm text-red-800">
@@ -355,11 +359,15 @@ function ReservationsContent() {
                 })}
               </ul>
               {!dayRecords.length && (
-                <p className="py-7 text-sm text-muted">
+                <EmptyState
+                  compact
+                  icon="calendar"
+                  title={validTarget ? "Reservation not found" : "No reservations on this day"}
+                >
                   {validTarget
-                    ? "This reservation was not found. Refresh or use the reservation filters."
-                    : "No reservations match these filters on this day."}
-                </p>
+                    ? "Refresh or use the reservation filters."
+                    : "Try another day or clear the filters."}
+                </EmptyState>
               )}
               {!validTarget && (
                 <RoomPagination

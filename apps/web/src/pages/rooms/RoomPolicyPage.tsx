@@ -6,6 +6,7 @@ import {
   fieldInput,
   filterGrid,
   glassButton,
+  pageIntro,
   pageTitle,
   primaryButton,
   spinner,
@@ -25,8 +26,10 @@ export function RoomPolicyPage() {
 function PolicyContent() {
   const query = useStaffRoomPolicy();
   return (
-    <div className="mx-auto max-w-4xl">
-      <h1 className={`${pageTitle} mb-6`}>Room booking limits</h1>
+    <div className="mx-auto max-w-6xl">
+      <header className={pageIntro}>
+        <h1 className={pageTitle}>Room booking limits</h1>
+      </header>
       <RoomNavigation staff />
       <QueryState pending={query.isPending} error={query.isError} retry={() => query.refetch()} />
       {query.data && (

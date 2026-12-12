@@ -36,7 +36,7 @@ export function calendarRows(sessions: readonly CalendarSession[], compact = fal
       (session) => timeToMinutes(session.startTime) < end && timeToMinutes(session.endTime) > start,
     );
     // Keep both time labels readable in gaps and room for every line on meeting tiles.
-    return { start, end, height: exact ? 84 : occupied ? 44 : 36 };
+    return { start, end, height: exact ? 100 : occupied ? 52 : 44 };
   });
 }
 
